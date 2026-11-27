@@ -40,7 +40,7 @@ def run(node, cli, raw_library, install, label, *, decode_block_repetitions=1, f
 def _run(node, cli, raw_library, install, label, cold, *, decode_block_repetitions=1, failures_only=False):
     if not 1 <= decode_block_repetitions <= 1024:
         raise ValueError('decode-block repetitions must be in 1..1024')
-    from sdk.installed_server import InstalledServer
+    from harness.installed_server import InstalledServer
     from sdk.client_abi import Native
     from runtime.station.station import frame
     from sdk.sdk_scenarios import check

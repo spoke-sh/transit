@@ -17,7 +17,7 @@ from storage.providers.cold_storage import ColdStore
 from query.unified.unified_abi import Native, Port, Failure, upload, verify
 
 
-def run(node, host, proof, port_host, library, kinds=("kv", "table", "document"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, example=None, compound=False, counts=False):
+def run(node, host, proof, port_host, library, kinds=("kv", "table", "document"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, example=None, compound=False, counts=False, install_consumers=None):
     if compound and counts:
         raise ValueError('compound and value-count recovery use separate fixture profiles')
     if compound and any((board, browser, lifecycle, example)):
@@ -28,8 +28,11 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
         with ColdStore() as cold, Fixture() as fixture:
             root = fixture.root
             fixture.env.update(LOG_FORMAT="json", LOG_LEVEL="info")
-            from sdk.sdk_unified import install
-            factories = install(root / 'installed', sdks) if sdks else []
+            factories = []
+            if sdks:
+                if install_consumers is None:
+                    raise ValueError("selected SDKs require an installed consumer factory")
+                factories = install_consumers(root / 'installed', sdks)
             public = json.loads(subprocess.check_output([proof, "public"], timeout=10))
             port = free_port()
             url = f"http://127.0.0.1:{port}"
@@ -474,6 +477,9 @@ if __name__ == "__main__":
         from query.unified.unified_expiry import run as expiry
         expiry(args.node, args.host, args.proof, args.library, args.kinds or ('kv', 'table', 'document'))
         raise SystemExit(0)
+    install_consumers = None
+    if args.sdk:
+        from sdk.sdk_unified import install as install_consumers
     run(args.node, args.host, args.proof, args.port_host, args.library,
         kinds=args.kinds or ('kv', 'table', 'document'), sdks=args.sdk or (), shell=args.shell,
-        board=args.board, browser=args.browser, lifecycle=args.lifecycle, example=args.example, compound=args.compound, counts=args.counts)
+        board=args.board, browser=args.browser, lifecycle=args.lifecycle, example=args.example, compound=args.compound, counts=args.counts, install_consumers=install_consumers)

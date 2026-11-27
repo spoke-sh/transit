@@ -20,7 +20,7 @@ def run(node, cli, raw_library, worker, install, label, *, public_release=False,
     from interfaces.grpc.grpc_faults import Boundary
     boundary = Boundary()
     from sdk.client_abi import Native
-    from sdk.installed_server import InstalledServer
+    from harness.installed_server import InstalledServer
     from runtime.station.station import frame
     started = time.monotonic()
     worker = str(Path(worker).resolve())
