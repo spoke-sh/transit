@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from sdk.client_abi_growing import GrowingSystem
+from interfaces.native.client_abi_growing import GrowingSystem
 from harness.services import wait_ready
 from storage.providers.cold_storage import ColdStore
 from runtime.station.station import frame
@@ -236,7 +236,7 @@ def _run(node, cli, library, raw_library, host, cold):
             system.authority = system.start(node, system.config)
             wait_ready(system.store.http, system.authority, system.url + '/health')
             receipt = json.loads(subprocess.check_output([sys.executable, '-B', str(ROOT / 'tests/runner/launch.py'),
-                str(ROOT / 'tests/sdk/client_abi.py'), '--retry', str(Path(raw_library).resolve()), url, str(saved)], timeout=15))
+                str(ROOT / 'tests/interfaces/native/client_abi.py'), '--retry', str(Path(raw_library).resolve()), url, str(saved)], timeout=15))
             assert receipt['position'] > 0 and sent == fault['commands'][-1]
             assert query({'process': pid})['process']['process']['consumed'] == 1
             command({'own': {'pid': pid, 'worker': 65536, 'expected_generation': 2}})

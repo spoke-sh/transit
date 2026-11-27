@@ -241,7 +241,7 @@
       "proofs": [
         {
           "task": "test::client-abi",
-          "source": "tests/sdk/client_abi_growing.py",
+          "source": "tests/interfaces/native/client_abi_growing.py",
           "anchor": "check(\"growing-profile-abi\""
         }
       ],
@@ -266,7 +266,7 @@
       "proofs": [
         {
           "task": "test::client-abi",
-          "source": "tests/sdk/client_abi.py",
+          "source": "tests/interfaces/native/client_abi.py",
           "anchor": "check(\"admission-commit-reply\""
         }
       ]
@@ -288,7 +288,7 @@
       "proofs": [
         {
           "task": "test::client-abi",
-          "source": "tests/sdk/client_abi.py",
+          "source": "tests/interfaces/native/client_abi.py",
           "anchor": "check(\"same-principal-handles\""
         }
       ]
@@ -310,7 +310,7 @@
       "proofs": [
         {
           "task": "test::client-abi",
-          "source": "tests/sdk/client_abi.py",
+          "source": "tests/interfaces/native/client_abi.py",
           "anchor": "check(\"host-loss-retry\""
         }
       ]

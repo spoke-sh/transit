@@ -19,7 +19,7 @@ def run(node, cli, raw_library, worker, install, label, *, public_release=False,
     assert fault is None or (rpc and fault in ("published", "retirement"))
     from interfaces.grpc.grpc_faults import Boundary
     boundary = Boundary()
-    from sdk.client_abi import Native
+    from interfaces.native.client_abi import Native
     from harness.installed_server import InstalledServer
     from runtime.station.station import frame
     started = time.monotonic()

@@ -20,6 +20,14 @@ from interfaces.http.serving import Key, subject_proof
 FIXTURES = ROOT / 'packages/zig/transit-protocol/src/fixtures'
 
 
+def check_observations(name, observed):
+    vectors = json.loads((ROOT / 'tests/fixtures/native/client-observations-v1.json').read_text())
+    assert vectors['version'] == 1
+    expected = vectors['expected'][name]
+    assert observed == expected, (name, expected, observed)
+    print(f'Native ABI observations passed: {name}', flush=True)
+
+
 def compact(value):
     return json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode()
 

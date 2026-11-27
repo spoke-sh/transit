@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sdk.client_abi_growing import GrowingSystem
+from interfaces.native.client_abi_growing import GrowingSystem
 
 
 class Port:

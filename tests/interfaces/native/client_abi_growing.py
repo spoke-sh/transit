@@ -201,7 +201,7 @@ def run(native, library, node, cli):
             revoked_retry_status = native.exchange(client, send)[0]
             assert revoked_read_status == revoked_retry_status == 4
             assert set(fault["paths"]) == {"/v1/command", "/v1/query"}
-            from sdk.sdk_scenarios import check
+            from interfaces.native.native_fixtures import check_observations as check
             check("growing-profile-abi", {
                 "protocol_version": result["version"],
                 "authenticated_principal": result["body"]["process"]["input"]["origin"]["external"]["principal"],

@@ -1582,7 +1582,7 @@
     },
     {
       "source": "tests/client_abi.py",
-      "destination": "tests/sdk/client_abi.py",
+      "destination": "tests/interfaces/native/client_abi.py",
       "owner": "sdk",
       "role": "executable",
       "reference_consumers": [
@@ -1600,7 +1600,7 @@
     },
     {
       "source": "tests/client_abi_growing.py",
-      "destination": "tests/sdk/client_abi_growing.py",
+      "destination": "tests/interfaces/native/client_abi_growing.py",
       "owner": "sdk",
       "role": "helper",
       "reference_consumers": [
@@ -1621,7 +1621,7 @@
     },
     {
       "source": "tests/client_host.py",
-      "destination": "tests/sdk/client_host.py",
+      "destination": "tests/interfaces/native/client_host.py",
       "owner": "sdk",
       "role": "executable",
       "reference_consumers": [

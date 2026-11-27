@@ -10,7 +10,7 @@ import threading
 import time
 
 from storage.providers.cold_storage import ColdStore
-from sdk.client_abi_growing import GrowingSystem
+from interfaces.native.client_abi_growing import GrowingSystem
 from runtime.station.station import frame
 from harness.abi_support import rejects
 from sdk.station_growing_abi import Native, Port

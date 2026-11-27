@@ -41,7 +41,7 @@ def _run(node, cli, raw_library, install, label, cold, *, decode_block_repetitio
     if not 1 <= decode_block_repetitions <= 1024:
         raise ValueError('decode-block repetitions must be in 1..1024')
     from harness.installed_server import InstalledServer
-    from sdk.client_abi import Native
+    from interfaces.native.client_abi import Native
     from runtime.station.station import frame
     from sdk.sdk_scenarios import check
     root = ROOT

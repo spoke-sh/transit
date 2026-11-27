@@ -19,8 +19,8 @@ import sys
 import tempfile
 import threading
 import time
-from sdk.client_abi import Native
-from sdk.client_abi_growing import GrowingSystem
+from interfaces.native.client_abi import Native
+from interfaces.native.client_abi_growing import GrowingSystem
 from storage.providers.cold_storage import ColdStore
 from query.arrow.fuze_logical_arrow import arrow_cell, read_stream
 from query.files.fuze_file_query import descriptor, cell_bytes

@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import time
 
-from sdk.client_abi_growing import GrowingSystem
+from interfaces.native.client_abi_growing import GrowingSystem
 from runtime.station.station import frame
 from harness.abi_support import rejects
 from sdk.station_growing_abi import Native, Port

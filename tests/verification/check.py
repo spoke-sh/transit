@@ -80,6 +80,10 @@ def validate(suite, invariants, limits, sdk, recipes):
     for name in ('Request', 'Query'):
         principal = schema['$defs'][name]['properties']['principal']
         assert principal['maximum'] == (1 << 53) - 1, principal
+    native_observations = read('client-observations-v1.json', ROOT / 'tests/fixtures/native')['expected']
+    expectations = {case['id']: case['expected'] for case in sdk['scenarios']}
+    for name, expected in native_observations.items():
+        assert expectations[name] == expected, name
     scenario_ids = set()
     for scenario in sdk["scenarios"]:
         assert scenario["id"] not in scenario_ids, scenario["id"]

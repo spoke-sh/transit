@@ -2129,7 +2129,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     c_proof.root_module.linkLibrary(client.artifact("transit_client"));
     const abi_tests = b.addSystemCommand(&.{ "python3", "-B" });
     abi_tests.addFileArg(b.path("tests/runner/launch.py"));
-    abi_tests.addFileArg(b.path("tests/sdk/client_abi.py"));
+    abi_tests.addFileArg(b.path("tests/interfaces/native/client_abi.py"));
     abi_tests.addArtifactArg(client.artifact("transit_client"));
     abi_tests.addArtifactArg(authority_fixture);
     abi_tests.addArtifactArg(native_client_fixture);
@@ -2140,7 +2140,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     abi_test_step.dependOn(&abi_tests.step);
     const client_host_tests = b.addSystemCommand(&.{ "python3", "-B" });
     client_host_tests.addFileArg(b.path("tests/runner/launch.py"));
-    client_host_tests.addFileArg(b.path("tests/sdk/client_host.py"));
+    client_host_tests.addFileArg(b.path("tests/interfaces/native/client_host.py"));
     client_host_tests.addArtifactArg(client_host);
     client_host_tests.addArtifactArg(authority_fixture);
     client_host_tests.addArtifactArg(native_client_fixture);

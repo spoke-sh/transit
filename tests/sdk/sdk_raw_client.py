@@ -25,7 +25,7 @@ def run(node, cli, raw_library, install, label, evidence=None):
 
 def _run(node, cli, raw_library, install, label, report):
     from harness.installed_server import InstalledServer
-    from sdk.client_abi import Native
+    from interfaces.native.client_abi import Native
     from sdk.sdk_scenarios import check
     with tempfile.TemporaryDirectory(prefix='transit-client-consumer-') as temporary, InstalledServer(node, cli) as system:
         consumer_root = Path(temporary)

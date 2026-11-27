@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 
-from sdk.client_abi import Native
+from interfaces.native.client_abi import Native
 from harness.installed_server import InstalledServer
 from runtime.document.document_contract import encode
 from runtime.station.station import frame

@@ -126,7 +126,7 @@ def contention(native, node, cli):
             duplicate = race([b"duplicate", b"duplicate"])
             assert duplicate[0][0] == 0 and duplicate[0] == duplicate[1]
             after = system.native_query({"process": pid})["body"]["process"]
-            from sdk.sdk_scenarios import check
+            from interfaces.native.native_fixtures import check_observations as check
             check("same-principal-handles", {
                 "conflicting_winners": sum(status == 0 for status, _ in results),
                 "duplicate_receipts_equal": duplicate[0] == duplicate[1],
@@ -177,7 +177,7 @@ def retry(library, url, path):
 def run(library, node, cli, c_proof):
     subprocess.run([c_proof], check=True, timeout=10)
     native = Native(library)
-    from sdk.client_abi_growing import run as growing
+    from interfaces.native.client_abi_growing import run as growing
     growing(native, library, node, cli)
     contention(native, node, cli)
     with System(node, cli) as system:
@@ -227,7 +227,7 @@ def run(library, node, cli, c_proof):
             result = json.loads(subprocess.check_output([sys.executable, "-B", str(ROOT / "tests/runner/launch.py"), __file__, "--retry", library, url, str(saved)], timeout=15))
             assert len(bodies) == 2 and bodies[0] == bodies[1]
             assert result["position"] == 1
-            from sdk.sdk_scenarios import check
+            from interfaces.native.native_fixtures import check_observations as check
             check("host-loss-retry", {"uncertain_status": uncertain,
                 "wire_bytes_equal": bodies[0] == bodies[1], "receipt_position": result["position"]})
             system.sequence = 1
