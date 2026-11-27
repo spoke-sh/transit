@@ -87,6 +87,20 @@ class SdkRelease(unittest.TestCase):
                 self.assertEqual((runtime / 'release-manifest.json').read_text(), before)
                 self.assertEqual(len(list(runtime.iterdir())), 1)
 
+    def test_separate_sdk_release_requires_the_selected_commit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime, sdk = root / 'runtime', root / 'sdk'
+            runtime.mkdir()
+            sdk.mkdir()
+            identity = dict(release='0.0.1', source_revision='a' * 40, definition='test', identity={})
+            (runtime / 'release-manifest.json').write_text(json.dumps(identity))
+            (sdk / 'sdk-manifest.json').write_text(json.dumps(identity | {'sdk_revision': 'b' * 40}))
+            for expected in (None, 'c' * 40, 'main'):
+                with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, 'SDK'):
+                    assemble(runtime, sdk, sdk_revision=expected)
+            self.assertEqual(list(runtime.iterdir()), [runtime / 'release-manifest.json'])
+
     def test_corrupted_archive_is_rejected_before_copy(self):
         with tempfile.TemporaryDirectory() as temporary:
             runtime, sdk = (Path(temporary) / name for name in ('runtime', 'sdk'))
