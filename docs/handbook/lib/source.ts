@@ -1,7 +1,8 @@
 // Source paths in the catalog and public routes stay stable across the repository move.
 export const repository = "https://github.com/spoke-sh/transit";
 const sdkRepository = "https://github.com/spoke-sh/transit-sdks";
-export const sdkRevision = process.env.TRANSIT_DOCS_SDK_REVISION;
+import pin from "../../../build/sdk-source.json";
+export const sdkRevision = process.env.TRANSIT_DOCS_SDK_REVISION || pin.revision;
 if (sdkRevision && !/^[0-9a-f]{40}$/.test(sdkRevision))
   throw new Error("TRANSIT_DOCS_SDK_REVISION must be a full commit");
 

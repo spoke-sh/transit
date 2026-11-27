@@ -3,8 +3,6 @@ const std = @import("std");
 const Runtime = @import("runtime.zig").Context;
 
 pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, context: Runtime) void {
-    const sdk_authority = b.option([]const u8, "sdk-authority", "Explicit verified node executable for installed SDK catalog checks");
-    const sdk_packages = b.option([]const u8, "sdk-packages", "Installed SDK package directory") orelse ".cache/bindings/ReleaseSafe";
     const http_server = context.http_server;
     const serving_http = context.serving_http;
     const application = context.application;
@@ -114,16 +112,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .link_libc = true,
     }) });
     b.step("mutation-latency-client", "Build the persistent public mutation caller control").dependOn(&b.addInstallArtifact(mutation_latency_client, .{}).step);
-    if (sdk_examples) {
-        const performance = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
-        performance.addArg(b.fmt("-Doptimize={s}", .{@tagName(optimize)}));
-        performance.addArg(b.fmt("-Dtarget={s}", .{target.query.zigTriple(b.allocator) catch @panic("OOM")}));
-        performance.addArg("--prefix");
-        performance.setCwd(b.path("tests/sdk/consumers/zig"));
-        performance.addDirectoryArg2(.{ .relative = .{ .base = .install_prefix } }, .{});
-        performance.has_side_effects = true;
-        b.step("sdk-performance-client", "Build the standalone public Zig SDK performance consumer").dependOn(&performance.step);
-    }
     const cli_support = b.createModule(.{
         .root_source_file = b.path("apps/transit-cli/Support.zig"),
         .target = target,
@@ -1700,110 +1688,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_catalog_abi.has_side_effects = true;
     direct_catalog_abi.stdio = .inherit;
     b.step("test-direct-catalog-abi", "Prove direct catalog ABI and port recovery after accepted reply loss").dependOn(&direct_catalog_abi.step);
-    const direct_catalog_python = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_python.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_python.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_python.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_python.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_python.addArtifactArg(direct_table_client);
-    direct_catalog_python.addArgs(&.{ "sdk-python", b.pathJoin(&.{ sdk_packages, "wheels" }) });
-    direct_catalog_python.has_side_effects = true;
-    direct_catalog_python.stdio = .inherit;
-    b.step("test-direct-catalog-python", "Prove installed Python direct lifecycle and retained SQL recovery").dependOn(&direct_catalog_python.step);
-    const direct_catalog_node = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_node.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_node.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_node.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_node.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_node.addArtifactArg(direct_table_client);
-    direct_catalog_node.addArgs(&.{ "sdk-node", b.pathJoin(&.{ sdk_packages, "node" }) });
-    direct_catalog_node.has_side_effects = true;
-    direct_catalog_node.stdio = .inherit;
-    b.step("test-direct-catalog-node", "Prove installed Node direct lifecycle and retained SQL recovery").dependOn(&direct_catalog_node.step);
-    const direct_catalog_ruby = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_ruby.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_ruby.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_ruby.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_ruby.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_ruby.addArtifactArg(direct_table_client);
-    direct_catalog_ruby.addArgs(&.{ "sdk-ruby", b.pathJoin(&.{ sdk_packages, "ruby" }) });
-    direct_catalog_ruby.has_side_effects = true;
-    direct_catalog_ruby.stdio = .inherit;
-    b.step("test-direct-catalog-ruby", "Prove installed Ruby direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_ruby.step);
-    const direct_catalog_java = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_java.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_java.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_java.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_java.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_java.addArtifactArg(direct_table_client);
-    direct_catalog_java.addArgs(&.{ "sdk-java", b.pathJoin(&.{ sdk_packages, "java" }) });
-    direct_catalog_java.has_side_effects = true;
-    direct_catalog_java.stdio = .inherit;
-    b.step("test-direct-catalog-java", "Prove installed Java direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_java.step);
-    const direct_catalog_dotnet = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_dotnet.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_dotnet.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_dotnet.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_dotnet.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_dotnet.addArtifactArg(direct_table_client);
-    direct_catalog_dotnet.addArgs(&.{ "sdk-dotnet", b.pathJoin(&.{ sdk_packages, "dotnet" }) });
-    direct_catalog_dotnet.has_side_effects = true;
-    direct_catalog_dotnet.stdio = .inherit;
-    b.step("test-direct-catalog-dotnet", "Prove installed .NET direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_dotnet.step);
-    const direct_catalog_rust = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_rust.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_rust.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_rust.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_rust.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_rust.addArtifactArg(direct_table_client);
-    direct_catalog_rust.addArgs(&.{ "sdk-rust", b.pathJoin(&.{ sdk_packages, "rust" }) });
-    direct_catalog_rust.has_side_effects = true;
-    direct_catalog_rust.stdio = .inherit;
-    b.step("test-direct-catalog-rust", "Prove installed Rust direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_rust.step);
-    const direct_catalog_beam = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_beam.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_beam.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_beam.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_beam.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_beam.addArtifactArg(direct_table_client);
-    direct_catalog_beam.addArgs(&.{ "sdk-beam", b.pathJoin(&.{ sdk_packages, "beam" }) });
-    direct_catalog_beam.has_side_effects = true;
-    direct_catalog_beam.stdio = .inherit;
-    b.step("test-direct-catalog-beam", "Prove installed Erlang and Elixir direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_beam.step);
-    const direct_catalog_c = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_c.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_c.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_c.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_c.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_c.addArtifactArg(direct_table_client);
-    direct_catalog_c.addArgs(&.{ "sdk-c", b.pathJoin(&.{ sdk_packages, "c" }) });
-    direct_catalog_c.has_side_effects = true;
-    direct_catalog_c.stdio = .inherit;
-    b.step("test-direct-catalog-c", "Prove installed C and C++ direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_c.step);
 
     const direct_board = b.addSystemCommand(&.{ "python3", "-B" });
     direct_board.addFileArg(b.path("tests/runner/launch.py"));

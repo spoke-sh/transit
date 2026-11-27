@@ -59,5 +59,5 @@ doctor:
 # Format Nix, Zig and frontend source/documentation without regenerating contracts.
 fmt:
     nixfmt flake.nix nix/*.nix
-    zig fmt build.zig build sdks/zig packages/zig apps examples tests
+    zig fmt build.zig build packages/zig apps examples tests
     just transit-board::fmt

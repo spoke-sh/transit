@@ -129,22 +129,6 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  examples/station-sdk/typescript:
-    dependencies:
-      '@transit/client':
-        specifier: workspace:0.0.1
-        version: link:../../../sdks/ts/transit-client
-      '@transit/station':
-        specifier: workspace:0.0.1
-        version: link:../../../sdks/ts/transit-station-sdk
-    devDependencies:
-      '@types/node':
-        specifier: 24.0.0
-        version: 24.0.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
   examples/work-items/web:
     dependencies:
       '@transit/application':
@@ -226,48 +210,6 @@ importers:
       ajv:
         specifier: 8.20.0
         version: 8.20.0
-
-  sdks/ts/transit-client:
-    dependencies:
-      '@transit/native-client':
-        specifier: workspace:0.0.1
-        version: link:../transit-native-client
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-    devDependencies:
-      '@types/node':
-        specifier: 24.0.0
-        version: 24.0.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  sdks/ts/transit-native-client: {}
-
-  sdks/ts/transit-native-station: {}
-
-  sdks/ts/transit-station-sdk:
-    dependencies:
-      '@transit/client':
-        specifier: workspace:0.0.1
-        version: link:../transit-client
-      '@transit/native-station':
-        specifier: workspace:0.0.1
-        version: link:../transit-native-station
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-    devDependencies:
-      '@types/node':
-        specifier: 24.0.0
-        version: 24.0.0
-      apache-arrow:
-        specifier: 21.2.0
-        version: 21.2.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
 
 packages:
 
@@ -3128,10 +3070,6 @@ packages:
     resolution: {integrity: sha512-KMReFUr0B4t+D+OBkjR3KYqvocp2XaSzO55UcB6mgQMd3KbcE+mWTyvVV7D/zsdEbNnV6acZUutkiHQXvTr1Rw==}
     engines: {node: '>= 8'}
 
-  apache-arrow@21.2.0:
-    resolution: {integrity: sha512-Hxe6Agq26gQOM954qpzYSllJBPJl+e16U5CkfuMUhLrNba+5nKkttIVlflaovN6oaTratqMGAO8H5u/aNhmHWQ==}
-    hasBin: true
-
   arg@5.0.2:
     resolution: {integrity: sha512-PYjyFOLKQ9y57JvQ6QLo8dAgNqswh8M1RMJYdQduT6xbWSgK36P/Z/v+p888pM69jMMfS8Xd8F6I1kQ/I9HUGg==}
 
@@ -4188,9 +4126,6 @@ packages:
     resolution: {integrity: sha512-b6suED+5/3rTpUBdG1gupIl8MPFCAMA0QXwmljLhvCUKcUvdE4gWky9zpuGCcXHOsz4J9wPGNWq6OKpmIzz3hQ==}
     hasBin: true
 
-  flatbuffers@25.9.23:
-    resolution: {integrity: sha512-MI1qs7Lo4Syw0EOzUl0xjs2lsoeqFku44KpngfIduHBYvzm8h2+7K8YMQh1JtVVVrUvhLpNwqVi4DERegUJhPQ==}
-
   follow-redirects@1.16.0:
     resolution: {integrity: sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw==}
     engines: {node: '>=4.0'}
@@ -4700,9 +4635,6 @@ packages:
 
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
-
-  json-with-bigint@3.5.12:
-    resolution: {integrity: sha512-uwbF/wSSuOgC7qqlq27Xp5B6a2MHVug3t0idZdTqu0JnlFvgJuH7ju+KAk/J06C7GfhoYy2gnb9wz2INqcne7w==}
 
   json5@2.2.3:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
@@ -7043,12 +6975,15 @@ packages:
 
   yuku-ast@0.9.5:
     resolution: {integrity: sha512-Q8qW8WwQnN5Cm0ZZivdRIfv0sRLTjUq0YumXJkw8CYN1aCdICH9rk4C47/4n6kA5EqDtlj+F608twoTSV2MwdQ==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-codegen@0.9.5:
     resolution: {integrity: sha512-zGUVyDpSK4b6c9B0yyxi2P0wujn1XZTbG9dCb7d6gyAoP63EMgyLzUwPUvwxPG5jgYqhlI7w+S3oCyapqGr4PA==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.9.5:
     resolution: {integrity: sha512-IBnAdNVMswWbJcM7woPluOudectJzFjJ1N8jVRxP9Uq4CIv5hZdBIcdmtRbFDYF/Ph2j2gVup4YJ4N9mh0jYFA==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zod@4.6.5:
     resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
@@ -10469,6 +10404,7 @@ snapshots:
   '@types/node@25.9.8':
     dependencies:
       undici-types: 7.24.6
+    optional: true
 
   '@types/prismjs@1.26.6': {}
 
@@ -10987,13 +10923,6 @@ snapshots:
     dependencies:
       normalize-path: 3.0.0
       picomatch: 2.3.2
-
-  apache-arrow@21.2.0:
-    dependencies:
-      '@types/node': 25.9.8
-      flatbuffers: 25.9.23
-      json-with-bigint: 3.5.12
-      tslib: 2.8.1
 
   arg@5.0.2: {}
 
@@ -12142,8 +12071,6 @@ snapshots:
 
   flat@5.0.2: {}
 
-  flatbuffers@25.9.23: {}
-
   follow-redirects@1.16.0: {}
 
   form-data-encoder@2.1.4: {}
@@ -12679,8 +12606,6 @@ snapshots:
   json-schema-traverse@0.4.1: {}
 
   json-schema-traverse@1.0.0: {}
-
-  json-with-bigint@3.5.12: {}
 
   json5@2.2.3: {}
 
@@ -15015,7 +14940,8 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  undici-types@7.24.6: {}
+  undici-types@7.24.6:
+    optional: true
 
   undici-types@7.8.0: {}
 

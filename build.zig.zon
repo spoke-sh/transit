@@ -52,5 +52,5 @@
         .transit_client = .{ .path = "packages/zig/transit-client" },
         .transit_runtime_substrate = .{ .path = "packages/zig/transit-runtime-substrate" },
     },
-    .paths = .{ "VERSION", "build", "build.zig", "build.zig.zon", "packages", "sdks", "third_party", "apps", "tests", "examples" },
+    .paths = .{ "VERSION", "build", "build.zig", "build.zig.zon", "packages", "third_party", "apps", "tests", "examples" },
 }

@@ -21,7 +21,15 @@ def validate_migration(root, path, owners, complete=False):
     for entry in entries:
         source, destination = entry["source"], entry["destination"]
         disposition = entry.get("disposition", "file")
-        assert disposition in {"file", "archive"}, entry
+        assert disposition in {"file", "archive", "external"}, entry
+        if disposition == "external":
+            pin = mapping["sdk_import"]
+            assert pin["repository"] == "spoke-sh/transit-sdks" and len(pin["revision"]) == 40
+            assert destination.startswith(("tests/sdk/", "tests/performance/sdk/")) and ".." not in PurePosixPath(destination).parts
+            assert len(entry["git_blob"]) == 40 and all(c in "0123456789abcdef" for c in entry["git_blob"])
+            if complete:
+                assert not (root / destination).exists(), f"External source still present: {destination}"
+            continue
         if disposition == "archive":
             archive = entry["archive"]
             assert destination is None and entry["owner"] == "evidence", entry
