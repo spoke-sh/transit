@@ -8,7 +8,8 @@ from paths import ROOT
 
 
 def violations(root, paths):
-    sdk_names = {json.loads(p.read_text())['name'] for p in (root / 'sdks/ts').glob('*/package.json')}
+    sdk_names = {'@transit/client', '@transit/native-client', '@transit/station', '@transit/native-station'}
+    sdk_names.update(json.loads(p.read_text())['name'] for p in (root / 'sdks/ts').glob('*/package.json'))
     errors = []
     for relative in paths:
         path = root / relative
@@ -23,7 +24,7 @@ def violations(root, paths):
         elif path.name == 'go.mod' or path.suffix == '.go':
             # Go SDK consumers declare modules, while runtime implementation
             # must remain independent of the SDK module and local replacements.
-            if re.search(r'github\.com/spoke-sh/transit/sdks/|(?:\.\./)+sdks/', path.read_text()):
+            if re.search(r'github\.com/spoke-sh/(?:transit/sdks|transit-sdks)/|(?:\.\./)+sdks/', path.read_text()):
                 errors.append(f'{relative}: runtime dependency on Go SDK')
         elif path.name.startswith('tsconfig') and path.suffix == '.json':
             # Compiler path aliases must not hide an otherwise forbidden import.
@@ -72,6 +73,8 @@ def main():
         bad = ['apps/bad/package.json', 'packages/zig/bad/build.zig.zon', 'packages/ts/bad/main.ts', 'apps/bad/main.zig', 'apps/bad/side-effect.ts', 'apps/bad/tsconfig.json',
                'apps/bad/go.mod', 'apps/bad/main.go', 'apps/bad/replaced/go.mod']
         assert len(violations(root, bad)) == len(bad)
+        (root / 'sdks/ts/client/package.json').unlink()
+        assert len(violations(root, bad)) == len(bad), 'Boundary must work without SDK manifests'
     print('SDK boundary: runtime manifests/imports are independent; negative controls rejected')
 
 
