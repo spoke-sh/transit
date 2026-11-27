@@ -7,6 +7,7 @@ _default:
 
 # Install every locked frontend workspace dependency with Vite+.
 install:
+    python3 -B tasks/handbook_sdks.py
     vp install --frozen-lockfile
 
 # Serve documentation locally with Docusaurus hot reload.

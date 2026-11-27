@@ -4,6 +4,7 @@ import path from "node:path";
 import { pages, handbookPages, sdkPages } from "../catalog";
 import { pageContent, resolveLink } from "./content";
 import { object, readSpecification, renderSpecification, specifications } from "./specs";
+import { physicalSource, sdkRevision } from "./source";
 import { downloads } from "./downloads";
 import { statements } from "../src/stories";
 
@@ -58,9 +59,10 @@ describe("documentation ownership and navigation", () => {
     }
     // Downloads are public too, including description fields not rendered as tables.
     for (const entry of downloads)
-      expect(readFileSync(path.join(root, entry.source), "utf8"), entry.source).not.toMatch(
-        deliveryReference,
-      );
+      expect(
+        readFileSync(path.join(root, physicalSource(entry.source)), "utf8"),
+        entry.source,
+      ).not.toMatch(deliveryReference);
   });
   it("publishes every guide, reference and Internals page without route collisions", () => {
     for (const directory of ["guides", "reference", "internals"]) {
@@ -76,7 +78,7 @@ describe("documentation ownership and navigation", () => {
       }
     }
     for (const entry of pages) {
-      expect(existsSync(path.join(root, entry.source)), entry.source).toBe(true);
+      expect(existsSync(path.join(root, physicalSource(entry.source))), entry.source).toBe(true);
       expect(
         entry.source,
         "Planning and archived records stay with their repository owners",
@@ -86,7 +88,7 @@ describe("documentation ownership and navigation", () => {
     expect(new Set(pages.map((entry) => entry.source)).size).toBe(pages.length);
   });
   it("publishes SDK language owners and resolves links inside prefixed hosting", () => {
-    const languages = readdirSync(path.join(root, "sdks"), { withFileTypes: true })
+    const languages = readdirSync(path.join(root, physicalSource("sdks")), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => `sdks/${entry.name}/README.md`);
     for (const source of languages) {
@@ -103,14 +105,20 @@ describe("documentation ownership and navigation", () => {
         "/handbook/",
       ),
     ).toBe("/handbook/sdks/zig");
-    expect(
-      resolveLink(
-        root,
-        "sdks/python/README.md",
-        "../../docs/handbook/reference/callers.md",
-        "/handbook/",
-      ),
-    ).toBe("/handbook/reference/callers");
+    if (sdkRevision) {
+      expect(resolveLink(root, "sdks/zig/README.md", "../../README.md", "/handbook/")).toBe(
+        `https://github.com/spoke-sh/transit-sdks/blob/${sdkRevision}/README.md`,
+      );
+    } else {
+      expect(
+        resolveLink(
+          root,
+          "sdks/python/README.md",
+          "../../docs/handbook/reference/callers.md",
+          "/handbook/",
+        ),
+      ).toBe("/handbook/reference/callers");
+    }
   });
   it("keeps page/anchor links inside a mounted site and unselected owners in source", () => {
     expect(
@@ -220,7 +228,7 @@ describe("executable workload excerpts", () => {
     };
     for (const [, source, excerpt] of excerpts) {
       expect(source!.startsWith("examples/")).toBe(true);
-      const owner = readFileSync(path.join(root, source!), "utf8").split("\n");
+      const owner = readFileSync(path.join(root, physicalSource(source!)), "utf8").split("\n");
       const lines = excerpt!.split("\n");
       expect(
         owner.some(
