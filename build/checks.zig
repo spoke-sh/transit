@@ -64,10 +64,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const flight_gateway = context.flight_gateway;
 
     const test_modules = @import("test_modules.zig").Set.init(b, target, optimize);
-    // SDK dependencies belong to development/example registration. A caller
-    // disabling examples can still run focused non-consumer checks.
-    const sdk_examples = b.option(bool, "sdk-examples", "Enable consumer examples through the Zig SDK") orelse true;
-    const sdk = if (sdk_examples) b.lazyDependency("transit_sdk", .{ .target = target, .optimize = optimize }) orelse return else null;
+    const sdk_examples = b.option(bool, "sdk-examples", "Register standalone consumer example targets") orelse true;
     const counter_embed = b.addSystemCommand(&.{ "python3", "-B" });
     counter_embed.addFileArg(b.path("tasks/embed_web.py"));
     const counter_assets = counter_embed.addOutputFileArg("assets.zig");
@@ -117,19 +114,15 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .link_libc = true,
     }) });
     b.step("mutation-latency-client", "Build the persistent public mutation caller control").dependOn(&b.addInstallArtifact(mutation_latency_client, .{}).step);
-    if (sdk) |public_sdk| {
-        const sdk_performance = b.addExecutable(.{ .name = "transit-sdk-performance", .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/sdk/consumers/zig/performance.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "transit_data_client", .module = public_sdk.module("transit_data_client") },
-                .{ .name = "transit_catalog", .module = public_sdk.module("transit_catalog") },
-                .{ .name = "transit_query_direct", .module = public_sdk.module("transit_query_direct") },
-            },
-            .link_libc = true,
-        }) });
-        b.step("sdk-performance-client", "Build the public Zig SDK performance consumer").dependOn(&b.addInstallArtifact(sdk_performance, .{}).step);
+    if (sdk_examples) {
+        const performance = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+        performance.addArg(b.fmt("-Doptimize={s}", .{@tagName(optimize)}));
+        performance.addArg(b.fmt("-Dtarget={s}", .{target.query.zigTriple(b.allocator) catch @panic("OOM")}));
+        performance.addArg("--prefix");
+        performance.setCwd(b.path("tests/sdk/consumers/zig"));
+        performance.addDirectoryArg2(.{ .relative = .{ .base = .install_prefix } }, .{});
+        performance.has_side_effects = true;
+        b.step("sdk-performance-client", "Build the standalone public Zig SDK performance consumer").dependOn(&performance.step);
     }
     const cli_support = b.createModule(.{
         .root_source_file = b.path("apps/transit-cli/Support.zig"),
@@ -379,7 +372,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("test-serving-counter", "Check direct counter acceptance and original native progress").dependOn(&counter_test.step);
 
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = file_diagnostic_module })).step);
-    const work_items_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/WorkItems.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_app", .module = exampleModule(b, sdk, "transit_station_app", target, optimize) }, .{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) } } });
+    const work_items_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/WorkItems.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "transit_query", .module = query.module("transit_query") } } });
     const work_items_test = b.addRunArtifact(b.addTest(.{ .root_module = work_items_module }));
     const work_items = b.addExecutable(.{ .name = "transit-work-items", .root_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "work_items", .module = work_items_module }} }) });
     const install_work_items = b.addInstallArtifact(work_items, .{});
@@ -897,13 +890,13 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     unified_codec_test.stdio = .inherit;
     b.step("test-unified-codec", "Qualify unified source and Arrow values through native and port boundaries").dependOn(&unified_codec_test.step);
     fixtures_step.dependOn(&unified_codec_test.step);
-    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-document/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_document", .module = exampleModule(b, sdk, "transit_station_document", target, optimize) }} }) });
+    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-document/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_document", .module = document.module("transit_station_document") }} }) });
     const install_document_caller = b.addInstallArtifact(document_caller, .{});
     build_test_step.dependOn(&document_caller.step);
     b.step("example-station-document", "Install the collaborative Document caller").dependOn(&install_document_caller.step);
     build_test_step.dependOn(&grpc_worker.step);
     build_test_step.dependOn(&http_worker.step);
-    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_http", .module = exampleModule(b, sdk, "transit_station_http", target, optimize) }} }) });
+    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }} }) });
     const install_http_caller = b.addInstallArtifact(http_caller, .{});
     build_test_step.dependOn(&http_caller.step);
     b.step("example-station-http", "Install the finite HTTP caller example").dependOn(&install_http_caller.step);
@@ -918,7 +911,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     grpc_codegen_test.has_side_effects = true;
     grpc_codegen_test.stdio = .inherit;
     b.step("test-grpc-codegen", "Qualify offline descriptor-generated RPC requests").dependOn(&grpc_codegen_test.step);
-    const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_grpc", .module = exampleModule(b, sdk, "transit_station_grpc", target, optimize) }} }) });
+    const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }} }) });
     const install_grpc_caller = b.addInstallArtifact(grpc_caller, .{});
     build_test_step.dependOn(&grpc_caller.step);
     b.step("example-station-grpc", "Install the finite RPC caller example").dependOn(&install_grpc_caller.step);
@@ -1287,12 +1280,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     });
     const browser_fault_server = serverWithNode(b, target, optimize, transit_cli, browser_fault_role, "transit-browser-fault-fixture");
     b.step("browser-fault-fixture", "Build browser buffered-read fault boundary").dependOn(&b.addInstallArtifact(browser_fault_server, .{ .dest_dir = .{ .override = .{ .custom = "tests" } } }).step);
-    if (sdk) |public_sdk| {
+    if (sdk_examples) {
         const browser_publisher = b.addExecutable(.{ .name = "example-browser-publish", .root_module = b.createModule(.{
             .root_source_file = b.path("examples/declarative-browser/publish.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "transit_catalog", .module = public_sdk.module("transit_catalog") }},
+            .imports = &.{.{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }},
         }) });
         b.step("example-browser-publish", "Build the example's typed declaration publisher").dependOn(&b.addInstallArtifact(browser_publisher, .{}).step);
         const browser_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -1436,7 +1429,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/state-query/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) }},
+        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
     }) });
     const install_query_example = b.addInstallArtifact(query_example, .{});
     build_test_step.dependOn(&query_example.step);
@@ -2184,7 +2177,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/station-ledger/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) }},
+        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
     }) });
     const install_ledger = b.addInstallArtifact(station_ledger, .{});
     b.step("example-station-ledger", "Install the Station ledger example").dependOn(&install_ledger.step);
@@ -2215,7 +2208,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
             .root_source_file = b.path("examples/" ++ name ++ "/main.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "transit_client", .module = exampleModule(b, sdk, "transit_client", target, optimize) }},
+            .imports = &.{.{ .name = "transit_client", .module = client.module("transit_client") }},
         }) });
         example_artifacts[index] = example;
         const install = b.addInstallArtifact(example, .{});
@@ -2385,13 +2378,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") },
         .{ .name = "work_items", .module = work_items_module },
     });
-}
-
-fn exampleModule(b: *std.Build, sdk: ?*std.Build.Dependency, name: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    if (sdk) |dependency| return dependency.module(name);
-    // A runtime-only build must not silently compile consumers against an
-    // alternate package surface. This module fails only if an example is built.
-    return b.createModule(.{ .root_source_file = b.path("tests/sdk/sdk_disabled.zig"), .target = target, .optimize = optimize });
 }
 
 fn requireIndependentTransactionClient(b: *std.Build, root: *std.Build.Module) void {
