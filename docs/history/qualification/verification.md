@@ -1153,14 +1153,14 @@ and successful exit while stdin remains open. Station covers local-codec, raw,
 legacy and query-enabled growing handles. Native cleanup precedes the response;
 this lifecycle acknowledgement does not replace mutation receipts.
 
-`just bindings::test` also runs the [growing Station ABI proof](../../../tests/sdk/station_growing_abi.py)
+`just bindings::test` also runs the [growing Station ABI proof](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/station_growing_abi.py)
 against disk-backed Ursula. It checks every mutation's preparation/dispatch gate,
 41 Table rows through bounded pages, retained sources, stale scopes/cursors,
 poisoned reads, explicit stop behavior, revocation, native port parity and exact
 retry from a fresh process after caller/node/store loss. Native allocation-failure
 enumeration preserves accepted receipts until the host can receive them. Both
 `just check` and the complete existing language matrix pass with this boundary.
-The companion [query ABI proof](../../../tests/sdk/station_query_abi.py) uses the native query
+The companion [query ABI proof](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/station_query_abi.py) uses the native query
 profile's bounded 64-page cache. It captures and delivers 41 rows in six IPC
 segments, retries lost staging receipts, restarts workers/node/provider after a
 seal, checks complete source metadata and decodes owned IPC with PyArrow after
