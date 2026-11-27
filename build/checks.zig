@@ -2149,7 +2149,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     abi_test_step.dependOn(&client_host_tests.step);
     const binding_tests = b.addSystemCommand(&.{ "python3", "-B" });
     binding_tests.addFileArg(b.path("tests/runner/launch.py"));
-    binding_tests.addFileArg(b.path("tests/sdk/bindings.py"));
+    binding_tests.addFileArg(b.path("tests/interfaces/native/bindings.py"));
     binding_tests.addArtifactArg(authority_fixture);
     binding_tests.addArtifactArg(native_client_fixture);
     binding_tests.addArtifactArg(station_bindings.artifact("transit_station"));

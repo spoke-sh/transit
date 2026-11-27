@@ -212,7 +212,7 @@
       "proofs": [
         {
           "task": "bindings::native",
-          "source": "tests/sdk/station_query_abi.py",
+          "source": "tests/interfaces/native/station_query_abi.py",
           "anchor": "check('query-abi'"
         }
       ],
@@ -354,7 +354,7 @@
       "proofs": [
         {
           "task": "bindings::native",
-          "source": "tests/sdk/station_growing_abi.py",
+          "source": "tests/interfaces/native/station_growing_abi.py",
           "anchor": "check('decode-failure'"
         }
       ]

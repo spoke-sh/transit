@@ -15,7 +15,7 @@ from harness.services import wait_ready
 from storage.providers.cold_storage import ColdStore
 from runtime.station.station import frame
 from harness.abi_support import rejects
-from sdk.sdk_scenarios import check
+from interfaces.native.native_fixtures import check_observations as check
 from harness.abi_support import Client, GrowingServer as Native, TransitError, _json
 
 

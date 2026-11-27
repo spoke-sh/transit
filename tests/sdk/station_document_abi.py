@@ -7,7 +7,7 @@ import time
 from interfaces.native.client_abi_growing import GrowingSystem
 from runtime.station.station import frame
 from harness.abi_support import rejects
-from sdk.station_growing_abi import Native, Port
+from interfaces.native.station_growing_abi import Native, Port
 from harness.abi_support import Client, _json
 
 

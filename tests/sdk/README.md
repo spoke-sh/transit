@@ -8,7 +8,7 @@ beside their implementation in [sdks/](../../sdks/README.md).
 | --- | --- |
 | Scenario definitions and independent signing/codec inputs | [Scenario catalog](sdk.json), [observations](sdk_scenarios.py), [operations](../fixtures/native/sdk-operations-v1.json), [codecs](sdk-codecs-v1.json), [Table work](sdk-table-work-v1.json) |
 | Raw clients and incompatible native definitions | [Shared schedule](sdk_raw_client.py), [ABI](../interfaces/native/client_abi.py), [recovery](../interfaces/native/client_abi_growing.py), [port host](../interfaces/native/client_host.py) |
-| Station callbacks, saved work and lifetime ownership | [Station schedule](sdk_station_runner.py), [native growth](station_growing_abi.py), [query failures](sdk_query_failures.py) |
+| Station callbacks, saved work and lifetime ownership | [Station schedule](sdk_station_runner.py), [native growth](../interfaces/native/station_growing_abi.py), [query failures](sdk_query_failures.py) |
 | Installed language programs and their builders | [Consumer directory](consumers/README.md) |
 | Installed SDK performance | [Catalog/Query matrix and verified timing reports](../performance/sdk/README.md) |
 | Focused installed feedback | [feedback.py](feedback.py), [failure/isolation controls](test_feedback.py), `just bindings::feedback LANGUAGE --scope raw` |

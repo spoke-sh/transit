@@ -1,5 +1,4 @@
 """Growing ABI query capture, owned IPC and completion after worker/store loss."""
-from runner.paths import ROOT
 import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,9 +12,9 @@ from storage.providers.cold_storage import ColdStore
 from interfaces.native.client_abi_growing import GrowingSystem
 from runtime.station.station import frame
 from harness.abi_support import rejects
-from sdk.station_growing_abi import Native, Port
+from interfaces.native.station_growing_abi import Native, Port
 from harness.services import wait_ready
-from sdk.sdk_scenarios import check
+from interfaces.native.native_fixtures import check_observations as check
 from harness.abi_support import Client, TransitError
 
 
@@ -344,6 +343,4 @@ def _run(node, cli, library, raw_library, host, cold):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(ROOT / 'sdks/python/transit-station'))
-    sys.path.insert(0, str(ROOT / 'sdks/python/transit-client'))
     run(*sys.argv[1:])

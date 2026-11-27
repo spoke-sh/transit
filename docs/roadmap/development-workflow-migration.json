@@ -1103,8 +1103,8 @@
     },
     {
       "source": "tests/bindings.py",
-      "destination": "tests/sdk/bindings.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/bindings.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1583,7 +1583,7 @@
     {
       "source": "tests/client_abi.py",
       "destination": "tests/interfaces/native/client_abi.py",
-      "owner": "sdk",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1601,7 +1601,7 @@
     {
       "source": "tests/client_abi_growing.py",
       "destination": "tests/interfaces/native/client_abi_growing.py",
-      "owner": "sdk",
+      "owner": "interfaces",
       "role": "helper",
       "reference_consumers": [
         "examples/station-document/run.py",
@@ -1622,7 +1622,7 @@
     {
       "source": "tests/client_host.py",
       "destination": "tests/interfaces/native/client_host.py",
-      "owner": "sdk",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -9390,8 +9390,8 @@
     },
     {
       "source": "tests/station_codec_host.py",
-      "destination": "tests/sdk/station_codec_host.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_codec_host.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "apps/transit-station-host/README.md",
@@ -9411,8 +9411,8 @@
     },
     {
       "source": "tests/station_growing_abi.py",
-      "destination": "tests/sdk/station_growing_abi.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_growing_abi.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",
@@ -9472,8 +9472,8 @@
     },
     {
       "source": "tests/station_query_abi.py",
-      "destination": "tests/sdk/station_query_abi.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_query_abi.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",

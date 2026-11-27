@@ -30,6 +30,24 @@
       "uncertain_status": 6,
       "wire_bytes_equal": true,
       "receipt_position": 1
+    },
+    "query-abi": {
+      "rows": 41,
+      "segments": 6,
+      "exact_retry": true,
+      "restarted_after_seal": true,
+      "service_initializations": 1,
+      "requester_initializations": 1,
+      "owned_ipc_after_close": true,
+      "port_bytes_equal": true,
+      "stale_scope_status": 13,
+      "revoked_result_status": 4
+    },
+    "decode-failure": {
+      "blocked_observations": 2,
+      "input_unchanged": true,
+      "state_unchanged": true,
+      "consumed_inputs": 0
     }
   }
 }
