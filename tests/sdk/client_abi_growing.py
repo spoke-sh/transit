@@ -43,7 +43,7 @@ class GrowingSystem(System):
 
 
 def vectors(native):
-    fixture = json.loads((Path(__file__).parent / "sdk-operations-v1.json").read_text())
+    fixture = json.loads((ROOT / "tests/fixtures/native/sdk-operations-v1.json").read_text())
     assert native.lib.transit_client_abi_version() == fixture["abi_version"]
     assert native.lib.transit_client_supports_kind(0) == 0
     assert native.lib.transit_client_supports_kind(0xffffffff) == 0

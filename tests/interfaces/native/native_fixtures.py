@@ -103,7 +103,7 @@ def generated():
             request=effect_request, commitment=dict(key=list(effect_key), digest=list(effect_binding)),
             request_digest=list(effect_digest), signature=key.sign(effect_digest), public_key=key.public)
 
-        sdk_path = ROOT / 'tests/sdk/sdk-operations-v1.json'
+        sdk_path = ROOT / 'tests/fixtures/native/sdk-operations-v1.json'
         sdk = json.loads(sdk_path.read_text())
         assert sdk['seed_hex'] == '07' * 32
         for case in sdk['cases']:

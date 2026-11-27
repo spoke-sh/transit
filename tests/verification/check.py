@@ -72,7 +72,7 @@ def validate(suite, invariants, limits, sdk, recipes):
     schema = json.loads((ROOT / 'contracts/transit-v1.schema.json').read_text())
     # Definition cutovers also change the raw SDK's canonical signing vectors.
     # Catch an edited request with a stale digest before building native callers.
-    for case in read('sdk-operations-v1.json', ROOT / 'tests/sdk')['cases']:
+    for case in read('sdk-operations-v1.json', ROOT / 'tests/fixtures/native')['cases']:
         document = json.loads(case['canonical'])
         assert document['definition'] == schema['x-transit']['definition'], case['name']
         assert json.dumps(document, separators=(',', ':')) == case['canonical'], case['name']

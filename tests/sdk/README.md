@@ -6,7 +6,7 @@ beside their implementation in [sdks/](../../sdks/README.md).
 
 | Boundary | Owner |
 | --- | --- |
-| Scenario definitions and independent signing/codec inputs | [Scenario catalog](sdk.json), [observations](sdk_scenarios.py), [operations](sdk-operations-v1.json), [codecs](sdk-codecs-v1.json), [Table work](sdk-table-work-v1.json) |
+| Scenario definitions and independent signing/codec inputs | [Scenario catalog](sdk.json), [observations](sdk_scenarios.py), [operations](../fixtures/native/sdk-operations-v1.json), [codecs](sdk-codecs-v1.json), [Table work](sdk-table-work-v1.json) |
 | Raw clients and incompatible native definitions | [Shared schedule](sdk_raw_client.py), [ABI](client_abi.py), [recovery](client_abi_growing.py), [port host](client_host.py) |
 | Station callbacks, saved work and lifetime ownership | [Station schedule](sdk_station_runner.py), [native growth](station_growing_abi.py), [query failures](sdk_query_failures.py) |
 | Installed language programs and their builders | [Consumer directory](consumers/README.md) |
@@ -16,7 +16,7 @@ beside their implementation in [sdks/](../../sdks/README.md).
 | Query and direct catalog callers | [Unified consumers](sdk_unified.py), [catalog consumers](direct_sdk_catalog.py), [relational consumers](sdk_relational.py) |
 | HTTP/gRPC effects and Documents | [Exchange schedule](sdk_exchange_runner.py), [gRPC entry point](sdk_grpc_runner.py), [Document entry point](sdk_document_runner.py) |
 | Cross-language requests and real example binaries | [Interoperability ring](sdk_public_interop.py), [Zig consumer](sdk_zig.py) |
-| Packaging and runtime source separation | [Binding declarations](binding_schema_types.py), [runtime packaging](sdk_runtime.py), [build scripts](../../bindings/README.md) |
+| Packaging and runtime source separation | [Binding declarations](binding_schema_types.py), [runtime packaging](../runner/runtime_boundary.py), [build scripts](../../bindings/README.md) |
 
 Enter `nix develop .#bindings`. The [binding task module](../../tasks/bindings.just)
 owns package preparation, language checks, installed consumers and interop;

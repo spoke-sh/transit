@@ -1572,8 +1572,8 @@
     },
     {
       "source": "tests/client_abi.c",
-      "destination": "tests/sdk/client_abi.c",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_abi.c",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1631,8 +1631,8 @@
     },
     {
       "source": "tests/client_probe.zig",
-      "destination": "tests/sdk/client_probe.zig",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_probe.zig",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -8362,8 +8362,8 @@
     },
     {
       "source": "tests/sdk_runtime.py",
-      "destination": "tests/sdk/sdk_runtime.py",
-      "owner": "sdk",
+      "destination": "tests/runner/runtime_boundary.py",
+      "owner": "runner",
       "role": "executable",
       "reference_consumers": [
         "tasks/bindings.just",
@@ -18121,8 +18121,8 @@
     },
     {
       "source": "tests/verification/sdk-operations-v1.json",
-      "destination": "tests/sdk/sdk-operations-v1.json",
-      "owner": "sdk",
+      "destination": "tests/fixtures/native/sdk-operations-v1.json",
+      "owner": "fixtures",
       "role": "input",
       "reference_consumers": [
         "tests/client_abi_growing.py",

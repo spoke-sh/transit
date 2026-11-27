@@ -1138,7 +1138,7 @@ The [M9 evidence](catalog.md#m9-station-bindings-and-tables) below distinguishes
 language qualification from reference worker qualification.
 
 M11 extends `just test::client-abi` with the explicit growing raw-client boundary.
-Its [shared fixtures](../../../tests/sdk/sdk-operations-v1.json) pin v3 canonical bytes,
+Its [shared fixtures](../../../tests/fixtures/native/sdk-operations-v1.json) pin v3 canonical bytes,
 signatures and full-width IDs. The real disk proof checks principal 65,536,
 node/provider restart, opaque retry in a fresh process, lost/malformed accepted
 replies and revoked reads/receipt recovery. Allocation enumeration covers both

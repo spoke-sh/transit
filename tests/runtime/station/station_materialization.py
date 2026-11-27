@@ -16,7 +16,7 @@ def run(node, cli, libraries):
 
 
 def _run(node, cli, libraries, cold):
-    from sdk.station_growing_abi import Native
+    from harness.abi_support import GrowingServer as Native
     from harness.abi_support import Client
     with System(node, cli, clock_error_ms=10000, allow_history_trim=True, object_storage=cold.native_config()) as s:
         pid = s.command({"create": {"required": [b"data".hex(), None, None, None]}})

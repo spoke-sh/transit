@@ -666,4 +666,4 @@ zig-test:
 runtime-boundary:
     python3 -B tests/runner/test_nix_inputs.py
     python3 -B tests/runner/test_nix_evaluation.py
-    python3 -B tests/runner/launch.py tests/sdk/sdk_runtime.py
+    python3 -B tests/runner/launch.py tests/runner/runtime_boundary.py

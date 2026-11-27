@@ -2131,7 +2131,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     combined_table_test.stdio = .inherit;
     b.step("test-table-query-writer", "Prove direct Table capture and independent native query progress").dependOn(&combined_table_test.step);
     const c_proof = b.addExecutable(.{ .name = "transit-client-c-proof", .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }) });
-    c_proof.root_module.addCSourceFile(.{ .file = b.path("tests/sdk/client_abi.c"), .flags = &.{ "-std=c11", "-Wall", "-Werror" } });
+    c_proof.root_module.addCSourceFile(.{ .file = b.path("tests/interfaces/native/client_abi.c"), .flags = &.{ "-std=c11", "-Wall", "-Werror" } });
     c_proof.root_module.addIncludePath(b.path("packages/zig/transit-client/include"));
     c_proof.root_module.linkLibrary(client.artifact("transit_client"));
     const abi_tests = b.addSystemCommand(&.{ "python3", "-B" });
@@ -2330,7 +2330,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     callers.addArtifactArg(native_client_fixture);
     for (example_artifacts) |example| callers.addArtifactArg(example);
     const client_probe = b.addExecutable(.{ .name = "client-probe", .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/sdk/client_probe.zig"),
+        .root_source_file = b.path("tests/interfaces/native/client_probe.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "transit_client", .module = client.module("transit_client") }},
