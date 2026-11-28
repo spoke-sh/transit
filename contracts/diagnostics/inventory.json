@@ -15984,7 +15984,7 @@
         "ProgramArgumentMismatch": 1,
         "ProgramTooComplex": 2,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 11,
+        "ProgramTypeMismatch": 12,
         "UnexpectedNativeObservation": 2,
         "UnknownProgramVariable": 1
       },
@@ -16013,7 +16013,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 37,
+        "try": 41,
         "catch": 0
       },
       "imports": [
@@ -23836,7 +23836,7 @@
         "ProgramRowAssertionFailed": 2,
         "ProgramTooComplex": 1,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 24,
+        "ProgramTypeMismatch": 27,
         "ProtectedProgramValue": 1,
         "QueryConflict": 2,
         "QueryPageBudget": 1,
@@ -24070,11 +24070,13 @@
         "DataflowIdentityConflict": 1,
         "DataflowLeaseFenced": 14,
         "DataflowSourceChanged": 1,
+        "DecimalOverflow": 1,
         "DuplicateBrowserParameter": 1,
         "DuplicateOrEmptyCookie": 1,
         "DuplicateProgramField": 1,
         "EffectInsideAtomic": 2,
         "IncompatibleDefinition": 1,
+        "InexactDecimalRounding": 1,
         "InvalidApplicationEffect": 19,
         "InvalidDirectRecord": 49,
         "InvalidProgramJson": 1,
@@ -24417,7 +24419,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 48,
+        "try": 50,
         "catch": 0
       },
       "imports": [
@@ -31239,7 +31241,7 @@
         "PredicateTooLarge": 2,
         "ProgramTooComplex": 1,
         "ProgramTooDeep": 2,
-        "ProgramTypeMismatch": 8,
+        "ProgramTypeMismatch": 11,
         "SourceChanged": 1,
         "UnknownColumn": 2,
         "UnsupportedComparison": 2
@@ -31310,6 +31312,11 @@
           "bytes",
           "uuid",
           "timestamp",
+          "date",
+          "decimal",
+          "decimal_op",
+          "json",
+          "interval",
           "name",
           "field",
           "call",
@@ -31410,8 +31417,10 @@
         "ApplicationProgramTypes.zig",
         "ApplicationSchema.zig",
         "ApplicationValue.zig",
+        "DecimalArithmetic.zig",
         "PerfectHash.zig",
         "SqlInput.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
@@ -31450,11 +31459,13 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 98,
+        "try": 104,
         "catch": 0
       },
       "imports": [
         "ApplicationProgram.zig",
+        "BoundedJson.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
@@ -31469,8 +31480,8 @@
         "InvalidProgramCookie": 1,
         "InvalidProgramPage": 3,
         "InvalidProgramStatus": 3,
-        "InvalidSqlSyntax": 9,
-        "LiteralOutOfRange": 1,
+        "InvalidSqlSyntax": 11,
+        "LiteralOutOfRange": 3,
         "MutationOutsideAtomic": 4,
         "NestedAtomicProgram": 1,
         "ProgramTooComplex": 6,
@@ -31490,6 +31501,8 @@
         "binary()": "anyerror",
         "binding()": "<inferred>",
         "block()": "anyerror",
+        "component()": "<inferred>",
+        "decimalType()": "<inferred>",
         "effect()": "<inferred>",
         "enter()": "<inferred>",
         "expression()": "anyerror",
@@ -31513,11 +31526,12 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 283,
-        "catch": 7
+        "try": 324,
+        "catch": 9
       },
       "imports": [
         "ApplicationProgram.zig",
+        "BoundedJson.zig",
         "Sql.zig",
         "SqlInput.zig",
         "Types.zig",
@@ -31538,7 +31552,7 @@
         "ProgramResourceKindMismatch": 2,
         "ProgramTooComplex": 2,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 29,
+        "ProgramTypeMismatch": 32,
         "ProtectedProgramValue": 4,
         "UnknownProgramField": 4,
         "UnknownProgramResource": 1,
@@ -31562,7 +31576,10 @@
           "protected_json",
           "capability",
           "failure",
-          "cell"
+          "cell",
+          "date",
+          "decimal",
+          "interval"
         ],
         "Requirements.Feature": [
           "protected_values",
@@ -31605,13 +31622,14 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 165,
+        "try": 172,
         "catch": 0
       },
       "imports": [
         "ApplicationProgram.zig",
         "NativeBinding.zig",
         "Sql.zig",
+        "Types.zig",
         "std"
       ]
     },
@@ -31649,7 +31667,7 @@
         "ProgramNullabilityMismatch": 1,
         "ProgramTooComplex": 4,
         "ProgramTooDeep": 3,
-        "ProgramTypeMismatch": 10,
+        "ProgramTypeMismatch": 12,
         "ProtectedProgramValue": 2,
         "UnexpectedToken": 2,
         "UnknownField": 1,
@@ -31674,7 +31692,10 @@
           "capability",
           "failure",
           "sealed",
-          "cell"
+          "cell",
+          "date",
+          "decimal",
+          "interval"
         ]
       },
       "error_sets": {},
@@ -31694,12 +31715,13 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 27,
+        "try": 28,
         "catch": 2
       },
       "imports": [
         "ApplicationCell.zig",
         "ApplicationProgram.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
