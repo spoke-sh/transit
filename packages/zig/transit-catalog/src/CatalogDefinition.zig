@@ -129,7 +129,7 @@ pub const Definition = struct {
         for (output.columns, plan.projection, 0..) |column, ordinal, i| {
             const input = source.schema.columns[ordinal];
             const field = selected_output.structure[i];
-            if (!std.mem.eql(u8, field.name, column.name) or !try field.type.eql(column.type) or field.nullable != column.nullable or column.default != null or column.encoding != .plain or column.collation != input.collation or !column.semantics.eql(input.semantics)) return error.InvalidCatalogDescriptor;
+            if (!std.mem.eql(u8, field.name, column.name) or !try field.type.eql(column.type) or field.nullable != column.nullable or input.max_characters != column.max_characters or column.default != null or column.encoding != .plain or column.collation != input.collation or !column.semantics.eql(input.semantics)) return error.InvalidCatalogDescriptor;
         }
         var canonical: [f.LogicalPlanCodec.max_bytes]u8 = undefined;
         if (!std.mem.eql(u8, bytes, try f.LogicalPlanCodec.encode(plan, &canonical))) return error.InvalidCatalogDescriptor;
