@@ -150,3 +150,11 @@ Location and a second conflicting Location. The ambiguity witness records the
 first excess count (two against a maximum of one), without returning either
 target. Invalid stored framing remains an integrity failure. Request rendering
 retains indexed target/header checks and preparation records the original bounds.
+
+## Private transactional HTTP
+
+The private transactional integration shares the HTTP transport, request scope
+checks, response framing and terminal records. Applications prepare bounded
+members in declared storage and freeze their coverage in the caller transaction.
+The installed [worker](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
+owns native admission recovery, a single dispatch and the caller notification.

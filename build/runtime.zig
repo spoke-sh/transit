@@ -201,6 +201,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     apps_step.dependOn(&install_grpc_worker.step);
     b.step("transit-station-grpc-worker", "Install the finite growing RPC worker").dependOn(&install_grpc_worker.step);
     const http_worker = b.addExecutable(.{ .name = "transit-station-http-worker", .root_module = b.createModule(.{ .root_source_file = b.path("apps/transit-station-http-worker/main.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }, .{ .name = "telemetry", .module = telemetry.module("telemetry") } } }) });
+    http_worker.root_module.addImport("transactional_http_internal", station_http.module("transactional_http_internal"));
     const install_http_worker = b.addInstallArtifact(http_worker, .{});
     apps_step.dependOn(&install_http_worker.step);
     b.step("transit-station-http-worker", "Install the finite growing HTTP worker").dependOn(&install_http_worker.step);
@@ -255,6 +256,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transit_cli.root_module.addImport("transit_sql_gateway_role", sql_gateway_app.root_module);
     transit_cli.root_module.addImport("transit_serving_http", serving_http.module("transit_serving_http"));
     transit_cli.root_module.addImport("transit_sql_host", sql_host.module("transit_sql_host"));
+    transit_cli.root_module.addImport("transactional_http_internal", station_http.module("transactional_http_internal"));
     transit_cli.root_module.addImport("station_transaction_internal", station.module("station_transaction_internal"));
     const flight_gateway = b.dependency("transit_flight_gateway", .{ .target = target, .optimize = optimize }).artifact("transit-flight-gateway");
     b.step("transit-flight-gateway", "Install the finite Flight gateway").dependOn(&b.addInstallArtifact(flight_gateway, .{}).step);

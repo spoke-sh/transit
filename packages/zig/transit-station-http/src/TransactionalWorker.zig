@@ -1,0 +1,234 @@
+//! Finite transactional HTTP execution. Ordinary signed clients own all state.
+//! Only the activation granted a fresh native attempt enters the HTTP transport.
+const std = @import("std");
+pub const http = @import("transit_station_http");
+pub const Capture = @import("exchange_transaction_internal");
+const c = Capture.catalog;
+const p = c.protocol;
+pub const Binding = struct {
+    connection: c.DirectTableProtocol.Connection,
+    directory: Capture.Directory,
+    source: [32]u8,
+    endpoint_revision: u64,
+    endpoint: http.Transport.Endpoint,
+    scope: http.Service.Scope,
+
+    pub fn validate(self: Binding) !void {
+        try self.connection.validate();
+        try self.directory.control.validate();
+        try self.directory.outbox.validate();
+        try self.connection.object(self.directory.control.object);
+        try self.connection.object(self.directory.outbox.interpretation.object);
+        try self.endpoint.validate();
+        if (self.endpoint_revision == 0 or self.scope.target.len == 0 or self.scope.target[0] != '/' or self.scope.headers.len > http.Request.maximum_headers or
+            self.endpoint.request_bytes > http.RequestRecord.maximum_body_bytes or self.endpoint.tls != (self.endpoint.ca_file != null))
+            return error.InvalidHttpEndpoint;
+    }
+};
+pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
+
+pub fn endpointDigest(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint, revision: u64) ![32]u8 {
+    try endpoint.validate();
+    const trust: ?[32]u8 = if (endpoint.tls) blk: {
+        const path = endpoint.ca_file orelse return error.HttpExplicitTrustRequired;
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
+        defer allocator.free(bytes);
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+        break :blk digest;
+    } else null;
+    return p.Json.hashBounded("transit.station.http.transactional.endpoint.v1", .{
+        .revision = revision,
+        .host = endpoint.host,
+        .address = endpoint.address,
+        .port = endpoint.port,
+        .tls = endpoint.tls,
+        .trust = trust,
+        .timeout_ms = endpoint.timeout_ms,
+        .request_bytes = endpoint.request_bytes,
+        .response_bytes = endpoint.response_bytes,
+        .response_headers = endpoint.response_headers,
+    }, http.Request.maximum_head_bytes);
+}
+pub fn policyDigest(scope: http.Service.Scope) ![32]u8 {
+    return p.Json.hashBounded("transit.station.http.transactional.scope.v1", scope, http.Request.maximum_head_bytes);
+}
+const Exchange = struct {
+    capture: Capture,
+    client: c.DirectTableClient,
+    arena: std.heap.ArenaAllocator,
+    ordinal: u32,
+    attempt: u64,
+    completion: ?http.Completion = null,
+    failure: ?http.exchange.Failure = null,
+
+    fn record(raw: *anyopaque, kind: http.Kind, bytes: []const u8) !void {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        self.append(kind, bytes) catch |err| {
+            if (self.failure == null) self.failure = http.exchange.Failure.failed(.capture_failure, err);
+            return err;
+        };
+    }
+    fn append(self: *@This(), kind: http.Kind, bytes: []const u8) !void {
+        _ = self.arena.reset(.retain_capacity);
+        if (self.completion != null) return error.InvalidHttpFraming;
+        const completion = if (kind == .completion) try http.exchange.codec.decode(http.Completion, try p.Value.init(bytes)) else null;
+        try self.capture.stage(&self.arena, self.client, self.ordinal, @backingInt(kind), bytes);
+        try self.capture.publishMember(&self.arena, self.client);
+        self.ordinal += 1;
+        self.completion = completion;
+    }
+    fn check(raw: *anyopaque) !void {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        _ = self.arena.reset(.retain_capacity);
+        try self.capture.checkSend(&self.arena, self.client, self.attempt);
+    }
+};
+pub const Route = struct {
+    endpoint: http.Transport.Endpoint,
+    revision: u64,
+    scope: http.Service.Scope,
+};
+
+fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {
+    if (req.body_bytes > route.endpoint.request_bytes or req.body_bytes > http.RequestRecord.maximum_body_bytes) return error.HttpRequestTooLarge;
+    for (req.headers) |field| {
+        for ([_][]const u8{ "authorization", "proxy-authorization", "cookie" }) |reserved| if (std.ascii.eqlIgnoreCase(field.name, reserved)) return error.InvalidHttpCredential;
+        for (field.value) |piece| if (piece == .secret) return error.MissingHttpCredential;
+    }
+    const rendered = try req.render(route.endpoint.host, route.endpoint.port, head_buffer, null, true);
+    try http.Service.validateRequest(route.scope, req, rendered);
+    return rendered;
+}
+
+/// Prepare one immutable request member per invocation. The application retains
+/// its input until the actor freezes the returned request in its transaction.
+pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, capture: Capture, route: Route, req: http.Request, body: []const u8, ordinal: u32) !bool {
+    try capture.validate();
+    if (route.revision == 0 or req.body_bytes != body.len or capture.protocol != http.protocol_format or
+        !std.meta.eql(capture.endpoint, try endpointDigest(arena.allocator(), io, route.endpoint, route.revision)) or
+        !std.meta.eql(capture.policy, try policyDigest(route.scope))) return error.InvalidHttpRequest;
+    var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
+    const rendered = try render(route, req, &head_buffer);
+    const template = try p.Json.valueAllocBounded(arena.allocator(), req, http.Request.maximum_head_bytes);
+    const width = capture.limits.segment_bytes;
+    const bodies = @max(1, std.math.divCeil(usize, body.len, width) catch unreachable);
+    if (rendered.len > width or template.len > width or bodies + 2 > capture.limits.segments or
+        rendered.len + template.len + body.len > capture.limits.capture_bytes or ordinal >= bodies + 2) return error.InvalidHttpRequest;
+    try capture.create(arena, client);
+    const kind: http.Kind, const bytes: []const u8 = switch (ordinal) {
+        0 => .{ .request_template, template },
+        1 => .{ .request_head, rendered },
+        else => blk: {
+            const start = (ordinal - 2) * width;
+            break :blk .{ .request_body, body[start..][0..@min(width, body.len - start)] };
+        },
+    };
+    try capture.stage(arena, client, ordinal, @backingInt(kind), bytes);
+    try capture.publishMember(arena, client);
+    return ordinal + 1 == bodies + 2;
+}
+
+const Request = struct { template: http.Request, body: []const u8 };
+fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectTableClient, binding: Binding) !Request {
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    var cursor = try capture.openRequest(&scratch, client);
+    var template: ?http.Request = null;
+    var body: []u8 = &.{};
+    var count: usize = 0;
+    var head_seen = false;
+    var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
+    var expected_head: []const u8 = &.{};
+    while (true) {
+        _ = scratch.reset(.retain_capacity);
+        const page = try (try capture.buffer(&scratch, client, client, cursor)).disclose(capture, &scratch, client, &cursor);
+        if (page == .end) break;
+        const member = page.member;
+        const kind = std.enums.fromInt(http.Kind, member.evidence.kind) orelse return error.InvalidHttpFraming;
+        switch (kind) {
+            .request_template => {
+                if (member.evidence.ordinal != 0 or member.bytes.len > http.Request.maximum_head_bytes) return error.InvalidHttpRequest;
+                const req = (try p.Json.parseFromSliceOwned(http.Request, allocator, member.bytes)).value;
+                expected_head = try render(.{ .endpoint = binding.endpoint, .scope = binding.scope, .revision = binding.endpoint_revision }, req, &head_buffer);
+                body = try allocator.alloc(u8, @intCast(req.body_bytes));
+                template = req;
+            },
+            .request_head => {
+                if (member.evidence.ordinal != 1 or template == null or !std.mem.eql(u8, member.bytes, expected_head)) return error.InvalidHttpRequest;
+                head_seen = true;
+            },
+            .request_body => {
+                if (!head_seen or member.bytes.len > body.len - count) return error.InvalidHttpRequest;
+                @memcpy(body[count..][0..member.bytes.len], member.bytes);
+                count += member.bytes.len;
+            },
+            else => return error.InvalidHttpFraming,
+        }
+    }
+    if (!head_seen or count != body.len) return error.InvalidHttpRequest;
+    return .{ .template = template orelse return error.InvalidHttpRequest, .body = body };
+}
+
+pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, binding: Binding) !Capture {
+    try binding.validate();
+    if (!std.meta.eql(client.connection, binding.connection)) return error.InvalidHttpEndpoint;
+    const capture = try Capture.discover(arena, client, binding.directory, binding.source);
+    if (capture.writer != client.connection.principal or capture.protocol != http.protocol_format or
+        !std.meta.eql(try policyDigest(binding.scope), capture.policy) or
+        !std.meta.eql(try endpointDigest(arena.allocator(), io, binding.endpoint, binding.endpoint_revision), capture.endpoint))
+        return error.HttpEndpointChanged;
+    _ = try capture.inspect(arena, client);
+    return capture;
+}
+
+/// One finite activation, including recovery after remote receipt. Durable
+/// settlement and notification can be repeated by the installation supervisor.
+pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, binding: Binding) !Capture.Disposition {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const capture = try checked(&arena, io, client, binding);
+    const status = try capture.inspect(&arena, client);
+    if (status.disposition) |settled| {
+        if (status.caller_held) _ = try capture.notifyCaller(&arena, client);
+        return settled;
+    }
+    if (status.pending) try capture.publishMember(&arena, client);
+    if (status.phase == .ready) {
+        const req = try readRequest(arena.allocator(), capture, client, binding);
+        if (try capture.authorize(&arena, client)) |attempt| {
+            var work: Exchange = .{ .arena = .init(gpa), .attempt = attempt, .capture = capture, .client = client, .ordinal = status.coverage.members };
+            defer work.arena.deinit();
+            var body: std.Io.Reader = .fixed(req.body);
+            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check });
+            if (result) |response| {
+                const terminal = work.completion orelse return error.InvalidHttpFraming;
+                if (terminal.status != response.status or terminal.response_bytes != response.bytes or terminal.request_bytes != req.body.len) return error.InvalidHttpFraming;
+                try capture.seal(&arena, client, .{ .ordinal = work.ordinal - 1, .kind = @backingInt(http.Kind.completion), .code = response.status });
+            } else |err| {
+                try capture.fail(&arena, client, work.failure orelse http.exchange.Failure.failed(.transport_failure, err));
+                // Only bytes already staged by the transport can be resumed.
+                // The failed transport will never be invoked again for this ID.
+                try capture.publishMember(&arena, client);
+            }
+        }
+    }
+    const disposition = try capture.settle(&arena, client);
+    _ = try capture.notifyCaller(&arena, client);
+    return disposition;
+}
+
+pub fn run(init: std.process.Init, path: []const u8) !void {
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, path, init.arena.allocator(), .limited(65536));
+    const config = (try p.Json.parseFromSliceOwned(Config, init.arena.allocator(), bytes)).value;
+    if (config.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+    try config.binding.validate();
+    var authority = c.client.Client.init(init.gpa, init.io, config.url);
+    defer authority.deinit();
+    var data = c.client.Client.init(init.gpa, init.io, config.url);
+    defer data.deinit();
+    var key = try c.client.readKey(init.gpa, init.io, config.seed_file);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    const client: c.DirectTableClient = .{ .authority = &authority, .service = &data, .connection = config.binding.connection, .allocator = init.gpa, .key = key };
+    _ = try advance(init.gpa, init.io, client, config.binding);
+}

@@ -4,16 +4,30 @@ const std = @import("std");
 const q = @import("transit_query");
 const tx_station = @import("station_transaction_internal");
 const Controller = q.station.Controller;
+const Http = @import("transactional_http_internal");
 const TxController = tx_station.ServiceController;
 const Files = @import("Files.zig");
 const telemetry = q.wire.observability.telemetry;
 
+pub const Mode = enum {
+    observe,
+    lifecycle,
+    http_exchange,
+    pub fn controller(self: @This()) !Controller.Mode {
+        return switch (self) {
+            .observe => .observe,
+            .lifecycle => .lifecycle,
+            .http_exchange => error.InvalidController,
+        };
+    }
+};
 pub const Config = struct {
     url: []const u8,
     realm: u64,
     principal: u64,
     seed_file: []const u8,
-    mode: Controller.Mode,
+    mode: Mode,
+    http_exchange: ?Http.Binding = null,
     watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
@@ -62,7 +76,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if (args.len != 2) return error.ExpectedConfig;
     const config = try Files.read(Config, init.io, init.arena.allocator(), args[1]);
     if (config.interval_ms == 0 or config.interval_ms > 60000 or config.request_timeout_ms == 0 or config.request_timeout_ms > 60000 or
-        config.lease_ms == 0 or ((config.watches.len > 0) == (config.transactional.len > 0)))
+        config.lease_ms == 0 or (config.mode == .http_exchange) != (config.http_exchange != null))
         return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
@@ -75,6 +89,15 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     data_client.observer = diagnostics;
     data_client.timeout_ms = config.request_timeout_ms;
 
+    if (config.http_exchange) |binding| {
+        if (config.watches.len != 0 or config.transactional.len != 0 or config.local_stop != null or
+            binding.connection.principal != config.principal or binding.connection.scope.realm != config.realm) return error.InvalidController;
+        var key = try q.wire.readKey(init.gpa, init.io, config.seed_file);
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+        const data: tx_station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &client, .service = &data_client, .connection = binding.connection, .key = key };
+        return runHttp(init, config, binding, data);
+    }
+    if ((config.watches.len > 0) == (config.transactional.len > 0)) return error.InvalidController;
     var gate: Gate = .{ .init = init, .config = config, .scratch = .init(init.gpa) };
     defer gate.scratch.deinit();
 
@@ -84,7 +107,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         .realm = config.realm,
         .principal = config.principal,
         .key = try q.wire.readKey(init.gpa, init.io, config.seed_file),
-        .mode = config.mode,
+        .mode = try config.mode.controller(),
         .watches = config.watches,
     } else null;
     defer if (legacy_controller) |*ctrl| std.crypto.secureZero(u8, std.mem.asBytes(&ctrl.key));
@@ -96,7 +119,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         config.realm,
         config.principal,
         try q.wire.readKey(init.gpa, init.io, config.seed_file),
-        switch (config.mode) {
+        switch (try config.mode.controller()) {
             .observe => .observe,
             .lifecycle => .lifecycle,
         },
@@ -157,6 +180,36 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
             published = now;
         }
         if (!progress and !pure_timer_wait) try init.io.sleep(.fromMilliseconds(config.interval_ms), .awake);
+    }
+}
+
+fn runHttp(init: std.process.Init, config: Config, binding: Http.Binding, client: tx_station.catalog.DirectTableClient) !void {
+    var scratch: std.heap.ArenaAllocator = .init(init.gpa);
+    defer scratch.deinit();
+    var status: Status = .{ .boot = config.boot, .ready = false, .completed_passes = 0 };
+    try Files.json(init.io, init.gpa, config.status_file, status);
+    errdefer {
+        status.ready = false;
+        Files.json(init.io, init.gpa, config.status_file, status) catch {};
+    }
+    while (true) {
+        _ = scratch.reset(.retain_capacity);
+        _ = Http.checked(&scratch, init.io, client, binding) catch |err| {
+            status.error_name = @errorName(err);
+            return err;
+        };
+        status.ready = true;
+        status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
+        try Files.json(init.io, init.gpa, config.status_file, status);
+        if (status.completed_passes == 0) {
+            _ = Http.advance(init.gpa, init.io, client, binding) catch |err| {
+                status.error_name = @errorName(err);
+                return err;
+            };
+            status.completed_passes = 1;
+            continue;
+        }
+        try init.io.sleep(.fromMilliseconds(@max(config.interval_ms, 1000)), .awake);
     }
 }
 

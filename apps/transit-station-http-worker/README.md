@@ -135,3 +135,30 @@ recovery with stderr deliberately blocked, and absence of a new-send event on
 that recovery. `just test::telemetry` separately qualifies bounded queues,
 closed/stalled sinks, independent metrics and shutdown under one-CPU affinity.
 Lost diagnostics do not change authority or cause a retry.
+
+## Transactional HTTP worker
+
+`transit-station-http-worker --transactional CONFIG` runs one admitted Exchange
+to settlement and caller notification. CONFIG supplies the shared definition,
+authority URL, seed-file reference and a binding. The binding names the signed
+catalog connection, admission directory, committed row key, endpoint revision,
+HTTP endpoint and allowed request scope. A replacement uses the same binding.
+The actor's KV and chunk Stream hold the request, response and original outcome.
+
+The private caller prepares a request template, its rendered head and bounded
+body members with `prepareMember`, then calls `freezeRequest` inside the actor
+transaction. The worker verifies the endpoint commitment, scope, rendered head,
+body length and frozen member chain before authorizing a send. This profile
+accepts credential-free requests with at most 65,536 body bytes. A request
+template or rendered head must fit one declared member. TLS requires an explicit
+CA file and binds its content digest. Each receive callback persists its bytes
+before the adapter can advance. A complete HTTP framing record is required
+before observing a result. The original actor consumes the signed writer's
+Queue notification and releases its caller hold with the application result.
+
+The installed server service child also accepts this finite binding. After a
+worker disappears, the replacement resolves the stored native command. A
+previously authorized attempt with incomplete framing closes unknown. The
+worker never sends a second HTTP request for that attempt.
+[Server registration](../transit-cli/docs/server.md#station-services)
+· [Exchange storage and holds](../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)

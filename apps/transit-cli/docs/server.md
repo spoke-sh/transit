@@ -738,8 +738,17 @@ or removing it rejects on restart. There is no live topology update, reassignmen
 of an accepted observer, or inference of watches from all application state.
 Keep the referenced private seed files available across restarts.
 
-Each service has a unique name and nonzero dedicated principal, and declares
-either native `watches` or `transactional` data-plane targets (never both). For
+Each service has a unique name and nonzero dedicated principal. An observer or
+lifecycle service declares one set of native `watches` or `transactional`
+data-plane targets. A private `http_exchange` service instead declares one
+finite HTTP binding. Its `mode` and binding field are both named
+`http_exchange`. The binding uses the admitted row key and the exact endpoint
+and policy committed by the transactional caller. Startup checks current data
+access. A restarted service settles an existing attempt through its original
+directory entry. The service publishes its first completed pass after durable
+settlement and notification. [Transactional HTTP worker](../../transit-station-http-worker/README.md#transactional-http-worker)
+
+For
 native `watches`, observers require exactly inspect/send permissions (20), each
 watched resource needs an explicit inspect/read grant (3) with its writer
 matching `pid`, and scoped lifecycle identities also need an association from the

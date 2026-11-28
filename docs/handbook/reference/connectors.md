@@ -119,10 +119,15 @@ or complete a connector. Keep that dependency until a durable capture/outcome
 owner can recover without its bytes. Terminal effect collection retains the
 mapping and reports collection rather than making the identity available again.
 
-This is an admission foundation. The finite HTTP/RPC workers below still use
-their existing native-turn Exchange capture contract. See the exact
-[admission contract](../../../contracts/TRANSIT_V1.md#committed-queue-effect-admission)
-for the source commitments, trust boundary and crash outcomes.
+The private transactional HTTP worker can follow the directory from an admitted
+row to the frozen caller request. It sends only when it obtains a fresh native
+attempt, records bounded response members in a declared Stream and delivers the
+terminal disposition through the caller's Queue. Losing the worker after peer
+receipt can leave a closed unknown attempt. Replay reads the retained prefix
+under current descriptor and Stream rights. The native-turn HTTP and RPC
+interfaces retain their Publication-backed capture contract.
+[Transactional Exchange](../../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
+· [HTTP worker profile](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
 ## Capture and publication
 
