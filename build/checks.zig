@@ -1586,6 +1586,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_station.addArtifactArg(direct_table_client);
     transactional_station.addArg("station-transaction");
     transactional_station.addArtifactArg(transit_cli);
+    transactional_station.addArtifactArg(http_worker);
     transactional_station.has_side_effects = true;
     transactional_station.stdio = .inherit;
     b.step("test-station-transaction", "Prove private transactional behavior and original recovery over installed disk owners").dependOn(&transactional_station.step);
@@ -2238,6 +2239,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     build_test_step.dependOn(&growing_capacity.step);
     test_modules.wire(&.{
         .{ .name = "exchange_transaction_internal", .module = exchange.module("exchange_transaction_internal") },
+        .{ .name = "transactional_http_internal", .module = station_http.module("transactional_http_internal") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
         .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },

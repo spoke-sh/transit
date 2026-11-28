@@ -220,7 +220,9 @@ class ApplicationFaults:
 def run(node, caller, mode="tables", *artifacts, peers=None):
     if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode in ("state-transaction", "mixed-transaction", "station-transaction"):
+    if mode == "station-transaction":
+        assert len(artifacts) <= 2
+    elif mode in ("state-transaction", "mixed-transaction"):
         assert len(artifacts) in (0, 1)
     else:
         assert len(artifacts) == (2 if mode in ("abi", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("log-baseline", "managed-board", "managed-board-browser") else 0)
@@ -787,7 +789,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     from performance.load.station_transaction import measure
                     measure(node, caller, root, profile, url, actor_restart, lambda: authority)
                 else:
-                    exercise(node, caller, root, profile, url, actor_restart, artifacts[0] if artifacts else None)
+                    exercise(node, caller, root, profile, url, actor_restart, *artifacts)
                 return
             if mode == "log-baseline":
                 from performance.storage.log_runtime import exercise

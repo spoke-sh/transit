@@ -20,7 +20,7 @@ CASES = ("small", "large", "head", "begin", "claim", "input", "acquire", "dispat
 FAULTS = CASES[2:13]
 
 
-ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture")
+ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture", "http_success", "http_unknown")
 
 
 class CapacityProxy:
@@ -248,12 +248,94 @@ def exercise_server_services(caller, transit_bin, root, profile, url, restart):
         life_log.close()
 
 
-def exercise(node, caller, root, profile, url, restart, transit_bin=None):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
+    expected_request = bytes([255]) * 1024
+    response_body = bytes((n * 7 + 11) % 256 for n in range(8193))
+    received = threading.Event()
+    finish = threading.Event()
+    requests = []
+
+    class Peer(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            received.set()
+            if case == "http_unknown":
+                finish.wait(timeout=60)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Peer)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    base = f"{profile}.station-{case}"
+    Path(f"{base}.endpoint").write_text(str(server.server_port))
+    seed = Path(f"{base}.seed")
+    seed.touch(mode=0o600)
+    seed.write_text(bytes([29] * 32).hex())
+    child = None
+    try:
+        for phase in ("setup", "stage", "freeze", "attach"):
+            subprocess.run([caller, url, f"station-transaction-{phase}-{case}", str(profile)], check=True, timeout=180)
+        restart()
+        cmd = [worker, "--transactional", f"{base}.worker"]
+        child = subprocess.Popen(cmd)
+        assert received.wait(timeout=45), f"{case}: peer did not receive the committed request"
+        if case == "http_unknown":
+            child.kill()
+            assert child.wait(timeout=15) == -signal.SIGKILL
+            finish.set()
+        else:
+            assert child.wait(timeout=60) == 0
+        assert requests == [("/committed", expected_request)]
+        restart()
+        # The installed server service child recovers from the same directory.
+        # Its input contains the admitted row key, never an external send permit.
+        worker_config = json.loads(Path(f"{base}.worker").read_text())
+        status = Path(f"{base}.status")
+        role_config = Path(f"{base}.role")
+        boot = [126] * 16
+        role_config.write_text(json.dumps(dict(url=url, realm=42, principal=101,
+                                               seed_file=str(seed), mode="http_exchange",
+                                               http_exchange=worker_config["binding"], interval_ms=50,
+                                               request_timeout_ms=5000, status_file=str(status), boot=boot)))
+        child = subprocess.Popen([transit_bin, "__transit_role_v1", "station", str(role_config)])
+        wait_status(status, child, lambda s: s["boot"] == boot and s["ready"] and s["completed_passes"] == 1, timeout=60)
+        child.terminate()
+        child.wait(timeout=15)
+        restart()
+        subprocess.run(cmd, check=True, timeout=60)
+        subprocess.run([caller, url, f"station-transaction-httpverify-{case}", str(profile)], check=True, timeout=180)
+        assert requests == [("/committed", expected_request)]
+    finally:
+        finish.set()
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.wait(timeout=15)
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+    return dict(case=case, peer_requests=len(requests), worker_sigkill=case == "http_unknown", owner_sigkill_restarts=3, passed=True)
+
+
+def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None):
     selected = os.environ.get("TRANSIT_STATION_TRANSACTION_CASES")
     cases = tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:
+        if case in ("http_success", "http_unknown"):
+            assert http_bin is not None and transit_bin is not None
+            outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case))
+            continue
         if case == "capture":
             phases = ("setup", "stage", "freeze", "attach", "response", "seal", "observe", "replay", "cleanup")
             for phase in phases:
@@ -314,6 +396,8 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None):
     binaries = [identity(Path(path)) for path in (node, caller)]
     if transit_bin is not None:
         binaries.append(identity(Path(transit_bin)))
+    if http_bin is not None and any(case.startswith("http_") for case in cases):
+        binaries.append(identity(Path(http_bin)))
     print(json.dumps(dict(profile="private_transactional_station", source=provenance(ROOT),
                           binaries=binaries,
                           complete=cases == ALL_CASES, outcomes=outcomes, passed=True)))

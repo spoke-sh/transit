@@ -3,6 +3,7 @@
 const std = @import("std");
 const s = @import("station_transaction_internal");
 const Capture = @import("exchange_transaction_internal");
+const HttpWorker = @import("transactional_http_internal");
 const c = s.catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;
@@ -12,7 +13,10 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown };
+fn hasCapture(case: Case) bool {
+    return case == .capture or case == .http_success or case == .http_unknown;
+}
 const Saved = struct { definition: p.Growth.Definition, actor: Actor.Declaration, activation: p.Transaction.Execution, case: Case, enqueue: p.StreamQueue.Append };
 fn replacement(case: Case) u64 {
     return 1000 + @as(u64, @backingInt(case));
@@ -64,7 +68,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     defer output.deinit();
     const allocator = output.allocator();
     const pid = try admin.submit(.{ .spawn = .{} });
-    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) | (if (case == .large or case == .capture) p.permission(.effect) else @as(u64, 0)) } });
+    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) | (if (case == .large or hasCapture(case)) p.permission(.effect) else @as(u64, 0)) } });
     _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = 0, .worker = 101 } });
     const activation: p.Transaction.Execution = .{ .realm = client.connection.scope.realm, .pid = pid, .principal = 101, .generation = 1, .code = 1, .workload = null, .input = null };
     const table_name = try std.fmt.allocPrint(allocator, "actor_rows_{s}", .{@tagName(case)});
@@ -95,9 +99,15 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const payload = try c.storage.LogBatch.encode(Runner.logSchema(inbox.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, &buffer);
     const enqueue: p.StreamQueue.Append = .{ .target = inbox, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
     _ = try Queue.apply(&output, client, .{ .mutate = .{ .work = .{ .enqueue = enqueue }, .payload = payload } });
-    if (case == .capture) {
-        const stream = try createLog(init, client, &output, role, base + 6, "actor_capture_members", .stream);
-        const capture: Capture = .{ .definition = p.Growth.current_definition, .namespace = actor.namespace, .state = state, .stream = stream, .id = base, .writer = client.connection.principal, .pid = pid, .input = .{ .target = inbox, .operation = identity, .ordinal = 0 }, .protocol = 1, .caller_protocol = actor.protocol, .endpoint = @splat(31), .policy = @splat(32), .deadline_ms = 4000000000000, .limits = .{ .segment_bytes = 4096, .capture_bytes = 65536, .segments = 64 } };
+    if (hasCapture(case)) {
+        const stream_name = try std.fmt.allocPrint(allocator, "actor_members_{s}", .{@tagName(case)});
+        const stream = try createLog(init, client, &output, role, base + 6, stream_name, .stream);
+        var capture: Capture = .{ .definition = p.Growth.current_definition, .namespace = actor.namespace, .state = state, .stream = stream, .stream_name = try .init(stream_name), .id = base, .writer = client.connection.principal, .pid = pid, .input = .{ .target = inbox, .operation = identity, .ordinal = 0 }, .protocol = 1, .caller_protocol = actor.protocol, .endpoint = @splat(31), .policy = @splat(32), .deadline_ms = 4000000000000, .limits = .{ .segment_bytes = 4096, .capture_bytes = 65536, .segments = 64 } };
+        if (case != .capture) {
+            const endpoint = try peerEndpoint(init, path);
+            capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
+            capture.policy = try HttpWorker.policyDigest(http_scope);
+        }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
     try save(init, path, Saved{ .definition = p.Growth.current_definition, .actor = actor, .activation = activation, .case = case, .enqueue = enqueue });
@@ -1773,7 +1783,13 @@ fn serverServicesVerify(init: std.process.Init, client: c.DirectTableClient, adm
 fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
-fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, saved: Saved, path: []const u8, phase: []const u8) !void {
+const http_scope: HttpWorker.http.Service.Scope = .{ .method = .POST, .target = "/committed" };
+fn peerEndpoint(init: std.process.Init, path: []const u8) !HttpWorker.http.Transport.Endpoint {
+    const file = try std.fmt.allocPrint(init.arena.allocator(), "{s}.endpoint", .{path});
+    const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(32));
+    return .{ .host = "localhost", .address = "127.0.0.1", .tls = false, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = 30000 };
+}
+fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, saved: Saved, path: []const u8, phase: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
     const config = try std.fmt.allocPrint(arena.allocator(), "{s}.config", .{path});
@@ -1782,16 +1798,27 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, saved: S
     try capture.validate();
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
+        if (saved.case != .capture) {
+            const endpoint = try peerEndpoint(init, path);
+            const request: HttpWorker.http.Request = .{ .method = .POST, .target = &.{.{ .literal = "/committed" }}, .body_bytes = large_value.len };
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = http_scope };
+            for (0..3) |ordinal| {
+                try t.expectEqual(ordinal == 2, try HttpWorker.prepareMember(&arena, init.io, client, capture, route, request, &large_value, @intCast(ordinal)));
+            }
+            return;
+        }
         try capture.stage(&arena, client, 0, 1, &large_value);
         try t.expectError(error.ExchangeMemberConflict, capture.stage(&arena, client, 0, 1, "changed"));
         return;
     }
     if (std.mem.eql(u8, phase, "freeze")) {
         try capture.publishMember(&arena, client);
-        try capture.stage(&arena, client, 0, 1, &large_value);
-        try t.expectError(error.ExchangeMemberConflict, capture.stage(&arena, client, 0, 1, "changed"));
-        try capture.stage(&arena, client, 1, 2, "");
-        try capture.publishMember(&arena, client);
+        if (saved.case == .capture) {
+            try capture.stage(&arena, client, 0, 1, &large_value);
+            try t.expectError(error.ExchangeMemberConflict, capture.stage(&arena, client, 0, 1, "changed"));
+            try capture.stage(&arena, client, 1, 2, "");
+            try capture.publishMember(&arena, client);
+        }
         const BodyWithCapture = struct {
             fn handle(context: *anyopaque, turn: *s.Turn) !void {
                 const current: *Capture = @ptrCast(@alignCast(context));
@@ -1822,7 +1849,59 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, saved: S
         try released.requireRelease(release);
         try t.expectEqualDeep(capture, try Capture.discover(&arena, client, directory, key));
         try capture.attach(&arena, client, directory, client, key);
-        try t.expect((try capture.authorize(&arena, client)) != null);
+        if (saved.case == .capture) {
+            try t.expect((try capture.authorize(&arena, client)) != null);
+        } else {
+            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path), .endpoint_revision = 1, .scope = http_scope } };
+            try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), worker_config);
+        }
+        return;
+    }
+    if (std.mem.eql(u8, phase, "httpverify")) {
+        const ok = saved.case == .http_success;
+        const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
+        const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
+        const effect = try directory.resolve(&arena, client, original);
+        try t.expect(effect.attempt != null and effect.executor == capture.writer);
+        if (ok) try t.expect(effect.phase == .observed) else try t.expect(effect.phase == .closed_unknown);
+        var cursor = try capture.open(&arena, client);
+        var returned: usize = 0;
+        while (true) {
+            _ = arena.reset(.retain_capacity);
+            const part = try (try capture.buffer(&arena, client, client, cursor)).disclose(capture, &arena, client, &cursor);
+            if (part == .end) {
+                try t.expectEqual(expected, part.end.disposition.?);
+                if (ok) try t.expectEqual(@as(u32, 200), part.end.terminal.?.code) else try t.expect(part.end.terminal == null);
+                break;
+            }
+            if (part.member.evidence.kind == @backingInt(HttpWorker.http.Kind.response_body)) {
+                for (part.member.bytes) |byte| {
+                    try t.expectEqual(@as(u8, @intCast((returned * 7 + 11) % 256)), byte);
+                    returned += 1;
+                }
+            }
+        }
+        try t.expectEqual(@as(usize, if (ok) 8193 else 0), returned);
+        for ([_][]const u8{ "one", "two", "three", "four", "five" }) |key| {
+            const value_row = try s.ControlKV.read(saved.actor.state, &arena, client, key);
+            try t.expectEqualSlices(u8, &large_value, value_row.bytes.?);
+        }
+        const CompleteHttp = struct {
+            cap: Capture,
+            expected: Capture.Disposition,
+            fn run(raw: *anyopaque, turn: *s.Turn) !void {
+                const me: *@This() = @ptrCast(@alignCast(raw));
+                const observed = try me.cap.completeCaller(turn);
+                try t.expectEqual(me.expected, observed.disposition);
+                try turn.put("http-result", @tagName(observed.disposition));
+            }
+        };
+        var completion: CompleteHttp = .{ .cap = capture, .expected = expected };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
+        try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
+        try t.expectEqual(@as(u64, 2), (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
         return;
     }
     if (std.mem.eql(u8, phase, "response")) {
@@ -1858,6 +1937,14 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, saved: S
         for (0..13) |i| {
             _ = arena.reset(.retain_capacity);
             const buffered = try capture.buffer(&arena, client, client, cursor);
+            if (i == 0) {
+                const meta = (try c.DirectLogClient.apply(&arena, client, .{ .lookup = .{ .namespace = 1, .name = capture.stream_name.slice() } })).lookup.?;
+                const authority = c.TableAuthority.reference(meta.declaration.properties.authorization);
+                _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = 0 } });
+                try t.expectError(error.AccessDenied, buffered.disclose(capture, &arena, client, &cursor));
+                try t.expectEqual(@as(u32, 0), cursor.through.members);
+                _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = role } });
+            }
             const part = (try buffered.disclose(capture, &arena, client, &cursor)).member;
             try t.expectEqual(@as(u32, @intCast(i)), part.evidence.ordinal);
             try t.expectEqualSlices(u8, switch (i) {
@@ -1916,7 +2003,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.station-{s}", .{ profile, @tagName(case) });
     if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
     var saved = try load(init, path);
-    if (case == .capture) return exerciseCapture(init, client, saved, path, phase);
+    if (hasCapture(case)) return exerciseCapture(init, client, admin, role, saved, path, phase);
     const admission_only = case == .large and std.mem.eql(u8, phase, "admit");
     if (admission_only or std.mem.eql(u8, phase, "verify")) {
         for (0..@as(usize, if (case == .measured) 23 else 1)) |index| try verify(init, client, saved, index, admission_only);
