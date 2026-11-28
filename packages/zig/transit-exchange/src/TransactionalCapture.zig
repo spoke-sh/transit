@@ -463,6 +463,32 @@ fn callerOutcome(self: Self, head: Head) !Outcome {
     return .{ .capture = try self.digest(), .effect = head.effect, .attempt = head.attempt, .disposition = head.disposition orelse return error.ExchangeStillOpen, .coverage = head.coverage, .terminal = head.terminal, .failure = head.failure };
 }
 
+/// Bind a completed capture to the actual observed native attempt for a trusted
+/// downstream consumer. Both the data reader and native observer authenticate.
+pub const Observed = struct {
+    declaration: Digest,
+    source: p.EffectAdmission.Commitment,
+    effect: u64,
+    attempt: u64,
+    coverage: Coverage,
+    terminal: Terminal,
+};
+pub fn observed(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.DirectTableClient, reader: c.DirectTableClient) !Observed {
+    try self.requireWriter(writer_client);
+    const head = (try self.authorized(arena, reader)).head;
+    if (head.phase != .complete or head.disposition != .observed) return error.ExchangeStillOpen;
+    const effect = try self.native(writer_client, head);
+    if (effect.phase != .observed or effect.result == null or !effect.result.?.eql(try self.resultValue(head))) return error.InvalidExchangeAttempt;
+    return .{
+        .declaration = try self.digest(),
+        .source = head.source.?,
+        .effect = effect.id,
+        .attempt = effect.attempt orelse return error.InvalidExchangeAttempt,
+        .coverage = head.coverage,
+        .terminal = head.terminal.?,
+    };
+}
+
 pub fn notifyCaller(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !p.StreamQueue.AppendReceipt {
     try self.requireWriter(client);
     const head = (try self.load(arena, client)).head;

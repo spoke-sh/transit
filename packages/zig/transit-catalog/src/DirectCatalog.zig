@@ -7325,7 +7325,7 @@ fn rowOperation(self: *Self, binding: d.Binding, action: enum { admit, commit, p
     };
 }
 
-pub const KVAccess = struct { view: View, current: P.Guard };
+pub const KVAccess = struct { view: View, current: P.Guard, requirements: p.Authorization.Guard };
 
 /// Borrow the common state owner under the KV domain's current policy. The
 /// host serializes access with publication and returns/destroys the owned view.
@@ -7353,7 +7353,7 @@ pub fn kvAccess(self: *Self, allocator: std.mem.Allocator, object: d.Object, acc
             try self.overlayTransactionRead(&view, context, read_guard, policy);
         } else return error.UnsupportedTransactionRead;
     }
-    return .{ .view = view, .current = current };
+    return .{ .view = view, .current = current, .requirements = required };
 }
 
 pub fn kvReady(self: *Self, object: d.Object, current: P.Guard) !void {
