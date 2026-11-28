@@ -1317,7 +1317,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                         authority.wait(timeout=15)
                         authority = start()
                 assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
-                print("Retained query input preserved five exact Table rows across lost pin and release replies, name reuse and two owner restarts.")
+                print("Retained SELECT recovered five original rows after name reuse and lost pin/release replies. Buffered schema, rows and terminal counts, including LIMIT 0, required current read access.")
                 return
             if mode == "prepared":
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=180)

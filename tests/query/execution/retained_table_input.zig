@@ -5,6 +5,9 @@ const c = q.catalog;
 const p = q.protocol;
 const w = c.DirectTableProtocol;
 const Input = q.direct.RetainedTableInput;
+const Select = q.direct.RetainedTableSelect;
+const f = q.fuze;
+const request: Select.Request = .{ .name = "samples", .sql = "SELECT id FROM samples", .limits = .{ .requests = 200, .rows = 100, .result_bytes = 65536 } };
 const KV = c.DirectKVClient;
 const d = p.DataLifecycle;
 const t = std.testing;
@@ -41,7 +44,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(id), .grantee = worker_role, .privileges = privileges } });
         }
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
-        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = c.storage.LogBatch.content("SELECT id FROM samples") };
+        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = try request.commitment(allocator) };
         const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = slot.definition, .connection = client.connection, .executor = worker.connection.principal, .interpretation = source.interpretation.interpretation, .expected = source.position, .selection = .current, .owner = op(client, 91812), .retention = .snapshot, .purpose = try slot.purpose() });
         try t.expectError(error.AccessDenied, worker.call(.{ .pin = .{ .object = source.interpretation.interpretation.object, .owner = op(worker, 91850), .expected = source.position } }));
         const input: Input = .{ .slot = slot, .worker = worker };
@@ -87,8 +90,41 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             }
         }
         try t.expectEqual(@as(usize, 5), n);
+        var changed = request;
+        changed.limits.rows = 101;
+        try t.expectError(error.QueryIdentityMismatch, Select.open(input, changed, .{}));
+        var query = try Select.open(input, request, .{});
+        defer query.deinit();
+        var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+        try query.fill(2);
+        try t.expectError(error.QueryBatchPending, query.fill(2));
+        try t.expectError(error.QueryDenied, query.disclose(worker, &fields));
+        fields[0] = .{ .name = "undisclosed", .type = .int64 };
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
+        try t.expectError(error.AccessDenied, query.disclose(client, &fields));
+        try t.expectEqualStrings("undisclosed", fields[0].name);
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
+        var count: usize = 0;
+        while (true) {
+            const view = try query.disclose(client, &fields);
+            try t.expectEqualStrings("id", view.schema.structure[0].name);
+            for (view.batch.rows[0..view.batch.len]) |item| {
+                try t.expectEqual(@as(i128, count), item.?.cells[0].value.atom.signed);
+                count += 1;
+            }
+            if (view.total) |total| {
+                try t.expectEqual(@as(u64, 5), total);
+                break;
+            }
+            try query.fill(2);
+        }
+        try t.expectEqual(@as(usize, 5), count);
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
+        try t.expectError(error.AccessDenied, query.disclose(client, &fields));
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
         try t.expectEqual(.closing, try input.beginClose(&arena));
         try t.expectError(error.QueryClosed, input.acquire(&arena));
+        try t.expectError(error.QueryClosed, query.disclose(client, &fields));
         try t.expectError(error.InvalidTableResponse, input.settle(&arena));
     } else if (std.mem.eql(u8, stage, "settle")) {
         var fresh = client;
@@ -108,5 +144,41 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         const original = try fresh.call(.{ .pin_status = .{ .object = saved.grant.binding.interpretation.object, .owner = saved.grant.binding.owner } });
         defer original.deinit();
         try t.expect(original.value.result.pin_state.released);
+        try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role);
     } else return error.UnexpectedStage;
+}
+
+fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.DirectReadDelegation.Binding, caller: c.DirectTableClient, admin: anytype, role: u64) !void {
+    var empty_request = request;
+    empty_request.sql = "SELECT id FROM samples LIMIT 0";
+    var input = original;
+    input.slot.job.operation += 50;
+    input.slot.request = try empty_request.commitment(arena.allocator());
+    const found = try caller.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
+    defer found.deinit();
+    const current = found.value.result.lookup orelse return error.SourceMissing;
+    var binding = initial;
+    binding.interpretation = current.interpretation.interpretation;
+    binding.expected = current.position;
+    binding.owner.operation += 50;
+    binding.purpose = try input.slot.purpose();
+    const grant = try c.DirectReadDelegation.prepare(caller, binding);
+    _ = try input.prepare(arena, grant);
+    const basis = try input.acquire(arena);
+    try t.expectEqual(@as(u64, 2), basis.row_count);
+    var query = try Select.open(input, empty_request, .{});
+    defer query.deinit();
+    try query.fill(2);
+    var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+    const view = try query.disclose(caller, &fields);
+    try t.expectEqual(@as(u8, 0), view.batch.len);
+    try t.expectEqual(@as(?u64, 0), view.total);
+    try query.fill(2);
+    _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
+    fields[0] = .{ .name = "undisclosed", .type = .int64 };
+    try t.expectError(error.AccessDenied, query.disclose(caller, &fields));
+    try t.expectEqualStrings("undisclosed", fields[0].name);
+    _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
+    _ = try input.beginClose(arena);
+    try input.settle(arena);
 }

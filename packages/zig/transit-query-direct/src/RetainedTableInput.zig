@@ -156,6 +156,17 @@ pub fn acquire(self: Input, arena: *std.heap.ArenaAllocator) !c.DirectTableReade
     return actual.basis(state.grant);
 }
 
+/// Reopen only a committed active acquisition, preserving its original caller
+/// and exact source. This check also fences a cursor buffered before closure.
+pub fn pinned(self: Input, arena: *std.heap.ArenaAllocator) !struct { client: c.DirectTableClient, basis: c.DirectTableReader.Basis } {
+    const loaded = try self.require(arena);
+    if (loaded.state.phase != .pinned) return error.QueryClosed;
+    return .{
+        .client = try self.requireWorker(loaded.state.grant),
+        .basis = try loaded.state.retained.?.basis(loaded.state.grant),
+    };
+}
+
 pub fn beginClose(self: Input, arena: *std.heap.ArenaAllocator) !Phase {
     const prior = try self.require(arena);
     var state = prior.state;

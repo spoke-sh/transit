@@ -12,7 +12,12 @@ uses the original caller grant through `DirectTableRetention`. A replacement
 can recover the accepted schema, frontier and pin after an ambiguous reply.
 The host records closing before trying to release that pin. A freshly
 authorized closure can settle the same original after credential rotation.
-These operations supply input retention for an explicitly configured host.
+For a finite single-Table SELECT, `RetainedTableSelect` checks the original
+statement, source name and execution limits before opening the retained cut.
+`fill` buffers one bounded batch. `disclose` verifies the active input,
+original signed delegation and fresh requester access before handing back
+schema, rows or a terminal count. A replacement can execute against the same
+cut from the beginning. Its cursor and previously delivered prefix are local.
 The [public captured job](../transit-query/docs/captured-retention.md) owns
 its submission, result authorization and lifecycle.
 

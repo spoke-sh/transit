@@ -6,6 +6,7 @@ pub const protocol = @import("transit_protocol");
 pub const storage = catalog.storage;
 pub const QueryMemory = fuze.MemoryBudget;
 pub const RetainedTableInput = @import("RetainedTableInput.zig");
+pub const RetainedTableSelect = @import("RetainedTableSelect.zig");
 pub const DirectTableRetention = @import("DirectTableRetention.zig");
 pub const DirectTableQuery = @import("DirectTableQuery.zig");
 pub const DirectTablePrepared = @import("DirectTablePrepared.zig");

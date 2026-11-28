@@ -25214,7 +25214,7 @@
         "InvalidQueryRecord": 3,
         "InvalidTableResponse": 1,
         "QueryActive": 2,
-        "QueryClosed": 1,
+        "QueryClosed": 2,
         "QueryDenied": 1,
         "QueryIdentityMismatch": 2,
         "QueryNamespaceInUse": 3,
@@ -25241,6 +25241,7 @@
         "commit()": "<inferred>",
         "load()": "<inferred>",
         "ownerKey()": "<inferred>",
+        "pinned()": "<inferred>",
         "prepare()": "<inferred>",
         "require()": "<inferred>",
         "requireWorker()": "<inferred>",
@@ -25249,7 +25250,35 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 49,
+        "try": 52,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedTableSelect.zig": {
+      "errors": {
+        "InvalidQueryBudget": 1,
+        "InvalidQueryRequest": 1,
+        "QueryBatchPending": 1,
+        "QueryBatchUnavailable": 1,
+        "QueryDenied": 1,
+        "QueryIdentityMismatch": 1,
+        "SourceChanged": 2
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Request.commitment()": "<inferred>",
+        "disclose()": "<inferred>",
+        "fill()": "<inferred>",
+        "open()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 11,
         "catch": 0
       },
       "imports": [
@@ -25345,6 +25374,7 @@
         "RelationalBridge.zig",
         "RelationalSpill.zig",
         "RetainedTableInput.zig",
+        "RetainedTableSelect.zig",
         "TableChangeReader.zig",
         "transit_catalog",
         "transit_fuze",
