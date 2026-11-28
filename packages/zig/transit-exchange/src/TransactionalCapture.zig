@@ -5,6 +5,7 @@ const x = @import("transit_exchange");
 const s = @import("station_transaction_internal");
 pub const catalog = s.catalog;
 pub const Directory = s.EffectDirectory;
+pub const Outbox = @import("TransactionalOutbox.zig");
 const c = catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;
@@ -268,6 +269,27 @@ pub fn freezeRequest(self: Self, turn: *s.Turn) !void {
     head.caller_held = true;
     try turn.putFramework(&k, try encode(turn.allocator, head));
     try turn.emit(try encode(turn.allocator, Intent{ .capture = self, .request = head.coverage }));
+}
+
+/// Interpret a selected outbox row only when it names this declared actor and
+/// agrees with the request the turn froze in its state transaction.
+pub fn selectedIntent(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, actor: s.Actor.Declaration, page: c.DirectQueueClient.Page) !Self {
+    if (page.rows.len != 1 or page.rows[0].value.cells.len != 2) return error.InvalidExchangeRecord;
+    const source = try page.effectSource(0);
+    const owner = page.rows[0].value.cells[0];
+    const body = page.rows[0].value.cells[1];
+    if (owner != .value or owner.value != .atom or owner.value.atom != .signed or owner.value.atom.signed != actor.pid or
+        source.execution.pid != actor.pid or source.execution.code != actor.code or !std.meta.eql(source.execution.workload, actor.workload) or
+        body != .value or body.value != .atom or body.value.atom != .bytes) return error.InvalidExchangeRecord;
+    const intent = try parse(Intent, arena.allocator(), body.value.atom.bytes);
+    const capture = intent.capture;
+    try capture.validate();
+    try capture.requireWriter(client);
+    if (capture.pid != actor.pid or capture.namespace != actor.namespace or capture.caller_protocol != actor.protocol or
+        !std.meta.eql(capture.state, actor.state) or !std.meta.eql(capture.input.target, actor.inbox)) return error.InvalidExchangeRecord;
+    const loaded = try capture.load(arena, client);
+    if (!std.meta.eql(loaded.head.request orelse return error.InvalidExchangePhase, intent.request)) return error.ExchangeMemberConflict;
+    return capture;
 }
 
 /// The selected row, native source commitment and frozen request must agree

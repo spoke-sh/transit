@@ -312,6 +312,19 @@ the saved ACK for that selection. The original admission, first settlement
 and native effect ID remain inspectable. The Queue owner fences stale leases
 and distinguishes a terminal refusal from a missing settlement receipt.
 
+The installed private HTTP outbox service uses one control KV cursor per actor
+PID. It binds the current definition and actor declaration digest to a round
+number. The round determines the original single-row Queue wait, scheduling
+ACK and claim-read release. An idle timeout leaves the round open. The service
+verifies the row's actor, committed execution origin and frozen capture, then
+saves the exact claim, ACK and source key before releasing its payload.
+Recovery reopens the directory and the same scheduling operations. The worker
+checks the HTTP registration before settlement, delegates attempt authorization
+and observation to the native effect, and advances the cursor after the
+terminal caller notification is recoverable. An expired or fenced scheduling
+lease leaves the verified effect and its caller obligation intact.
+[Installed HTTP profile](../apps/transit-station-http-worker/README.md#actor-outbox-activation)
+
 ### Transactional capture members and replay holds
 
 The private capture binds a nonzero exchange ID, writer principal, actor PID
