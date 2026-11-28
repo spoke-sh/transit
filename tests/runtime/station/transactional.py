@@ -20,7 +20,7 @@ CASES = ("small", "large", "head", "begin", "claim", "input", "acquire", "dispat
 FAULTS = CASES[2:13]
 
 
-ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services")
+ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture")
 
 
 class CapacityProxy:
@@ -254,6 +254,13 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None):
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:
+        if case == "capture":
+            phases = ("setup", "stage", "freeze", "attach", "response", "seal", "observe", "replay", "cleanup")
+            for phase in phases:
+                subprocess.run([caller, url, f"station-transaction-{phase}-capture", str(profile)], check=True, timeout=180)
+                restart()
+            outcomes.append(dict(case=case, owner_sigkill_restarts=len(phases), passed=True))
+            continue
         if case == "server_services":
             exercise_server_services(caller, transit_bin, root, profile, url, restart)
             outcomes.append(dict(case=case, worker_sigkill=True, owner_sigkill_restarts=1,

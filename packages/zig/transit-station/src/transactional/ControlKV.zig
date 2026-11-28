@@ -6,17 +6,19 @@ const p = c.protocol;
 const d = p.DataLifecycle;
 const KV = c.DirectKVClient;
 const Actor = @import("Actor.zig");
-pub const Row = struct { bytes: ?[]const u8, revision: ?c.fuze.TableRow.Identity };
+pub const Row = struct { bytes: ?[]const u8, revision: ?c.fuze.TableRow.Identity, policy_revision: u64 = 0 };
 
 pub fn read(control: d.Definition, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, key: []const u8) !Row {
     try control.validate();
     try client.connection.object(control.object);
-    const result = (try KV.apply(arena, client, .{ .get = .{ .object = control.object, .key = key } })).value;
+    const read_result = try KV.applyObserved(arena, client, .{ .get = .{ .object = control.object, .key = key } });
+    if (read_result.result != .value) return error.ActorProgressUnresolved;
+    const result = read_result.result.value;
     if (!std.meta.eql(result.interpretation.interpretation, control) or !std.meta.eql(result.spec, Actor.spec) or
         (result.revision == null) != (result.value == null)) return error.InvalidEffectSource;
-    const cell = result.value orelse return .{ .bytes = null, .revision = null };
+    const cell = result.value orelse return .{ .bytes = null, .revision = null, .policy_revision = read_result.policy_revision };
     if (cell != .value or cell.value != .atom or cell.value.atom != .bytes) return error.InvalidEffectSource;
-    return .{ .bytes = cell.value.atom.bytes, .revision = result.revision };
+    return .{ .bytes = cell.value.atom.bytes, .revision = result.revision, .policy_revision = read_result.policy_revision };
 }
 
 pub fn put(key: []const u8, row: Row, bytes: []const u8) c.storage.KVPartition.Change {
@@ -38,6 +40,8 @@ pub fn write(control: d.Definition, arena: *std.heap.ArenaAllocator, client: c.D
     var mutation = try KV.prepareMutation(arena, binding, Actor.spec, changes);
     const digest = try p.Json.hashBounded("transit.station.control-kv.write.v1", .{ control, mutation.binding.intent }, 4096);
     mutation.binding.identity = Actor.operation(client.connection, digest, 0, "write", 0);
-    const receipt = (try KV.apply(arena, client, .{ .mutate = mutation })).operation orelse return error.ActorProgressUnresolved;
+    const result = try KV.apply(arena, client, .{ .mutate = mutation });
+    if (result != .operation) return error.ActorProgressUnresolved;
+    const receipt = result.operation orelse return error.ActorProgressUnresolved;
     if (!std.meta.eql(receipt.binding, mutation.binding) or receipt.outcome.affected != changes.len) return error.ActorProgressUnresolved;
 }

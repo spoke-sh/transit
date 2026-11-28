@@ -2237,6 +2237,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("growing-capacity-proof", "Install the growing physical pressure proof driver").dependOn(&b.addInstallArtifact(growing_capacity, .{}).step);
     build_test_step.dependOn(&growing_capacity.step);
     test_modules.wire(&.{
+        .{ .name = "exchange_transaction_internal", .module = exchange.module("exchange_transaction_internal") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
         .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },

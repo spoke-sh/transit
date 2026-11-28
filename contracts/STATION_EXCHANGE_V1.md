@@ -304,3 +304,43 @@ leaves the directory entry available. A recovered mapping can establish the
 original effect even after the scheduling lease ends. The claim's payload-read
 dependency remains with the capture owner until explicit release. Directory
 reads, registration and admission perform no external dispatch.
+
+### Transactional capture members and replay holds
+
+The private capture binds a nonzero exchange ID, writer principal, actor PID
+and input, protocol, endpoint/policy commitments, reconciliation deadline,
+exact binary KV definition and chunk Stream partition. Configure the KV for
+recovery workers. Give each reader only the Stream and descriptor rights it
+needs. A member contains one finite adapter segment, including explicit
+zero-length records. Per-capture byte/member limits and a 16 KiB member limit
+bound preparation. The descriptor retains at most one staged member.
+
+Before any Stream append the writer persists the ordinal, kind and exact bytes
+under a revision check on the descriptor. It resumes that same append after
+loss. An original positional Stream read holds its accepted range before a KV
+batch publishes the member and advances the coverage chain. The original
+Stream operation, read handle and member commitment remain discoverable.
+Member publication checks the previous descriptor revision. The same ordinal
+with different bytes conflicts. A partially staged member confers no terminal
+coverage. Stream pins are released explicitly after retirement.
+
+The actor's transaction freezes the staged request coverage and caller hold,
+then emits the frozen intent together with its state, journal and input ACK.
+Only a verified native attempt bound to that exact intent can start response
+capture. A transport adapter supplies terminal evidence after complete framing.
+Observation of the native effect and publication of a caller outcome have
+separate original identities. Once the native authority closes an unknown
+attempt, later captured bytes cannot turn it into a successful reply.
+
+The directory stores a permanent reference to the verified descriptor before
+the capture consumer releases the Queue selection. The reference carries the
+state definition, scoped exchange ID and declaration digest. Recovery checks
+the reverse binding against the admitted effect and committed source.
+
+Each authorization reservation contains the exact signed native dispatch and a
+fresh activation nonce. Only the first writer that observes both its KV decision
+and native receipt can acquire the attempt for external I/O. A worker resolving
+an existing reservation can settle the native command and close uncertainty.
+The final native observation binds the capture, source, attempt, terminal and
+complete member chain. A stable Queue notification lets the original actor
+consume that disposition and discharge its caller hold in one transaction.

@@ -27,7 +27,7 @@ pub const Original = struct {
     saved: Effect.Saved,
     ack: p.StreamQueue.Settlement,
 
-    fn source(self: *const Original) p.EffectAdmission.Source {
+    pub fn source(self: *const Original) p.EffectAdmission.Source {
         return self.saved.admission.signed.request.command.admit_effect.source;
     }
     fn validate(self: *const Original, store: Self) !void {
@@ -42,8 +42,26 @@ pub const Original = struct {
             self.ack.lease.offset != src.offset or self.ack.lease.expires_ms != selection.expires_ms)
             return error.InvalidEffectSource;
     }
+
+    /// Resolve the exact row under current read rights before storing the ACK
+    /// or interpreting its connector bytes. The claim alone omits lease epochs.
+    pub fn selected(self: *const Original, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !c.DirectQueueClient.Row {
+        if (!std.meta.eql(self.saved.connection, client.connection)) return error.InvalidEffectSource;
+        const response = try c.DirectQueueClient.apply(arena, client, .{ .page = .{
+            .cursor = self.saved.admission.cursor,
+            .limits = .{ .rows = 1, .encoded_bytes = c.fuze.TableRow.max_bytes },
+        } });
+        if (response == .recovering) return error.ActorProgressUnresolved;
+        if (response != .page or response.page.rows.len != 1 or !std.meta.eql(
+            try response.page.effectSource(0),
+            self.source(),
+        ) or !std.meta.eql(response.page.rows[0].lease.original, self.ack.lease)) return error.InvalidEffectSource;
+        return response.page.rows[0];
+    }
 };
+pub const Reference = struct { state: d.Definition, id: u64, declaration: [32]u8 };
 pub const Entry = struct {
+    reference: ?Reference,
     original: Original,
     effect: ?u64,
 };
@@ -82,6 +100,11 @@ fn readEntry(self: Self, allocator: std.mem.Allocator, row: Row, key: Key) !?Ent
     try entry.original.validate(self);
     const binding = try entry.original.source().commitment();
     if (!std.meta.eql(key, binding.key) or entry.effect == 0) return error.InvalidEffectSource;
+    if (entry.reference) |reference| {
+        try reference.state.validate();
+        if (entry.effect == null or reference.id == 0 or !std.meta.eql(reference.state.object.scope, self.control.object.scope) or
+            reference.state.object.branch != self.control.object.branch) return error.InvalidEffectSource;
+    }
     return entry;
 }
 
@@ -113,6 +136,7 @@ pub fn register(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTab
         if (!std.meta.eql(binding, try prior.original.source().commitment())) return error.EffectSourceConflict;
         return binding.key;
     }
+    _ = try original.selected(arena, client);
     const count_key = "EXN1";
     const count_row = try KV.read(self.control, arena, client, count_key);
     const count = (try self.decode(arena.allocator(), count_row, .count)) orelse 0;
@@ -127,7 +151,7 @@ pub fn register(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTab
     try KV.write(self.control, arena, client, &.{
         try self.put(arena.allocator(), count_key, count_row, .{ .count = try std.math.add(u64, count, 1) }),
         try self.put(arena.allocator(), &page_key, page_row, .{ .page = page }),
-        try self.put(arena.allocator(), &key, .{ .bytes = null, .revision = null }, .{ .entry = .{ .original = original, .effect = null } }),
+        try self.put(arena.allocator(), &key, .{ .bytes = null, .revision = null }, .{ .entry = .{ .original = original, .effect = null, .reference = null } }),
     });
     return binding.key;
 }
@@ -158,6 +182,24 @@ pub fn resolve(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTabl
         return current;
     }
     return effect;
+}
+
+/// The capture owner checks the selected intent and persists its descriptor
+/// before linking it here. A replacement then needs only the directory.
+pub fn link(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, key: Key, effect: u64, reference: Reference) !void {
+    try reference.state.validate();
+    try client.connection.object(reference.state.object);
+    if (reference.id == 0) return error.InvalidEffectSource;
+    const path = rowKey(key);
+    const row = try KV.read(self.control, arena, client, &path);
+    var entry = (try self.readEntry(arena.allocator(), row, key)) orelse return error.InvalidEffectSource;
+    if (entry.effect != effect or effect == 0) return error.InvalidEffectSource;
+    if (entry.reference) |prior| {
+        if (!std.meta.eql(prior, reference)) return error.EffectSourceConflict;
+        return;
+    }
+    entry.reference = reference;
+    try KV.write(self.control, arena, client, &.{try self.put(arena.allocator(), &path, row, .{ .entry = entry })});
 }
 
 /// An ACK can be submitted only after the native mapping is discoverable.

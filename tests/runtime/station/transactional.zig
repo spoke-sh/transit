@@ -2,6 +2,7 @@
 //! native PID authority. No backend or node imports are available to this host.
 const std = @import("std");
 const s = @import("station_transaction_internal");
+const Capture = @import("exchange_transaction_internal");
 const c = s.catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;
@@ -11,7 +12,7 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture };
 const Saved = struct { definition: p.Growth.Definition, actor: Actor.Declaration, activation: p.Transaction.Execution, case: Case, enqueue: p.StreamQueue.Append };
 fn replacement(case: Case) u64 {
     return 1000 + @as(u64, @backingInt(case));
@@ -63,7 +64,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     defer output.deinit();
     const allocator = output.allocator();
     const pid = try admin.submit(.{ .spawn = .{} });
-    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) | (if (case == .large) p.permission(.effect) else @as(u64, 0)) } });
+    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) | (if (case == .large or case == .capture) p.permission(.effect) else @as(u64, 0)) } });
     _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = 0, .worker = 101 } });
     const activation: p.Transaction.Execution = .{ .realm = client.connection.scope.realm, .pid = pid, .principal = 101, .generation = 1, .code = 1, .workload = null, .input = null };
     const table_name = try std.fmt.allocPrint(allocator, "actor_rows_{s}", .{@tagName(case)});
@@ -94,6 +95,11 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const payload = try c.storage.LogBatch.encode(Runner.logSchema(inbox.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, &buffer);
     const enqueue: p.StreamQueue.Append = .{ .target = inbox, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
     _ = try Queue.apply(&output, client, .{ .mutate = .{ .work = .{ .enqueue = enqueue }, .payload = payload } });
+    if (case == .capture) {
+        const stream = try createLog(init, client, &output, role, base + 6, "actor_capture_members", .stream);
+        const capture: Capture = .{ .definition = p.Growth.current_definition, .namespace = actor.namespace, .state = state, .stream = stream, .id = base, .writer = client.connection.principal, .pid = pid, .input = .{ .target = inbox, .operation = identity, .ordinal = 0 }, .protocol = 1, .caller_protocol = actor.protocol, .endpoint = @splat(31), .policy = @splat(32), .deadline_ms = 4000000000000, .limits = .{ .segment_bytes = 4096, .capture_bytes = 65536, .segments = 64 } };
+        try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
+    }
     try save(init, path, Saved{ .definition = p.Growth.current_definition, .actor = actor, .activation = activation, .case = case, .enqueue = enqueue });
 }
 const Body = struct {
@@ -227,6 +233,9 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
             const original = try s.Effect.prepare(declaring, output_rows, 0, 2, 1, outbox_client.key);
             const directory: s.EffectDirectory = .{ .control = saved.actor.control, .outbox = saved.actor.outbox };
             if (admission_only) {
+                var forged = ack;
+                forged.lease.epoch += 1;
+                try t.expectError(error.InvalidEffectSource, directory.register(&output, outbox_client, .{ .saved = original, .ack = forged }));
                 const key = try directory.register(&output, outbox_client, .{ .saved = original, .ack = ack });
                 try t.expect((try directory.lookup(&output, outbox_client, key)).?.effect == null);
                 // Lose the native reply. The harness now kills the disk owner.
@@ -1764,6 +1773,134 @@ fn serverServicesVerify(init: std.process.Init, client: c.DirectTableClient, adm
 fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
+fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, saved: Saved, path: []const u8, phase: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer arena.deinit();
+    const config = try std.fmt.allocPrint(arena.allocator(), "{s}.config", .{path});
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, config, arena.allocator(), .limited(8192));
+    var capture = (try p.Json.parseFromSliceOwned(Capture, arena.allocator(), bytes)).value;
+    try capture.validate();
+    if (std.mem.eql(u8, phase, "stage")) {
+        try capture.create(&arena, client);
+        try capture.stage(&arena, client, 0, 1, &large_value);
+        try t.expectError(error.ExchangeMemberConflict, capture.stage(&arena, client, 0, 1, "changed"));
+        return;
+    }
+    if (std.mem.eql(u8, phase, "freeze")) {
+        try capture.publishMember(&arena, client);
+        try capture.stage(&arena, client, 0, 1, &large_value);
+        try t.expectError(error.ExchangeMemberConflict, capture.stage(&arena, client, 0, 1, "changed"));
+        try capture.stage(&arena, client, 1, 2, "");
+        try capture.publishMember(&arena, client);
+        const BodyWithCapture = struct {
+            fn handle(context: *anyopaque, turn: *s.Turn) !void {
+                const current: *Capture = @ptrCast(@alignCast(context));
+                for ([_][]const u8{ "one", "two", "three", "four", "five" }) |key| try turn.put(key, &large_value);
+                try current.freezeRequest(turn);
+                try turn.journal("capture request");
+            }
+        };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &capture, .run = BodyWithCapture.handle }));
+        return;
+    }
+    const directory: s.EffectDirectory = .{ .control = saved.actor.control, .outbox = saved.actor.outbox };
+    if (std.mem.eql(u8, phase, "attach")) {
+        const digest = try saved.actor.digest(arena.allocator());
+        const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "worker-claim", 0), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
+        const selection = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .claim = claim } } })).operation.?.claim;
+        const page = (try Queue.apply(&arena, client, .{ .page = .{ .cursor = .{ .receipt = selection, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 32768 } } })).page;
+        try t.expectEqual(@as(usize, 1), page.rows.len);
+        const caps = try client.authority.query(.{ .realm = 42, .principal = client.connection.principal, .kind = .{ .process = saved.actor.pid } }, client.key);
+        const admission = try s.Effect.prepare(saved.actor, page, 0, saved.activation.generation, caps.principal_sequence + 1, client.key);
+        const key = try directory.register(&arena, client, .{ .saved = admission, .ack = .{ .lease = page.rows[0].lease.original, .operation = Actor.operation(client.connection, digest, 1, "worker-ack", 0), .action = .ack } });
+        try capture.attach(&arena, client, directory, client, key);
+        _ = try directory.acknowledge(&arena, client, key);
+        const release: p.QueueRead.Release = .{ .claim = selection, .operation = Actor.operation(client.connection, digest, 1, "worker-release", 0) };
+        const released = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .release = release } } })).operation.?.release;
+        try released.requireRelease(release);
+        try t.expectEqualDeep(capture, try Capture.discover(&arena, client, directory, key));
+        try capture.attach(&arena, client, directory, client, key);
+        try t.expect((try capture.authorize(&arena, client)) != null);
+        return;
+    }
+    if (std.mem.eql(u8, phase, "response")) {
+        try t.expect(try capture.authorize(&arena, client) == null);
+        for (2..12) |i| {
+            _ = arena.reset(.retain_capacity);
+            const ordinal: u32 = @intCast(i);
+            try capture.stage(&arena, client, ordinal, 5, &sequenceValue(i));
+            try capture.publishMember(&arena, client);
+        }
+        try t.expectError(error.InvalidExchangePhase, capture.seal(&arena, client, .{ .ordinal = 12, .kind = 9, .code = 200 }));
+        try capture.stage(&arena, client, 12, 9, "terminal");
+        return;
+    }
+    if (std.mem.eql(u8, phase, "seal")) {
+        try capture.publishMember(&arena, client);
+        try capture.seal(&arena, client, .{ .ordinal = 12, .kind = 9, .code = 200 });
+        return;
+    }
+    const holder: Capture.Holder = .{ .token = 7, .principal = client.connection.principal, .purpose = .source, .object = saved.actor.table };
+    if (std.mem.eql(u8, phase, "observe")) {
+        try t.expectEqual(Capture.Disposition.observed, try capture.settle(&arena, client));
+        const basis = try capture.hold(&arena, client, client, holder, false);
+        try t.expectEqual(@as(u32, 13), basis.members);
+        try t.expectEqualDeep(basis, try capture.hold(&arena, client, client, holder, false));
+        const receipt = try capture.notifyCaller(&arena, client);
+        try t.expectEqualDeep(receipt, try capture.notifyCaller(&arena, client));
+        try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
+        return;
+    }
+    if (std.mem.eql(u8, phase, "replay")) {
+        var cursor = try capture.open(&arena, client);
+        for (0..13) |i| {
+            _ = arena.reset(.retain_capacity);
+            const buffered = try capture.buffer(&arena, client, client, cursor);
+            const part = (try buffered.disclose(capture, &arena, client, &cursor)).member;
+            try t.expectEqual(@as(u32, @intCast(i)), part.evidence.ordinal);
+            try t.expectEqualSlices(u8, switch (i) {
+                0 => &large_value,
+                1 => "",
+                12 => "terminal",
+                else => &sequenceValue(i),
+            }, part.bytes);
+        }
+        const end = (try (try capture.buffer(&arena, client, client, cursor)).disclose(capture, &arena, client, &cursor)).end;
+        try t.expectEqual(Capture.Disposition.observed, end.disposition.?);
+        try t.expectEqual(@as(u64, large_value.len + 10 * 128 + 8), end.coverage.bytes);
+        try t.expectEqual(@as(u32, 200), end.terminal.?.code);
+        const Complete = struct {
+            fn run(ctx: *anyopaque, turn: *s.Turn) !void {
+                const current: *Capture = @ptrCast(@alignCast(ctx));
+                const observed = try current.completeCaller(turn);
+                try turn.put("reply", &observed.coverage.chain);
+            }
+        };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &capture, .run = Complete.run }));
+        try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
+        return;
+    }
+    if (std.mem.eql(u8, phase, "cleanup")) {
+        _ = try capture.hold(&arena, client, client, holder, true);
+        _ = try capture.hold(&arena, client, client, holder, true);
+        try capture.retire(&arena, client);
+        var done = false;
+        for (0..13) |_| {
+            _ = arena.reset(.retain_capacity);
+            done = try capture.collect(&arena, client);
+        }
+        try t.expect(done and try capture.collect(&arena, client));
+        try t.expectError(error.ExchangeUnavailable, capture.open(&arena, client));
+        try t.expectEqual(@as(u64, 13), (try Stream.apply(&arena, client, .{ .observe = capture.stream })).cut.next);
+        return;
+    }
+    return error.InvalidPhase;
+}
+
 pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, command: []const u8) !void {
     if (std.mem.eql(u8, command, "calls")) return exerciseCalls(init, client, admin, role);
     if (std.mem.eql(u8, command, "timers_pool")) return exerciseTimersAndPool(init, client, admin, role);
@@ -1779,6 +1916,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.station-{s}", .{ profile, @tagName(case) });
     if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
     var saved = try load(init, path);
+    if (case == .capture) return exerciseCapture(init, client, saved, path, phase);
     const admission_only = case == .large and std.mem.eql(u8, phase, "admit");
     if (admission_only or std.mem.eql(u8, phase, "verify")) {
         for (0..@as(usize, if (case == .measured) 23 else 1)) |index| try verify(init, client, saved, index, admission_only);

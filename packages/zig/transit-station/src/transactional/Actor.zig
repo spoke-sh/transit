@@ -268,17 +268,21 @@ pub fn key(pid: u64) [14]u8 {
 /// Exact identities derive from an immutable actor and saved turn ordinal.
 /// This is preparation, never authority or permission to replay unknown work.
 pub fn operation(connection: c.DirectTableProtocol.Connection, digest: [32]u8, turn: u64, label: []const u8, ordinal: u64) d.Operation {
+    return scopedOperation(connection.scope, connection.principal, digest, turn, label, ordinal);
+}
+
+pub fn scopedOperation(scope: d.Scope, principal: u64, digest: [32]u8, turn: u64, label: []const u8, ordinal: u64) d.Operation {
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
     hash.update("transit.station.private.operation.v1\x00");
     hash.update(&digest);
     hash.update(label);
     var bytes: [24]u8 = undefined;
-    std.mem.writeInt(u64, bytes[0..8], connection.principal, .big);
+    std.mem.writeInt(u64, bytes[0..8], principal, .big);
     std.mem.writeInt(u64, bytes[8..16], turn, .big);
     std.mem.writeInt(u64, bytes[16..24], ordinal, .big);
     hash.update(&bytes);
     const value = hash.finalResult();
-    return .{ .scope = connection.scope, .principal = connection.principal, .operation = std.mem.readInt(u64, value[0..8], .big) | 1 };
+    return .{ .scope = scope, .principal = principal, .operation = std.mem.readInt(u64, value[0..8], .big) | 1 };
 }
 
 pub fn token(connection: c.DirectTableProtocol.Connection, digest: [32]u8, turn: u64) c.DirectClientToken.Key {

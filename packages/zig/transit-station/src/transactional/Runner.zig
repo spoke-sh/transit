@@ -304,7 +304,7 @@ pub fn advance(self: *Self, handler: Handler) !Result {
     const raw_input = try loaded.head.pending.?.input.?.decode(self.output.allocator(), self.actor.limits.bytes);
     var body = blk: {
         if (self.actor.protocol == .raw_cast) {
-            break :blk try Turn.init(self.output.allocator(), self.actor.limits, .{ .context = &reader, .get = Reader.get, .row = Reader.row, .table = Reader.table }, loaded.head.pending.?.source.?, raw_input);
+            break :blk try Turn.initWithContext(self.output.allocator(), self.actor.limits, .{ .context = &reader, .get = Reader.get, .row = Reader.row, .table = Reader.table }, loaded.head.pending.?.source.?, raw_input, .{ .turn_id = turn, .actor_pid = self.actor.pid, .state = self.actor.state });
         }
         const env = Envelope.decode(raw_input) catch return self.failHandler(&loaded, handler);
         const orig = env.verifyOrigin(loaded.head.pending.?.source.?.operation, loaded.head.pending.?.execution_origin) catch return self.failHandler(&loaded, handler);
@@ -317,6 +317,7 @@ pub fn advance(self: *Self, handler: Handler) !Result {
             .{
                 .turn_id = turn,
                 .actor_pid = self.actor.pid,
+                .state = self.actor.state,
                 .inbox = self.actor.inbox,
                 .mailboxes = self.actor.mailboxes,
                 .timers = self.actor.timers,

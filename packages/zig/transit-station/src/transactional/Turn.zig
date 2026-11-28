@@ -46,6 +46,7 @@ pub const Read = struct {
 pub const Context = struct {
     turn_id: u64 = 1,
     actor_pid: u64 = 0,
+    state: ?p.DataLifecycle.Definition = null,
     inbox: ?p.StreamQueue.Partition = null,
     mailboxes: []const p.StreamQueue.Partition = &.{},
     timers: ?p.StreamQueue.Partition = null,

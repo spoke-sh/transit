@@ -113,3 +113,23 @@ Capture diagnostics identify the retained exchange when no effect intent exists,
 and the exact native effect once it exists. Their evidence is the saved owner
 status. Capture closure has no implication for the independent remote outcome;
 inspection targets the original identity and never dispatches another attempt.
+
+## Private transactional capture
+
+The transactional Station integration stores its descriptor, pending append and
+holder records in declared binary KV. It pins each member in a declared Stream.
+An actor freezes the request and its caller hold in the same transaction as the
+input ACK, state and outbox intent. A recovery worker follows the original
+Queue admission directory to the descriptor even after releasing the claim
+read. The installed native effect owner controls dispatch and final disposition.
+
+Each capture has a fixed writer principal, exact object definitions, protocol,
+endpoint and policy commitments and a reconciliation deadline. A step handles
+one member of at most 16 KiB. Replay verifies the pinned bytes, ordinal and
+chain, then checks current descriptor and Stream read rights before disclosing
+the member or end of coverage. The original actor consumes a stable Queue
+notification to publish its application outcome and release its hold.
+Retirement requires a final disposition and release of every holder. Collection
+releases one Stream read per step. Ordinary Stream retention governs physical
+bytes. The [Exchange contract](../../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
+owns the handoff and recovery rules.

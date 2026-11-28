@@ -1,0 +1,587 @@
+//! Private Exchange storage above declared KV and Stream owners. Each method
+//! handles at most one member. The caller resets its arena between steps.
+const std = @import("std");
+const x = @import("transit_exchange");
+const s = @import("station_transaction_internal");
+pub const catalog = s.catalog;
+pub const Directory = s.EffectDirectory;
+const c = catalog;
+const p = c.protocol;
+const d = p.DataLifecycle;
+const KV = s.ControlKV;
+const Stream = c.DirectStreamClient;
+const Binary = c.DirectTableProtocol.Binary;
+const Self = @This();
+pub const max_member_bytes = 16 * 1024;
+const max_record_bytes = 48 * 1024;
+
+definition: p.Growth.Definition,
+namespace: u64,
+state: d.Definition,
+stream: p.StreamQueue.Partition,
+id: u64,
+writer: u64,
+pid: u64,
+input: p.StreamQueue.RecordIdentity,
+protocol: u32,
+caller_protocol: s.Actor.Protocol,
+endpoint: [32]u8,
+policy: [32]u8,
+deadline_ms: u64,
+limits: x.Limits,
+
+pub const Coverage = struct {
+    members: u32,
+    bytes: u64,
+    chain: [32]u8,
+    const empty: Coverage = .{ .members = 0, .bytes = 0, .chain = x.Coverage.initial };
+};
+pub const Intent = struct { capture: Self, request: Coverage };
+pub const Phase = enum { preparing, ready, capturing, sealed, complete, unknown, retired };
+pub const Terminal = struct { ordinal: u32, kind: u32, code: u32 };
+pub const Disposition = enum { observed, closed_unknown, cancelled, abandoned };
+const Pending = struct { ordinal: u32, kind: u32, bytes: Binary };
+const Head = struct {
+    capture: Self,
+    phase: Phase,
+    coverage: Coverage,
+    request: ?Coverage,
+    pending: ?Pending,
+    effect: ?u64,
+    attempt: ?u64,
+    source: ?p.EffectAdmission.Commitment,
+    terminal: ?Terminal,
+    disposition: ?Disposition,
+    caller_held: bool,
+    holders: u64,
+    collected: u32,
+};
+const Member = struct {
+    capture: [32]u8,
+    evidence: x.Member,
+    append: p.StreamQueue.AppendReceipt,
+    pin: p.StreamRead.Receipt,
+};
+const Loaded = struct { head: Head, row: KV.Row };
+const Digest = [32]u8;
+
+pub fn validate(self: Self) !void {
+    if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+    try self.state.validate();
+    try self.stream.validate();
+    try self.input.validate();
+    try self.limits.validate();
+    if (self.namespace == 0 or self.id == 0 or self.id > std.math.maxInt(i64) or self.pid == 0 or self.writer == 0 or self.protocol == 0 or self.deadline_ms == 0 or
+        self.limits.segment_bytes > max_member_bytes or std.mem.allEqual(u8, &self.endpoint, 0) or std.mem.allEqual(u8, &self.policy, 0) or
+        !std.meta.eql(self.state.object.scope, self.stream.interpretation.object.scope) or
+        !std.meta.eql(self.state.object.scope, self.input.target.interpretation.object.scope) or
+        self.state.object.branch != self.stream.interpretation.object.branch or self.state.object.branch != self.input.target.interpretation.object.branch)
+        return error.InvalidExchangeRecord;
+}
+
+fn digest(self: Self) !Digest {
+    try self.validate();
+    return p.Json.hashBounded("transit.exchange.transactional.capture.v1", self, 8192);
+}
+
+// The storage key uses the capture's scoped ID. Changing its declaration
+// cannot open a second history or reinterpret an existing member.
+fn key(self: Self, tag: u8, ordinal: u64) [21]u8 {
+    return storageKey(self.id, tag, ordinal);
+}
+fn storageKey(id: u64, tag: u8, ordinal: u64) [21]u8 {
+    var bytes: [21]u8 = undefined;
+    bytes[0..4].* = "\x00TXC".*;
+    bytes[4] = tag;
+    std.mem.writeInt(u64, bytes[5..13], id, .big);
+    std.mem.writeInt(u64, bytes[13..21], ordinal, .big);
+    return bytes;
+}
+fn requireWriter(self: Self, client: c.DirectTableClient) !void {
+    try self.validate();
+    if (client.connection.principal != self.writer) return error.CatalogDenied;
+}
+fn encode(allocator: std.mem.Allocator, value: anytype) ![]const u8 {
+    return p.Json.valueAllocBounded(allocator, value, max_record_bytes);
+}
+fn parse(comptime T: type, allocator: std.mem.Allocator, bytes: []const u8) !T {
+    if (bytes.len > max_record_bytes) return error.InvalidExchangeRecord;
+    return (try p.Json.parseFromSliceOwned(T, allocator, bytes)).value;
+}
+
+fn decodeHead(self: Self, allocator: std.mem.Allocator, bytes: []const u8) !Head {
+    const head = try parse(Head, allocator, bytes);
+    if (!std.meta.eql(head.capture, self) or head.coverage.members > self.limits.segments or head.coverage.bytes > self.limits.capture_bytes or
+        head.collected > head.coverage.members or (head.collected != 0 and head.phase != .retired) or
+        (head.phase == .preparing and head.request != null) or
+        ((head.phase == .ready or head.phase == .capturing or head.phase == .sealed or head.phase == .complete) and head.request == null) or
+        (head.effect == null) != (head.source == null) or (head.attempt != null and head.effect == null) or
+        ((head.phase == .capturing or head.phase == .sealed or head.phase == .complete) and head.attempt == null) or
+        ((head.phase == .sealed or head.phase == .complete) and head.terminal == null) or
+        ((head.phase == .complete or head.phase == .unknown or head.phase == .retired) != (head.disposition != null)) or
+        (head.phase == .complete and head.disposition != .observed)) return error.InvalidExchangeRecord;
+    if (head.terminal) |terminal| if (terminal.kind == 0 or terminal.code == 0 or terminal.ordinal >= head.coverage.members or
+        terminal.ordinal + 1 != head.coverage.members) return error.InvalidExchangeRecord;
+    if (head.request) |basis| if (basis.members == 0 or basis.members > head.coverage.members or basis.bytes > head.coverage.bytes) return error.InvalidExchangeRecord;
+    if (head.pending) |pending| if ((head.phase != .preparing and head.phase != .capturing) or pending.kind == 0 or pending.ordinal != head.coverage.members) return error.InvalidExchangeRecord;
+    return head;
+}
+fn load(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !Loaded {
+    try self.validate();
+    const row = try KV.read(self.state, arena, client, &self.key('d', 0));
+    return .{ .row = row, .head = try self.decodeHead(arena.allocator(), row.bytes orelse return error.MissingExchange) };
+}
+fn save(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, loaded: Loaded) !void {
+    try self.requireWriter(client);
+    const k = self.key('d', 0);
+    try KV.write(self.state, arena, client, &.{KV.put(&k, loaded.row, try encode(arena.allocator(), loaded.head))});
+}
+pub fn create(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
+    try self.requireWriter(client);
+    const row = try KV.read(self.state, arena, client, &self.key('d', 0));
+    if (row.bytes) |bytes| {
+        _ = try self.decodeHead(arena.allocator(), bytes);
+        return;
+    }
+    try self.save(arena, client, .{ .row = row, .head = .{ .capture = self, .phase = .preparing, .coverage = Coverage.empty, .pending = null, .request = null, .effect = null, .attempt = null, .source = null, .terminal = null, .disposition = null, .caller_held = false, .holders = 0, .collected = 0 } });
+}
+fn operation(self: Self, client: c.DirectTableClient, ordinal: u32, label: []const u8) !d.Operation {
+    return s.Actor.operation(client.connection, try self.digest(), self.id, label, ordinal);
+}
+
+pub fn stage(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, ordinal: u32, kind: u32, bytes: []const u8) !void {
+    try self.requireWriter(client);
+    if (kind == 0 or bytes.len > self.limits.segment_bytes) return error.InvalidExchangeRecord;
+    var loaded = try self.load(arena, client);
+    if (loaded.head.phase != .preparing and loaded.head.phase != .capturing) return error.InvalidExchangePhase;
+    if (loaded.head.phase == .capturing) _ = try self.active(client, loaded.head);
+    if (ordinal < loaded.head.coverage.members) {
+        const prior = try self.member(arena, client, ordinal);
+        if (prior.evidence.kind != kind or !std.meta.eql(prior.evidence.spec(), try x.Publication.Digest.of(self.protocol, bytes))) return error.ExchangeMemberConflict;
+        return;
+    }
+    if (ordinal != loaded.head.coverage.members or ordinal >= self.limits.segments or bytes.len > self.limits.capture_bytes - loaded.head.coverage.bytes) return error.InvalidExchangeRecord;
+    const pending: Pending = .{ .ordinal = ordinal, .kind = kind, .bytes = try Binary.encode(arena.allocator(), bytes) };
+    if (loaded.head.pending) |actual| {
+        if (actual.ordinal != ordinal or actual.kind != kind or !std.mem.eql(u8, actual.bytes.base64, pending.bytes.base64)) return error.ExchangeMemberConflict;
+        return;
+    }
+    loaded.head.pending = pending;
+    try self.save(arena, client, loaded);
+}
+
+/// Resume from the descriptor alone, including after an append/consume reply
+/// was lost. The finite Stream read protects the bytes through collection.
+pub fn publishMember(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    const pending = loaded.head.pending orelse return;
+    const bytes = try pending.bytes.decode(arena.allocator(), self.limits.segment_bytes);
+    const spec = try x.Publication.Digest.of(self.protocol, bytes);
+    const cells = [_]c.fuze.Types.Values.Cell{ .{ .value = .{ .atom = .{ .signed = self.id } } }, .{ .value = .{ .atom = .{ .bytes = bytes } } } };
+    const op = try self.operation(client, pending.ordinal, "append");
+    const batch_buffer = try arena.allocator().alloc(u8, max_member_bytes + 2048);
+    const payload = try c.storage.LogBatch.encode(s.Runner.logSchema(self.stream.interpretation.object.object), op, .stream, &.{.{ .cells = &cells }}, batch_buffer);
+    const append: p.StreamQueue.Append = .{ .target = self.stream, .operation = op, .kind = .stream, .rows = 1, .producer = null, .payload = c.storage.LogBatch.content(payload) };
+    const appended = try Stream.apply(arena, client, .{ .mutate = .{ .work = .{ .append = append }, .payload = payload } });
+    const receipt = (try streamReceipt(appended, .append)).append;
+    try receipt.requireAppend(append);
+    const read: p.StreamRead.Request = .{ .target = self.stream, .operation = try self.operation(client, pending.ordinal, "pin"), .group = null, .from = receipt.first, .until = receipt.next, .timestamp = null };
+    const pinned = try Stream.apply(arena, client, .{ .mutate = .{ .work = .{ .consume = read } } });
+    const pin = (try streamReceipt(pinned, .consume)).consume;
+    try pin.requireRequest(read);
+    const chain = x.Coverage.next(loaded.head.coverage.chain, pending.ordinal, pending.kind, spec);
+    const record: Member = .{ .capture = try self.digest(), .evidence = .{ .ordinal = pending.ordinal, .kind = pending.kind, .format = self.protocol, .length = spec.length, .digest = spec.digest, .chain = chain }, .append = receipt, .pin = pin };
+    // Verify the original selection, including compaction/retention gaps,
+    // before the first durable member reference is made visible.
+    _ = try self.readPinned(arena, client, record);
+    loaded.head.pending = null;
+    loaded.head.coverage = .{ .members = try std.math.add(u32, pending.ordinal, 1), .bytes = try std.math.add(u64, loaded.head.coverage.bytes, bytes.len), .chain = chain };
+    const head_key = self.key('d', 0);
+    const member_key = self.key('m', pending.ordinal);
+    try KV.write(self.state, arena, client, &.{
+        KV.put(&head_key, loaded.row, try encode(arena.allocator(), loaded.head)),
+        KV.put(&member_key, .{ .bytes = null, .revision = null }, try encode(arena.allocator(), record)),
+    });
+}
+fn streamReceipt(result: Stream.Result, tag: std.meta.Tag(c.DirectStream.Receipt)) !c.DirectStream.Receipt {
+    if (result == .recovering) return error.ActorProgressUnresolved;
+    if (result != .operation or result.operation == null or result.operation.? != tag) return error.InvalidExchangeRecord;
+    return result.operation.?;
+}
+fn member(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, ordinal: u32) !Member {
+    const row = try KV.read(self.state, arena, client, &self.key('m', ordinal));
+    const m = try parse(Member, arena.allocator(), row.bytes orelse return error.MissingExchangeMember);
+    try m.evidence.validate();
+    try m.append.validate();
+    try m.pin.validate();
+    try self.stream.requireSame(m.append.append.target);
+    try self.stream.requireSame(m.pin.request.target);
+    if (!std.meta.eql(m.capture, try self.digest()) or ordinal != m.evidence.ordinal or m.evidence.format != self.protocol or m.evidence.length > self.limits.segment_bytes or m.append.append.rows != 1 or
+        m.pin.request.from != m.append.first or m.pin.until != m.append.next) return error.InvalidExchangeRecord;
+    return m;
+}
+fn readPinned(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, m: Member) ![]const u8 {
+    const opened = try Stream.apply(arena, client, .{ .cursor = .{ .target = self.stream, .read = m.pin.handle() } });
+    if (opened != .cursor) return error.ActorProgressUnresolved;
+    try opened.cursor.requireReceipt(m.pin);
+    const result = try Stream.apply(arena, client, .{ .page = .{ .cursor = opened.cursor, .limits = .{ .rows = 1, .scanned_rows = 1, .encoded_bytes = max_member_bytes + 2048 } } });
+    if (result != .page or result.page.rows.len != 1 or !result.page.cursor.coverage.complete) return error.MissingExchangeMember;
+    const row = result.page.rows[0];
+    if (row.tombstone or row.offset != m.append.first or !std.meta.eql(row.operation, m.append.append.operation) or row.value.cells.len != 2) return error.InvalidExchangeRecord;
+    const id = row.value.cells[0];
+    const data = row.value.cells[1];
+    if (id != .value or id.value != .atom or id.value.atom != .signed or id.value.atom.signed != self.id or data != .value or data.value != .atom or data.value.atom != .bytes) return error.InvalidExchangeRecord;
+    const bytes = data.value.atom.bytes;
+    if (!std.meta.eql(try x.Publication.Digest.of(self.protocol, bytes), m.evidence.spec())) return error.ExchangeMemberConflict;
+    return bytes;
+}
+
+/// This private method is called inside the actor's ordinary transaction.
+pub fn freezeRequest(self: Self, turn: *s.Turn) !void {
+    errdefer turn.poisoned = true;
+    try self.validate();
+    if (turn.context.actor_pid != self.pid or !std.meta.eql(turn.context.state orelse return error.InvalidExchangeRecord, self.state) or !std.meta.eql(turn.source, self.input)) return error.InvalidExchangeRecord;
+    const k = self.key('d', 0);
+    var head = try self.decodeHead(turn.allocator, (try turn.getFramework(&k)) orelse return error.MissingExchange);
+    if (head.phase != .preparing or head.pending != null or head.coverage.members == 0) return error.InvalidExchangePhase;
+    head.phase = .ready;
+    head.request = head.coverage;
+    head.caller_held = true;
+    try turn.putFramework(&k, try encode(turn.allocator, head));
+    try turn.emit(try encode(turn.allocator, Intent{ .capture = self, .request = head.coverage }));
+}
+
+/// The selected row, native source commitment and frozen request must agree
+/// before the consumer releases its original Queue payload read.
+pub fn attach(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.DirectTableClient, directory: s.EffectDirectory, admission_client: c.DirectTableClient, source_key: Digest) !void {
+    try self.requireWriter(writer_client);
+    var loaded = try self.load(arena, writer_client);
+    const entry = (try directory.lookup(arena, admission_client, source_key)) orelse return error.MissingExchange;
+    const effect = try directory.resolve(arena, admission_client, source_key);
+    const source = entry.original.source();
+    const binding = try source.commitment();
+    if (source.execution.pid != self.pid or effect.pid != self.pid or !std.meta.eql(effect.source, @as(?p.EffectAdmission.Commitment, binding))) return error.InvalidExchangeAttempt;
+    const reference: Directory.Reference = .{ .state = self.state, .id = self.id, .declaration = try self.digest() };
+    if (loaded.head.effect) |id| {
+        if (id != effect.id or !std.meta.eql(loaded.head.source.?, binding)) return error.InvalidExchangeAttempt;
+        return directory.link(arena, admission_client, source_key, id, reference);
+    }
+    if (loaded.head.phase != .ready) return error.InvalidExchangePhase;
+    const row = try entry.original.selected(arena, admission_client);
+    if (row.value.cells.len != 2) return error.InvalidExchangeRecord;
+    const body = row.value.cells[1];
+    if (body != .value or body.value != .atom or body.value.atom != .bytes) return error.InvalidExchangeRecord;
+    const frozen = Intent{ .capture = self, .request = loaded.head.request.? };
+    if (!std.mem.eql(u8, body.value.atom.bytes, try encode(arena.allocator(), frozen))) return error.ExchangeMemberConflict;
+    loaded.head.effect = effect.id;
+    loaded.head.source = binding;
+    try self.save(arena, writer_client, loaded);
+    try directory.link(arena, admission_client, source_key, effect.id, reference);
+}
+
+pub fn discover(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, directory: Directory, source_key: Digest) !Self {
+    const entry = (try directory.lookup(arena, client, source_key)) orelse return error.MissingExchange;
+    const reference = entry.reference orelse return error.MissingExchange;
+    const path = storageKey(reference.id, 'd', 0);
+    const row = try KV.read(reference.state, arena, client, &path);
+    const bytes = row.bytes orelse return error.MissingExchange;
+    const saved = try parse(Head, arena.allocator(), bytes);
+    const head = try saved.capture.decodeHead(arena.allocator(), bytes);
+    if (saved.capture.id != reference.id or !std.meta.eql(saved.capture.state, reference.state) or !std.meta.eql(try saved.capture.digest(), reference.declaration) or
+        head.effect != entry.effect or head.source == null or !std.meta.eql(head.source.?, try entry.original.source().commitment())) return error.InvalidExchangeAttempt;
+    return saved.capture;
+}
+
+fn native(self: Self, client: c.DirectTableClient, head: Head) !p.Growth.Effect {
+    const source = head.source orelse return error.InvalidExchangeAttempt;
+    const response = try client.authority.query(.{ .realm = self.state.object.scope.realm, .principal = client.connection.principal, .kind = .{ .effect_admission = .{ .pid = self.pid, .key = source.key } } }, client.key);
+    const effect = response.body.effect_admission orelse return error.MissingExchangeEffect;
+    if (head.effect != effect.id or self.pid != effect.pid or effect.source == null or !std.meta.eql(effect.source.?, source) or
+        (head.attempt != null and head.attempt != effect.attempt) or
+        (effect.attempt != null and (effect.executor != self.writer or effect.reconcile_before_ms != self.deadline_ms))) return error.InvalidExchangeAttempt;
+    return effect;
+}
+fn active(self: Self, client: c.DirectTableClient, head: Head) !p.Growth.Effect {
+    const effect = try self.native(client, head);
+    if (effect.phase != .authorized or effect.attempt == null) return error.InvalidExchangeAttempt;
+    return effect;
+}
+const OriginalCommand = struct { capture: Digest, nonce: [16]u8, signed: p.Growth.SignedRequest };
+const Reserved = struct { original: OriginalCommand, fresh: bool };
+
+fn reserve(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, tag: u8, command: p.Growth.Command) !Reserved {
+    try self.requireWriter(client);
+    const path = self.key(tag, 0);
+    const prior = try KV.read(self.state, arena, client, &path);
+    const identity = try self.digest();
+    if (prior.bytes) |bytes| {
+        const original = try parse(OriginalCommand, arena.allocator(), bytes);
+        const req = original.signed.request;
+        if (!std.meta.eql(identity, original.capture) or req.definition != self.definition or req.realm != self.state.object.scope.realm or
+            req.principal != self.writer or !std.meta.eql(command, req.command)) return error.InvalidExchangeAttempt;
+        try p.Growth.validate(req);
+        return .{ .original = original, .fresh = false };
+    }
+    const process = try client.authority.query(.{ .realm = self.state.object.scope.realm, .principal = self.writer, .kind = .{ .process = self.pid } }, client.key);
+    const signed = try p.Growth.sign(.{ .realm = process.realm, .principal = self.writer, .sequence = try std.math.add(u64, process.principal_sequence, 1), .command = command }, client.key);
+    var nonce: [16]u8 = undefined;
+    try client.authority.http.io.randomSecure(&nonce);
+    // Distinct contenders must not share an idempotent KV write original.
+    const original: OriginalCommand = .{ .capture = identity, .nonce = nonce, .signed = signed };
+    try KV.write(self.state, arena, client, &.{KV.put(&path, prior, try encode(arena.allocator(), original))});
+    return .{ .original = original, .fresh = true };
+}
+
+/// Only the activation which first persisted the dispatch and observed its
+/// receipt can receive an attempt to send. A replay may settle Transit work.
+pub fn authorize(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !?u64 {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.phase != .ready and loaded.head.phase != .capturing) return error.InvalidExchangePhase;
+    var effect = try self.native(client, loaded.head);
+    var granted: ?u64 = null;
+    if (effect.phase == .pending) {
+        const reservation = try self.reserve(arena, client, 'a', .{ .dispatch = .{ .pid = self.pid, .effect = effect.id, .reconcile_before_ms = self.deadline_ms, .max_observations = 1 } });
+        const receipt = try client.authority.submit(reservation.original.signed);
+        effect = try self.active(client, loaded.head);
+        if (effect.attempt != receipt.position) return error.InvalidExchangeAttempt;
+        if (reservation.fresh) granted = receipt.position;
+    }
+    if (effect.phase != .authorized) return null;
+    if (loaded.head.phase == .ready) {
+        loaded.head.attempt = effect.attempt;
+        loaded.head.phase = .capturing;
+        try self.save(arena, client, loaded);
+    }
+    return granted;
+}
+
+pub fn seal(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, terminal: Terminal) !void {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.terminal) |saved| {
+        if (!std.meta.eql(saved, terminal)) return error.ExchangeMemberConflict;
+        return;
+    }
+    if (loaded.head.phase != .capturing or loaded.head.pending != null or terminal.code == 0 or
+        terminal.ordinal < loaded.head.request.?.members or terminal.ordinal >= loaded.head.coverage.members or terminal.ordinal + 1 != loaded.head.coverage.members)
+        return error.InvalidExchangePhase;
+    _ = try self.active(client, loaded.head);
+    const last = try self.member(arena, client, terminal.ordinal);
+    if (last.evidence.kind != terminal.kind or !std.meta.eql(last.evidence.chain, loaded.head.coverage.chain)) return error.InvalidExchangeRecord;
+    loaded.head.terminal = terminal;
+    loaded.head.phase = .sealed;
+    try self.save(arena, client, loaded);
+}
+fn resultValue(self: Self, head: Head) !p.Value {
+    const hash = try p.Json.hashBounded("transit.exchange.transactional.observation.v1", .{
+        .capture = try self.digest(),
+        .source = head.source.?,
+        .effect = head.effect.?,
+        .attempt = head.attempt.?,
+        .coverage = head.coverage,
+        .terminal = head.terminal orelse return error.InvalidExchangeRecord,
+    }, 4096);
+    return p.Value.init(&hash);
+}
+
+/// Replacement resolves the original native disposition. An incomplete attempt
+/// closes unknown. The caller can drain an already staged member before closure.
+pub fn settle(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !Disposition {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.pending != null) return error.ExchangeMemberPending;
+    var effect = try self.native(client, loaded.head);
+    if (effect.phase == .authorized or effect.phase == .unknown) {
+        const attempt = effect.attempt orelse return error.InvalidExchangeAttempt;
+        const command: p.Growth.Command = if (loaded.head.phase == .sealed)
+            .{ .observe = .{ .pid = self.pid, .effect = effect.id, .attempt = attempt, .result = try self.resultValue(loaded.head) } }
+        else
+            .{ .close_effect = .{ .pid = self.pid, .effect = effect.id, .attempt = attempt } };
+        const reservation = try self.reserve(arena, client, 'o', command);
+        _ = try client.authority.submit(reservation.original.signed);
+        effect = try self.native(client, loaded.head);
+    }
+    const outcome: Disposition = switch (effect.phase) {
+        .observed => if (effect.result != null and effect.result.?.eql(try self.resultValue(loaded.head))) .observed else return error.InvalidExchangeAttempt,
+        .closed_unknown => .closed_unknown,
+        .cancelled => .cancelled,
+        else => return error.ExchangeStillOpen,
+    };
+    if (loaded.head.disposition) |saved| {
+        if (saved != outcome) return error.InvalidExchangeAttempt;
+        return saved;
+    }
+    loaded.head.disposition = outcome;
+    loaded.head.attempt = effect.attempt;
+    loaded.head.phase = if (outcome == .observed) .complete else .unknown;
+    try self.save(arena, client, loaded);
+    return outcome;
+}
+
+pub const Outcome = struct {
+    capture: Digest,
+    effect: ?u64,
+    attempt: ?u64,
+    disposition: Disposition,
+    coverage: Coverage,
+    terminal: ?Terminal,
+};
+fn callerOutcome(self: Self, head: Head) !Outcome {
+    return .{ .capture = try self.digest(), .effect = head.effect, .attempt = head.attempt, .disposition = head.disposition orelse return error.ExchangeStillOpen, .coverage = head.coverage, .terminal = head.terminal };
+}
+
+pub fn notifyCaller(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !p.StreamQueue.AppendReceipt {
+    try self.requireWriter(client);
+    const head = (try self.load(arena, client)).head;
+    if (head.request == null or head.phase == .retired) return error.InvalidExchangePhase;
+    const message = try encode(arena.allocator(), try self.callerOutcome(head));
+    const body = if (self.caller_protocol == .raw_cast) message else try (s.Envelope{ .kind = .cast, .payload = message }).encodeAlloc(arena.allocator());
+    const op = try self.operation(client, 0, "notify");
+    const target = self.input.target;
+    const cells = [_]c.fuze.Types.Values.Cell{ .{ .value = .{ .atom = .{ .signed = self.pid } } }, .{ .value = .{ .atom = .{ .bytes = body } } } };
+    const storage = try arena.allocator().alloc(u8, max_record_bytes);
+    const batch = try c.storage.LogBatch.encode(s.Runner.logSchema(target.interpretation.object.object), op, .queue, &.{.{ .cells = &cells }}, storage);
+    const append: p.StreamQueue.Append = .{ .target = target, .operation = op, .kind = .queue, .rows = 1, .producer = null, .payload = c.storage.LogBatch.content(batch) };
+    const result = try c.DirectQueueClient.apply(arena, client, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = batch } });
+    if (result != .operation or result.operation == null or result.operation.? != .enqueue) return error.ActorProgressUnresolved;
+    const receipt = result.operation.?.enqueue;
+    try receipt.requireAppend(append);
+    return receipt;
+}
+
+/// Apply the outcome and discharge the caller hold in the actor transaction
+/// that consumes the notification. An abort preserves both obligations.
+pub fn completeCaller(self: Self, turn: *s.Turn) !Outcome {
+    errdefer turn.poisoned = true;
+    try self.validate();
+    if (turn.context.actor_pid != self.pid or !std.meta.eql(turn.context.state orelse return error.InvalidExchangeRecord, self.state)) return error.WrongExchangeHolder;
+    const path = self.key('d', 0);
+    var head = try self.decodeHead(turn.allocator, (try turn.getFramework(&path)) orelse return error.MissingExchange);
+    const accepted = try self.callerOutcome(head);
+    const expected_op = s.Actor.scopedOperation(self.state.object.scope, self.writer, try self.digest(), self.id, "notify", 0);
+    if (turn.source.ordinal != 0 or !std.meta.eql(turn.source.target, self.input.target) or !std.meta.eql(turn.source.operation, expected_op) or
+        !std.mem.eql(u8, try encode(turn.allocator, accepted), turn.input)) return error.InvalidExchangeRecord;
+    if (head.phase == .retired or !head.caller_held) return error.ExchangeDependencyReleased;
+    head.caller_held = false;
+    try turn.putFramework(&path, try encode(turn.allocator, head));
+    return accepted;
+}
+
+/// A preparation can be explicitly abandoned before any intent is visible.
+/// Drain a staged append with its original identity first so no pin is orphaned.
+pub fn abandon(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.disposition == .abandoned) return;
+    if (loaded.head.phase != .preparing or loaded.head.pending != null) return error.InvalidExchangePhase;
+    loaded.head.phase = .unknown;
+    loaded.head.disposition = .abandoned;
+    try self.save(arena, client, loaded);
+}
+
+pub const Holder = struct { token: u64, principal: u64, purpose: enum { descendant, source }, object: d.Definition };
+const Held = struct { capture: Digest, holder: Holder, released: bool, coverage: Coverage };
+
+/// Capture writer registers a permanent token after checking current holder
+/// rights. Hand the frozen reference to the consumer only after this returns.
+/// Release is acknowledged under the same authenticated holder principal.
+pub fn hold(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.DirectTableClient, holder_client: c.DirectTableClient, holder: Holder, release: bool) !Coverage {
+    try self.requireWriter(writer_client);
+    try holder.object.validate();
+    try holder_client.connection.object(holder.object.object);
+    if (holder.token == 0 or holder.principal != holder_client.connection.principal or !std.meta.eql(holder.object.object.scope, self.state.object.scope) or
+        holder.object.object.branch != self.state.object.branch) return error.WrongExchangeHolder;
+    var loaded = try self.authorized(arena, holder_client);
+    const path = self.key('h', holder.token);
+    const prior = try KV.read(self.state, arena, writer_client, &path);
+    var held: Held = .{ .capture = try self.digest(), .holder = holder, .released = release, .coverage = loaded.head.coverage };
+    if (prior.bytes) |bytes| {
+        held = try parse(Held, arena.allocator(), bytes);
+        if (!std.meta.eql(held.holder, holder) or !std.meta.eql(held.capture, try self.digest())) return error.WrongExchangeHolder;
+        if (held.released and !release) return error.ExchangeDependencyReleased;
+        if (held.released == release) return held.coverage;
+        held.released = true;
+    } else if (release) return error.UnknownExchangeDependency;
+    if (loaded.head.disposition == null or loaded.head.phase == .retired) return error.InvalidExchangePhase;
+    loaded.head.holders = if (release) try std.math.sub(u64, loaded.head.holders, 1) else try std.math.add(u64, loaded.head.holders, 1);
+    const head_key = self.key('d', 0);
+    try KV.write(self.state, arena, writer_client, &.{
+        KV.put(&path, prior, try encode(arena.allocator(), held)),
+        KV.put(&head_key, loaded.row, try encode(arena.allocator(), loaded.head)),
+    });
+    return held.coverage;
+}
+pub fn retire(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.phase == .retired) return;
+    if (loaded.head.disposition == null or loaded.head.holders != 0 or loaded.head.caller_held or loaded.head.pending != null) return error.ExchangeStillHeld;
+    loaded.head.phase = .retired;
+    try self.save(arena, client, loaded);
+}
+/// Release at most one member's original read. Physical cleanup remains with
+/// Stream retention and collection. A lost release reply repeats the same work.
+pub fn collect(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !bool {
+    try self.requireWriter(client);
+    var loaded = try self.load(arena, client);
+    if (loaded.head.phase != .retired) return error.ExchangeStillHeld;
+    const ordinal = loaded.head.collected;
+    if (ordinal == loaded.head.coverage.members) return true;
+    const m = try self.member(arena, client, ordinal);
+    const release: p.StreamRead.Release = .{ .target = self.stream, .operation = try self.operation(client, ordinal, "release"), .read = m.pin.handle() };
+    const result = try Stream.apply(arena, client, .{ .mutate = .{ .work = .{ .release = release } } });
+    try (try streamReceipt(result, .release)).release.requireRelease(release);
+    loaded.head.collected += 1;
+    try self.save(arena, client, loaded);
+    return loaded.head.collected == loaded.head.coverage.members;
+}
+
+fn authorized(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !Loaded {
+    const loaded = try self.load(arena, reader);
+    const check = try reader.call(.{ .check = .{ .namespace = self.namespace, .target = self.stream.interpretation, .access = .read } });
+    defer check.deinit();
+    if (check.value.policy_revision != loaded.row.policy_revision) return error.CatalogDenied;
+    if (loaded.head.phase == .retired) return error.ExchangeUnavailable;
+    return loaded;
+}
+
+pub const Cursor = struct { principal: u64, capture: Digest, through: Coverage, basis: Coverage, disposition: ?Disposition, terminal: ?Terminal };
+pub fn open(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !Cursor {
+    const loaded = try self.authorized(arena, reader);
+    return .{ .principal = reader.connection.principal, .capture = try self.digest(), .through = Coverage.empty, .basis = loaded.head.coverage, .disposition = loaded.head.disposition, .terminal = loaded.head.terminal };
+}
+pub const Page = union(enum) {
+    member: struct { evidence: x.Member, bytes: []const u8 },
+    end: struct { coverage: Coverage, disposition: ?Disposition, terminal: ?Terminal },
+};
+/// A host may buffer one member under the writer's retained pin. The host
+/// discloses it only after rechecking both object rights under one policy epoch.
+pub const Buffered = struct {
+    before: Cursor,
+    next: Coverage,
+    data: Page,
+
+    pub fn disclose(buffered: Buffered, capture: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, cursor: *Cursor) !Page {
+        if (!std.meta.eql(cursor.*, buffered.before) or cursor.principal != reader.connection.principal or !std.meta.eql(cursor.capture, try capture.digest())) return error.InvalidExchangeCursor;
+        _ = try capture.authorized(arena, reader);
+        cursor.through = buffered.next;
+        return buffered.data;
+    }
+};
+pub fn buffer(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.DirectTableClient, reader: c.DirectTableClient, cursor: Cursor) !Buffered {
+    try self.requireWriter(writer_client);
+    if (!std.meta.eql(cursor.capture, try self.digest()) or cursor.principal != reader.connection.principal or cursor.through.members > cursor.basis.members) return error.InvalidExchangeCursor;
+    const loaded = try self.authorized(arena, reader);
+    if (cursor.basis.members > loaded.head.coverage.members) return error.MissingExchangeMember;
+    if (cursor.through.members == cursor.basis.members) {
+        if (!std.meta.eql(cursor.through, cursor.basis)) return error.ExchangeMemberConflict;
+        return .{ .before = cursor, .next = cursor.through, .data = .{ .end = .{ .coverage = cursor.basis, .disposition = cursor.disposition, .terminal = cursor.terminal } } };
+    }
+    const m = try self.member(arena, reader, cursor.through.members);
+    const chain = x.Coverage.next(cursor.through.chain, m.evidence.ordinal, m.evidence.kind, m.evidence.spec());
+    if (!std.meta.eql(chain, m.evidence.chain)) return error.ExchangeMemberConflict;
+    const bytes = try self.readPinned(arena, writer_client, m);
+    return .{ .before = cursor, .next = .{ .members = cursor.through.members + 1, .bytes = try std.math.add(u64, cursor.through.bytes, bytes.len), .chain = chain }, .data = .{ .member = .{ .evidence = m.evidence, .bytes = bytes } } };
+}
