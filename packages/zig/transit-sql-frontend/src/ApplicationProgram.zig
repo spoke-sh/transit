@@ -48,6 +48,10 @@ pub const Function = enum {
     native_identity_allowed,
     native_session_current,
     native_binding_active,
+    cell_state,
+    cell_value,
+    cell_nullable,
+    cell_field,
 };
 pub const Binary = enum { equal, not_equal, less, less_equal, greater, greater_equal, and_, or_, add, subtract, concatenate };
 pub const Unary = enum { not_, negate, is_null, is_not_null };
@@ -81,6 +85,45 @@ pub const Select = struct {
     columns: ?[]const []const u8,
     predicate: ?*Expression,
     many: ?struct { bound: u8, order: []const u8 } = null,
+    cells: bool = false,
+
+    // Each wire shape has a required projection member. Existing strict
+    // programs keep their canonical bytes; an old reader rejects captures.
+    fn Wire(comptime capture: bool) type {
+        return if (capture) struct {
+            schema: ?[]const u8,
+            target: []const u8,
+            captured_columns: []const []const u8,
+            predicate: ?*Expression,
+            many: @FieldType(Select, "many"),
+        } else struct {
+            schema: ?[]const u8,
+            target: []const u8,
+            columns: ?[]const []const u8,
+            predicate: ?*Expression,
+            many: @FieldType(Select, "many"),
+        };
+    }
+
+    pub fn jsonStringify(self: Select, out: *std.json.Stringify) std.Io.Writer.Error!void {
+        const json = @import("transit_protocol").Json;
+        if (self.cells) return json.write(Wire(true){ .schema = self.schema, .target = self.target, .captured_columns = self.columns orelse return error.WriteFailed, .predicate = self.predicate, .many = self.many }, out);
+        return json.write(Wire(false){ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many }, out);
+    }
+
+    pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) std.json.ParseError(@TypeOf(source.*))!Select {
+        return jsonParseFromValue(allocator, try std.json.innerParse(std.json.Value, allocator, source, options), options);
+    }
+    pub fn jsonParseFromValue(allocator: std.mem.Allocator, node: std.json.Value, options: std.json.ParseOptions) std.json.ParseFromValueError!Select {
+        if (node != .object) return error.UnexpectedToken;
+        if (node.object.contains("captured_columns")) {
+            if (node.object.contains("columns")) return error.UnknownField;
+            const wire = try std.json.innerParseFromValue(Wire(true), allocator, node, options);
+            return .{ .schema = wire.schema, .target = wire.target, .columns = wire.captured_columns, .predicate = wire.predicate, .many = wire.many, .cells = true };
+        }
+        const wire = try std.json.innerParseFromValue(Wire(false), allocator, node, options);
+        return .{ .schema = wire.schema, .target = wire.target, .columns = wire.columns, .predicate = wire.predicate, .many = wire.many };
+    }
 };
 pub const Effect = struct {
     sink_schema: ?[]const u8 = null,
@@ -240,4 +283,26 @@ test "application program rejects unsafe boundaries and incomplete effects" {
         try t.expectError(entry[1], parse(t.allocator, source, &location));
         try t.expect(location.offset > 0);
     }
+}
+
+test "retained projection requires exactly one strict or captured column list" {
+    const t = std.testing;
+    const json = @import("transit_protocol").Json;
+    const before = "{\"schema\":null,\"target\":\"items\",\"columns\":[\"id\"],\"predicate\":null,\"many\":null}";
+    const previous = try std.json.parseFromSlice(Select, t.allocator, before, .{});
+    defer previous.deinit();
+    try t.expect(!previous.value.cells);
+    const unchanged = try json.valueAlloc(t.allocator, previous.value);
+    defer t.allocator.free(unchanged);
+    try t.expectEqualStrings(before, unchanged);
+    var captured = previous.value;
+    captured.cells = true;
+    const encoded = try json.valueAlloc(t.allocator, captured);
+    defer t.allocator.free(encoded);
+    const Older = Select.Wire(false);
+    try t.expectError(error.UnknownField, std.json.parseFromSlice(Older, t.allocator, encoded, .{}));
+    try t.expectError(error.UnexpectedToken, std.json.parseFromSlice(Select, t.allocator, "[]", .{}));
+    try t.expectError(error.UnknownField, std.json.parseFromSlice(Select, t.allocator, "{\"captured_columns\":[],\"columns\":null}", .{}));
+    captured.columns = null;
+    try t.expectError(error.WriteFailed, json.valueAllocBounded(t.allocator, captured, 256));
 }

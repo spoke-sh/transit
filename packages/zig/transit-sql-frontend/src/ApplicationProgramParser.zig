@@ -267,7 +267,15 @@ fn fields(self: *Self) ![]const a.Field {
 fn select(self: *Self) !a.Select {
     try self.requireWord("SELECT");
     var columns: ?[]const []const u8 = null;
-    if (!try self.take('*')) {
+    var lookahead = self.*;
+    const cells = self.word("CELLS") and blk: {
+        try lookahead.advance();
+        break :blk lookahead.symbol('(');
+    };
+    if (cells) {
+        try self.advance();
+        columns = try self.names();
+    } else if (!try self.take('*')) {
         var values: std.ArrayList([]const u8) = .empty;
         while (true) {
             if (values.items.len == a.max_arguments) return error.ProgramTooComplex;
@@ -279,7 +287,7 @@ fn select(self: *Self) !a.Select {
     try self.requireWord("FROM");
     const target = try self.qualifiedName();
     const predicate = if (try self.takeWord("WHERE")) try self.expression() else null;
-    return .{ .schema = target.schema, .target = target.name, .columns = columns, .predicate = predicate };
+    return .{ .schema = target.schema, .target = target.name, .columns = columns, .predicate = predicate, .cells = cells };
 }
 fn effect(self: *Self) !a.Effect {
     if (self.atomic_depth != 0) return error.EffectInsideAtomic;

@@ -23823,22 +23823,27 @@
       "errors": {
         "DuplicateProgramField": 1,
         "InvalidProgramCollection": 2,
+        "InvalidProgramNode": 1,
         "InvalidQueryBudget": 1,
         "InvalidRowIdentity": 1,
         "InvalidTableResponse": 2,
         "InvalidTransactionGuard": 6,
+        "MissingRequiredField": 2,
+        "NullNotAllowed": 1,
         "Overflow": 2,
         "ProgramCardinalityMismatch": 2,
         "ProgramResourceKindMismatch": 3,
         "ProgramRowAssertionFailed": 2,
         "ProgramTooComplex": 1,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 23,
+        "ProgramTypeMismatch": 24,
         "ProtectedProgramValue": 1,
+        "QueryConflict": 2,
         "QueryPageBudget": 1,
         "QueryResultBudget": 4,
+        "QueryTypeError": 2,
         "TableDefinitionChanged": 7,
-        "UnknownProgramField": 2,
+        "UnknownProgramField": 3,
         "WriteFailed": 1
       },
       "outcomes": {},
@@ -23855,6 +23860,7 @@
         "currentRevision()": "<inferred>",
         "currentRevisionObserved()": "<inferred>",
         "documentRevision()": "<inferred>",
+        "extractCell()": "<inferred>",
         "fromCell()": "<inferred>",
         "fromValidated()": "anyerror",
         "get()": "<inferred>",
@@ -23864,6 +23870,7 @@
         "prepareAppend()": "<inferred>",
         "prepareInsert()": "<inferred>",
         "preparePut()": "<inferred>",
+        "projectedRow()": "<inferred>",
         "rowCells()": "<inferred>",
         "rowValue()": "<inferred>",
         "select()": "<inferred>",
@@ -23871,7 +23878,7 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 104,
+        "try": 110,
         "catch": 1
       },
       "imports": [
@@ -24055,6 +24062,10 @@
         "ApplicationReservationCapacity": 1,
         "ApplicationReservationExpired": 1,
         "ApplicationReservationLost": 1,
+        "CapturedFieldConflict": 1,
+        "CapturedFieldMissing": 1,
+        "CapturedFieldNull": 1,
+        "CapturedFieldTypeError": 1,
         "ClientOperationMissing": 1,
         "DataflowIdentityConflict": 1,
         "DataflowLeaseFenced": 14,
@@ -24139,7 +24150,11 @@
           "request_lost",
           "request_expired",
           "effect_unknown",
-          "execution"
+          "execution",
+          "captured_missing",
+          "captured_null",
+          "captured_type_error",
+          "captured_conflict"
         ],
         "State.boundary": [
           "atomic",
@@ -24228,12 +24243,20 @@
     },
     "packages/zig/transit-query-direct/src/ApplicationHost.zig": {
       "errors": {
+        "CapturedFieldConflict": 1,
+        "CapturedFieldMissing": 1,
+        "CapturedFieldNull": 1,
+        "CapturedFieldTypeError": 1,
         "InvalidTransactionGuard": 1,
+        "MissingRequiredField": 1,
+        "NullNotAllowed": 1,
         "Overflow": 1,
-        "ProgramArgumentMismatch": 11,
+        "ProgramArgumentMismatch": 13,
         "ProgramResourceKindMismatch": 1,
         "ProgramTypeMismatch": 4,
         "ProtectedProgramValue": 2,
+        "QueryConflict": 1,
+        "QueryTypeError": 1,
         "UnknownProgramResource": 1,
         "UnknownProgramVariable": 1
       },
@@ -24251,7 +24274,7 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 13,
-        "catch": 0
+        "catch": 1
       },
       "imports": [
         "root.zig",
@@ -31113,6 +31136,33 @@
         "transit_sql_results"
       ]
     },
+    "packages/zig/transit-sql-frontend/src/ApplicationCell.zig": {
+      "errors": {
+        "OutOfMemory": 4,
+        "ProgramTooComplex": 1,
+        "UnexpectedToken": 4
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "capture()": "<inferred>",
+        "decode()": "<inferred>",
+        "identity()": "<inferred>",
+        "init()": "<inferred>",
+        "jsonParseFromValue()": "std . json . ParseFromValueError",
+        "jsonStringify()": "std . Io . Writer . Error"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 9,
+        "catch": 4
+      },
+      "imports": [
+        "ApplicationProgram.zig",
+        "Types.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-sql-frontend/src/ApplicationControl.zig": {
       "errors": {
         "InvalidCatalogName": 1,
@@ -31223,7 +31273,10 @@
     },
     "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig": {
       "errors": {
-        "InvalidApplicationDeadline": 4
+        "InvalidApplicationDeadline": 4,
+        "UnexpectedToken": 1,
+        "UnknownField": 1,
+        "WriteFailed": 1
       },
       "outcomes": {
         "Binary": [
@@ -31294,7 +31347,11 @@
           "identity_digest",
           "native_identity_allowed",
           "native_session_current",
-          "native_binding_active"
+          "native_binding_active",
+          "cell_state",
+          "cell_value",
+          "cell_nullable",
+          "cell_field"
         ],
         "Instruction.value": [
           "let",
@@ -31335,11 +31392,14 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Select.jsonParse()": "std . json . ParseError ( @ TypeOf ( source . * ) )",
+        "Select.jsonParseFromValue()": "std . json . ParseFromValueError",
+        "Select.jsonStringify()": "std . Io . Writer . Error",
         "deadlineMilliseconds()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 0,
+        "try": 3,
         "catch": 2
       },
       "imports": [
@@ -31352,7 +31412,8 @@
         "ApplicationValue.zig",
         "PerfectHash.zig",
         "SqlInput.zig",
-        "std"
+        "std",
+        "transit_protocol"
       ]
     },
     "packages/zig/transit-sql-frontend/src/ApplicationProgramCodec.zig": {
@@ -31362,7 +31423,7 @@
         "IncompatibleDefinition": 1,
         "InvalidProgramCollection": 2,
         "InvalidProgramCookie": 2,
-        "InvalidProgramNode": 6,
+        "InvalidProgramNode": 7,
         "InvalidProgramStatus": 1,
         "MutationOutsideAtomic": 4,
         "NestedAtomicProgram": 1,
@@ -31452,7 +31513,7 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 280,
+        "try": 283,
         "catch": 7
       },
       "imports": [
@@ -31466,20 +31527,20 @@
     "packages/zig/transit-sql-frontend/src/ApplicationProgramTypes.zig": {
       "errors": {
         "ApplicationHostUnavailable": 1,
-        "DuplicateProgramField": 1,
+        "DuplicateProgramField": 2,
         "DuplicateProgramResource": 1,
         "DuplicateProgramVariable": 2,
         "InvalidColumnName": 2,
         "InvalidProgramCollection": 4,
-        "InvalidProgramNode": 1,
-        "ProgramArgumentMismatch": 9,
+        "InvalidProgramNode": 2,
+        "ProgramArgumentMismatch": 10,
         "ProgramNullabilityMismatch": 1,
         "ProgramResourceKindMismatch": 2,
         "ProgramTooComplex": 2,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 26,
+        "ProgramTypeMismatch": 29,
         "ProtectedProgramValue": 4,
-        "UnknownProgramField": 2,
+        "UnknownProgramField": 4,
         "UnknownProgramResource": 1,
         "UnknownProgramVariable": 3,
         "UnsupportedProgramProfile": 2
@@ -31500,7 +31561,8 @@
           "secret",
           "protected_json",
           "capability",
-          "failure"
+          "failure",
+          "cell"
         ],
         "Requirements.Feature": [
           "protected_values",
@@ -31508,7 +31570,8 @@
           "handoff",
           "responses",
           "pages",
-          "deadline"
+          "deadline",
+          "cells"
         ],
         "Resource.kind": [
           "table",
@@ -31527,6 +31590,7 @@
         "bindForAnalysis()": "<inferred>",
         "block()": "anyerror",
         "call()": "<inferred>",
+        "captured()": "<inferred>",
         "cloneFields()": "<inferred>",
         "compatible()": "anyerror",
         "define()": "<inferred>",
@@ -31541,7 +31605,7 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 161,
+        "try": 165,
         "catch": 0
       },
       "imports": [
@@ -31566,10 +31630,11 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 6,
+        "try": 7,
         "catch": 0
       },
       "imports": [
+        "ApplicationCell.zig",
         "ApplicationProgram.zig",
         "Types.zig",
         "std"
@@ -31584,7 +31649,7 @@
         "ProgramNullabilityMismatch": 1,
         "ProgramTooComplex": 4,
         "ProgramTooDeep": 3,
-        "ProgramTypeMismatch": 9,
+        "ProgramTypeMismatch": 10,
         "ProtectedProgramValue": 2,
         "UnexpectedToken": 2,
         "UnknownField": 1,
@@ -31608,7 +31673,8 @@
           "protected_json",
           "capability",
           "failure",
-          "sealed"
+          "sealed",
+          "cell"
         ]
       },
       "error_sets": {},
@@ -31628,10 +31694,11 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 26,
+        "try": 27,
         "catch": 2
       },
       "imports": [
+        "ApplicationCell.zig",
         "ApplicationProgram.zig",
         "std",
         "transit_protocol"

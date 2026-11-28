@@ -192,6 +192,42 @@
               "name": "application public host admits data programs before input and rejects protected input schemas"
             }
           ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "UnknownField",
+          "disposition": "control_flow",
+          "reason": "The retained-program JSON decoder rejects ambiguous projection members before binding a program. Its decoding caller owns the refusal.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "UnexpectedToken",
+          "disposition": "control_flow",
+          "reason": "The retained-program JSON decoder rejects a non-object projection before binding a program. Its decoding caller owns the refusal.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "WriteFailed",
+          "disposition": "internal_invariant",
+          "reason": "Serializing a captured projection without columns fails. Structural validation rules out this tree before canonical program encoding.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
         }
       ],
       "codes": {

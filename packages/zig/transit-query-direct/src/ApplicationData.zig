@@ -8,6 +8,26 @@ const a = f.ApplicationProgram;
 const p = q.protocol;
 const Value = a.Values.Value;
 const Cell = f.Types.Values.Cell;
+const Captured = @FieldType(Value, "cell");
+
+pub fn extractCell(output: std.mem.Allocator, captured: Captured, nullable: bool, member: ?[]const u8) !Value {
+    const decoded = try captured.decode(output);
+    switch (decoded.cell) {
+        .missing => return error.MissingRequiredField,
+        .null => return if (nullable) .null else error.NullNotAllowed,
+        .type_error => return error.QueryTypeError,
+        .conflict => return error.QueryConflict,
+        .value => {},
+    }
+    if (member) |name| {
+        if (decoded.field.type != .structure) return error.ProgramTypeMismatch;
+        for (decoded.field.type.structure, decoded.cell.value.structure) |field, child| {
+            if (std.mem.eql(u8, field.name, name)) return .{ .cell = try Captured.capture(output, field, child) };
+        }
+        return error.UnknownProgramField;
+    }
+    return fromValidated(output, decoded.field.type, decoded.cell, true);
+}
 
 pub const bindField = a.Schema.bindField;
 const requireType = a.Schema.requireType;
@@ -17,11 +37,19 @@ const requireType = a.Schema.requireType;
 pub fn fromCell(output: std.mem.Allocator, field: f.Types.Field, cell: Cell) !Value {
     try cell.validate(field, .{});
     try requireType(field.type, 0);
-    return fromValidated(output, field.type, cell);
+    return fromValidated(output, field.type, cell, false);
 }
-fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell) anyerror!Value {
+fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell, captured: bool) anyerror!Value {
     if (cell == .null) return .null;
-    if (cell != .value) return error.ProgramTypeMismatch;
+    if (cell != .value) {
+        if (!captured) return error.ProgramTypeMismatch;
+        return switch (cell) {
+            .missing => error.MissingRequiredField,
+            .type_error => error.QueryTypeError,
+            .conflict => error.QueryConflict,
+            else => unreachable,
+        };
+    }
     const value = cell.value;
     return switch (type_) {
         .int8, .int16, .int32, .int64 => .{ .integer = std.math.cast(i64, value.atom.signed) orelse return error.Overflow },
@@ -35,7 +63,7 @@ fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell) any
         .json => .{ .json = try output.dupe(u8, value.json) },
         .structure => |fields| blk: {
             const result = try output.alloc(a.Values.Field, fields.len);
-            for (fields, value.structure, result) |source, member, *target| target.* = .{ .name = try output.dupe(u8, source.name), .value = try fromValidated(output, source.type, member) };
+            for (fields, value.structure, result) |source, member, *target| target.* = .{ .name = try output.dupe(u8, source.name), .value = try fromValidated(output, source.type, member, captured) };
             break :blk .{ .record = result };
         },
         else => return error.ProgramTypeMismatch,
@@ -165,7 +193,14 @@ pub fn selectObserved(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocat
         usage.scan_rows += 1;
         _ = scratch.reset(.retain_capacity);
         driver.scratch = scratch.allocator();
-        const row = try rowValue(scratch.allocator(), schema, cells, null, null);
+        const captures = if (query.cells) query.columns orelse return error.InvalidProgramNode else null;
+        const row = try projectedRow(scratch.allocator(), schema, cells, null, null, captures);
+        const order_key: i64 = if (query.many) |many| blk: {
+            const key = try row.field(many.order);
+            if (key == .integer) break :blk key.integer;
+            const index = try schema.index(schema.primary_key[0]);
+            break :blk (try fromCell(scratch.allocator(), schema.columns[index].field(), cells[index])).integer;
+        } else 0;
         context.row = row.record;
         const evaluation = driver.evaluator();
         if (query.predicate) |predicate| if (!try evaluation.condition(try evaluation.evaluate(predicate))) continue;
@@ -176,20 +211,20 @@ pub fn selectObserved(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocat
             try (try documentRevision(scan.reader.basis, policy)).stateFingerprint()
         else
             try scan.reader.basis.fingerprint();
-        const selected = try rowValue(scratch.allocator(), schema, cells, query.columns, &revision);
+        const selected = try projectedRow(scratch.allocator(), schema, cells, query.columns, &revision, captures);
         const available = limits.result_bytes - usage.result_bytes;
         const encoded = p.Json.valueAllocBounded(scratch.allocator(), selected, @intCast(@min(available, a.Codec.max_bytes))) catch |err| switch (err) {
             error.WriteFailed => return error.QueryResultBudget,
             else => return err,
         };
-        if (query.many) |many| {
+        if (query.many != null) {
             // Account for both the wire and the in-memory descriptor/payload
             // representation before retaining this row in the output owner.
             const amount = @max(encoded.len + 1, try ManyRows.ownedBytes(selected));
             try collection.charge(usage, limits.result_bytes, amount);
-            collection.items[collection.len] = .{ .key = (try row.field(many.order)).integer, .row = try rowValue(output, schema, cells, query.columns, &revision) };
+            collection.items[collection.len] = .{ .key = order_key, .row = try projectedRow(output, schema, cells, query.columns, &revision, captures) };
             collection.len += 1;
-        } else result = try rowValue(output, schema, cells, query.columns, &revision);
+        } else result = try projectedRow(output, schema, cells, query.columns, &revision, captures);
     }
     try scan.validateCurrent();
     return if (query.many != null) try collection.finish(output) else result;
@@ -211,6 +246,7 @@ const ManyRows = struct {
                 total = try std.math.add(usize, total, @sizeOf(a.Values.Field) + field.name.len);
                 total = try std.math.add(usize, total, try ownedBytes(field.value));
             },
+            .cell => |cell| total = try std.math.add(usize, total, cell.retainedBytes()),
             .text, .binary, .json => |bytes| total = try std.math.add(usize, total, bytes.len),
             else => {},
         }
@@ -300,6 +336,10 @@ const RowContext = struct {
     }
 };
 pub fn rowValue(output: std.mem.Allocator, schema: f.TableSchema.Schema, cells: []const Cell, projection: ?[]const []const u8, revision: ?[]const u8) !Value {
+    return projectedRow(output, schema, cells, projection, revision, null);
+}
+
+fn projectedRow(output: std.mem.Allocator, schema: f.TableSchema.Schema, cells: []const Cell, projection: ?[]const []const u8, revision: ?[]const u8, captures: ?[]const []const u8) !Value {
     try schema.validateRow(cells);
     const count = if (projection) |columns| columns.len else schema.columns.len;
     const append_revision = projection == null and revision != null;
@@ -310,7 +350,10 @@ pub fn rowValue(output: std.mem.Allocator, schema: f.TableSchema.Schema, cells: 
             return error.UnknownProgramField;
         } else ordinal;
         const column = schema.columns[index];
-        field.* = .{ .name = try output.dupe(u8, column.name), .value = try fromCell(output, column.field(), cells[index]) };
+        const capture = for (captures orelse &.{}) |name| {
+            if (std.mem.eql(u8, column.name, name)) break true;
+        } else false;
+        field.* = .{ .name = try output.dupe(u8, column.name), .value = if (capture) .{ .cell = try Captured.capture(output, column.field(), cells[index]) } else try fromCell(output, column.field(), cells[index]) };
     }
     if (append_revision) fields[count] = .{ .name = "_revision", .value = .{ .binary = try output.dupe(u8, revision.?) } };
     return .{ .record = fields };
@@ -648,4 +691,43 @@ test "application many read accounting requires every persisted counter" {
     const restored = try p.Json.parseFromSliceOwned(SelectUsage, t.allocator, encoded);
     defer restored.deinit();
     try t.expectEqualDeep(SelectUsage.zero, restored.value);
+}
+
+test "captured nested fields preserve each logical state and storage validation order" {
+    const t = std.testing;
+    var memory: std.heap.ArenaAllocator = .init(t.allocator);
+    defer memory.deinit();
+    const alloc = memory.allocator();
+    const schema: f.TableSchema.Schema = .{ .object = 1, .revision = 1, .next_column = 3, .columns = &.{
+        .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
+        .{ .id = 2, .name = "payload", .type = .{ .structure = &.{.{ .name = "code", .type = .int64, .optional = true, .nullable = true }} } },
+    } };
+    const alternatives = [_]f.Types.Values.Alternative{
+        .{ .counter = 1, .replica = 1, .value = .null },
+        .{ .counter = 2, .replica = 1, .value = .{ .value = .{ .atom = .{ .signed = 42 } } } },
+    };
+    for ([_]Cell{ .missing, .null, .{ .type_error = .utf8 }, .{ .conflict = &alternatives }, .{ .value = .{ .atom = .{ .signed = 7 } } } }) |input| {
+        const members = [_]Cell{input};
+        const cells = [_]Cell{ .{ .value = .{ .atom = .{ .signed = 1 } } }, .{ .value = .{ .structure = &members } } };
+        const outer = switch (input) {
+            .type_error, .conflict => blk: {
+                const refusal: anyerror = if (input == .type_error) error.TableTypeError else error.TableConflict;
+                try t.expectError(refusal, projectedRow(alloc, schema, &cells, &.{"payload"}, null, &.{"payload"}));
+                break :blk try Captured.capture(alloc, schema.columns[1].field(), cells[1]);
+            },
+            else => (try (try projectedRow(alloc, schema, &cells, &.{"payload"}, null, &.{"payload"})).field("payload")).cell,
+        };
+        const child = (try extractCell(alloc, outer, false, "code")).cell;
+        try t.expectEqual(std.meta.activeTag(input), child.state());
+        switch (input) {
+            .missing => try t.expectError(error.MissingRequiredField, extractCell(alloc, child, false, null)),
+            .null => {
+                try t.expectError(error.NullNotAllowed, extractCell(alloc, child, false, null));
+                try t.expectEqual(Value.null, try extractCell(alloc, child, true, null));
+            },
+            .conflict => try t.expectError(error.QueryConflict, extractCell(alloc, child, false, null)),
+            .type_error => try t.expectError(error.QueryTypeError, extractCell(alloc, child, false, null)),
+            .value => try t.expectEqual(@as(i64, 7), (try extractCell(alloc, child, false, null)).integer),
+        }
+    }
 }

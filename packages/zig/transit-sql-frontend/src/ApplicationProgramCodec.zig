@@ -136,6 +136,7 @@ const Validator = struct {
         }
     }
     fn select(self: *Validator, query: a.Select, depth: usize) !void {
+        if (query.cells and query.columns == null) return error.InvalidProgramNode;
         if (query.many) |many| {
             if (many.bound == 0 or many.bound > a.max_collection_rows) return error.InvalidProgramCollection;
             try self.text(many.order, true);
@@ -282,7 +283,7 @@ pub fn validate(program: a.Program) !void {
     switch (program.body) {
         .instructions => |body| try self.block(body, 1, false),
         .page => |page| {
-            if (page.select.many != null) return error.UnsupportedProgramIteration;
+            if (page.select.many != null or page.select.cells) return error.UnsupportedProgramIteration;
             try self.select(page.select, 1);
             try self.expression(page.request, 1);
             try self.text(page.profile, true);

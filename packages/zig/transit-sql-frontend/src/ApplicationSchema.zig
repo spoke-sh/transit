@@ -42,5 +42,6 @@ fn bindType(output: std.mem.Allocator, field: types.Field, depth: usize) anyerro
         },
         else => return error.ProgramTypeMismatch,
     };
+    value.descriptor = try @import("ApplicationCell.zig").identity(field);
     return value;
 }
