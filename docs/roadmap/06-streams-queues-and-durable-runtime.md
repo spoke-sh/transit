@@ -22,9 +22,10 @@ services (#475), and verified admission of a committed Queue effect (#478)
 are implemented. The [consumer migration design](station-consumer-migration-implementation.md)
 records E1's authority and recovery contract.
 
-Start with [transactional Exchange capture (E2)](streams-queues-runtime-completion.md#first-implementation-unit--transactional-exchange-capture).
-The first installed proof (E3) kills the HTTP worker after the peer receives
-the request and recovers the same effect without a second send. Remaining
+The private [transactional Exchange (E2)](../handbook/reference/connectors.md)
+stores original admissions, member coverage, caller notifications and holds in
+declared data. The [installed HTTP worker (E3)](../../apps/transit-station-http-worker/README.md#transactional-http-worker)
+can recover one admitted effect after peer receipt without sending again. Remaining
 connectors, captured queries and server activation follow. The public Station,
 ABI, SDK and Board cutover (F) joins M7's direct Document and consumer gates.
 Consumer SDKs and their installed proofs now live in `spoke-sh/transit-sdks`.

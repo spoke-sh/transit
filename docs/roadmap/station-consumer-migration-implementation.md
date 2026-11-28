@@ -1,6 +1,6 @@
 # Milestone 6 connector and captured query migration implementation plan
 
-[Milestone 6](06-streams-queues-and-durable-runtime.md) · [Completion plan](streams-queues-runtime-completion.md) · **Status: In Progress** · Updated 2026-11-21
+[Milestone 6](06-streams-queues-and-durable-runtime.md) · [Completion plan](streams-queues-runtime-completion.md) · **Status: In Progress** · Updated 2026-11-28
 
 E1 landed in #478 (`9e68d9dcf`). The [current milestone plan](streams-queues-runtime-completion.md)
 starts from that admission contract and defines the [next implementation unit](streams-queues-runtime-completion.md#first-implementation-unit--transactional-exchange-capture).
@@ -43,12 +43,21 @@ case's saved original across node replacement. The PR records executed gates
 and failures; this implementation entry is not a final common-revision or
 milestone qualification claim.
 
-E2 is the next implementation unit. Capture publication, durable pending
-directories and source/capture holds remain consumer obligations; the adapter
-does not save originals, ACK scheduling inputs or dispatch network effects.
-E3's installed transactional HTTP journey, E4–E6, public activation (F), Table
-work (G) and final qualification (H) remain pending. Existing native-turn
-Exchange consumers remain supported. E1 does not complete connector migration.
+## Private Exchange and installed HTTP
+
+The transactional admission directory retains the original signed command,
+the immutable Queue row and its verified native effect ID. A redelivery gets
+its own fenced settlement. The actor freezes a prepared request with its state,
+input ACK and outbox intent. The finite HTTP worker captures bounded Stream
+members and reports the native attempt's disposition through the actor's inbox.
+Caller and downstream holds protect the capture through explicit release.
+[Exchange contract](../../contracts/STATION_EXCHANGE_V1.md#private-transactional-admission-directory)
+· [HTTP worker configuration](../../apps/transit-station-http-worker/README.md#transactional-http-worker)
+
+The installed worker and server child each run one explicit binding. E4–E6
+cover the other connectors, retained non-Document queries and automatic
+activation across pending work. F depends on M7 and the coordinated public
+Station and SDK cutover. G and H retain their Table and qualification gates.
 
 ## Delivered foundation and remaining gaps
 

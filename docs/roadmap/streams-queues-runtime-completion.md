@@ -2,13 +2,14 @@
 
 [Milestone 6](06-streams-queues-and-durable-runtime.md) · **In Progress** · Review draft, 2026-11-28
 
-**Deliver transactional Exchange capture first.** An application should be able
-to commit its state and an HTTP intent, lose its worker after the peer receives
-the request, then inspect the original attempt, its captured bytes and its outcome.
-The database can already commit the intent and the native authority can admit
-it. The missing piece is the durable handoff from admission through capture and
-caller completion. E2 builds that handoff on disk. E3 exercises it with a real
-peer. Table commit and latency work (G) can start independently.
+An application can now commit its state and a prepared HTTP intent in one
+transaction. The private Exchange records the intent's original native effect,
+bounded capture and caller hold. After the peer receives the request, a
+replacement can resolve that effect and return the evidenced outcome to the
+actor. The finite worker requires an explicit admitted row binding. Automatic
+discovery and activation across pending work belong to E6.
+[Exchange storage and recovery](../../contracts/STATION_EXCHANGE_V1.md#private-transactional-admission-directory)
+· [Installed HTTP profile](../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
 **Source basis.** Transit `49dd4fe3eb96ccb0abfe6eb3a92a6f24e969fea5`,
 including #478 (Queue effect admission), #480 (bounded atomic iteration) and
@@ -27,7 +28,7 @@ original revisions. [Protocol definition](../../packages/zig/transit-protocol/sr
 
 ## How much work remains
 
-Budget **11–13 review units** excluding M7 implementation. E2–E6 account for
+The original budget was **11–13 review units** excluding M7 implementation. E2–E6 account for
 five, F for three or four, G for two or three, and H for one. A–D and E1 are
 implementation inputs. Their fault, cost and integration obligations carry into
 qualification. The count describes review scope. The installed HTTP recovery
@@ -35,8 +36,8 @@ test will give the first basis for estimating migration effort across transports
 
 | Order and dependency | Implementation owner and review outcome | Evidence needed to exit |
 | --- | --- | --- |
-| **E2 · Exchange capture**, after E1 | `transit-exchange`, the shared data client and direct storage owners implement the pending directory, chunk publication, holds and authorized reader described below. | A replacement discovers the original from disk. It recovers the same effect, exact sealed prefix and outstanding holds across lost replies and collection. |
-| **E3 · Installed HTTP**, after E2 | Connect the transactional HTTP worker to the existing server service host and HTTP transport. Commit more than four state mutations including a value over 256 bytes with input ACK, journal and intent. | A counting peer receives one request on success. Kill the worker after peer receipt and before durable observation. Replacement reports the evidenced outcome or uncertainty. Reopening and replay leave the peer count unchanged. |
+| **E2 · Exchange capture**, private implementation | `transit-exchange`, the shared data client and direct storage owners implement the pending directory, chunk publication, holds and authorized reader described below. | A replacement discovers the original from disk. It recovers the same effect, exact sealed prefix and outstanding holds across lost replies and collection. |
+| **E3 · Installed HTTP**, explicit finite binding | Connect the transactional HTTP worker to the existing server service host and HTTP transport. Commit more than four state mutations including a value over 256 bytes with input ACK, journal and intent. | A counting peer receives one request on success. Kill the worker after peer receipt and before durable observation. Replacement reports the evidenced outcome or uncertainty. Reopening and replay leave the peer count unchanged. |
 | **E4 · Other consumers**, after E3 | Port gRPC, outbound Flight and SOURCE import to the same Exchange storage and hold APIs. | Exercise all four finite RPC shapes with exact status/trailers. Replay Flight with credentials and peer unavailable. Interrupt SOURCE publication and hold release, then resolve their original identities. |
 | **E5 · Retained queries**, can start after E2 | Move non-Document job progress, source acquisition/closure and results from `UnifiedBehavior` and `CapturedTablePin` to declared data. Keep finite execution in `transit-query-direct`. | After an interrupted upload or replacement, an independent caller recovers the same job and source cut. Cancellation preserves its actual terminal disposition. Denial after buffering withholds rows, schema and terminal counts. Test empty results and incomplete prefixes. |
 | **E6 · Activation**, after E4 and E5 | Run migrated workers under `transit server` with bounded Queue waits, paged recovery, separate data/control capacity and joined shutdown. | Disable the native courier in the migrated composition. Enqueue during waiter registration, saturate workers and restart the host. Every eligible original remains discoverable. Inventory surviving native-turn consumers for F. |
@@ -46,8 +47,7 @@ test will give the first basis for estimating migration effort across transports
 
 ## First implementation unit — transactional Exchange capture
 
-The first review can exercise E2 entirely against the disk-backed service with
-external dispatch disabled. Use the committed row key and digest verified by E1
+The disk-backed E2 proof exercises the capture with external dispatch disabled. Use the committed row key and digest verified by E1
 as the join between the actor's transaction and the recoverable Exchange.
 Before admission, stage the permitted request bytes in bounded chunks. The
 actor's transaction must freeze their exact coverage and caller hold with the
