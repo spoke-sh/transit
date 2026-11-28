@@ -344,3 +344,11 @@ an existing reservation can settle the native command and close uncertainty.
 The final native observation binds the capture, source, attempt, terminal and
 complete member chain. A stable Queue notification lets the original actor
 consume that disposition and discharge its caller hold in one transaction.
+
+The first private member profile requires the exact two-column actor log schema
+on a noncompacting Stream with unlimited logical retention. This protects the
+interval between append acceptance and acquisition of the positional read.
+The writer checks the named Stream, declaration, partition and schema before
+creating the descriptor. A reader checks KV and Stream rights at the same
+native policy revision after buffering, including on end-of-coverage. An
+incomplete capture records the first available cause and its sealed prefix.
