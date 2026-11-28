@@ -12,7 +12,7 @@ def run(recipe, arguments):
     env = os.environ | {"SDK_TRANSIT_REVISION": runtime}
     # The SDK verifies and sparsely checks out the committed candidate from this checkout.
     subprocess.run([sys.executable, "-B", "tasks/prepare.py", "--source", ROOT], cwd=sdk, env=env, check=True)
-    subprocess.run(["nix", "develop", "--command", "just", "prepare", recipe, *arguments],
+    subprocess.run(["nix", "develop", "--option", "eval-cache", "false", "--command", "just", "prepare", recipe, *arguments],
                    cwd=sdk, env=env, check=True)
 
 

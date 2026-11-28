@@ -23,7 +23,7 @@ def prepare(revision, parent=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         checkout = parent / revision
         if not checkout.exists():
-            source = os.getenv("TRANSIT_DOCS_SDK_SOURCE")
+            source = os.getenv("TRANSIT_DOCS_SDK_SOURCE") or os.getenv("SDK_SOURCE_MIRROR")
             if not source:
                 sibling = ROOT.parent / "transit-sdks"
                 local = sibling.is_dir() and subprocess.run(

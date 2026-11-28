@@ -77,7 +77,7 @@ if "tests/runner/ci.py" in sys.argv or any(arg.startswith("check::") for arg in 
             commands = [json.loads(line) for line in record.read_text().splitlines()]
             expected = ({"shell": "default", "prepare": [] if check_scope == "fast" else
                         [["just", "ci::dependencies"],
-                         ["vp", "install", "--frozen-lockfile", "--filter", "transit", "--filter", "@transit/client"]]}
+                         ["vp", "install", "--frozen-lockfile", "--filter", "transit"]]}
                         if check_scope else profile(SUITE, lane, "preinstalled" if lane == "browser" else "install"))
             assert len(commands) == 2 + len(expected["prepare"]), commands
             assert all(command[:6] == ["develop", ".#" + expected["shell"],
@@ -339,6 +339,9 @@ def main():
     measured = summarize(sample, full_jobs, full_log, budgets)
     nested = summarize(sample, [dict(row, name=row['name'] + ' / execute') for row in full_jobs], full_log.replace('\t', ' / execute\t'), budgets)
     assert nested['budget_met'] and nested['inventory'] == measured['inventory']
+    sdk_jobs = [dict(row, name=f"sdks / installed ({row['name']})") if row['name'] in SUITE['tiers']['sdks'] else row for row in full_jobs]
+    paired = summarize(sample, sdk_jobs, full_log, budgets)
+    assert not paired['missing_lanes'] and not paired['duplicate_lanes']
     assert measured['budget_met'] and measured['restored_cache_bytes'] == 300 * len(selected)
     assert measured['feedback_seconds'] == 10 and measured['aggregate_runner_seconds'] == 9 * len(selected)
     assert not measured['missing_lanes'] and not measured['duplicate_lanes']
