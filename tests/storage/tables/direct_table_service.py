@@ -217,7 +217,7 @@ class ApplicationFaults:
         return None
 
 
-def run(node, caller, mode="tables", *artifacts):
+def run(node, caller, mode="tables", *artifacts, peers=None):
     if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode in ("state-transaction", "mixed-transaction", "station-transaction"):
@@ -1345,7 +1345,7 @@ def run(node, caller, mode="tables", *artifacts):
                     def relational_policy(allow):
                         subprocess.run([caller, endpoint, "caller-allow" if allow else "caller-deny", str(profile)], check=True, timeout=180)
                     language = mode.removeprefix("relational-") if mode != "relational" else None
-                    exercise(*artifacts, root, url, endpoint, json.loads(profile.read_text()), relational_restart, relational_policy, language)
+                    exercise(*artifacts, root, url, endpoint, json.loads(profile.read_text()), relational_restart, relational_policy, language, peers=peers)
                     assert fault["relational_setup"], "Relational setup never recovered the lost original DDL reply"
                     assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
                     assert list((root / "native").rglob("*.tseg"))
@@ -1372,22 +1372,10 @@ def run(node, caller, mode="tables", *artifacts):
                 subprocess.run([caller, endpoint, "installed-authorization", str(profile)], check=True, timeout=180)
                 if mode == "abi":
                     from catalog.tables.direct_catalog_abi import exercise
-                elif mode == "sdk-python":
-                    from sdk.direct_sdk_catalog import exercise
-                elif mode == "sdk-node":
-                    from sdk.direct_sdk_catalog import exercise_node as exercise
-                elif mode == "sdk-ruby":
-                    from sdk.direct_sdk_catalog import exercise_ruby as exercise
-                elif mode == "sdk-java":
-                    from sdk.direct_sdk_catalog import exercise_java as exercise
-                elif mode == "sdk-dotnet":
-                    from sdk.direct_sdk_catalog import exercise_dotnet as exercise
-                elif mode == "sdk-rust":
-                    from sdk.direct_sdk_catalog import exercise_rust as exercise
-                elif mode == "sdk-beam":
-                    from sdk.direct_sdk_catalog import exercise_beam as exercise
                 else:
-                    from sdk.direct_sdk_catalog import exercise_c as exercise
+                    if peers is None:
+                        raise ValueError(f"{mode} requires an installed SDK peer")
+                    exercise = peers.catalog[mode]
                 def restart():
                     nonlocal authority
                     authority.kill()
@@ -1583,9 +1571,13 @@ def run(node, caller, mode="tables", *artifacts):
             log.close()
 
 
-if __name__ == "__main__":
-    run(*sys.argv[1:])
+def main_with_callers(peers=None):
+    run(*sys.argv[1:], peers=peers)
     # The ordinary direct-service gate includes the Queue schedule with a
     # separate physical directory and clock policy. Focused modes stay focused.
     if len(sys.argv) == 3 or sys.argv[3] == "tables":
         run(sys.argv[1], sys.argv[2], "queues")
+
+
+if __name__ == "__main__":
+    main_with_callers()

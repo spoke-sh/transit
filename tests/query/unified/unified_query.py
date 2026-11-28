@@ -457,7 +457,7 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
                 if cleanup_errors: raise BaseExceptionGroup('query caller cleanup failed', cleanup_errors)
 
 
-if __name__ == "__main__":
+def main_with_callers(peers=None):
     parser = argparse.ArgumentParser()
     for name in ('node', 'host', 'proof', 'port_host', 'library'): parser.add_argument(name)
     parser.add_argument('kinds', nargs='*', choices=('kv', 'table', 'document'))
@@ -477,9 +477,11 @@ if __name__ == "__main__":
         from query.unified.unified_expiry import run as expiry
         expiry(args.node, args.host, args.proof, args.library, args.kinds or ('kv', 'table', 'document'))
         raise SystemExit(0)
-    install_consumers = None
-    if args.sdk:
-        from sdk.sdk_unified import install as install_consumers
+    install_consumers = peers.unified.install if peers is not None else None
     run(args.node, args.host, args.proof, args.port_host, args.library,
         kinds=args.kinds or ('kv', 'table', 'document'), sdks=args.sdk or (), shell=args.shell,
         board=args.board, browser=args.browser, lifecycle=args.lifecycle, example=args.example, compound=args.compound, counts=args.counts, install_consumers=install_consumers)
+
+
+if __name__ == "__main__":
+    main_with_callers()

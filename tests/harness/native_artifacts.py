@@ -61,8 +61,6 @@ def source_identity(root, family=None):
               "nix", "flake.nix", "flake.lock", "VERSION", "contracts", "tasks/embed_web.py",
               "packages/ts", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
               "vp.config.ts", "tests/harness/native_artifacts.py", "tests/interfaces/native/client_fixture.zig"]
-    if family == "c-sdk":
-        owners += ["bindings", "sdks/c", "sdks/cpp", "examples/station-sdk/c", "examples/station-sdk/cpp"]
     listed = subprocess.check_output([
         "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
         *owners,
@@ -216,8 +214,8 @@ def prepare(family, optimize, root=ROOT, *, portable=False, imported=True):
                           preparation="cache-reuse", phases={"input_identity_seconds": inputs_done - started,
                                                              "output_verification_seconds": time.monotonic() - inputs_done})
             return retain(cached, family, optimize, root)
-    build_root = root / "bindings" if family == "c-sdk" else root
-    target = ["prefix"] if family == "c-sdk" else [f"fixture-{family}", "-Dsdk-examples=false"]
+    build_root = root
+    target = [f"fixture-{family}", "-Dsdk-examples=false"]
     command = [compiler, "build", *target, f"-Doptimize={optimize}"]
     if portable or bundle:
         command += [f"-Dtarget={portable_target()}", "-Dcpu=baseline", f"-Ddynamic-linker={nix_linker()[0]}",
@@ -256,10 +254,10 @@ def main():
     inspect = commands.add_parser("inspect")
     inspect.add_argument("prefix", type=Path)
     build = commands.add_parser("prepare")
-    build.add_argument("family", choices=EXPECTED)
+    build.add_argument("family", choices=("clients", "authority"))
     build.add_argument("--optimize", choices=("Debug", "ReleaseSafe"), required=True)
     publish = commands.add_parser("export")
-    publish.add_argument("family", choices=EXPECTED)
+    publish.add_argument("family", choices=("clients", "authority"))
     publish.add_argument("--optimize", choices=PROFILES, required=True)
     publish.add_argument("--output", type=Path, required=True)
     install = commands.add_parser("unpack")
