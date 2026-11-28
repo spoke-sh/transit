@@ -66,6 +66,7 @@ pub const Expression = struct {
         bytes: Values.Hex,
         uuid: [16]u8,
         timestamp: i64,
+        date: i32,
         name: []const u8,
         field: struct { base: *Expression, name: []const u8 },
         call: struct { function: Function, arguments: []const *Expression },

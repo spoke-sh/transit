@@ -5,7 +5,7 @@ const std = @import("std");
 const ast = @import("ApplicationProgram.zig");
 const sql = @import("Sql.zig");
 pub const NativeDependencies = std.EnumSet(@import("NativeBinding.zig").Kind);
-pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell };
+pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date };
 pub const Value = struct {
     kind: Kind,
     nullable: bool = false,
@@ -136,7 +136,7 @@ pub fn bindForAnalysis(allocator: std.mem.Allocator, program: ast.Program, resou
         if (parameter.name.len == 0 or parameter.name.len > 255 or std.mem.indexOfScalar(u8, parameter.name, 0) != null) return error.InvalidColumnName;
         if (parameter.value.protected or parameter.value.fields.len != 0 or parameter.value.bound != 0) return error.ProgramTypeMismatch;
         switch (parameter.value.kind) {
-            .boolean, .integer, .text, .binary, .uuid, .timestamp, .duration, .json => {},
+            .boolean, .integer, .text, .binary, .uuid, .timestamp, .date, .duration, .json => {},
             else => return error.ProgramTypeMismatch,
         }
         // A parameter must not change unqualified Queue predicate resolution.
@@ -306,6 +306,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
         .text => Value.public(.text),
         .bytes => Value.public(.binary),
         .uuid => Value.public(.uuid),
+        .date => Value.public(.date),
         .timestamp => Value.public(.timestamp),
         .name => |name| blk: {
             for (self.symbols.items) |symbol| if (std.mem.eql(u8, symbol.name, name)) break :blk symbol.value;
@@ -931,4 +932,22 @@ test "captured columns bind through retained syntax and require explicit extract
         defer bad.deinit();
         try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, bad.program, &resources, null));
     }
+}
+
+test "ordered DATE literals use exact Gregorian days and refuse timestamp coercion" {
+    const t = std.testing;
+    const resources = [_]Resource{.{ .name = "jobs", .kind = .queue, .fields = &.{} }};
+    const source = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET day = DATE '2024-02-29'; REQUIRE day > DATE '1970-01-01' ELSE 'NotAfterEpoch'; END;";
+    var program = try ast.parse(t.allocator, source, null);
+    defer program.deinit();
+    const first = program.program.body.instructions[0];
+    try t.expectEqual(@as(i32, 19782), first.value.let.value.expression.value.date);
+    var bound = try bind(t.allocator, program.program, &resources, null);
+    defer bound.deinit();
+    try t.expectEqual(.date, bound.values[first.id].?.kind);
+    const invalid = try std.mem.replaceOwned(u8, t.allocator, source, "DATE '1970-01-01'", "TIMESTAMPTZ '1970-01-01T00:00:00Z'");
+    defer t.allocator.free(invalid);
+    var mismatch = try ast.parse(t.allocator, invalid, null);
+    defer mismatch.deinit();
+    try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, mismatch.program, &resources, null));
 }

@@ -44,6 +44,7 @@ fn expression(self: Self, node: *const a.Expression, depth: usize) anyerror!Valu
         .text => |value| .{ .text = value },
         .bytes => |value| .{ .binary = value.bytes },
         .uuid => |value| .{ .uuid = value },
+        .date => |days| .{ .date = days },
         .timestamp => |value| .{ .timestamp = value },
         .name => |name| try self.host.lookup(self.host.context, name),
         .field => |field| try (try self.expression(field.base, depth + 1)).field(field.name),
@@ -145,6 +146,7 @@ pub fn applyBinary(self: Self, operator: a.Binary, left: Value, right: Value) !V
     const order: std.math.Order = switch (left) {
         .boolean => |value| std.math.order(@intFromBool(value), @intFromBool(right.boolean)),
         .integer => |value| std.math.order(value, right.integer),
+        .date => |days| std.math.order(days, right.date),
         .timestamp => |value| std.math.order(value, right.timestamp),
         .duration => |value| std.math.order(value, right.duration),
         .text => |value| std.mem.order(u8, value, right.text),

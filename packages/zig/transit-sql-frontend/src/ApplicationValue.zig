@@ -30,6 +30,8 @@ pub const Value = union(enum) {
     sealed: struct { kind: Kind, reference: Reference },
 
     cell: @import("ApplicationCell.zig"),
+    /// Gregorian days since 1970-01-01.
+    date: i32,
 
     /// Binary values always use lowercase hex strings, including valid UTF-8
     /// and empty bytes. The host JSON shape remains a string in every case.

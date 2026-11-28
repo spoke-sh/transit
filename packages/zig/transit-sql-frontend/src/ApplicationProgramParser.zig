@@ -187,6 +187,10 @@ fn primary(self: *Self) anyerror!*a.Expression {
         result = try self.node(start, .{ .text_cast = value });
     } else if (try self.takeWord("ROW")) {
         result = try self.node(start, .{ .row = try self.arguments() });
+    } else if (self.nextIsString() and self.word("DATE")) {
+        try self.advance();
+        const value = try @import("Types.zig").Semantics.bind(try self.quoted(.string), .date);
+        result = try self.node(start, .{ .date = value.date });
     } else if (self.nextIsString() and (self.word("UUID") or self.word("TIMESTAMP") or self.word("TIMESTAMPTZ") or self.word("X"))) {
         const is_uuid = self.word("UUID");
         const is_hex = self.word("X");

@@ -51,6 +51,7 @@ fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell) any
         .binary => .{ .binary = try output.dupe(u8, value.atom.bytes) },
         .uuid => .{ .uuid = value.atom.uuid },
         .capability => .{ .capability = .{ .id = value.atom.capability.* } },
+        .date => .{ .date = value.atom.date },
         .timestamp => .{ .timestamp = value.atom.timestamp },
         .json => .{ .json = try output.dupe(u8, value.json) },
         .structure => |fields| blk: {
@@ -87,6 +88,7 @@ fn intoType(scratch: std.mem.Allocator, type_: f.Types.Type, value: Value, depth
             handle.* = value.capability.id;
             break :blk .{ .atom = .{ .capability = handle } };
         },
+        .date => if (value == .date) .{ .atom = .{ .date = value.date } } else return error.ProgramTypeMismatch,
         .timestamp => if (value == .timestamp) .{ .atom = .{ .timestamp = value.timestamp } } else return error.ProgramTypeMismatch,
         .json => if (value == .json) .{ .json = value.json } else return error.ProgramTypeMismatch,
         .structure => |fields| blk: {
