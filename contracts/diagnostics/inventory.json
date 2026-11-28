@@ -7810,6 +7810,37 @@
         "std"
       ]
     },
+    "packages/zig/transit-catalog/src/DirectPreparedView.zig": {
+      "errors": {
+        "CatalogDefinitionChanged": 1,
+        "CatalogIdentityConflict": 2,
+        "CatalogKindMismatch": 1,
+        "CatalogNameNotFound": 1,
+        "InvalidCatalogDependency": 2,
+        "TableNotFound": 1,
+        "UnsupportedTransactionStatement": 2
+      },
+      "outcomes": {
+        "action": [
+          "create",
+          "drop"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "bind()": "<inferred>",
+        "prepare()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 24,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-catalog/src/DirectProgressRecord.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
@@ -12016,6 +12047,7 @@
         "DirectMigration.zig",
         "DirectNamespace.zig",
         "DirectOwnedRecord.zig",
+        "DirectPreparedView.zig",
         "DirectProgressRecord.zig",
         "DirectQueue.zig",
         "DirectQueueClient.zig",
@@ -35715,6 +35747,33 @@
         "std"
       ]
     },
+    "packages/zig/transit-sql-frontend/src/ViewDdl.zig": {
+      "errors": {
+        "DuplicateColumn": 1,
+        "UnsupportedCatalogView": 2
+      },
+      "outcomes": {
+        "Statement": [
+          "create",
+          "drop"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Bound.schema()": "<inferred>",
+        "Create.bind()": "<inferred>",
+        "parse()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 21,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-sql-frontend/src/WorkloadProjection.zig": {
       "errors": {
         "DuplicateColumn": 1,
@@ -35902,6 +35961,7 @@
         "Values.zig",
         "VectorMetric.zig",
         "VectorValue.zig",
+        "ViewDdl.zig",
         "WorkloadProjection.zig",
         "model.zig",
         "transit_memory",
@@ -37255,6 +37315,8 @@
           "resume_sink",
           "retire_sink",
           "drop_sink",
+          "create_view",
+          "drop_view",
           "produce",
           "consume",
           "commit_offset",
@@ -37271,7 +37333,8 @@
           "transaction",
           "dataflow",
           "workload",
-          "connector"
+          "connector",
+          "catalog_view"
         ],
         "Outcome": [
           "provisional",
@@ -37805,7 +37868,7 @@
         "OutOfMemory": 1,
         "QueryDenied": 3,
         "ResultIdentityChanged": 1,
-        "SqlAdmissionTokenRequired": 6,
+        "SqlAdmissionTokenRequired": 7,
         "SqlInstanceChanged": 1,
         "SqlMessageTooLarge": 1,
         "SqlOperationBindingChanged": 2,
@@ -37858,7 +37921,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 143,
+        "try": 145,
         "catch": 15
       },
       "imports": [
@@ -38006,6 +38069,7 @@
         "SourceRequiresCohostedService": 2,
         "SourceSchemaMismatch": 1,
         "SqlBatchTooLarge": 1,
+        "SqlDurableStatementRequired": 1,
         "SqlReadLeaseCapacity": 1,
         "SqlReadRecoveryRequired": 1,
         "SqlRowsRequired": 1,
@@ -38084,6 +38148,7 @@
           "captured",
           "managed",
           "connector",
+          "catalog_view",
           "workload"
         ],
         "Prepared.migrationPolicy().<enum>": [
@@ -38150,7 +38215,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 166,
+        "try": 169,
         "catch": 9
       },
       "imports": [
@@ -38226,7 +38291,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 17,
         "catch": 1
       },
       "imports": [
@@ -38411,7 +38476,42 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 11,
+        "try": 12,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-sql-service/src/ViewOperations.zig": {
+      "errors": {
+        "DataIdentityConflict": 1,
+        "IncompatibleDefinition": 1,
+        "InvalidCatalogDescriptor": 3,
+        "SqlOperationBindingChanged": 1,
+        "UnsupportedStatement": 1,
+        "UnsupportedTransactionStatement": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Saved.decode()": "<inferred>",
+        "Saved.requireCaller()": "<inferred>",
+        "Saved.validate()": "<inferred>",
+        "admit()": "<inferred>",
+        "advance()": "<inferred>",
+        "cancel()": "<inferred>",
+        "read()": "<inferred>",
+        "requireOwner()": "<inferred>",
+        "requireProfile()": "<inferred>",
+        "resumeOperation()": "<inferred>",
+        "status()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 36,
         "catch": 0
       },
       "imports": [
@@ -38448,6 +38548,7 @@
         "SourceOperations.zig",
         "SourceSession.zig",
         "StatementOperations.zig",
+        "ViewOperations.zig",
         "transit_query",
         "transit_sql"
       ]
@@ -38857,7 +38958,8 @@
           "transaction",
           "dataflow",
           "workload",
-          "connector"
+          "connector",
+          "catalog_view"
         ]
       },
       "error_sets": {},
@@ -49501,7 +49603,7 @@
       "workloadConjunction": "workloadNegation ( AND workloadNegation ) *",
       "workloadNegation": "NOT workloadNegation | LPAREN workloadDisjunction RPAREN | workloadAtom",
       "workloadAtom": "columnReference ( IS NOT ? cellState | comparison ( literal | PARAMETER ) )",
-      "extensionStatement": "createConnection | createSource | createSink | createTable | alterTable | dropTable | createLog | alterLog | dropLog | createDocument | createKv | grantStatement | revokeStatement | showStatement | sessionSettingStatement | configurationSelect | describeStatement | explainStatement",
+      "extensionStatement": "createConnection | createSource | createSink | createTable | createView | dropView | alterTable | dropTable | createLog | alterLog | dropLog | createDocument | createKv | grantStatement | revokeStatement | showStatement | sessionSettingStatement | configurationSelect | describeStatement | explainStatement",
       "createLog": "CREATE logKind qualifiedName LPAREN tableElement ( COMMA tableElement ) * RPAREN logPartitioning ? ( WITH logOptions ) ?",
       "alterLog": "ALTER logKind qualifiedName ( SET logOptions | RENAME TO identifier )",
       "dropLog": "DROP logKind qualifiedName",
@@ -49521,6 +49623,9 @@
       "connectionOption": "identifier EQ optionValue",
       "optionValue": "STRING | secretRef",
       "secretRef": "SECRET LPAREN STRING RPAREN",
+      "createView": "CREATE VIEW qualifiedName AS SELECT viewColumn ( COMMA viewColumn ) * FROM qualifiedName sourceAlias ? whereClause ?",
+      "viewColumn": "columnReference outputAlias ?",
+      "dropView": "DROP VIEW qualifiedName RESTRICT ?",
       "createTable": "CREATE TABLE ( IF NOT EXISTS ) ? qualifiedName LPAREN tableElement ( COMMA tableElement ) * RPAREN nativeBindingClause ?",
       "nativeBindingClause": "WITH LPAREN identifier EQ STRING RPAREN",
       "tableElement": "columnDef | PRIMARY KEY LPAREN identifier ( COMMA identifier ) * RPAREN | tableConstraint",
@@ -49558,7 +49663,7 @@
       "describeStatement": "DESCRIBE logKind ? identifier",
       "explainStatement": "EXPLAIN selectStatement",
       "identifier": "columnIdentifier | CONSTRAINT | CHECK | FOREIGN | REFERENCES",
-      "columnIdentifier": "settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE",
+      "columnIdentifier": "VIEW | settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE",
       "settingIdentifier": "legacyIdentifier | JOIN | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | NATURAL | GROUP | BY | HAVING | ORDER",
       "legacyIdentifier": "IDENTIFIER | QUOTED_IDENTIFIER | MISSING | TYPE_ERROR | VALUE | CONFLICT | UINT64 | FLOAT64 | EXPLAIN | INSERT | UPDATE | DELETE | SET | VALUES | COUNT | SUM | PUT | GET | KEYS | ABSENT | PRESENT | ALTER | DROP | ADD | COLUMN | RENAME | RESTRICT | DEFAULT | PRIMARY | KEY | IF | EXISTS | COLLATE | UTF8_BINARY | ASCII_CI | EBCDIC_CP037 | EBCDIC_037_PAD | EBCDIC_1047_NOPAD | AT | DECIMAL_ADD | DECIMAL_SUBTRACT | DECIMAL_MULTIPLY | DECIMAL_DIVIDE | DECIMAL_RESCALE | RANGE_OVERLAPS | RANGE_CONTAINS | RANGE_ADJACENT | RANGE_COMPARE | VECTOR_DISTANCE | TIME_BUCKET | LOCAL_TO_UTC | RANGE | MULTIRANGE | VECTOR | ROUNDING | METRIC | TIMEZONE | TZDB | TZIF | DATA | TYPE | STRUCT | ROW | LIST | ARRAY | MAP | UNION | OPTIONAL | WITHOUT | ZONE | X | DATE | TIME | TIMESTAMP | UUID | JSON | INTERVAL | DOUBLE | PRECISION | CHARACTER | VARYING | ROLE | LOGIN | NOLOGIN | CREATEROLE | NOCREATEROLE | SCHEMA | DATABASE | AUTHORIZATION | OWNER | CURRENT_ROLE | CURRENT_USER | SESSION_USER | PUBLIC | ALL | PRIVILEGES | OPTION | ADMIN | INHERIT | CASCADE | NONE | RESET | CONNECT | USAGE | IN | BEGIN | START | TRANSACTION | WORK | ISOLATION | LEVEL | SERIALIZABLE | READ | ONLY | WRITE | COMMIT | OFFSET | ROLLBACK | SAVEPOINT | RELEASE | TRANSIT_RELOAD_CONF | TRANSIT_SETTINGS | TRANSIT_CONFIG_RELOADS | ASC | DESC | NULLS | FIRST | LAST | SOURCE | STORAGE | STREAM | STREAM_SLICE | QUEUE | PARTITION | PARTITIONS | HASH | PRODUCE | ENQUEUE | PRODUCER | ID | EPOCH | SEQUENCE | VISIBLE_AT | RETURNING | CONSUME | CLAIM | LEASE | WAIT | ACK | NACK | EXTEND | RECEIPT | ENFORCED | VALID | VALIDATE | NO | ACTION",
       "AT": "'AT'",
@@ -49758,6 +49863,7 @@
       "SOURCES": "'SOURCES'",
       "SINK": "'SINK'",
       "SINKS": "'SINKS'",
+      "VIEW": "'VIEW'",
       "TABLE": "'TABLE'",
       "TABLES": "'TABLES'",
       "DOCUMENT": "'DOCUMENT'",
