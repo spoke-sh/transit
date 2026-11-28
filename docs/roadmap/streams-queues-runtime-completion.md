@@ -31,11 +31,11 @@ original revisions. [Protocol definition](../../packages/zig/transit-protocol/sr
 
 ## How much work remains
 
-The original budget was **11–13 review units** excluding M7 implementation. E2–E6 account for
-five, F for three or four, G for two or three, and H for one. A–D and E1 are
-implementation inputs. Their fault, cost and integration obligations carry into
-qualification. The count describes review scope. The installed HTTP recovery
-test will give the first basis for estimating migration effort across transports.
+The review includes the runtime, the sibling SDKs and the direct Document
+replacement. E2–E6, the Document work below, F, G and H are logical commit
+boundaries within this delivery. The runtime and SDK pull requests identify
+each other and the exact revisions tested together. A–D and E1 supply
+implementation inputs whose fault and cost checks run again on the final pair.
 
 | Order and dependency | Implementation owner and review outcome | Evidence needed to exit |
 | --- | --- | --- |
@@ -229,19 +229,21 @@ before building `C`–`F`.
 
 ## Review units and effort estimate
 
-The estimates below count the remaining review boundaries at the source revision above.
+The original estimate counted 11–13 units of M6 work. It omitted the direct
+Document implementation. The following additional work belongs to this review.
 
-| Unit | Track | Deliverable | Review units remaining | Status or entry gate |
-| --- | --- | --- | ---: | --- |
-| **A** | 1 | Log baselines and actor/DLQ/GC pressure | 0 | Delivered in #471; retain source-specific evidence |
-| **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
-| **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
-| **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Capture, connectors, retained queries and activation | 5 | E1 merged in #478. Start with [E2 capture](#first-implementation-unit--transactional-exchange-capture) |
-| **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
-| **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **11–13** | Revisit effort after installed HTTP recovery |
+| Dependency | Implementation and acceptance |
+| --- | --- |
+| C4 partition declaration and genesis | Bind the creating principal, original operation, logical object, native authorization object and physical partition before publishing the name. Verify the accepted genesis and current rights on recovery. Reopen retained reads with the installation's original cursor authority. Test interruption between allocation, genesis and publication, a changed original and unavailable key material. |
+| C4 signed callers and retained data | Route creation, mutation, independent observation, original discovery, retained paging and exact release through the direct service and shared data client. Recheck grants after buffering, including for an empty page. Exercise two independent principals and a restart with a live pin. |
+| C5 mixed decisions | Add typed Document work and saved completions to the existing workspace. Accumulate multiple logical documents on a shared partition, preserve statement identities through savepoint rollback, and bind the Queue lease, Document head, state and outputs to the common decision. Read immediately after decision and before participant finalization. |
+| C7 installed consumer replacement | Switch the public Station runtime, ABI, port, host, examples and existing SQL, query and Board Document consumers to direct operations. Replace the shared definition, generated artifacts and signing vectors in the same cutover. Exercise all 11 installed SDK families, including raw Go, with a runtime built independently of the SDK checkout. |
+| F, G and H | Remove the superseded writable paths, qualify Table token routing, truncate and latency, then run the full [qualification matrix](#h-qualify-one-final-revision-and-close-milestone-6) on the frozen runtime and SDK pair. |
+
+The [Document packet owners](07-document-storage-and-station-decoupling.md#remaining-work-packages-and-gates)
+describe the existing storage pieces. The versioned-row SQL Document profile
+uses Table storage. The direct tree migration must preserve its supported
+SQL results and authorization alongside retained tree and collection reads.
 
 ---
 
@@ -447,9 +449,9 @@ courier loops.
 Execute one coordinated pre-1.0 current-v1 hard cutover across the public
 framework, language bindings, examples and read-only inspection:
 
-1. **External Document prerequisite ([M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md)):**
+1. **Direct Document implementation ([M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md)):**
    Before deleting `transit-station-document` (`transit-station-document-worker`)
-   and legacy `GenServer`/`Turn`, require M7's `DocumentPartition` direct
+   and legacy `GenServer`/`Turn`, implement M7's `DocumentPartition` direct
    lifecycle, common-decision `DirectTransaction` participant (`C5`, including
    common cuts, prepare/finalize, savepoints and original recovery) and Document
    consumer replacement (`C7`). Non-Document SDK/host/example adapters can be
@@ -598,7 +600,7 @@ Station projections in Board.
 | Immediate Track 1 priority | Use E1 for admission. Build E2 on disk and exercise it with one installed HTTP peer in E3. | The crash after peer receipt distinguishes recoverable capture evidence from an uncertain remote outcome. |
 | Service hosting boundary | Reuse `transit server`'s `#460` Station service supervisor and `#465` `transit-http` | Avoids inventing new controller/courier daemons while keeping kernel/SQL packages free of `Station` |
 | Serving & Board scope | Keep `/serving/v1`, `/reactive/v1`, `transit-station-app` UI retirement and Board hosting in M13 | M6 updates Board's read-only Station/Queue/effect metadata projections without blocking on M13's full frontend cutover |
-| M7 Document dependency | Stage non-Document `F` migrations early; hold final `GenServer`/`Turn` deletion for M7 `C4`/`C5`/`C7` | Preserves the single-writable-engine rule; closing M6 earlier would require an explicit roadmap split moving `transit-station-document` consumer cutover solely to M7 |
+| Direct Document delivery | Include C4, C5 and C7 in the coordinated runtime and SDK review. | The single writable replacement must support retained reads, mixed transactions and recovery before retiring the installed Station Document worker. |
 | Track 2 Table latency | Run `G` in parallel and keep the `19 ms` `INSERT` / `10–20 ms` warm `SELECT` gates | Meeting `19 ms` under synchronous disk durability carries real engineering risk and must not wait until the end of Track 1 |
 
 ## Validation required for review and implementation
