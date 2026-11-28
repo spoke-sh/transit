@@ -163,7 +163,11 @@ const Executor = struct {
     fn resolve(raw: *anyopaque, secret: rpc.Request.Secret) ![]const u8 {
         const self: *Executor = @ptrCast(@alignCast(raw));
         for (self.files, 0..) |file, i| if (file.version == secret.version and std.mem.eql(u8, file.binding, secret.binding)) {
-            if (self.secrets[i] == null) self.secrets[i] = try std.Io.Dir.cwd().readFileAlloc(self.io, file.path, self.gpa, .limited(4096));
+            if (self.secrets[i] == null) {
+                const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, file.path, self.gpa, .limited(4097));
+                self.secrets[i] = bytes;
+                if (bytes.len > 4096) return error.InvalidGrpcCredential;
+            }
             return self.secrets[i].?;
         };
         return error.GrpcCredentialNotGranted;

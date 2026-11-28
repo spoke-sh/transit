@@ -140,3 +140,12 @@ claiming an unavailable member coordinate. These witnesses use the same validati
 path as ordinary parsing and preparation. Allocation and infrastructure failures
 do not become deterministic request rejection. An accepted request can retain the
 original preparation witness through the shared Exchange closure contract.
+
+The private transactional worker accepts one committed Queue binding. The actor
+freezes the canonical method, descriptor, message batch, route and credential
+versions before admission. The installed worker resolves the authorized secret
+references only on a fresh attempt and rechecks the executor before sending the
+first HTTP/2 request headers. An interrupted attempt settles against its saved
+native identity. A reader can verify the captured messages, status and trailers
+after the peer and credential files have been removed.
+[Transactional worker contract](../../../contracts/STATION_GRPC_V1.md)
