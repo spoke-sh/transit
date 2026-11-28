@@ -298,3 +298,54 @@ test "text spill charges payload bytes and poisons allocation failures before di
     try t.expectEqual(@as(usize, 0), memory.used);
     try t.expectError(error.FailedRelationalSpill, limited.next(null));
 }
+
+test "disk ordered projection retains variable JSON bytes, signed intervals and SQL NULL" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var source = sources[0];
+    source.schema.columns = &.{ columns[0], .{ .id = 2, .name = "doc", .type = .json }, .{ .id = 3, .name = "span", .type = .interval } };
+    source.schema.next_column = 4;
+    var position = try cut();
+    position.schema = try source.schema.fingerprint();
+    var definition = plan();
+    definition.sources = &.{source};
+    definition.group_by = &.{};
+    definition.outputs = &.{ .{ .name = "doc", .expression = .{ .column = .{ .source = 0, .id = 2 } } }, .{ .name = "span", .expression = .{ .column = .{ .source = 0, .id = 3 } } } };
+    definition.order_by = &.{.{ .expression = .{ .column = .{ .source = 0, .id = 1 } }, .direction = .desc, .nulls = .last }};
+    const bound = r.Bound{ .plan = definition, .cuts = &.{position} };
+    var spill = try Spill.open(t.allocator, t.io, tmp.dir, "payload", bound, 10000, null);
+    defer spill.deinit();
+    const Rows = struct {
+        const document = "{ \"wide\" : 9007199254740993 }";
+        pub fn validate(_: *@This(), _: r.Bound) !void {}
+        pub fn next(_: *@This(), _: u8, after: ?r.RowIdentity) !?e.Row {
+            const i = if (after) |id| id.operation else 0;
+            if (i == 2) return null;
+            var row: e.Row = .{ .identity = .{ .origin = 1, .operation = i + 1, .ordinal = 0 } };
+            row.values[0] = .{ .integer = @intCast(i) };
+            row.values[1] = if (i == 0) .{ .json = document } else null;
+            row.values[2] = if (i == 0) .{ .interval = .{ .months = 2, .days = -3, .nanos = 4 } } else null;
+            return row;
+        }
+    };
+    var rows: Rows = .{};
+    var run = try e.Execution(*Rows, *Spill).init(t.allocator, bound, &rows, &spill);
+    defer run.deinit();
+    var seen: usize = 0;
+    while (true) switch (try run.step()) {
+        .progress => {},
+        .complete => break,
+        .row => |owned| {
+            var row = owned;
+            defer row.deinit();
+            if (seen == 0) {
+                try t.expect(row.cells[0] == .null and row.cells[1] == .null);
+            } else {
+                try t.expectEqualStrings(Rows.document, row.cells[0].value.json);
+                try t.expectEqual(@as(i32, -3), row.cells[1].value.atom.interval.days);
+            }
+            seen += 1;
+        },
+    };
+    try t.expectEqual(@as(usize, 2), seen);
+}
