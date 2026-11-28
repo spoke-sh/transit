@@ -5,7 +5,7 @@ const std = @import("std");
 const ast = @import("ApplicationProgram.zig");
 const sql = @import("Sql.zig");
 pub const NativeDependencies = std.EnumSet(@import("NativeBinding.zig").Kind);
-pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, cell, record, rows, secret, protected_json, capability, failure };
+pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell };
 pub const Value = struct {
     kind: Kind,
     nullable: bool = false,
@@ -54,14 +54,14 @@ pub const Use = struct {
 /// including branches and failure handlers. These describe host support, never
 /// authority, readiness of a catalog dependency, or permission to dispatch.
 pub const Requirements = struct {
-    pub const Feature = enum { protected_values, effects, handoff, responses, pages, deadline };
+    pub const Feature = enum { protected_values, effects, handoff, responses, pages, deadline, cells };
     functions: std.EnumSet(ast.Function) = .empty,
     features: std.EnumSet(Feature) = .empty,
 
     /// Facilities implemented by the installed public-data host. Source target
     /// checking and host readiness use this same declaration; it grants no rights.
     pub fn publicData() Requirements {
-        return .{ .functions = .initMany(&.{ .cell_state, .cell_value, .cell_nullable, .cell_field, .random_token, .digest, .commitment, .now, .seconds, .current_revision, .url, .json_object, .s256, .length, .secure_equal, .operation_id, .json_value, .json_integer, .identity_digest }) };
+        return .{ .features = .initOne(.cells), .functions = .initMany(&.{ .cell_state, .cell_value, .cell_nullable, .cell_field, .random_token, .digest, .commitment, .now, .seconds, .current_revision, .url, .json_object, .s256, .length, .secure_equal, .operation_id, .json_value, .json_integer, .identity_digest }) };
     }
 
     pub fn requireAvailable(self: Requirements, available: Requirements) !void {
@@ -69,6 +69,7 @@ pub const Requirements = struct {
             self.features.differenceWith(available.features).count() != 0) return error.ApplicationHostUnavailable;
     }
     fn value(self: *Requirements, selected: Value) void {
+        if (selected.kind == .cell) self.features.insert(.cells);
         if (selected.protected or selected.kind == .secret or selected.kind == .protected_json or selected.kind == .capability)
             self.features.insert(.protected_values);
         for (selected.fields) |entry| self.value(entry.value);

@@ -20,10 +20,6 @@ pub const Span = struct { start: u32, end: u32 };
 pub const Id = u16;
 
 pub const Function = enum {
-    cell_state,
-    cell_value,
-    cell_nullable,
-    cell_field,
     secret,
     random_token,
     random_secret,
@@ -52,6 +48,10 @@ pub const Function = enum {
     native_identity_allowed,
     native_session_current,
     native_binding_active,
+    cell_state,
+    cell_value,
+    cell_nullable,
+    cell_field,
 };
 pub const Binary = enum { equal, not_equal, less, less_equal, greater, greater_equal, and_, or_, add, subtract, concatenate };
 pub const Unary = enum { not_, negate, is_null, is_not_null };
@@ -87,11 +87,42 @@ pub const Select = struct {
     many: ?struct { bound: u8, order: []const u8 } = null,
     cells: bool = false,
 
-    // Preserve previously accepted trees and their definition identities.
+    // Each wire shape has a required projection member. Existing strict
+    // programs keep their canonical bytes; an old reader rejects captures.
+    fn Wire(comptime capture: bool) type {
+        return if (capture) struct {
+            schema: ?[]const u8,
+            target: []const u8,
+            captured_columns: []const []const u8,
+            predicate: ?*Expression,
+            many: @FieldType(Select, "many"),
+        } else struct {
+            schema: ?[]const u8,
+            target: []const u8,
+            columns: ?[]const []const u8,
+            predicate: ?*Expression,
+            many: @FieldType(Select, "many"),
+        };
+    }
+
     pub fn jsonStringify(self: Select, out: *std.json.Stringify) std.Io.Writer.Error!void {
         const json = @import("transit_protocol").Json;
-        if (self.cells) return json.write(.{ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many, .cells = true }, out);
-        return json.write(.{ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many }, out);
+        if (self.cells) return json.write(Wire(true){ .schema = self.schema, .target = self.target, .captured_columns = self.columns orelse return error.WriteFailed, .predicate = self.predicate, .many = self.many }, out);
+        return json.write(Wire(false){ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many }, out);
+    }
+
+    pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) std.json.ParseError(@TypeOf(source.*))!Select {
+        return jsonParseFromValue(allocator, try std.json.innerParse(std.json.Value, allocator, source, options), options);
+    }
+    pub fn jsonParseFromValue(allocator: std.mem.Allocator, node: std.json.Value, options: std.json.ParseOptions) std.json.ParseFromValueError!Select {
+        if (node != .object) return error.UnexpectedToken;
+        if (node.object.contains("captured_columns")) {
+            if (node.object.contains("columns")) return error.UnknownField;
+            const wire = try std.json.innerParseFromValue(Wire(true), allocator, node, options);
+            return .{ .schema = wire.schema, .target = wire.target, .columns = wire.captured_columns, .predicate = wire.predicate, .many = wire.many, .cells = true };
+        }
+        const wire = try std.json.innerParseFromValue(Wire(false), allocator, node, options);
+        return .{ .schema = wire.schema, .target = wire.target, .columns = wire.columns, .predicate = wire.predicate, .many = wire.many };
     }
 };
 pub const Effect = struct {

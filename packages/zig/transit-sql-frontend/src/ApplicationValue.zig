@@ -21,7 +21,6 @@ pub const Value = union(enum) {
     json: []const u8,
     record: []const Field,
     rows: []const Value,
-    cell: @import("ApplicationCell.zig"),
     secret: struct { reference: Reference, revision: []const u8 },
     protected_json: Reference,
     capability: Reference,
@@ -29,6 +28,8 @@ pub const Value = union(enum) {
     /// A protected scalar projection, such as JSON_VALUE(token.body, '$.error').
     /// Its logical kind remains visible to binding; its bytes stay in the host.
     sealed: struct { kind: Kind, reference: Reference },
+
+    cell: @import("ApplicationCell.zig"),
 
     /// Binary values always use lowercase hex strings, including valid UTF-8
     /// and empty bytes. The host JSON shape remains a string in every case.
