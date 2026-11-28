@@ -7,6 +7,7 @@ pub const storage = catalog.storage;
 pub const QueryMemory = fuze.MemoryBudget;
 pub const RetainedTableInput = @import("RetainedTableInput.zig");
 pub const RetainedSelectUpload = @import("RetainedSelectUpload.zig");
+pub const RetainedTableJob = @import("RetainedTableJob.zig");
 pub const RetainedTableResult = @import("RetainedTableResult.zig");
 pub const RetainedTableSelect = @import("RetainedTableSelect.zig");
 pub const DirectTableRetention = @import("DirectTableRetention.zig");

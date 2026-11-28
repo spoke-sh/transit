@@ -14,6 +14,9 @@ const max_record_bytes = 8192;
 pub const Slot = struct {
     definition: q.protocol.Growth.Definition,
     store: d.Definition,
+    /// Null selects an explicitly supplied request. A resumable upload names
+    /// its original requester-owned KV as part of the signed purpose.
+    upload: ?d.Definition,
     job: d.Operation,
     source: u32,
     request: d.Content,
@@ -21,6 +24,11 @@ pub const Slot = struct {
     pub fn purpose(self: Slot) ![32]u8 {
         if (self.definition != q.protocol.Growth.current_definition) return error.IncompatibleDefinition;
         try self.store.validate();
+        if (self.upload) |upload| {
+            try upload.validate();
+            if (!std.meta.eql(upload.object.scope, self.store.object.scope) or upload.object.branch != self.store.object.branch or
+                std.meta.eql(upload.object, self.store.object)) return error.QueryIdentityMismatch;
+        }
         try self.job.validate();
         try self.request.validate();
         if (!std.meta.eql(self.job.scope, self.store.object.scope)) return error.QueryIdentityMismatch;
@@ -107,6 +115,16 @@ fn load(self: Input, arena: *std.heap.ArenaAllocator) !?Loaded {
     const claim = try KV.readBinaryRow(arena, self.worker, self.slot.store, &try ownerKey(state.grant));
     if (!std.mem.eql(u8, claim.bytes orelse return error.InvalidQueryRecord, try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, state.grant.binding.owner }, max_record_bytes))) return error.QueryNamespaceInUse;
     return .{ .row = row, .state = state };
+}
+
+/// Service inspection performs only current signed reads of the original.
+pub fn inspect(self: Input, arena: *std.heap.ArenaAllocator) !?Phase {
+    return if (try self.load(arena)) |loaded| loaded.state.phase else null;
+}
+
+pub fn requireAdmission(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !void {
+    const known = try self.require(arena);
+    if (!std.meta.eql(known.state.grant, grant)) return error.QueryIdentityMismatch;
 }
 
 fn require(self: Input, arena: *std.heap.ArenaAllocator) !Loaded {

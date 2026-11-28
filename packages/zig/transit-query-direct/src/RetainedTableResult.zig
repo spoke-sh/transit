@@ -50,6 +50,12 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
         (head.page_rows == 0 and (head.pages != 0 or head.phase != .cancelled)) or (head.pages == 0 and (head.rows != 0 or head.phase == .complete or !std.mem.eql(u8, &head.chain, &zero)))) return error.InvalidQueryRecord;
     return head;
 }
+/// Private worker status contains no result data or terminal count.
+pub fn phase(input: Input, arena: *std.heap.ArenaAllocator) !?Phase {
+    const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return null;
+    return head.phase;
+}
+
 fn mayNeedOriginal(err: anyerror) bool {
     return switch (err) {
         error.Conflict, error.AuthorityUnavailable, error.InvalidTableResponse => true,

@@ -25217,8 +25217,9 @@
       "errors": {
         "IncompleteQueryUpload": 2,
         "InvalidQueryUpload": 7,
+        "MissingQueryUpload": 1,
         "QueryDenied": 1,
-        "QueryIdentityMismatch": 2,
+        "QueryIdentityMismatch": 3,
         "QueryUploadClosed": 3,
         "QueryUploadIdentityConflict": 3,
         "QueryUploadNotFound": 1,
@@ -25268,7 +25269,7 @@
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 1,
-        "QueryIdentityMismatch": 2,
+        "QueryIdentityMismatch": 4,
         "QueryNamespaceInUse": 3,
         "QueryNotFound": 1,
         "SourceChanged": 1
@@ -25292,6 +25293,7 @@
         "authorizeCleanup()": "<inferred>",
         "beginClose()": "<inferred>",
         "checkCurrent()": "<inferred>",
+        "inspect()": "<inferred>",
         "load()": "<inferred>",
         "ownerKey()": "<inferred>",
         "pinned()": "<inferred>",
@@ -25299,14 +25301,39 @@
         "prepareClose()": "<inferred>",
         "receipt()": "<inferred>",
         "require()": "<inferred>",
+        "requireAdmission()": "<inferred>",
         "requireWorker()": "<inferred>",
         "save()": "<inferred>",
         "settle()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 59,
         "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedTableJob.zig": {
+      "errors": {
+        "IncompleteQueryResult": 1,
+        "InvalidQueryRequest": 1,
+        "MissingQueryAdmission": 1,
+        "MissingQueryUpload": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "resolve()": "anyerror",
+        "run()": "<inferred>",
+        "settle()": "<inferred>"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 11,
+        "catch": 5
       },
       "imports": [
         "root.zig",
@@ -25348,11 +25375,12 @@
         "cancel()": "<inferred>",
         "headOf()": "<inferred>",
         "key()": "<inferred>",
-        "load()": "<inferred>"
+        "load()": "<inferred>",
+        "phase()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 65,
+        "try": 67,
         "catch": 4
       },
       "imports": [
@@ -25479,6 +25507,7 @@
         "RelationalSpill.zig",
         "RetainedSelectUpload.zig",
         "RetainedTableInput.zig",
+        "RetainedTableJob.zig",
         "RetainedTableResult.zig",
         "RetainedTableSelect.zig",
         "TableChangeReader.zig",

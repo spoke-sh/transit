@@ -33,6 +33,7 @@ slot: q.RetainedTableInput.Slot,
 
 fn check(self: Self, write: bool) !void {
     _ = try self.slot.purpose();
+    if (!std.meta.eql(self.slot.upload orelse return error.MissingQueryUpload, self.store)) return error.QueryIdentityMismatch;
     try self.store.validate();
     try self.client.connection.object(self.store.object);
     if (!std.meta.eql(self.store.object.scope, self.slot.job.scope) or self.store.object.branch != self.slot.store.object.branch or

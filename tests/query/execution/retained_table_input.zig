@@ -50,13 +50,16 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(id), .grantee = worker_role, .privileges = privileges } });
         }
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
-        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = try request.commitment(allocator) };
+        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .upload = upload_store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = try request.commitment(allocator) };
         const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = slot.definition, .connection = client.connection, .executor = worker.connection.principal, .interpretation = source.interpretation.interpretation, .expected = source.position, .selection = .current, .owner = op(client, 91812), .retention = .snapshot, .purpose = try slot.purpose() });
         try t.expectError(error.AccessDenied, worker.call(.{ .pin = .{ .object = source.interpretation.interpretation.object, .owner = op(worker, 91850), .expected = source.position } }));
         _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(upload_store.authorization), .grantee = worker_role, .privileges = c.KVAuthority.read } });
         const upload: Upload = .{ .slot = slot, .store = upload_store.interpretation.interpretation, .client = client };
         const saved: Saved = .{ .slot = slot, .grant = grant, .upload = upload.store };
         try dir.writeFile(init.io, .{ .sub_path = path, .data = try p.Json.valueAlloc(allocator, saved) });
+        var foreign = upload;
+        foreign.store = slot.store;
+        try t.expectError(error.QueryIdentityMismatch, foreign.begin(&arena, try request.descriptor()));
         _ = try upload.begin(&arena, try request.descriptor());
         try t.expectError(error.IncompleteQueryUpload, upload.seal(&arena));
         try t.expectError(error.QueryUploadNotSealed, upload.request(&arena));
@@ -244,6 +247,53 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .complete);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_pending);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_prepared);
+    } else if (std.mem.startsWith(u8, stage, "host-")) {
+        var fresh = client;
+        fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
+        var job = input;
+        job.slot.job.operation += 80;
+        upload.slot = job.slot;
+        upload.client = fresh;
+        if (std.mem.eql(u8, stage, "host-setup")) {
+            const found = try fresh.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
+            defer found.deinit();
+            const source = found.value.result.lookup.?;
+            var binding = saved.grant.binding;
+            binding.owner.operation += 80;
+            binding.interpretation = source.interpretation.interpretation;
+            binding.expected = source.position;
+            binding.purpose = try job.slot.purpose();
+            const grant = try c.DirectReadDelegation.prepare(fresh, binding);
+            _ = try upload.begin(&arena, try request.descriptor());
+            for (0..3) |i| _ = try upload.append(&arena, @intCast(i), request.sql[i * Upload.page_bytes .. @min((i + 1) * Upload.page_bytes, request.sql.len)]);
+            _ = try upload.seal(&arena);
+            const config: q.direct.RetainedTableJob.Binding = .{ .connection = worker.connection, .slot = job.slot, .page_rows = 1 };
+            const original = try p.Json.valueAlloc(allocator, .{ .definition = p.Growth.current_definition, .binding = config, .admission = grant });
+            try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.host", .{profile}), .data = original });
+            try t.expect(try job.inspect(&arena) == null);
+        } else if (std.mem.eql(u8, stage, "host-verify")) {
+            try t.expectEqual(.closed, (try job.inspect(&arena)).?);
+            try t.expectEqual(.complete, (try Result.phase(job, &arena)).?);
+            var reader = try Result.Reader.init(job);
+            defer reader.deinit();
+            var n: u64 = 0;
+            while (true) {
+                const page = try reader.next(fresh, allocator);
+                var inferred = try f.LogicalInspect.infer(allocator, page.arrow, reader.workspace);
+                defer inferred.deinit();
+                var batch = try f.LogicalInspect.decode(allocator, inferred.descriptor.type, page.arrow, page.rows, reader.workspace);
+                defer batch.deinit();
+                for (batch.rows) |item| {
+                    try t.expectEqual(@as(i128, n), item.cells[0].value.atom.signed);
+                    n += 1;
+                }
+                if (page.total) |total| {
+                    try t.expectEqual(@as(u64, 2), total);
+                    break;
+                }
+            }
+            try t.expectEqual(@as(u64, 2), n);
+        } else return error.UnexpectedStage;
     } else return error.UnexpectedStage;
 }
 
@@ -254,6 +304,7 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     empty_request.sql = "SELECT id FROM samples LIMIT 0";
     var input = original;
     input.slot.job.operation += 50 + @as(u64, @backingInt(selected));
+    input.slot.upload = null;
     input.slot.request = try empty_request.commitment(arena.allocator());
     const found = try caller.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
     defer found.deinit();

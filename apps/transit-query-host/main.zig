@@ -33,6 +33,7 @@ pub fn main(init: std.process.Init) !void {
 }
 fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--retained-table")) return @import("retained_table.zig").run(init, diagnostics, args[2]);
     const bootstrap = args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
     if (args.len != 2 and !bootstrap) return error.ExpectedConfiguration;
     const bytes = if (bootstrap) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.arena.allocator(), .limited(8192));
