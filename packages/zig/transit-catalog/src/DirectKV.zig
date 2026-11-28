@@ -118,7 +118,9 @@ pub const Mutation = struct {
         return changes;
     }
 };
+pub const Prefix = @import("DirectKVPrefix.zig");
 pub const Request = union(enum) {
+    prefix: Prefix.Request,
     observe: d.Object,
     mutate: Mutation,
     operation: d.Binding,
@@ -147,7 +149,7 @@ pub const Request = union(enum) {
             .operation => |value| value.identity,
             .get => |value| if (value.source) |source| source.owner else null,
             inline .pin, .pin_status => |value| value.owner,
-            .release => |value| value.source.owner,
+            inline .prefix, .release => |value| value.source.owner,
             .observe => null,
         };
     }
@@ -171,6 +173,7 @@ pub const Request = union(enum) {
                 try value.validate();
                 if (value.action != .insert) return error.InvalidKVOperation;
             },
+            .prefix => |value| try value.validate(allocator),
             .pin => |value| try value.expected.validate(),
             else => {},
         }
@@ -189,6 +192,7 @@ pub const Read = struct {
     revision: ?c.fuze.TableRow.Identity,
 };
 pub const Result = union(enum) {
+    prefix: Prefix.Page,
     definition: Definition,
     operation: ?s.TablePartition.Evidence,
     value: Read,
@@ -197,6 +201,7 @@ pub const Result = union(enum) {
     released,
     pub fn deinit(self: Result, allocator: std.mem.Allocator) void {
         switch (self) {
+            .prefix => |value| value.deinit(allocator),
             .definition => |value| value.spec.freeClone(allocator),
             .value => |value| {
                 value.spec.freeClone(allocator);
@@ -282,6 +287,7 @@ pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             basis.revision = row.revision();
             break :blk .{ .value = basis };
         },
+        .prefix => |value| .{ .prefix = try Prefix.read(scratch, output, &owner, value, guard) },
         .pin => |value| .{ .pin = try owner.pin(value.owner, value.expected, guard) },
         .pin_status => |value| .{ .pin_status = try owner.storage.pinState(value.owner, guard) },
         .release => |value| blk: {

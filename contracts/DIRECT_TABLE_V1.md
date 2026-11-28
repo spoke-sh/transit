@@ -825,6 +825,13 @@ value specification, optional retained source, mandatory nullable `workspace`
 and an optional encoded value with its mandatory nullable point `revision`.
 The encoded value and revision must either both exist or both be absent.
 Absence carries the same basis as presence. NULL remains a logical value.
+`kv.prefix` reads a bounded page from an exact retained KV handle. Its binary
+prefix may be empty to select all keys. Results carry the retained declaration,
+position, typed value specification, total resource cardinality and rows in
+unsigned binary key order. Each continuation binds the retained content, key
+interval and last returned key. The row and encoded-byte budgets apply to
+each page. Current READ is checked after buffering even for an empty result.
+
 `pin`, `pin_status` and `release` use the shared retained-snapshot owner identity.
 A retained read verifies the exact handle and current rights before disclosure,
 even after DROP; it never silently substitutes a new cut. Response validation

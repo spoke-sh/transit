@@ -179,6 +179,21 @@ pub fn verify(init: std.process.Init, client: c.DirectTableClient, admin: anytyp
     const current = (try call(&caller, &output, .{ .get = .{ .object = work.binding.target, .key = &.{ 0, 0 } } })).value;
     try t.expectEqualStrings("replacement", current.value.?.value.atom.bytes);
     try t.expectEqualSlices(u8, &payload, previous.value.?.value.atom.bytes);
+    const first = (try call(&caller, &output, .{ .prefix = .{ .object = work.binding.target, .source = retained, .prefix = &.{0}, .limits = .{ .rows = 3 } } })).prefix;
+    try t.expectEqual(@as(usize, 3), first.rows.len);
+    try t.expectEqualDeep(retained, first.source);
+    for (first.rows, 0..) |row, index| {
+        try t.expectEqualSlices(u8, &.{ 0, @intCast(index) }, row.cells[0].value.atom.bytes);
+        try t.expectEqualSlices(u8, &payload, row.cells[1].value.atom.bytes);
+    }
+    const after = first.next.?;
+    const rest = (try call(&caller, &output, .{ .prefix = .{ .object = work.binding.target, .source = retained, .prefix = &.{0}, .after = after } })).prefix;
+    try t.expectEqualDeep(first.accepted, rest.accepted);
+    try t.expectEqual(@as(usize, 5), rest.rows.len);
+    try t.expect(rest.next == null);
+    for (rest.rows, 3..) |row, index| try t.expectEqualSlices(u8, &.{ 0, @intCast(index) }, row.cells[0].value.atom.bytes);
+    const empty = (try call(&caller, &output, .{ .prefix = .{ .object = work.binding.target, .source = retained, .prefix = &.{0xff} } })).prefix;
+    try t.expect(empty.rows.len == 0 and empty.next == null);
     // A separate signed caller receives current data rights, never ownership.
     const reader_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
     const reader_role = (try client.authority.query(.{ .realm = 42, .principal = 102, .kind = .{ .authorization = .{ .kind = .identity } } }, reader_key)).body.authorization.body.identity.login_role;

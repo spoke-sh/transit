@@ -12,6 +12,7 @@ pub const Action = union(enum) {
     lookup: @FieldType(w.Action, "kv_lookup"),
     list: @FieldType(w.Action, "kv_list"),
     observe: d.Object,
+    prefix: struct { object: d.Object, source: c.storage.TablePartition.SnapshotHandle, prefix: []const u8, after: ?c.storage.TablePartition.KeyRange.Cursor = null, limits: c.storage.TablePartition.ReadLimits = .{} },
     mutate: K.Mutation,
     operation: d.Binding,
     get: struct { object: d.Object, key: []const u8, source: ?c.storage.TablePartition.SnapshotHandle = null },
@@ -23,6 +24,7 @@ pub const Action = union(enum) {
             .declaration => |value| .{ .kv_declaration = value },
             .lookup => |value| .{ .kv_lookup = value },
             .list => |value| .{ .kv_list = value },
+            .prefix => |value| .{ .kv = .{ .prefix = .{ .object = value.object, .source = value.source, .prefix = try w.Binary.encode(scratch, value.prefix), .after = if (value.after) |cursor| try w.KeyCursor.encode(scratch, cursor) else null, .limits = value.limits } } },
             .get => |value| .{ .kv = .{ .get = .{ .object = value.object, .key = try w.Binary.encode(scratch, value.key), .source = value.source } } },
             inline else => |value, tag| .{ .kv = @unionInit(K.Request, @tagName(tag), value) },
         };
@@ -104,6 +106,7 @@ pub const Result = union(enum) {
     definition: K.Definition,
     operation: ?c.storage.TablePartition.Evidence,
     value: Read,
+    prefix: K.Prefix.Batch,
     pin: c.storage.TablePartition.SnapshotHandle,
     pin_status: c.storage.TablePartition.PinState,
     released,
@@ -209,13 +212,15 @@ pub const Observed = struct { result: Result, policy_revision: u64 };
 pub fn applyObserved(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: Action) !Observed {
     var scratch: std.heap.ArenaAllocator = .init(client.allocator);
     defer scratch.deinit();
-    const response = try client.call(try action.encode(scratch.allocator()));
+    const encoded_action = try action.encode(scratch.allocator());
+    const response = try client.call(encoded_action);
     defer response.deinit();
     const result: Result = switch (response.value.result) {
         .kv_declaration => |value| .{ .declaration = value },
         .kv_lookup => |value| .{ .lookup = if (value) |definition| try definition.cloneInto(output.allocator()) else null },
         .kv_list => |value| .{ .list = value },
         .kv => |result| switch (result) {
+            .prefix => |page| .{ .prefix = try page.decode(output.allocator(), encoded_action.kv.prefix) },
             .definition => |value| .{ .definition = try value.cloneInto(output.allocator()) },
             .value => |value| .{ .value = .{ .interpretation = value.interpretation, .position = value.position, .changed_lsn = value.changed_lsn, .spec = try value.spec.cloneInto(output.allocator()), .source = value.source, .workspace = value.workspace, .revision = value.revision, .value = if (value.encoded) |encoded| try types.Codec.decodeBoundInto(output.allocator(), .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable }, try encoded.decode(scratch.allocator(), types.Codec.max_bytes)) else null } },
             inline else => |value, tag| @unionInit(Result, @tagName(tag), value),

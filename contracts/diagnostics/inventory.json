@@ -7069,6 +7069,7 @@
           "operation"
         ],
         "Request": [
+          "prefix",
           "observe",
           "mutate",
           "operation",
@@ -7078,6 +7079,7 @@
           "release"
         ],
         "Result": [
+          "prefix",
           "definition",
           "operation",
           "value",
@@ -7104,10 +7106,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 55,
+        "try": 57,
         "catch": 2
       },
       "imports": [
+        "DirectKVPrefix.zig",
         "root.zig",
         "std"
       ]
@@ -7130,6 +7133,7 @@
           "lookup",
           "list",
           "observe",
+          "prefix",
           "mutate",
           "operation",
           "get",
@@ -7144,6 +7148,7 @@
           "definition",
           "operation",
           "value",
+          "prefix",
           "pin",
           "pin_status",
           "released"
@@ -7169,7 +7174,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 39,
+        "try": 42,
         "catch": 0
       },
       "imports": [
@@ -7215,6 +7220,30 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 40,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectKVPrefix.zig": {
+      "errors": {
+        "CatalogKindMismatch": 1,
+        "InvalidKVResponse": 8,
+        "InvalidTableSnapshotCursor": 1,
+        "UnsupportedTransactionRead": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Page.decode()": "<inferred>",
+        "Request.validate()": "<inferred>",
+        "read()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 34,
         "catch": 0
       },
       "imports": [
@@ -7320,7 +7349,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 29,
+        "try": 30,
         "catch": 0
       },
       "imports": [
@@ -45982,6 +46011,7 @@
         "lower()": "<inferred>",
         "observe()": "<inferred>",
         "pin()": "<inferred>",
+        "prefixRange()": "<inferred>",
         "readSnapshot()": "<inferred>",
         "recover()": "<inferred>",
         "releaseSnapshot()": "<inferred>",
@@ -45989,7 +46019,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 19,
+        "try": 20,
         "catch": 2
       },
       "imports": [

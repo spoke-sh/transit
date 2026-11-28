@@ -58,6 +58,7 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
         .observe => .definition,
         .mutate, .operation => .operation,
         .get => .value,
+        .prefix => .prefix,
         .pin => .pin,
         .pin_status => .pin_status,
         .release => .released,
@@ -92,6 +93,11 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
                 defer scratch.deinit();
                 _ = try c.fuze.Types.Codec.decodeBoundInto(scratch.allocator(), .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable }, bytes);
             }
+        },
+        .prefix => |page| {
+            var scratch: std.heap.ArenaAllocator = .init(allocator);
+            defer scratch.deinit();
+            _ = try page.decode(scratch.allocator(), request.prefix);
         },
         .pin => |value| {
             try value.owner.validate();
