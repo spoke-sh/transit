@@ -44,6 +44,7 @@ fn expression(self: Self, node: *const a.Expression, depth: usize) anyerror!Valu
         .integer => |value| .{ .integer = value },
         .text => |value| .{ .text = value },
         .json => |value| .{ .json = value },
+        .interval => |value| .{ .interval = value },
         .bytes => |value| .{ .binary = value.bytes },
         .uuid => |value| .{ .uuid = value },
         .decimal => |v| .{ .decimal = v },
@@ -311,4 +312,15 @@ test "ordered NUMERIC preserves wide coefficients and executes explicit rounding
     try t.expectError(error.DecimalOverflow, Fixture.run(t.allocator, prefix ++ "DECIMAL_ADD(NUMERIC(3,0) '999', NUMERIC(3,0) '1', 3, 0, REJECT)" ++ suffix));
     try t.expectError(error.InexactDecimalRounding, Fixture.run(t.allocator, prefix ++ "DECIMAL_RESCALE(NUMERIC(3,2) '1.25', 3, 1, REJECT)" ++ suffix));
     try t.expectError(error.ProgramTypeMismatch, Fixture.run(t.allocator, prefix ++ "NUMERIC(2,1) '1.2' = NUMERIC(3,2) '1.20'" ++ suffix));
+}
+
+test "ordered INTERVAL preserves signed independent components through evaluation" {
+    const t = std.testing;
+    const prefix = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET result = ";
+    const suffix = "; END;";
+    const value = try Fixture.run(t.allocator, prefix ++ "INTERVAL(-2147483648,2147483647,-9223372036854775808)" ++ suffix);
+    try t.expectEqualDeep(Value{ .interval = .{ .months = std.math.minInt(i32), .days = std.math.maxInt(i32), .nanos = std.math.minInt(i64) } }, value);
+    try t.expectError(error.LiteralOutOfRange, Fixture.run(t.allocator, prefix ++ "INTERVAL(0,0,9223372036854775808)" ++ suffix));
+    try t.expectError(error.ProgramTypeMismatch, Fixture.run(t.allocator, prefix ++ "INTERVAL(1,0,0) < INTERVAL(0,30,0)" ++ suffix));
+    try t.expectError(error.ProgramTypeMismatch, Fixture.run(t.allocator, prefix ++ "TIMESTAMPTZ '2024-02-29T00:00:00Z' + INTERVAL(0,0,1000)" ++ suffix));
 }

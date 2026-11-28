@@ -61,6 +61,7 @@ fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell, cap
         .capability => .{ .capability = .{ .id = value.atom.capability.* } },
         .decimal => |d| .{ .decimal = .{ .coefficient = value.atom.decimal, .precision = d.precision, .scale = d.scale } },
         .date => .{ .date = value.atom.date },
+        .interval => .{ .interval = value.atom.interval },
         .timestamp => .{ .timestamp = value.atom.timestamp },
         .json => .{ .json = try output.dupe(u8, value.json) },
         .structure => |fields| blk: {
@@ -98,6 +99,7 @@ fn intoType(scratch: std.mem.Allocator, type_: f.Types.Type, value: Value, depth
             break :blk .{ .atom = .{ .capability = handle } };
         },
         .decimal => |d| if (value == .decimal and value.decimal.precision == d.precision and value.decimal.scale == d.scale) .{ .atom = .{ .decimal = value.decimal.coefficient } } else return error.ProgramTypeMismatch,
+        .interval => if (value == .interval) .{ .atom = .{ .interval = value.interval } } else return error.ProgramTypeMismatch,
         .date => if (value == .date) .{ .atom = .{ .date = value.date } } else return error.ProgramTypeMismatch,
         .timestamp => if (value == .timestamp) .{ .atom = .{ .timestamp = value.timestamp } } else return error.ProgramTypeMismatch,
         .json => if (value == .json) .{ .json = value.json } else return error.ProgramTypeMismatch,

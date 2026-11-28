@@ -78,6 +78,7 @@ pub const Expression = struct {
         decimal: Arithmetic.DecimalValue,
         decimal_op: DecimalOp,
         json: []const u8,
+        interval: @import("Types.zig").Semantics.Interval,
         name: []const u8,
         field: struct { base: *Expression, name: []const u8 },
         call: struct { function: Function, arguments: []const *Expression },

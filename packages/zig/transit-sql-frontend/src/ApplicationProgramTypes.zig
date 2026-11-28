@@ -5,7 +5,7 @@ const std = @import("std");
 const ast = @import("ApplicationProgram.zig");
 const sql = @import("Sql.zig");
 pub const NativeDependencies = std.EnumSet(@import("NativeBinding.zig").Kind);
-pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date, decimal };
+pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date, decimal, interval };
 pub const Value = struct {
     kind: Kind,
     nullable: bool = false,
@@ -141,7 +141,7 @@ pub fn bindForAnalysis(allocator: std.mem.Allocator, program: ast.Program, resou
                 const typ: @import("Types.zig").Type = .{ .decimal = parameter.value.decimal orelse return error.ProgramTypeMismatch };
                 try typ.validate(.{});
             },
-            .boolean, .integer, .text, .binary, .uuid, .timestamp, .date, .duration, .json => {},
+            .boolean, .integer, .text, .binary, .uuid, .timestamp, .date, .duration, .interval, .json => {},
             else => return error.ProgramTypeMismatch,
         }
         // A parameter must not change unqualified Queue predicate resolution.
@@ -326,6 +326,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
             break :blk .{ .kind = .decimal, .decimal = op.result, .nullable = nullable };
         },
         .json => Value.public(.json),
+        .interval => Value.public(.interval),
         .date => Value.public(.date),
         .timestamp => Value.public(.timestamp),
         .name => |name| blk: {
@@ -371,7 +372,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
                     if (left.kind == .decimal and right.kind == .decimal and !std.meta.eql(left.decimal, right.decimal)) return error.ProgramTypeMismatch;
                     if (left.kind != .null and right.kind != .null and left.kind != right.kind) return error.ProgramTypeMismatch;
                     if (left.kind == .secret or right.kind == .secret or left.kind == .capability or right.kind == .capability or left.kind == .record) return error.ProtectedProgramValue;
-                    for ([_]Kind{ left.kind, right.kind }) |operand| if (operand == .json or operand == .protected_json or operand == .failure) return error.ProgramTypeMismatch;
+                    for ([_]Kind{ left.kind, right.kind }) |operand| if (operand == .json or operand == .interval or operand == .protected_json or operand == .failure) return error.ProgramTypeMismatch;
                 },
             }
             break :blk .{ .kind = kind, .protected = left.protected or right.protected, .nullable = left.nullable or right.nullable };

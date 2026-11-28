@@ -149,7 +149,7 @@ const Analysis = struct {
                 .date => .date,
                 .decimal => .{ .decimal = entry.value.decimal orelse return error.ProgramTypeMismatch },
                 .timestamp => .{ .timestamp = .utc },
-                .duration => .interval,
+                .duration, .interval => .interval,
                 .json => .json,
                 else => error.ProgramTypeMismatch,
             };

@@ -33,6 +33,7 @@ pub const Value = union(enum) {
     /// Gregorian days since 1970-01-01.
     date: i32,
     decimal: a.Arithmetic.DecimalValue,
+    interval: @import("Types.zig").Semantics.Interval,
 
     /// Binary values always use lowercase hex strings, including valid UTF-8
     /// and empty bytes. The host JSON shape remains a string in every case.

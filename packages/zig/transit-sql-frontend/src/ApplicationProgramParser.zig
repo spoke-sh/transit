@@ -234,6 +234,16 @@ fn primary(self: *Self) anyerror!*a.Expression {
         const mode = std.meta.stringToEnum(a.Arithmetic.RoundingMode, try self.name()) orelse return error.InvalidSqlSyntax;
         try self.require(')');
         result = try self.node(start, .{ .decimal_op = .{ .left = left, .right = right, .result = descriptor.decimal, .rounding = mode } });
+    } else if (self.word("INTERVAL") and self.followsWithParen()) {
+        try self.advance();
+        try self.require('(');
+        const months = try self.component(i32);
+        try self.require(',');
+        const days = try self.component(i32);
+        try self.require(',');
+        const nanos = try self.component(i64);
+        try self.require(')');
+        result = try self.node(start, .{ .interval = .{ .months = months, .days = days, .nanos = nanos } });
     } else if (self.nextIsString() and self.word("JSON")) {
         try self.advance();
         const text = try self.quoted(.string);
