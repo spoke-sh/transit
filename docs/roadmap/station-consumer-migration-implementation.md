@@ -180,6 +180,15 @@ not already provide general installed Exchange admission.
 
 ### Query retention and activation
 
+The private Table path uses the direct executor and declared KV records for a
+requester's upload, the worker's input and result pages. An independent reader
+can recover the original outcome with current credentials. The acceptance
+fixture covers incomplete prefixes, cancelled and empty results, and Table
+rights withdrawn before publication or after a result page is buffered.
+The direct KV source and the installed query host still need their own
+migration and proofs. [Component profile](../../packages/zig/transit-query-direct/README.md)
+
+
 Move job definitions, original uploads, source-acquisition records, cancellation,
 result coverage and closure progress to declared data. Preserve the full
 [`UNIFIED_QUERY_V1`](../../contracts/UNIFIED_QUERY_V1.md) lifecycle and

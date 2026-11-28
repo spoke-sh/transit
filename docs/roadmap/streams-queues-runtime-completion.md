@@ -47,6 +47,20 @@ test will give the first basis for estimating migration effort across transports
 | **G · Table writes**, independent | Prove account-wide token routing before combining token, mutation and outcome in one eligible partition WAL decision. Implement the frozen empty successor for `TRUNCATE`. | Race token reuse across partitions and operation kinds. Crash after commit, insert another row, then retry the original truncate. Its count and historical cuts survive and the new row remains. Prove native SQL, console, PostgreSQL and MySQL, then measure the inherited ≤19 ms INSERT and 10–20 ms warm SELECT with synchronous durability. [Table contract and cost gates](#g-finish-single-wal-table-commit-composition-truncate-and-latency) |
 | **H · Qualification**, after F and G | Freeze a runtime commit, definition and compatible SDK revision. Map every R0–R10 exit to the source, command, workload, independent observations and raw artifacts. | Pass the clean lanes, local/Compose/Substrate and pinned MinIO recovery profiles, 12-profile log baseline and isolated Station/SQL comparisons. Keep each failed or incomplete run in the record. [Full closure matrix](#h-qualify-one-final-revision-and-close-milestone-6) |
 
+### Retained Table query checkpoint
+
+E5 now has a private single-Table path below Station. A requester can recover
+a partial SQL upload, run the original finite SELECT against its retained cut,
+and reopen complete Arrow results after pin release and credential rotation.
+A concurrent cancellation preserves the original job disposition and closes
+the acquisition. The disk fixture loses four accepted replies, replaces the
+source name, restarts the authority and withdraws SELECT while a publication
+or disclosure is buffered. Direct KV source traversal and installed query-host
+activation remain open. The public captured-query interface retains its
+existing owner through the planned cutover.
+[Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
+· [Replacement and revocation proof](../../tests/query/execution/retained_table_input.zig)
+
 ## First implementation unit — transactional Exchange capture
 
 The disk-backed E2 proof exercises the capture with external dispatch disabled. Use the committed row key and digest verified by E1

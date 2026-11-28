@@ -4,6 +4,42 @@ Finite SQL query execution over authorized direct Tables, exported as
 `transit_query_direct`. The package depends on Catalog, Fuze and the public
 protocol. Its compiled dependency graph excludes Station.
 
+A private retained query host can record one Table input in a declared,
+worker-owned, non-null binary KV. `RetainedTableInput` commits a signed
+acquisition and a permanent pin-owner claim together. The purpose binds the
+job, source ordinal, frozen request and exact KV definition. Each acquisition
+uses the original caller grant through `DirectTableRetention`. A replacement
+can recover the accepted schema, frontier and pin after an ambiguous reply.
+The host records closing before trying to release that pin. A freshly
+authorized closure can settle the same original after credential rotation.
+The requester can save its finite SELECT submission in a separate declared KV
+using `RetainedSelectUpload`. A 4 KiB page and the next ordinal commit in one
+mutation. An exact retry after a lost reply returns the saved ordinal. Sealing
+requires all pages and the original SQL length and digest. A worker with KV
+read access revalidates the sealed bytes before execution. Abandoning a
+partial upload preserves its terminal state. The SQL frontend's statement size
+limit bounds materialization for compilation.
+
+For a finite single-Table SELECT, `RetainedTableSelect` checks the original
+statement, source name and execution limits before opening the retained cut.
+`fill` buffers one bounded batch. `disclose` verifies the active input,
+original signed delegation and fresh requester access before handing back
+schema, rows or a terminal count. A replacement can execute against the same
+cut from the beginning. Its cursor and previously delivered prefix are local.
+A host can persist this traversal with `RetainedTableResult.Writer`. Each
+decision writes a canonical logical Arrow page, advances the verified prefix
+and fences the input revision under the original requester's Table rights. A
+replacement traverses the same cut, verifies committed pages and resumes at
+the first missing page. It adopts the recorded page size when its budget
+permits. Cancellation competes with the next page on the same head revision.
+`Reader` opens complete results with a fresh requester identity, checks source
+rights around each read, and verifies page order, schema, counts and content.
+This works after original pin release and requester credential rotation.
+The worker owns a private results KV and the requester owns the upload KV.
+
+The [public captured job](../transit-query/docs/captured-retention.md) owns
+its submission, result authorization and lifecycle.
+
 `ApplicationData` connects Fuze's ordered-program operands to native typed
 values, KV point reads and exact revision-guarded mutations, retained single-row
 SELECTs, Table row assertions and Stream/Queue append preparation. SELECT keeps

@@ -168,6 +168,10 @@ local-data-collection:
     zig build test-local-data-collection
     zig build test-local-data-collection-faults -Doptimize=ReleaseSafe
 
+# A worker-owned KV resolves the original Table pin across lost replies and restart.
+retained-table-input:
+    zig build test-direct-table-service -Doptimize=ReleaseSafe -- retained-input
+
 # Real direct Table HTTP owner, typed caller, disk restart and uncertain replies.
 direct-table-service *args:
     zig build test-direct-table-service -Doptimize=ReleaseSafe -- {{args}}

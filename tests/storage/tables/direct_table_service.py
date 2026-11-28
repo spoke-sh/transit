@@ -218,7 +218,7 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
-    if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
         assert len(artifacts) <= 2
@@ -601,6 +601,30 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 state_transaction_faults.add(identity["operation"])
+                        if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and "get" in kv:
+                            value = json.loads(data)["result"]["kv"]["value"]["encoded"]
+                            if value and b'{"page":{"index":0,' in base64.b64decode(value["base64"], validate=True):
+                                fault["buffer_armed"] = False
+                                subprocess.run([caller, endpoint, "retained-input-revoke-result", str(profile)], check=True, timeout=60)
+                                fault["buffer_revoked"] = True
+                        if mode == "retained-input" and response.status == 200 and "mutate" in kv:
+                            mutation = kv["mutate"]
+                            if mutation["binding"]["target"]["object"] == 91703 and len(mutation["changes"]) == 2 and not fault.get("upload_reply"):
+                                parsed = json.loads(data)
+                                receipt = parsed["result"]["kv"]["operation"]
+                                assert receipt["binding"] == mutation["binding"] and receipt["outcome"]["affected"] == 2
+                                parsed["context"][0] ^= 1
+                                data = json.dumps(parsed).encode()
+                                fault["upload_reply"] = True
+                            if mutation["binding"]["target"]["object"] == 91701 and len(mutation["changes"]) == 3 and not fault.get("result_reply"):
+                                parsed = json.loads(data)
+                                receipt = parsed["result"]["kv"]["operation"]
+                                prerequisite = mutation["binding"]["prerequisite"]
+                                assert prerequisite["subject"]["signed"]["claim"]["principal"] == 101
+                                assert receipt["binding"] == mutation["binding"] and receipt["outcome"]["affected"] == 3
+                                parsed["context"][0] ^= 1
+                                data = json.dumps(parsed).encode()
+                                fault["result_reply"] = True
                         if mode == "kv" and response.status == 200:
                             identity = (kv.get("mutate", {}).get("binding", {}).get("identity")
                                         or kv.get("pin", {}).get("owner"))
@@ -673,7 +697,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                             data = json.dumps(parsed).encode()
                             fault["assertion_changed"] = True
                         pin = envelope["action"].get("pin")
-                        if mode not in ("maintenance", "growth", "prepared", "count-ranges", "collations", "projection", "authorization", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") and pin and envelope["delegation"] is None and pin["owner"]["operation"] != 90 and not fault["pin_changed"]:
+                        if mode not in ("retained-input", "maintenance", "growth", "prepared", "count-ranges", "collations", "projection", "authorization", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") and pin and envelope["delegation"] is None and pin["owner"]["operation"] != 90 and not fault["pin_changed"]:
                             assert response.status == 200, data
                             parsed = json.loads(data)
                             assert "pin" in parsed["result"]
@@ -1314,6 +1338,22 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=60)
                 subprocess.run([caller, endpoint, "authorization-lifetime", str(profile)], check=True, timeout=180)
                 print("Direct Table authorization: explicit set-only role, no native resource/process access, SQL-issued future-only defaults, filtered metadata, SELECT-only write/DDL denial and retained-cut recovery after revocation/restoration passed.", flush=True)
+                return
+            if mode == "retained-input":
+                for stage in ("setup", "uploaded", "retire", "resultcut", "recover", "settle"):
+                    if stage == "settle":
+                        fault["buffer_armed"] = True
+                    subprocess.run([caller, endpoint, "retained-input-" + stage, str(profile)], check=True, timeout=180)
+                    if stage in ("setup", "uploaded", "resultcut", "recover"):
+                        assert fault[{"setup": "upload_reply", "uploaded": "delegated_pin", "resultcut": "result_reply", "recover": "delegated_release"}[stage]]
+                        authority.kill()
+                        authority.wait(timeout=15)
+                        authority = start()
+                assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
+                assert fault["buffer_revoked"] and not fault["buffer_armed"]
+                print("Retained SELECT resumed the original three-page upload, reconciled four lost replies, "
+                      "and reopened five exact Arrow rows after name reuse, pin release and key rotation. "
+                      "Publication, cancellation and buffered disclosure retained their authorization fences.")
                 return
             if mode == "prepared":
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=180)

@@ -9,6 +9,7 @@ const g = p.Growth;
 const w = c.DirectTableProtocol;
 const t = std.testing;
 const r = q.UnifiedRecords;
+pub const RetainedTableInput = @import("retained_table_input.zig");
 const budgets: q.Bundle.Limits = .{ .pages = 64, .segments = 64, .result_bytes = 1048576 };
 pub const State = struct { connection: q.UnifiedClient.Connection, bundle: w.Binary, declaration: q.Values.Source, capture: q.Values.Capture, worker_generation: u64, requester_generation: u64, job: u64 };
 pub const Provision = struct { pid: u64, resource: u64, generation: u64 };
