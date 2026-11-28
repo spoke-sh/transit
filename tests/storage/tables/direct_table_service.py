@@ -601,6 +601,15 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 state_transaction_faults.add(identity["operation"])
+                        if mode == "retained-input" and response.status == 200 and "mutate" in kv:
+                            mutation = kv["mutate"]
+                            if mutation["binding"]["target"]["object"] == 91703 and len(mutation["changes"]) == 2 and not fault.get("upload_reply"):
+                                parsed = json.loads(data)
+                                receipt = parsed["result"]["kv"]["operation"]
+                                assert receipt["binding"] == mutation["binding"] and receipt["outcome"]["affected"] == 2
+                                parsed["context"][0] ^= 1
+                                data = json.dumps(parsed).encode()
+                                fault["upload_reply"] = True
                         if mode == "kv" and response.status == 200:
                             identity = (kv.get("mutate", {}).get("binding", {}).get("identity")
                                         or kv.get("pin", {}).get("owner"))
@@ -1309,15 +1318,15 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 print("Direct Table authorization: explicit set-only role, no native resource/process access, SQL-issued future-only defaults, filtered metadata, SELECT-only write/DDL denial and retained-cut recovery after revocation/restoration passed.", flush=True)
                 return
             if mode == "retained-input":
-                for stage in ("setup", "retire", "recover", "settle"):
+                for stage in ("setup", "uploaded", "retire", "recover", "settle"):
                     subprocess.run([caller, endpoint, "retained-input-" + stage, str(profile)], check=True, timeout=180)
-                    if stage in ("setup", "recover"):
-                        assert fault["delegated_pin" if stage == "setup" else "delegated_release"]
+                    if stage in ("setup", "uploaded", "recover"):
+                        assert fault[{"setup": "upload_reply", "uploaded": "delegated_pin", "recover": "delegated_release"}[stage]]
                         authority.kill()
                         authority.wait(timeout=15)
                         authority = start()
                 assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
-                print("Retained SELECT recovered five original rows after name reuse and lost pin/release replies. Buffered schema, rows and terminal counts, including LIMIT 0, required current read access.")
+                print("Retained SELECT resumed a three-page upload and recovered five original rows after name reuse and lost upload, pin and release replies. Buffered schema, rows and terminal counts, including LIMIT 0, required current read access.")
                 return
             if mode == "prepared":
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=180)

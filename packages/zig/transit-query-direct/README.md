@@ -12,6 +12,14 @@ uses the original caller grant through `DirectTableRetention`. A replacement
 can recover the accepted schema, frontier and pin after an ambiguous reply.
 The host records closing before trying to release that pin. A freshly
 authorized closure can settle the same original after credential rotation.
+The requester can save its finite SELECT submission in a separate declared KV
+using `RetainedSelectUpload`. A 4 KiB page and the next ordinal commit in one
+mutation. An exact retry after a lost reply returns the saved ordinal. Sealing
+requires all pages and the original SQL length and digest. A worker with KV
+read access revalidates the sealed bytes before execution. Abandoning a
+partial upload preserves its terminal state. The SQL frontend's statement size
+limit bounds materialization for compilation.
+
 For a finite single-Table SELECT, `RetainedTableSelect` checks the original
 statement, source name and execution limits before opening the retained cut.
 `fill` buffers one bounded batch. `disclose` verifies the active input,

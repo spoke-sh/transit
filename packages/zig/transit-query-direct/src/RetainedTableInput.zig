@@ -91,7 +91,7 @@ pub fn prepare(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !Phas
     const identity = try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, grant.binding.owner }, max_record_bytes);
     const encoded = try q.protocol.Json.valueAllocBounded(allocator, state, max_record_bytes);
     const empty: KV.BinaryRow = .{ .bytes = null, .revision = null };
-    try self.commit(arena, &.{ empty.put(&key, encoded), claim.put(&claim_key, identity) });
+    try KV.commitBinaryRows(arena, self.worker, self.slot.store, "transit.query.retained-table.write.v1", &.{ empty.put(&key, encoded), claim.put(&claim_key, identity) });
     return .acquiring;
 }
 
@@ -113,29 +113,11 @@ fn require(self: Input, arena: *std.heap.ArenaAllocator) !Loaded {
     return (try self.load(arena)) orelse error.QueryNotFound;
 }
 
-fn commit(self: Input, arena: *std.heap.ArenaAllocator, changes: []const c.storage.KVPartition.Change) !void {
-    const binding: d.Binding = .{
-        .definition = self.slot.definition,
-        .identity = .{ .scope = self.worker.connection.scope, .principal = self.worker.connection.principal, .operation = 1 },
-        .target = self.slot.store.object,
-        .action = .insert,
-        .expected_definition = self.slot.store,
-        .expected_data = null,
-        .intent = undefined,
-    };
-    var mutation = try KV.prepareMutation(arena, binding, .{ .value_type = .binary, .nullable = false }, changes);
-    const digest = try q.protocol.Json.hashBounded("transit.query.retained-table.write.v1", .{ self.slot.store, mutation.binding.intent }, max_record_bytes);
-    mutation.binding.identity.operation = std.mem.readInt(u64, digest[0..8], .big) | 1;
-    const result = try KV.apply(arena, self.worker, .{ .mutate = mutation });
-    if (result != .operation or result.operation == null or !std.meta.eql(result.operation.?.binding, mutation.binding) or
-        result.operation.?.outcome.affected != changes.len) return error.InvalidKVResponse;
-}
-
 fn save(self: Input, arena: *std.heap.ArenaAllocator, prior: Loaded, state: State) !void {
     try state.validate(arena.allocator(), self.slot);
     const key = try self.slot.key();
     const value = try q.protocol.Json.valueAllocBounded(arena.allocator(), state, max_record_bytes);
-    try self.commit(arena, &.{prior.row.put(&key, value)});
+    try KV.commitBinaryRows(arena, self.worker, self.slot.store, "transit.query.retained-table.write.v1", &.{prior.row.put(&key, value)});
 }
 
 /// A stale worker can repeat the exact acquisition after reply loss. Its

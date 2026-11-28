@@ -7100,7 +7100,7 @@
         "IncompatibleDefinition": 1,
         "InvalidKVKey": 1,
         "InvalidKVOperation": 3,
-        "InvalidKVResponse": 3,
+        "InvalidKVResponse": 4,
         "InvalidTransactionGuard": 2,
         "KVBatchTooLarge": 2,
         "KVReadUnresolved": 1,
@@ -7138,6 +7138,7 @@
         "Saved.validate()": "<inferred>",
         "apply()": "<inferred>",
         "applyObserved()": "<inferred>",
+        "commitBinaryRows()": "<inferred>",
         "load()": "<inferred>",
         "localRowCloneSchedule()": "<inferred>",
         "prepareDeclaration()": "<inferred>",
@@ -7149,7 +7150,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 35,
+        "try": 38,
         "catch": 0
       },
       "imports": [
@@ -25207,10 +25208,55 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/RetainedSelectUpload.zig": {
+      "errors": {
+        "IncompleteQueryUpload": 2,
+        "InvalidQueryUpload": 7,
+        "QueryDenied": 1,
+        "QueryIdentityMismatch": 2,
+        "QueryUploadClosed": 3,
+        "QueryUploadIdentityConflict": 3,
+        "QueryUploadNotFound": 1,
+        "QueryUploadNotSealed": 1
+      },
+      "outcomes": {
+        "Phase": [
+          "uploading",
+          "sealed",
+          "abandoned"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Head.validate()": "<inferred>",
+        "abandon()": "<inferred>",
+        "append()": "<inferred>",
+        "begin()": "<inferred>",
+        "check()": "<inferred>",
+        "decode()": "<inferred>",
+        "inspect()": "<inferred>",
+        "key()": "<inferred>",
+        "length()": "<inferred>",
+        "load()": "<inferred>",
+        "read()": "<inferred>",
+        "request()": "<inferred>",
+        "save()": "<inferred>",
+        "seal()": "<inferred>",
+        "verify()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 42,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/RetainedTableInput.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidKVResponse": 1,
         "InvalidQueryRecord": 3,
         "InvalidTableResponse": 1,
         "QueryActive": 2,
@@ -25238,7 +25284,6 @@
         "authorizeCleanup()": "<inferred>",
         "beginClose()": "<inferred>",
         "checkCurrent()": "<inferred>",
-        "commit()": "<inferred>",
         "load()": "<inferred>",
         "ownerKey()": "<inferred>",
         "pinned()": "<inferred>",
@@ -25250,7 +25295,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 52,
+        "try": 49,
         "catch": 0
       },
       "imports": [
@@ -25261,7 +25306,7 @@
     "packages/zig/transit-query-direct/src/RetainedTableSelect.zig": {
       "errors": {
         "InvalidQueryBudget": 1,
-        "InvalidQueryRequest": 1,
+        "InvalidQueryRequest": 2,
         "QueryBatchPending": 1,
         "QueryBatchUnavailable": 1,
         "QueryDenied": 1,
@@ -25271,14 +25316,16 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "Descriptor.commitment()": "<inferred>",
         "Request.commitment()": "<inferred>",
+        "Request.descriptor()": "<inferred>",
         "disclose()": "<inferred>",
         "fill()": "<inferred>",
         "open()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 11,
+        "try": 14,
         "catch": 0
       },
       "imports": [
@@ -25373,6 +25420,7 @@
         "ManagedTable.zig",
         "RelationalBridge.zig",
         "RelationalSpill.zig",
+        "RetainedSelectUpload.zig",
         "RetainedTableInput.zig",
         "RetainedTableSelect.zig",
         "TableChangeReader.zig",

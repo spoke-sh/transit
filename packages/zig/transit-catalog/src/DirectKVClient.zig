@@ -72,6 +72,26 @@ pub fn readBinaryRow(output: *std.heap.ArenaAllocator, client: c.DirectTableClie
     return .{ .bytes = cell.value.atom.bytes, .revision = result.revision, .policy_revision = observed.policy_revision };
 }
 
+/// Commit one revision-conditional batch and verify its original receipt. The
+/// domain is fixed by the private record owner and binds the operation ID.
+pub fn commitBinaryRows(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, store: d.Definition, comptime domain: []const u8, changes: []const c.storage.KVPartition.Change) !void {
+    const binding: d.Binding = .{
+        .definition = c.protocol.Growth.current_definition,
+        .identity = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 1 },
+        .target = store.object,
+        .action = .insert,
+        .expected_definition = store,
+        .expected_data = null,
+        .intent = undefined,
+    };
+    var mutation = try prepareMutation(arena, binding, .{ .value_type = .binary, .nullable = false }, changes);
+    const digest = try c.protocol.Json.hashBounded(domain, .{ store, mutation.binding.intent }, 8192);
+    mutation.binding.identity.operation = std.mem.readInt(u64, digest[0..8], .big) | 1;
+    const result = try apply(arena, client, .{ .mutate = mutation });
+    if (result != .operation or result.operation == null or !std.meta.eql(result.operation.?.binding, mutation.binding) or
+        result.operation.?.outcome.affected != changes.len) return error.InvalidKVResponse;
+}
+
 pub const Result = union(enum) {
     declaration: K.DeclarationResult,
     lookup: ?K.Definition,

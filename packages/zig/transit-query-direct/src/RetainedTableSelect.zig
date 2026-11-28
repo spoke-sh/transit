@@ -8,23 +8,38 @@ const Input = q.RetainedTableInput;
 const Query = q.DirectTableQuery;
 const Self = @This();
 
+pub const Descriptor = struct {
+    name: c.TableAuthority.Name,
+    statement: q.protocol.DataLifecycle.Content,
+    limits: Query.Limits,
+
+    pub fn commitment(self: Descriptor, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
+        try self.name.validate();
+        try self.limits.validate();
+        try self.statement.validate();
+        if (self.statement.bytes > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
+        const bytes = try q.protocol.Json.valueAllocBounded(allocator, .{
+            .format = "retained-table-select-v1",
+            .name = self.name.slice(),
+            .statement = self.statement,
+            .limits = self.limits,
+        }, 2048);
+        defer allocator.free(bytes);
+        return c.storage.LogBatch.content(bytes);
+    }
+};
 pub const Request = struct {
     name: []const u8,
     sql: []const u8,
     limits: Query.Limits,
 
-    pub fn commitment(self: Request, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
-        try self.limits.validate();
-        _ = try c.TableAuthority.Name.init(self.name);
+    pub fn descriptor(self: Request) !Descriptor {
         if (self.sql.len == 0 or self.sql.len > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
-        const bytes = try q.protocol.Json.valueAllocBounded(allocator, .{
-            .format = "retained-table-select-v1",
-            .name = self.name,
-            .statement = c.storage.LogBatch.content(self.sql),
-            .limits = self.limits,
-        }, 2048);
-        defer allocator.free(bytes);
-        return c.storage.LogBatch.content(bytes);
+        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits };
+    }
+
+    pub fn commitment(self: Request, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
+        return (try self.descriptor()).commitment(allocator);
     }
 };
 
