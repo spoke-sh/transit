@@ -416,3 +416,26 @@ serialized owner; it retains the plan without inventing a transaction decision.
 A saved transaction binding requires ordinary recovery. Revocation, missing
 observations and timeouts never establish an abort. This component supplies no
 installed mutation route, SQL import verb or SOURCE activation.
+
+### Private transactional HTTP handoff
+
+A trusted finite importer may bind one observed transactional HTTP Exchange
+to an exact poll and verifier. The SHT1 input records the original admission
+directory, committed Queue source, capture declaration digest, native effect
+and attempt, final member count, byte count, chain and HTTP terminal. Its
+SOURCE-specific retention token binds the holder principal and exact SOURCE
+definition. The evidence's exchange commitment covers the canonical observed
+record. The initial verifier compares it with the signed native observation
+and the retained capture. The host supplies the authenticated poll-to-attempt
+association.
+
+Replay reads bounded Stream members, verifies their ordered coverage, feeds
+the HTTP validator and rechecks current disclosure before returning the
+terminal. A complete native observation and a matching HTTP completion are
+both required. An unknown attempt cannot supply a SOURCE result. The private
+candidate and protected publication keep the same durable originals across
+interruption. Each publication decision holds one guard over the destination
+and both source data reads in the same Catalog policy. A host running this
+component owns serialization. A lost release acknowledgment resolves against
+the permanent original holder token. Retention and authorization have
+independent checks. [Source importer](../packages/zig/transit-source-import/README.md)

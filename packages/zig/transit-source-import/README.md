@@ -56,3 +56,20 @@ TransitLog and survives SIGKILL at reservation, hold, readiness, seal, decision 
 release boundaries. Its upstream fixture materialization is separate from the
 measured destination and importer budgets. Component tests do not qualify live
 HTTP polling, activation or physical power-loss recovery.
+
+The private transactional adapter reads HTTP members from the retained Stream.
+Its SHT1 input freezes the committed Queue source, capture declaration digest,
+native effect and attempt, exact coverage and terminal, and SOURCE holder.
+The configured host binds these to the original poll and verifier. Opening a
+pass cross-checks the original native observation and its recorded result.
+Each member is verified under the current KV and Stream grants. The final
+member must agree with the HTTP framing validator and the sealed status.
+
+The host serializes the importer with its destination Catalog. On each recovered
+publication step, the importer rechecks the observed original and the SOURCE
+hold before entering the destination owner. The publication guard combines the
+destination requirements with read access to both exact capture definitions
+under the same native subject. A released holder can resolve its lost reply
+through its authenticated token after capture retirement. The two input
+encodings use the same candidate, protected Stream transaction and journal
+state transitions. [SOURCE contract](../../../contracts/SOURCE_V1.md)
