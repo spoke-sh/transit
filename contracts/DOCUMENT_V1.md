@@ -483,3 +483,17 @@ checkpoints cannot replace either logical layout. Three-way merges, logical
 checkpoints, incremental text edits, adaptive subcolumns and Document transaction
 participation remain outside this increment. This component does not replace the
 installed Station Document lifecycle, native/SDK routes or SQL capability.
+
+A partition adopts the catalog's published definition with a fenced declaration
+record. Adoption preserves all head, revision, replica, outcome and pin roots.
+Recovery checks that a declaration record changed only the declaration and WAL
+position, verifies the staged immutable declaration, and rejects regression,
+repartitioning, schema replacement and revival after retirement. Idle partitions
+can adopt a later catalog revision directly. Retried operations retain their
+original definition, payload commitment and receipt.
+
+A new point pin requires the current live definition. Its cut identifies the
+definition that accepted the selected Document head, which can precede a rename
+or policy update. The pin freezes its read limits and each historical revision
+keeps its own state commitment. A retained reader can traverse this cut after
+retirement while it holds current read authority.

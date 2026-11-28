@@ -150,5 +150,45 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
         if (profiles.OrderedInput.encode(descriptor, bad_part, request, invalid, workspace, &output)) |_| return error.AcceptedInvalidProfile else |_| {}
         try t.expectEqual(before, wal.appends);
         try t.expect((try owner.readOrderedPage(cursor, guard)) == null);
+        if (i + 1 == fixtures.len) {
+            const original = try profiles.OrderedInput.encode(descriptor, part, request, fixture.input, workspace, &output);
+            var revised = prepared.definition;
+            revised.revision = 2;
+            revised.properties = "renamed";
+            revised.limits.change_bytes = 16;
+            var adopted = try s.DocumentDeclaration.prepare(t.allocator, revised);
+            defer adopted.deinit();
+            const next = try s.DocumentDeclaration.stage(objects.objectStore(), &adopted);
+            try owner.adoptDeclaration(next, guard);
+            try owner.adoptDeclaration(next, guard);
+            try t.expectEqual(before + 1, wal.appends);
+            owner.deinit();
+            owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), initial, guard, .{ .read_secret = @splat(7) });
+            try t.expectEqualDeep(next, owner.root.declared);
+            try t.expectError(error.DocumentPartitionConflict, owner.adoptDeclaration(declared, guard));
+            try t.expectEqualDeep(accepted, try owner.applyOrdered(mutation, original.bytes, guard));
+            var obsolete = mutation;
+            obsolete.operation = op(889);
+            try t.expectError(error.DocumentPartitionConflict, owner.applyOrdered(obsolete, original.bytes, guard));
+            var now = target;
+            now.partition.interpretation = next.declaration.interpretation;
+            try t.expectEqualDeep(target, (try owner.observeHead(now, guard)).?.basis().target);
+            var current_read = read.request;
+            current_read.target = now;
+            current_read.operation = op(890);
+            const pinned = try owner.beginRead(current_read, guard);
+            try t.expectEqualDeep(target, pinned.cut.target);
+            try t.expectEqualDeep(try owner.inspectOrderedNode(read, 1, guard), try owner.inspectOrderedNode(pinned, 1, guard));
+            revised.retired = true;
+            revised.revision += 1;
+            var dropped = try s.DocumentDeclaration.prepare(t.allocator, revised);
+            defer dropped.deinit();
+            try owner.adoptDeclaration(try s.DocumentDeclaration.stage(objects.objectStore(), &dropped), guard);
+            try t.expectEqualDeep(pinned, try owner.beginRead(current_read, guard));
+            current_read.operation = op(891);
+            try t.expectError(error.DocumentPartitionConflict, owner.beginRead(current_read, guard));
+            try t.expectEqualDeep(accepted, (try owner.originalOutcome(mutation.operation, guard)).?.mutation);
+            _ = try owner.inspectOrderedNode(pinned, 1, guard);
+        }
     }
 }

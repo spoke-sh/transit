@@ -17,12 +17,15 @@ pub const Source = struct {
     request: doc.Read.Request,
     cut: doc.Cut,
     through_revision: u64,
+    limits: p.DocumentDeclaration.Limits,
 
     pub fn validate(self: Source) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.limits.validate();
         try self.request.validate();
+        if (self.request.max_steps > self.limits.read_steps or self.request.max_bytes > self.limits.read_bytes) return error.InvalidDocumentRead;
         try self.cut.validate();
-        try self.request.target.requireSame(self.cut.target);
+        try self.request.target.requireHistorical(self.cut.target);
         try self.cut.requireRevision(self.request.from_revision);
         try self.cut.requireRevision(self.through_revision);
         if (self.through_revision < self.request.from_revision or

@@ -137,6 +137,8 @@ pub fn deinit(self: *Self) void {
     self.logical_store.deinit();
     self.store.deinit();
     self.scratch.deinit();
+    std.crypto.secureZero(u8, &self.options.read_secret);
+    std.crypto.secureZero(u8, &self.authority.secret);
     self.* = undefined;
 }
 
@@ -173,6 +175,10 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
         if (!std.mem.eql(u8, &decoded.record.previous_commitment, &self.commitment)) {
             return error.InvalidDocumentPartitionRecord;
         }
+        if (decoded.record.action == .declaration) {
+            const next = try self.declarationRoot(decoded.record.action.declaration);
+            if (!std.meta.eql(next, decoded.record.root)) return error.InvalidDocumentPartitionRecord;
+        } else if (!std.meta.eql(self.root.declared, decoded.record.root.declared)) return error.InvalidDocumentPartitionRecord;
         const changed = !std.meta.eql(self.root.documents_root, decoded.record.root.documents_root);
         if (decoded.record.root.changed_next_lsn != (if (changed) decoded.record.root.next_lsn else self.root.changed_next_lsn))
             return error.InvalidDocumentPartitionRecord;
@@ -204,6 +210,48 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
     return .{ .examined = examined, .position = self.root.position(), .complete = self.ready };
 }
 
+/// Adopt a committed catalog definition under the directory and partition fences.
+/// An idle partition can skip unused catalog revisions. Roots and original
+/// operation evidence stay bound to the exact decisions that produced them.
+pub fn adoptDeclaration(self: *Self, declared: Declaration.Stored, guard: Guard) !void {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try authorize(guard);
+    try self.requireReady();
+    if (std.meta.eql(self.root.declared, declared)) return;
+    const root = try self.declarationRoot(declared);
+    try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = root, .action = .{ .declaration = declared }, .evidence = null }, .manifest_checkpoint, guard);
+}
+
+fn declarationRoot(self: *Self, declared: Declaration.Stored) !Records.Root {
+    try declared.validate();
+    const prior = self.root.declared.declaration;
+    const next = declared.declaration;
+    if (self.root.declared.retired or !std.meta.eql(next.interpretation.object, prior.interpretation.object) or
+        next.interpretation.revision <= prior.interpretation.revision or !std.meta.eql(prior.schema, next.schema)) return error.DocumentPartitionConflict;
+    try prior.configuration.requireEvolution(next.configuration);
+    var owned = try Declaration.load(self.scratch.allocator(), self.objects, declared);
+    defer owned.deinit();
+    var root = self.root;
+    root.next_lsn = (try self.nextPosition()).next_lsn;
+    root.declared = declared;
+    return root;
+}
+
+fn requireCurrent(self: *Self, partition: doc.Partition) !void {
+    if (self.root.declared.retired or !std.meta.eql(partition.interpretation, self.root.declared.declaration.interpretation)) return error.DocumentPartitionConflict;
+}
+
+/// Resolve a caller's original operation under the supplied current access
+/// fence. The service binds the operation's principal and partition target.
+pub fn originalOutcome(self: *Self, operation: d.Operation, guard: Guard) !?Evidence.Outcome {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try authorize(guard);
+    try self.requireReady();
+    const result = try self.findOutcome(operation);
+    try authorize(guard);
+    return result;
+}
+
 fn requireRecoveryBudget(budget: u16) !void {
     if (budget == 0 or budget > 256) return error.InvalidDocumentRecoveryBudget;
 }
@@ -216,13 +264,19 @@ pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, gua
     try self.requirePartition(mutation.target.partition);
     try authorize(guard);
     try self.requireReady();
+    if (payload.len != mutation.payload.bytes or !std.mem.eql(u8, &Evidence.hash(payload), &mutation.payload.sha256)) return error.InvalidDocumentMutation;
+    if (try self.findOutcome(mutation.operation)) |existing| {
+        if (existing != .mutation) return error.DocumentOperationConflict;
+        try existing.mutation.requireMutation(mutation);
+        try authorize(guard);
+        return existing.mutation;
+    }
+    try self.requireCurrent(mutation.target.partition);
     const limits = self.root.declared.declaration.limits;
     if (payload.len > limits.change_bytes or mutation.operations > limits.operations_per_change) return error.DocumentMutationLimitExceeded;
-    if (payload.len != mutation.payload.bytes or !std.mem.eql(u8, &LogicalChange.hash(payload), &mutation.payload.sha256)) return error.InvalidDocumentMutation;
     var decoder = try LogicalChange.Decoder.init(payload);
     const header = decoder.header;
     if (!std.mem.eql(u8, &header.definition, &p.Growth.definition_bytes)) return error.IncompatibleDefinition;
-    if (!std.meta.eql(mutation.target.partition.interpretation, self.root.declared.declaration.interpretation)) return error.DocumentPartitionConflict;
     const replica = mutation.lineage.replica orelse return error.InvalidDocumentLineage;
     if (mutation.lineage.profile != .causal_crdt or mutation.lineage.raw_span != null or mutation.lineage.parent_revision != null or
         self.root.declared.declaration.configuration.profile != .causal_crdt or
@@ -231,18 +285,12 @@ pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, gua
         header.preceding_sequence != replica.preceding_sequence or header.operations != mutation.operations) return error.InvalidDocumentLineage;
     // Validate the complete input before staging, including trailing bytes.
     while (try decoder.next() != null) {}
-    if (try self.findOutcome(mutation.operation)) |existing| {
-        if (existing != .mutation) return error.DocumentOperationConflict;
-        try existing.mutation.requireMutation(mutation);
-        try authorize(guard);
-        return existing.mutation;
-    }
     const head = try self.getDocumentHead(mutation.target.document);
     var base: LogicalIndex = .{};
     var summary: LogicalTree.Summary = .{};
     if (head) |h| {
         const state = try Logical.load(self.scratch.allocator(), self.objects, h.cut.state);
-        try state.target.requireSame(mutation.target);
+        try mutation.target.requireHistorical(state.target);
         if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
         if (state.epoch != header.epoch) return error.DocumentEpochFenced;
         base.root = state.index;
@@ -287,13 +335,19 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     try self.requirePartition(mutation.target.partition);
     try authorize(guard);
     try self.requireReady();
+    if (payload.len != mutation.payload.bytes or !std.mem.eql(u8, &Evidence.hash(payload), &mutation.payload.sha256)) return error.InvalidDocumentMutation;
+    if (try self.findOutcome(mutation.operation)) |existing| {
+        if (existing != .mutation) return error.DocumentOperationConflict;
+        try existing.mutation.requireMutation(mutation);
+        try authorize(guard);
+        return existing.mutation;
+    }
+    try self.requireCurrent(mutation.target.partition);
     const limits = self.root.declared.declaration.limits;
     if (payload.len > limits.change_bytes or mutation.operations != 1) return error.DocumentMutationLimitExceeded;
-    if (payload.len != mutation.payload.bytes or !std.mem.eql(u8, &Evidence.hash(payload), &mutation.payload.sha256)) return error.InvalidDocumentMutation;
     var decoder = try OrderedChange.Decoder.init(payload);
     const header = decoder.header;
     if (!std.mem.eql(u8, &header.definition, &p.Growth.definition_bytes)) return error.IncompatibleDefinition;
-    if (!std.meta.eql(mutation.target.partition.interpretation, self.root.declared.declaration.interpretation)) return error.DocumentPartitionConflict;
     if (mutation.lineage.profile != .versioned or self.root.declared.declaration.configuration.profile != .versioned or
         mutation.lineage.replica != null or mutation.lineage.parent_revision != null or mutation.lineage.raw_span != null or
         !std.mem.eql(u8, &header.document, &mutation.target.document) or header.epoch != mutation.lineage.merge_epoch or
@@ -304,12 +358,6 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     while (try decoder.nextPart() != null) {}
     while (try decoder.next()) |node| try validator.push(node);
     try validator.finish();
-    if (try self.findOutcome(mutation.operation)) |existing| {
-        if (existing != .mutation) return error.DocumentOperationConflict;
-        try existing.mutation.requireMutation(mutation);
-        try authorize(guard);
-        return existing.mutation;
-    }
     const head = try self.getDocumentHead(mutation.target.document);
     var base: LogicalIndex = .{};
     var count: u64 = 0;
@@ -317,7 +365,7 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
         if (header.epoch != h.cut.merge_epoch) return error.DocumentEpochFenced;
         if (header.expected_revision != h.cut.accepted_revision) return error.DocumentRevisionConflict;
         const state = try Logical.load(self.scratch.allocator(), self.objects, h.cut.state);
-        try state.target.requireSame(mutation.target);
+        try mutation.target.requireHistorical(state.target);
         if (state.layout != .ordered) return error.DocumentLogicalLayoutMismatch;
         if (state.epoch != header.epoch) return error.DocumentEpochFenced;
         base.root = state.index;
@@ -393,6 +441,7 @@ fn acceptMutation(
         try authorize(guard);
         return existing.mutation;
     }
+    try self.requireCurrent(mutation.target.partition);
 
     const limits = self.root.declared.declaration.limits;
     if (mutation.operations > limits.operations_per_change or
@@ -543,6 +592,7 @@ pub fn delete(self: *Self, deletion: doc.Delete, guard: Guard) !doc.DeleteReceip
         try authorize(guard);
         return existing.deletion;
     }
+    if (self.root.declared.retired) return error.DocumentPartitionConflict;
     const head = (try self.getDocumentHead(deletion.expected.target.document)) orelse return error.DocumentNotFound;
     if (!std.meta.eql(head.cut, deletion.expected)) return error.DocumentDeletionConflict;
     const receipt: doc.DeleteReceipt = .{
@@ -597,6 +647,7 @@ pub fn publishCheckpoint(
         return existing.checkpoint;
     }
 
+    try self.requireCurrent(checkpoint.target.partition);
     const head = (try self.getDocumentHead(checkpoint.target.document)) orelse return error.DocumentHistoryUnavailable;
     if (try Logical.isLogical(self.objects, head.cut.state)) return error.DocumentLogicalCheckpointUnsupported;
     if (checkpoint.previous_epoch != head.cut.merge_epoch or
@@ -677,6 +728,7 @@ pub fn beginRead(
         try authorize(guard);
         return existing.read;
     }
+    try self.requireCurrent(request.target.partition);
 
     const limits = self.root.declared.declaration.limits;
     if (request.max_steps > limits.read_steps or request.max_bytes > limits.read_bytes) {
@@ -693,6 +745,7 @@ pub fn beginRead(
         .request = request,
         .cut = head.cut,
         .through_revision = through_revision,
+        .limits = limits,
     };
     const source_content = try Read.stage(self.objects, source);
     const accepted_pos = try self.nextPosition();
@@ -827,8 +880,7 @@ pub const CausalPage = struct {
     data: LogicalIndex.Value = .{},
     cursor: CausalCursor,
 };
-fn requireCausalPath(self: *Self, path: []const []const u8) !void {
-    const limits = self.root.declared.declaration.limits;
+fn requireCausalPath(path: []const []const u8, limits: p.DocumentDeclaration.Limits) !void {
     if (path.len == 0 or path.len > limits.path_depth) return error.DocumentPathCapacity;
     var bytes: usize = 0;
     for (path) |name| {
@@ -866,7 +918,9 @@ fn signCausal(self: *Self, value: CausalCursor) !CausalCursor {
 pub fn causalCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, guard: Guard) !CausalCursor {
     _ = try self.readCursor(receipt, guard);
     if (receipt.request.from_revision != receipt.through_revision) return error.DocumentSingleRevisionRequired;
-    try self.requireCausalPath(path);
+    defer _ = self.scratch.reset(.retain_capacity);
+    const source = try Read.load(self.scratch.allocator(), self.objects, receipt.source);
+    try requireCausalPath(path, source.limits);
     const result = try self.signCausal(.{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try pathHash(path) });
     try authorize(guard);
     return result;
@@ -883,12 +937,12 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
     defer _ = self.scratch.reset(.retain_capacity);
     try authorize(guard);
     try self.requireReady();
-    try self.requireCausalPath(path);
     const signed = try self.signCausal(cursor);
     if (!std.crypto.timing_safe.eql([32]u8, signed.authentication, cursor.authentication) or !std.mem.eql(u8, &cursor.path, &try pathHash(path))) return error.InvalidDocumentCursor;
     const pin = try self.requireLivePin(cursor.read);
     const source = try Read.load(self.scratch.allocator(), self.objects, pin.source);
     try self.requirePartition(source.cut.target.partition);
+    try requireCausalPath(path, source.limits);
     if (source.request.from_revision != cursor.revision or source.through_revision != cursor.revision or cursor.steps > source.request.max_steps or cursor.bytes > source.request.max_bytes) return error.DocumentReadConflict;
     if (cursor.complete) {
         try authorize(guard);
@@ -898,9 +952,9 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
     const value = try self.tree().get(self.root.revisions_root, try revisionKey(source.cut.target.document, cursor.revision)) orelse return error.DocumentHistoryUnavailable;
     const revision = try self.decodeValue(RevisionEntry, value);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
-    try state.target.requireSame(source.cut.target);
+    try source.cut.target.requireHistorical(state.target);
     if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
-    var logical_tree: LogicalTree = .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = self.root.declared.declaration.limits.path_depth, .conflicts = self.root.declared.declaration.limits.unresolved_conflicts, .steps = source.request.max_steps - cursor.steps } };
+    var logical_tree: LogicalTree = .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = source.limits.path_depth, .conflicts = source.limits.unresolved_conflicts, .steps = source.request.max_steps - cursor.steps } };
     const view = logical_tree.lookup(&self.logical_store, path) catch |err| switch (err) {
         error.DocumentEvaluationBudget => return error.DocumentReadLimitExceeded,
         else => return err,
@@ -987,10 +1041,11 @@ fn inspectOrderedNodeInner(self: *Self, receipt: doc.Read.Receipt, ordinal: u64,
     const value = try self.tree().get(self.root.revisions_root, try revisionKey(receipt.request.target.document, receipt.through_revision)) orelse return error.DocumentHistoryUnavailable;
     const revision = try self.decodeValue(RevisionEntry, value);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
-    try state.target.requireSame(receipt.request.target);
+    try receipt.request.target.requireHistorical(state.target);
     if (state.layout != .ordered) return error.DocumentLogicalLayoutMismatch;
     if (state.epoch != revision.merge_epoch or state.conflicts != revision.unresolved_conflicts) return error.InvalidLogicalState;
-    const ancestors = try self.scratch.allocator().alloc(u64, @as(usize, self.root.declared.declaration.limits.path_depth) + 1);
+    const source = try Read.load(self.scratch.allocator(), self.objects, receipt.source);
+    const ancestors = try self.scratch.allocator().alloc(u64, @as(usize, source.limits.path_depth) + 1);
     var budget: Ordered.Budget = .{ .remaining = receipt.request.max_steps };
     const result = try Ordered.navigate(.{ .root = state.index }, &self.logical_store, state.nodes, ordinal, ancestors, &budget);
     if (result.byteSize() > receipt.request.max_bytes) return error.DocumentReadLimitExceeded;
@@ -1055,7 +1110,7 @@ fn readOrderedPageInner(self: *Self, cursor: OrderedCursor, guard: Guard) !?Orde
     const value = try self.tree().get(self.root.revisions_root, try revisionKey(source.cut.target.document, cursor.revision)) orelse return error.DocumentHistoryUnavailable;
     const revision = try self.decodeValue(RevisionEntry, value);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
-    try state.target.requireSame(source.cut.target);
+    try source.cut.target.requireHistorical(state.target);
     if (state.layout != .ordered) return error.DocumentLogicalLayoutMismatch;
     if (state.epoch != revision.merge_epoch or state.conflicts != revision.unresolved_conflicts) return error.InvalidLogicalState;
     const index: LogicalIndex = .{ .root = state.index };
@@ -1217,7 +1272,7 @@ pub fn beginCollectionRead(self: *Self, request: collection.Request, guard: Guar
         try authorize(guard);
         return existing.collection_read;
     }
-    if (!std.meta.eql(request.target.interpretation, self.root.declared.declaration.interpretation)) return error.DocumentPartitionConflict;
+    try self.requireCurrent(request.target);
     const limits = self.root.declared.declaration.limits;
     if (request.max_steps > limits.read_steps or request.max_bytes > limits.read_bytes) return error.InvalidDocumentRead;
     const source: Collection.Source = .{
@@ -1322,7 +1377,7 @@ pub fn readCollectionPage(self: *Self, cursor: collection.Cursor, principal: u64
             try head.validate();
             const cut = head.basis();
             const position = head.position();
-            try source.cut.target.requireSame(cut.target.partition);
+            try source.cut.target.requireHistorical(cut.target.partition);
             if (!std.mem.eql(u8, entry.key.slice(), &cut.target.document) or
                 position.partition != source.cut.observed.partition or
                 position.next_lsn > source.cut.changed_next_lsn)
