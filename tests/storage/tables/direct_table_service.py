@@ -217,7 +217,7 @@ class ApplicationFaults:
         return None
 
 
-def run(node, caller, mode="tables", *artifacts, peers=None):
+def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
     if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
@@ -788,6 +788,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 if os.environ.get("TRANSIT_STATION_TRANSACTION_BASELINE"):
                     from performance.load.station_transaction import measure
                     measure(node, caller, root, profile, url, actor_restart, lambda: authority)
+                elif station_case is not None:
+                    station_case(caller, profile, url, actor_restart)
                 else:
                     exercise(node, caller, root, profile, url, actor_restart, *artifacts)
                 return

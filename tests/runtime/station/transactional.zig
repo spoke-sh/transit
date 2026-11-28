@@ -3,6 +3,8 @@
 const std = @import("std");
 const s = @import("station_transaction_internal");
 const Capture = @import("exchange_transaction_internal");
+const TxFlight = @import("transactional_flight_internal");
+const RpcWorker = @import("transactional_grpc_internal");
 const HttpWorker = @import("transactional_http_internal");
 const c = s.catalog;
 const p = c.protocol;
@@ -13,10 +15,10 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight };
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight => true,
         else => false,
     };
 }
@@ -106,7 +108,15 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         const stream_name = try std.fmt.allocPrint(allocator, "actor_members_{s}", .{@tagName(case)});
         const stream = try createLog(init, client, &output, role, base + 6, stream_name, .stream);
         var capture: Capture = .{ .definition = p.Growth.current_definition, .namespace = actor.namespace, .state = state, .stream = stream, .stream_name = try .init(stream_name), .id = base, .writer = client.connection.principal, .pid = pid, .input = .{ .target = inbox, .operation = identity, .ordinal = 0 }, .protocol = 1, .caller_protocol = actor.protocol, .endpoint = @splat(31), .policy = @splat(32), .deadline_ms = 4000000000000, .limits = .{ .segment_bytes = 4096, .capture_bytes = 65536, .segments = 64 } };
-        if (case != .capture) {
+        if (case == .rpc or case == .flight) {
+            const route = try rpcRoute(init, path);
+            var trust = try route.trust(init.gpa, init.io);
+            defer trust.deinit(init.gpa);
+            capture.protocol = RpcWorker.rpc.protocol_format;
+            capture.endpoint = try route.endpointDigest(&trust);
+            capture.policy = try route.policyDigest();
+            capture.limits = .{ .segment_bytes = 8192, .capture_bytes = 262144, .segments = 256 };
+        } else if (case != .capture) {
             const endpoint = try peerEndpoint(init, path, case);
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
             capture.policy = try HttpWorker.policyDigest(http_scope);
@@ -1787,6 +1797,15 @@ fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
 const http_scope: HttpWorker.http.Service.Scope = .{ .method = .POST, .target = "/committed" };
+fn rpcFile(init: std.process.Init, path: []const u8, suffix: []const u8, maximum: usize) ![]const u8 {
+    const name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.{s}", .{ path, suffix });
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, name, init.arena.allocator(), .limited(maximum + 1));
+    if (bytes.len > maximum) return error.StreamTooLong;
+    return bytes;
+}
+fn rpcRoute(init: std.process.Init, path: []const u8) !RpcWorker.Route {
+    return (try p.Json.parseFromSliceOwned(RpcWorker.Route, init.arena.allocator(), try rpcFile(init, path, "route", 16384))).value;
+}
 fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorker.http.Transport.Endpoint {
     const file = try std.fmt.allocPrint(init.arena.allocator(), "{s}.endpoint", .{path});
     const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(32));
@@ -1811,6 +1830,30 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     try capture.validate();
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
+        if (saved.case == .flight) {
+            const route = try rpcRoute(init, path);
+            var descriptor = try RpcWorker.rpc.transport.Descriptor.parse(init.gpa, try rpcFile(init, path, "descriptor", 65536));
+            defer descriptor.deinit();
+            var message: [16384]u8 = undefined;
+            const call = try TxFlight.flight.get(&descriptor, "finite-int64", &.{.{ .name = "authorization", .value = .{ .secret = .{ .binding = "peer", .version = 1 } } }}, &message);
+            for (0..capture.limits.segments) |i| {
+                _ = arena.reset(.retain_capacity);
+                if (try TxFlight.prepareMember(&arena, init.io, client, capture, route, call, @intCast(i))) return;
+            }
+            return error.MissingRpcRequestMember;
+        }
+        if (saved.case == .rpc) {
+            const route = try rpcRoute(init, path);
+            var req = try RpcWorker.rpc.Request.parse(init.gpa, try rpcFile(init, path, "metadata", 8192));
+            defer req.deinit();
+            const batch = try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes);
+            var ordinal: u32 = 0;
+            while (ordinal < capture.limits.segments) : (ordinal += 1) {
+                _ = arena.reset(.retain_capacity);
+                if (try RpcWorker.prepareMember(&arena, init.io, client, capture, route, req.request, batch, ordinal)) return;
+            }
+            return error.MissingRpcRequestMember;
+        }
         if (saved.case != .capture) {
             const endpoint = try peerEndpoint(init, path, saved.case);
             const request: HttpWorker.http.Request = .{ .method = .POST, .target = &.{.{ .literal = "/committed" }}, .body_bytes = large_value.len };
@@ -1864,6 +1907,11 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try capture.attach(&arena, client, directory, client, key);
         if (saved.case == .capture) {
             try t.expect((try capture.authorize(&arena, client)) != null);
+        } else if (saved.case == .rpc or saved.case == .flight) {
+            const route = try rpcRoute(init, path);
+            const files = [_]RpcWorker.File{.{ .binding = "peer", .version = 1, .path = try std.fmt.allocPrint(arena.allocator(), "{s}.credential", .{path}) }};
+            const config_rpc: RpcWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .route = route }, .files = &files };
+            try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), config_rpc);
         } else {
             const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = http_scope } };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), worker_config);
@@ -1901,6 +1949,102 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expectError(error.InvalidEffectSource, directory.acknowledgeRedelivery(&arena, client, key, first));
         _ = try directory.acknowledgeRedelivery(&arena, client, key, ack);
         return;
+    }
+    if (std.mem.eql(u8, phase, "flightverify")) {
+        const arrow = TxFlight.flight.flight.query.fuze.arrow;
+        var replay = try TxFlight.open(&arena, capture, client);
+        const workspace = try init.gpa.alloc(u8, 8 * 1024 * 1024 + 65536);
+        defer init.gpa.free(workspace);
+        var rows: u32 = 0;
+        var batches: u32 = 0;
+        var complete = false;
+        while (try replay.next(&arena, workspace, client, client)) |event| switch (event) {
+            .schema => try t.expectEqual(@as(u32, 0), rows),
+            .batch => |captured| {
+                var memory: std.heap.FixedBufferAllocator = .init(workspace);
+                var input: std.Io.Reader = .fixed(captured.ipc);
+                var reader = arrow.IpcStreamReader(*std.Io.Reader).init(memory.allocator(), &input);
+                defer reader.deinit();
+                const schema = try reader.readSchema();
+                try t.expectEqual(@as(usize, 2), schema.fields.len);
+                try t.expectEqualStrings("id", schema.fields[0].name);
+                try t.expectEqualStrings("value", schema.fields[1].name);
+                try t.expect(!schema.fields[0].nullable and schema.fields[1].nullable);
+                var batch = (try reader.nextRecordBatch()).?;
+                defer batch.deinit();
+                try t.expectEqual(captured.rows, batch.numRows());
+                const ids: arrow.Int64Array = .{ .data = batch.column(0).data() };
+                const values: arrow.Int64Array = .{ .data = batch.column(1).data() };
+                for (0..batch.numRows()) |i| {
+                    try t.expectEqual(@as(i64, rows), try ids.value(i));
+                    try t.expectEqual(rows % 5 == 0, values.data.isNull(i));
+                    if (rows % 5 != 0) try t.expectEqual(@as(i64, 9007199254740993) + rows, try values.value(i));
+                    rows += 1;
+                }
+                batches += 1;
+            },
+            .complete => |terminal| {
+                try t.expect(!complete and terminal.status == 0);
+                complete = true;
+            },
+        };
+        try t.expect(complete and rows == 41 and batches == 6);
+        return;
+    }
+    if (std.mem.eql(u8, phase, "rpcverify")) {
+        var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
+        const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);
+        const sha = try rpcFile(init, path, "secret-sha256", 32);
+        const status = try std.fmt.parseInt(u32, try rpcFile(init, path, "status", 2), 10);
+        var offset: usize = 0;
+        var messages: u32 = 0;
+        var remaining: usize = 0;
+        var trailer = false;
+        while (true) {
+            _ = arena.reset(.retain_capacity);
+            const part = (try replay.next(&arena, client, client)) orelse return error.MissingRpcCompletion;
+            if (part == .complete) {
+                try t.expect(trailer and remaining == 0 and offset == expected.len);
+                try t.expectEqual(messages, part.complete.received_messages);
+                try t.expectEqual(status, part.complete.status);
+                try t.expect(try replay.next(&arena, client, client) == null);
+                return;
+            }
+            // A redacted metadata value may never be materialized by replay.
+            if (part.member.bytes.len >= 32) for (0..part.member.bytes.len - 31) |i| {
+                var digest: [32]u8 = undefined;
+                std.crypto.hash.sha2.Sha256.hash(part.member.bytes[i..][0..32], &digest, .{});
+                try t.expect(!std.mem.eql(u8, sha, &digest));
+            };
+            switch (part.member.kind) {
+                .response_message => {
+                    try t.expect(remaining == 0 and expected.len - offset >= 4);
+                    const header = try RpcWorker.rpc.exchange.codec.decode(RpcWorker.rpc.Capture.Message, try p.Value.init(part.member.bytes));
+                    remaining = std.mem.readInt(u32, expected[offset..][0..4], .little);
+                    offset += 4;
+                    try t.expectEqual(messages, header.index);
+                    try t.expectEqual(remaining, header.length);
+                    messages += 1;
+                },
+                .response_body => {
+                    try t.expect(part.member.bytes.len <= remaining and part.member.bytes.len <= expected.len - offset);
+                    try t.expectEqualSlices(u8, expected[offset..][0..part.member.bytes.len], part.member.bytes);
+                    remaining -= part.member.bytes.len;
+                    offset += part.member.bytes.len;
+                },
+                .trailers => {
+                    const block = try RpcWorker.rpc.Metadata.decode(part.member.bytes, true);
+                    try t.expectEqual(@as(?u32, status), block.status);
+                    for (block.entries()) |field| {
+                        if (std.mem.eql(u8, field.name, "x-replay")) {
+                            try t.expectEqualStrings("exact", field.value);
+                            trailer = true;
+                        }
+                    }
+                },
+                else => {},
+            }
+        }
     }
     if (std.mem.eql(u8, phase, "httpverify")) {
         const ok = saved.case == .http_success or saved.case == .http_sealed or saved.case == .http_observed;

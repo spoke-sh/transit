@@ -313,6 +313,9 @@ grpc-transport:
 grpc-server:
     nix develop .#flight --command zig build test-grpc-server
 
+transactional-rpc:
+    zig build test-transactional-rpc -Doptimize=ReleaseSafe
+
 grpc-worker:
     zig build test-grpc-worker
 

@@ -1587,6 +1587,15 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_station.addArg("station-transaction");
     transactional_station.addArtifactArg(transit_cli);
     transactional_station.addArtifactArg(http_worker);
+    const transactional_rpc = b.addSystemCommand(&.{ "python3", "-B" });
+    transactional_rpc.addFileArg(b.path("tests/runner/launch.py"));
+    transactional_rpc.addFileArg(b.path("tests/runtime/station/transactional_rpc.py"));
+    transactional_rpc.addArtifactArg(authority_fixture);
+    transactional_rpc.addArtifactArg(direct_table_client);
+    transactional_rpc.addArtifactArg(grpc_worker);
+    transactional_rpc.has_side_effects = true;
+    transactional_rpc.stdio = .inherit;
+    b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);
     transactional_station.has_side_effects = true;
     transactional_station.stdio = .inherit;
     b.step("test-station-transaction", "Prove private transactional behavior and original recovery over installed disk owners").dependOn(&transactional_station.step);
@@ -2240,6 +2249,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     test_modules.wire(&.{
         .{ .name = "exchange_transaction_internal", .module = exchange.module("exchange_transaction_internal") },
         .{ .name = "transactional_http_internal", .module = station_http.module("transactional_http_internal") },
+        .{ .name = "transactional_grpc_internal", .module = station_grpc.module("transactional_grpc_internal") },
+        .{ .name = "transactional_flight_internal", .module = station_flight.module("transactional_flight_internal") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
         .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },
