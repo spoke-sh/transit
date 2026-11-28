@@ -15,10 +15,10 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http };
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http => true,
         else => false,
     };
 }
@@ -119,7 +119,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         } else if (case != .capture) {
             const endpoint = try peerEndpoint(init, path, case);
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
-            capture.policy = try HttpWorker.policyDigest(http_scope);
+            capture.policy = try HttpWorker.policyDigest(httpScope(case));
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
@@ -1796,7 +1796,9 @@ fn serverServicesVerify(init: std.process.Init, client: c.DirectTableClient, adm
 fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
-const http_scope: HttpWorker.http.Service.Scope = .{ .method = .POST, .target = "/committed" };
+fn httpScope(case: Case) HttpWorker.http.Service.Scope {
+    return if (case == .source_http) .{ .method = .GET, .target = "/feed" } else .{ .method = .POST, .target = "/committed" };
+}
 fn rpcFile(init: std.process.Init, path: []const u8, suffix: []const u8, maximum: usize) ![]const u8 {
     const name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.{s}", .{ path, suffix });
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, name, init.arena.allocator(), .limited(maximum + 1));
@@ -1859,10 +1861,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
         if (saved.case != .capture) {
             const endpoint = try peerEndpoint(init, path, saved.case);
-            const request: HttpWorker.http.Request = .{ .method = .POST, .target = &.{.{ .literal = "/committed" }}, .body_bytes = large_value.len };
-            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = http_scope };
+            const scope = httpScope(saved.case);
+            const body: []const u8 = if (saved.case == .source_http) "" else &large_value;
+            const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = body.len };
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
             for (0..3) |ordinal| {
-                try t.expectEqual(ordinal == 2, try HttpWorker.prepareMember(&arena, init.io, client, capture, route, request, &large_value, @intCast(ordinal)));
+                try t.expectEqual(ordinal == 2, try HttpWorker.prepareMember(&arena, init.io, client, capture, route, request, body, @intCast(ordinal)));
             }
             return;
         }
@@ -1916,7 +1920,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             const config_rpc: RpcWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .route = route }, .files = &files };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), config_rpc);
         } else {
-            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = http_scope } };
+            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = httpScope(saved.case) } };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), worker_config);
         }
         return;
@@ -2061,7 +2065,16 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
         const effect = try directory.resolve(&arena, client, original);
         try t.expect(effect.attempt != null and effect.executor == capture.writer);
-        if (ok) try t.expect(effect.phase == .observed) else try t.expect(effect.phase == .closed_unknown);
+        if (ok) {
+            const verified = try capture.observed(&arena, client, client);
+            try t.expectEqual(effect.id, verified.effect);
+            try t.expectEqual(effect.attempt.?, verified.attempt);
+            try t.expectEqualDeep(effect.source.?, verified.source);
+            try t.expectEqual(@as(u32, 200), verified.terminal.code);
+        } else {
+            try t.expect(effect.phase == .closed_unknown);
+            try t.expectError(error.ExchangeStillOpen, capture.observed(&arena, client, client));
+        }
         var cursor = try capture.open(&arena, client);
         var returned: usize = 0;
         while (true) {

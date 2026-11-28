@@ -1596,6 +1596,28 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_rpc.has_side_effects = true;
     transactional_rpc.stdio = .inherit;
     b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);
+    const source_import = b.dependency("transit_source_import", .{ .target = target, .optimize = optimize });
+    const fixture_runtime = b.createModule(.{ .root_source_file = b.path("apps/transit-node/local_fixture_runtime.zig"), .target = target, .optimize = optimize });
+    for (context.node_module.import_table.keys(), context.node_module.import_table.values()) |name, module| fixture_runtime.addImport(name, module);
+    const source_handoff = b.addExecutable(.{ .name = "transit-station-source-handoff-proof", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/runtime/station/source_handoff.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "fixture_local_runtime", .module = fixture_runtime }, .{ .name = "transactional_source_import_internal", .module = source_import.module("transactional_source_import_internal") }, .{ .name = "transactional_http_internal", .module = station_http.module("transactional_http_internal") } },
+    }) });
+    source_handoff.root_module.addImport("fixture_direct_client_admin", test_modules.get(.direct_client_admin));
+    source_handoff.root_module.linkSystemLibrary("ssl", .{ .use_pkg_config = .yes });
+    source_handoff.root_module.linkSystemLibrary("crypto", .{ .use_pkg_config = .yes });
+    const source_proof = b.addSystemCommand(&.{ "python3", "-B" });
+    source_proof.addFileArg(b.path("tests/runner/launch.py"));
+    source_proof.addFileArg(b.path("tests/runtime/station/source_handoff.py"));
+    source_proof.addArtifactArg(authority_fixture);
+    source_proof.addArtifactArg(direct_table_client);
+    source_proof.addArtifactArg(http_worker);
+    source_proof.addArtifactArg(source_handoff);
+    source_proof.has_side_effects = true;
+    source_proof.stdio = .inherit;
+    b.step("test-transactional-source", "Recover the protected SOURCE publication and authenticated Exchange hold").dependOn(&source_proof.step);
     transactional_station.has_side_effects = true;
     transactional_station.stdio = .inherit;
     b.step("test-station-transaction", "Prove private transactional behavior and original recovery over installed disk owners").dependOn(&transactional_station.step);

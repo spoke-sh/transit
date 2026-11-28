@@ -316,6 +316,9 @@ grpc-server:
 transactional-rpc:
     zig build test-transactional-rpc -Doptimize=ReleaseSafe
 
+transactional-source:
+    zig build test-transactional-source -Doptimize=ReleaseSafe
+
 grpc-worker:
     zig build test-grpc-worker
 

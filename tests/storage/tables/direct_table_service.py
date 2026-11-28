@@ -789,7 +789,12 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                     from performance.load.station_transaction import measure
                     measure(node, caller, root, profile, url, actor_restart, lambda: authority)
                 elif station_case is not None:
-                    station_case(caller, profile, url, actor_restart)
+                    offline = station_case(caller, profile, url, actor_restart)
+                    if offline is not None:
+                        shutdown = stop(authority)
+                        authority = None
+                        assert not shutdown["forced_kill"] and shutdown["exit_code"] in (0, -15)
+                        offline(config)
                 else:
                     exercise(node, caller, root, profile, url, actor_restart, *artifacts)
                 return

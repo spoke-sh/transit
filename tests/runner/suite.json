@@ -174,6 +174,7 @@
       "test::grpc-server",
       "test::flight-metadata",
       "test::transactional-rpc",
+      "test::transactional-source",
       "test::grpc-worker",
       "test::grpc-faults",
       "test::http-worker",
