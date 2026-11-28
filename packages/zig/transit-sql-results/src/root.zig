@@ -63,6 +63,8 @@ pub const Command = enum {
     resume_sink,
     retire_sink,
     drop_sink,
+    create_view,
+    drop_view,
     produce,
     consume,
     commit_offset,
@@ -85,7 +87,7 @@ pub const Command = enum {
     }
 };
 pub const Outcome = enum { provisional, applied, unchanged, rejected, cancelled, partial };
-pub const Operation = struct { account: [32]u8, id: u64, kind: enum { table, configuration, captured, transaction, dataflow, workload, connector } = .table };
+pub const Operation = struct { account: [32]u8, id: u64, kind: enum { table, configuration, captured, transaction, dataflow, workload, connector, catalog_view } = .table };
 pub const Counts = struct {
     matched: u64,
     changed: u64,
@@ -127,9 +129,9 @@ pub const CommandCompletion = struct {
         };
         if (self.operation) |operation| {
             if (operation.id == 0) return error.InvalidCommandCompletion;
-            const expected: @FieldType(Operation, "kind") = if (self.transaction != null) .transaction else if (self.kind.workload()) .workload else if (self.kind.connector()) .connector else if (counted) .table else if (self.kind == .reload) .configuration else if (self.kind == .capture) .captured else if (self.kind == .create_dataflow or self.kind == .control_dataflow) .dataflow else return error.InvalidCommandCompletion;
+            const expected: @FieldType(Operation, "kind") = if (self.transaction != null) .transaction else if (self.kind.workload()) .workload else if (self.kind == .create_view or self.kind == .drop_view) .catalog_view else if (self.kind.connector()) .connector else if (counted) .table else if (self.kind == .reload) .configuration else if (self.kind == .capture) .captured else if (self.kind == .create_dataflow or self.kind == .control_dataflow) .dataflow else return error.InvalidCommandCompletion;
             if (operation.kind != expected) return error.InvalidCommandCompletion;
-        } else if (self.transaction != null or counted or self.kind.workload() or self.kind == .reload or self.kind == .capture or self.kind == .create_dataflow or self.kind == .control_dataflow or self.kind.connector()) return error.InvalidCommandCompletion;
+        } else if (self.transaction != null or counted or self.kind.workload() or self.kind == .reload or self.kind == .capture or self.kind == .create_dataflow or self.kind == .control_dataflow or self.kind.connector() or self.kind == .create_view or self.kind == .drop_view) return error.InvalidCommandCompletion;
         if (self.kind.workload() and self.transaction == null) {
             const evidence = self.workload orelse return error.MissingWorkloadEvidence;
             try evidence.validate(self.kind);
