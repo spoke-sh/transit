@@ -4,6 +4,7 @@
 const std = @import("std");
 const a = @import("ApplicationProgram.zig");
 pub const Value = @import("transit_sql_frontend").ApplicationValue.Value;
+const Arithmetic = @import("transit_sql_frontend").ApplicationProgram.Arithmetic;
 const Self = @This();
 pub const Operation = union(enum) {
     function: a.Function,
@@ -44,6 +45,16 @@ fn expression(self: Self, node: *const a.Expression, depth: usize) anyerror!Valu
         .text => |value| .{ .text = value },
         .bytes => |value| .{ .binary = value.bytes },
         .uuid => |value| .{ .uuid = value },
+        .decimal => |v| .{ .decimal = v },
+        .decimal_op => |op| blk: {
+            const left = try self.expression(op.left, depth + 1);
+            const value = if (op.right) |rhs| value: {
+                const right = try self.expression(rhs, depth + 1);
+                if (left == .null or right == .null) break :blk .null;
+                break :value try Arithmetic.add(left.decimal, right.decimal);
+            } else if (left == .null) break :blk .null else left.decimal;
+            break :blk .{ .decimal = try Arithmetic.rescale(value, op.result.precision, op.result.scale, op.rounding) };
+        },
         .date => |days| .{ .date = days },
         .timestamp => |value| .{ .timestamp = value },
         .name => |name| try self.host.lookup(self.host.context, name),
@@ -146,6 +157,10 @@ pub fn applyBinary(self: Self, operator: a.Binary, left: Value, right: Value) !V
     const order: std.math.Order = switch (left) {
         .boolean => |value| std.math.order(@intFromBool(value), @intFromBool(right.boolean)),
         .integer => |value| std.math.order(value, right.integer),
+        .decimal => |v| if (v.precision == right.decimal.precision and v.scale == right.decimal.scale)
+            std.math.order(v.coefficient, right.decimal.coefficient)
+        else
+            return error.ProgramTypeMismatch,
         .date => |days| std.math.order(days, right.date),
         .timestamp => |value| std.math.order(value, right.timestamp),
         .duration => |value| std.math.order(value, right.duration),
@@ -275,4 +290,24 @@ test "application protected conditions short circuit and seal their selected pub
         try t.expectEqual(@as(a.Types.Kind, if (index == 0) .boolean else .text), result.kind());
         try t.expectError(error.ProtectedProgramValue, result.public());
     }
+}
+
+test "ordered NUMERIC preserves wide coefficients and executes explicit rounding" {
+    const t = std.testing;
+    const prefix = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET result = ";
+    const suffix = "; END;";
+    const cases = .{
+        .{ "DECIMAL_RESCALE(NUMERIC(23,3) '9007199254740993.125',23,2,HALF_EVEN)", @as(i128, 900719925474099312) },
+        .{ "DECIMAL_RESCALE(NUMERIC(23,3) '-0.135',23,2,HALF_EVEN)", @as(i128, -14) },
+        .{ "DECIMAL_ADD(NUMERIC(23,2) '-1.25',NUMERIC(23,1) '2.0',23,2,REJECT)", @as(i128, 75) },
+        .{ "DECIMAL_ADD(NUMERIC(23,2) '1.25',NUMERIC(23,2) '-1.25',23,2,REJECT)", @as(i128, 0) },
+    };
+    inline for (cases) |case| {
+        const value = try Fixture.run(t.allocator, prefix ++ case[0] ++ suffix);
+        try t.expectEqualDeep(Value{ .decimal = .{ .precision = 23, .scale = 2, .coefficient = case[1] } }, value);
+    }
+    try t.expectEqual(@as(i128, 99999999999999999999999999999999999999), (try Fixture.run(t.allocator, prefix ++ "NUMERIC(38,0) '99999999999999999999999999999999999999'" ++ suffix)).decimal.coefficient);
+    try t.expectError(error.DecimalOverflow, Fixture.run(t.allocator, prefix ++ "DECIMAL_ADD(NUMERIC(3,0) '999', NUMERIC(3,0) '1', 3, 0, REJECT)" ++ suffix));
+    try t.expectError(error.InexactDecimalRounding, Fixture.run(t.allocator, prefix ++ "DECIMAL_RESCALE(NUMERIC(3,2) '1.25', 3, 1, REJECT)" ++ suffix));
+    try t.expectError(error.ProgramTypeMismatch, Fixture.run(t.allocator, prefix ++ "NUMERIC(2,1) '1.2' = NUMERIC(3,2) '1.20'" ++ suffix));
 }

@@ -96,6 +96,13 @@ const Validator = struct {
         try self.node(value.id, value.span, depth);
         switch (value.value) {
             .null, .boolean, .integer, .uuid, .timestamp, .date => {},
+            .decimal => |value_| try value_.validate(),
+            .decimal_op => |op| {
+                const result: @import("Types.zig").Type = .{ .decimal = op.result };
+                try result.validate(.{});
+                try self.expression(op.left, depth + 1);
+                if (op.right) |right| try self.expression(right, depth + 1);
+            },
             .text => |literal| try self.text(literal, false),
             .bytes => |literal| {
                 self.text_bytes = try std.math.add(usize, self.text_bytes, literal.bytes.len);

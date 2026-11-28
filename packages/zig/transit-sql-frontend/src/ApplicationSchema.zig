@@ -12,7 +12,7 @@ pub fn bindField(output: std.mem.Allocator, field: types.Field) !a.Types.Value {
 pub fn requireType(type_: types.Type, depth: usize) anyerror!void {
     if (depth > a.max_depth) return error.ProgramTooDeep;
     switch (type_) {
-        .int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .boolean, .utf8, .binary, .uuid, .date, .json, .capability => {},
+        .int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .boolean, .utf8, .binary, .uuid, .date, .decimal, .json, .capability => {},
         .timestamp => |zone| if (zone != .utc) return error.ProgramTypeMismatch,
         .structure => |fields| {
             if (fields.len > a.max_arguments) return error.ProgramTooComplex;
@@ -31,6 +31,10 @@ fn bindType(output: std.mem.Allocator, field: types.Field, depth: usize) anyerro
         .binary => .binary,
         .uuid => .uuid,
         .date => .date,
+        .decimal => |descriptor| blk: {
+            value.decimal = descriptor;
+            break :blk .decimal;
+        },
         .capability => .capability,
         .timestamp => |zone| if (zone == .utc) .timestamp else return error.ProgramTypeMismatch,
         .json => .json,

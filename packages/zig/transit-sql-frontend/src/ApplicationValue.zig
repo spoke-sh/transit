@@ -32,6 +32,7 @@ pub const Value = union(enum) {
     cell: @import("ApplicationCell.zig"),
     /// Gregorian days since 1970-01-01.
     date: i32,
+    decimal: a.Arithmetic.DecimalValue,
 
     /// Binary values always use lowercase hex strings, including valid UTF-8
     /// and empty bytes. The host JSON shape remains a string in every case.
@@ -118,6 +119,11 @@ pub const Value = union(enum) {
         }
         if (self.kind() != expected.kind or self.protected() != expected.protected) return error.ProgramTypeMismatch;
         switch (self) {
+            .decimal => |decimal| {
+                const descriptor = expected.decimal orelse return error.ProgramTypeMismatch;
+                if (decimal.precision != descriptor.precision or decimal.scale != descriptor.scale) return error.ProgramTypeMismatch;
+                try decimal.validate();
+            },
             .cell => |cell| {
                 if (expected.descriptor == null or !std.mem.eql(u8, &cell.descriptor(), &expected.descriptor.?)) return error.ProgramTypeMismatch;
                 bytes.* = try std.math.add(usize, bytes.*, cell.retainedBytes());

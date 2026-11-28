@@ -5,13 +5,14 @@ const std = @import("std");
 const ast = @import("ApplicationProgram.zig");
 const sql = @import("Sql.zig");
 pub const NativeDependencies = std.EnumSet(@import("NativeBinding.zig").Kind);
-pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date };
+pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date, decimal };
 pub const Value = struct {
     kind: Kind,
     nullable: bool = false,
     protected: bool = false,
     fields: []const Field = &.{},
     bound: u8 = 0,
+    decimal: ?@import("Types.zig").Decimal = null,
     descriptor: ?[32]u8 = null,
     pub fn public(kind: Kind) Value {
         return .{ .kind = kind };
@@ -136,6 +137,10 @@ pub fn bindForAnalysis(allocator: std.mem.Allocator, program: ast.Program, resou
         if (parameter.name.len == 0 or parameter.name.len > 255 or std.mem.indexOfScalar(u8, parameter.name, 0) != null) return error.InvalidColumnName;
         if (parameter.value.protected or parameter.value.fields.len != 0 or parameter.value.bound != 0) return error.ProgramTypeMismatch;
         switch (parameter.value.kind) {
+            .decimal => {
+                const typ: @import("Types.zig").Type = .{ .decimal = parameter.value.decimal orelse return error.ProgramTypeMismatch };
+                try typ.validate(.{});
+            },
             .boolean, .integer, .text, .binary, .uuid, .timestamp, .date, .duration, .json => {},
             else => return error.ProgramTypeMismatch,
         }
@@ -230,7 +235,7 @@ fn compatible(target: Value, value: Value) anyerror!void {
         if (!target.nullable) return error.ProgramNullabilityMismatch;
         return;
     }
-    if (target.kind != value.kind) return error.ProgramTypeMismatch;
+    if (target.kind != value.kind or (target.kind == .decimal and !std.meta.eql(target.decimal, value.decimal))) return error.ProgramTypeMismatch;
     // Nullable inputs are checked at the statement boundary. A SQL REQUIRE or
     // conditional can narrow them at runtime; null never becomes a default.
     if (target.kind == .record) {
@@ -306,6 +311,20 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
         .text => Value.public(.text),
         .bytes => Value.public(.binary),
         .uuid => Value.public(.uuid),
+        .decimal => |v| .{ .kind = .decimal, .decimal = .{ .precision = v.precision, .scale = v.scale } },
+        .decimal_op => |op| blk: {
+            const left = try self.expression(op.left);
+            try requireKind(left, .decimal);
+            try public(left);
+            var nullable = left.nullable;
+            if (op.right) |rhs| {
+                const right = try self.expression(rhs);
+                try requireKind(right, .decimal);
+                try public(right);
+                nullable = nullable or right.nullable;
+            }
+            break :blk .{ .kind = .decimal, .decimal = op.result, .nullable = nullable };
+        },
         .date => Value.public(.date),
         .timestamp => Value.public(.timestamp),
         .name => |name| blk: {
@@ -348,6 +367,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
                     }
                 },
                 else => {
+                    if (left.kind == .decimal and right.kind == .decimal and !std.meta.eql(left.decimal, right.decimal)) return error.ProgramTypeMismatch;
                     if (left.kind != .null and right.kind != .null and left.kind != right.kind) return error.ProgramTypeMismatch;
                     if (left.kind == .secret or right.kind == .secret or left.kind == .capability or right.kind == .capability or left.kind == .record) return error.ProtectedProgramValue;
                     for ([_]Kind{ left.kind, right.kind }) |operand| if (operand == .json or operand == .protected_json or operand == .failure) return error.ProgramTypeMismatch;
@@ -361,6 +381,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
             var yes = try self.expression(choice.yes);
             const no = try self.expression(choice.no);
             if (yes.kind == .rows or no.kind == .rows or yes.kind == .cell or no.kind == .cell) return error.ProgramTypeMismatch;
+            if (yes.kind == .decimal and no.kind == .decimal and !std.meta.eql(yes.decimal, no.decimal)) return error.ProgramTypeMismatch;
             const nullable = yes.kind == .null or no.kind == .null or yes.nullable or no.nullable;
             if (yes.kind == .null) yes = no else if (no.kind != .null and yes.kind != no.kind) return error.ProgramTypeMismatch;
             yes.nullable = nullable;
