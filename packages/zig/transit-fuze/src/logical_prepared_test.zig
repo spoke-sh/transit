@@ -215,6 +215,26 @@ test "logical parameter inference rejects gaps incompatible repeated descriptors
     const syntax = try f.TableSelect.syntax(&parser, schema);
     try e.expectError(error.UnboundParameters, syntax.bind(arena.allocator(), "people", schema, basis, null));
 }
+test "prepared output descriptor checks parameter sites independently of their values" {
+    const fields: t.Type = .{ .structure = &.{
+        .{ .name = "id", .type = .int64 },
+        .{ .name = "doc", .type = .json, .nullable = true },
+    } };
+    var template = try Prepared.init(e.allocator, "SELECT doc AS payload FROM docs WHERE id >= $1 LIMIT $2", "docs", fields, basis, null);
+    defer template.deinit();
+    var output = try template.outputSchema(e.allocator);
+    defer output.deinit();
+    const expected: t.Type = .{ .structure = &.{.{ .name = "payload", .type = .json, .nullable = true }} };
+    try e.expect(try expected.eql(output.type));
+    try e.expectEqualDeep(&[_]t.Type{ .int64, .uint64 }, template.parameterTypes());
+
+    const invalid = "SELECT id FROM docs WHERE id >= $1 AND doc = $2";
+    var diagnostic: f.Sql.Binding = .{};
+    try e.expectError(error.UnsupportedComparison, Prepared.init(e.allocator, invalid, "docs", fields, basis, &diagnostic));
+    try e.expectEqual(@as(u32, 2), diagnostic.parameter.?);
+    try e.expectEqual(std.mem.indexOf(u8, invalid, "$2").?, diagnostic.location.?.offset);
+}
+
 test "logical parameters preserve exact source binding widths limits and owned diagnostics" {
     var template = try Prepared.init(e.allocator, text, "people", schema, basis, null);
     defer template.deinit();
