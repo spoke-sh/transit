@@ -776,6 +776,25 @@ Catalog roots require all token, operation, pending and account directories and
 counters. The shared definition rejects superseded layouts before execution;
 there is no default compatibility field or fallback decoder.
 
+### Direct Document tree declarations
+
+The signed Catalog actions `document_tree_preview`, `document_tree_admit` and
+`document_tree_operation` carry an original data-lifecycle binding. The intent
+binds the namespace, name, owner, schema, partitioning, profile, shredding,
+retention and limits. CREATE reserves a contiguous physical partition range
+and its name in the shared Catalog decision. A service execution step registers
+the Document authorization object or initializes one reserved partition. The
+Catalog publishes the name after exact readback of every `DINIT001` record.
+A lost reply resumes the original binding. A CREATE with accepted genesis must
+finish initialization before its declaration can be retired.
+
+`document_tree_lookup`, `document_tree_list` and `document_tree_pending` use the
+current caller's database, namespace and Document grants. The lookup includes
+the schema bytes needed to verify the published `DDECL001` commitment.
+Logical retirement preserves the original definition, partition range and
+initialization receipts. A retained Catalog graph follows the admitted intent,
+its declaration and the verified prefix of partition genesis records.
+
 ### Direct KV
 
 `kv_declaration`, `kv_lookup`, `kv_list` and `kv` share the database connection,

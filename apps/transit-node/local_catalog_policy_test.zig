@@ -2265,6 +2265,41 @@ test "log privileges enforce separate native domains and current disclosure righ
     }
 }
 
+fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64) !void {
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64 }};
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init("publications"), .action = .{ .create = .{
+        .owner = role,
+        .schema = .{ .object = 10888, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} },
+        .configuration = .{ .partitioning = .{ .count = 2, .key_column = 1, .hash = .sha256_64 }, .profile = .versioned, .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
+        .limits = .{ .change_bytes = 65536, .operations_per_change = 32, .path_depth = 16, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
+    } } };
+    const selected = service.configuration.scope;
+    const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = selected, .principal = 101, .operation = 10888 }, .target = .{ .scope = selected, .branch = 1, .object = 10888 }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(t.allocator) };
+    const ddl = try c.DirectDocumentTreeProtocol.Ddl.encode(arena.allocator(), .{ .binding = binding, .intent = intent });
+    const preview = try dispatch(service, .{ .document_tree_preview = ddl });
+    defer preview.deinit();
+    try t.expectEqual(.none, preview.value.result.document_tree_preview.reason);
+    const accepted = try dispatch(service, .{ .document_tree_admit = ddl });
+    defer accepted.deinit();
+    try t.expectEqual(2, accepted.value.result.document_tree_admitted.partition_count);
+    const hidden = try dispatch(service, .{ .document_tree_lookup = .{ .namespace = 1, .name = "publications" } });
+    defer hidden.deinit();
+    try t.expect(hidden.value.result.document_tree_lookup == null);
+    const done = try dispatch(service, .{ .document_tree_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
+    defer done.deinit();
+    try t.expectEqual(.complete, done.value.result.document_tree_operation.operation.phase);
+    const found = try dispatch(service, .{ .document_tree_lookup = .{ .namespace = 1, .name = "publications" } });
+    defer found.deinit();
+    const value = found.value.result.document_tree_lookup.?;
+    try t.expectEqualDeep(done.value.result.document_tree_operation.operation.resulting.?, value.declaration);
+    var decoded = try c.DirectDocumentTreeProtocol.decodeMetadata(t.allocator, .{ .scope = selected, .branch = 1, .audience = service.configuration.audience, .principal = 101, .role = null }, value);
+    defer decoded.deinit();
+    try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
+    try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
+}
+
 fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !void {
     var service: @import("LocalTableService.zig") = .{ .engine = engine, .configuration = config, .registrar = .{ .principal = 0, .key = try key(17) }, .options = .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } } };
     (try dispatch(&service, .initialize)).deinit();
@@ -2290,6 +2325,7 @@ fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !vo
     const found = try dispatch(&service, .{ .log_lookup = .{ .namespace = 1, .name = "registered_stream" } });
     defer found.deinit();
     try t.expectEqualDeep(finished.value.result.log_operation.operation.resulting.?, found.value.result.log_lookup.?.declaration);
+    try documentTreeLifecycleDispatch(&service, role);
     const retained_page = try streamPayloadDispatch(&service, found.value.result.log_lookup.?.declaration, intent.action.create.schema);
     const Revoke = struct {
         fn prepare(current: *Engine, id: u64) !u64 {

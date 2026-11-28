@@ -20,9 +20,18 @@ pub fn requirements(
     object: ?a.Table,
     access: Access,
 ) !p.Authorization.Guard {
-    if (access == .create) return a.guard(subject, profile, schema, null, .create_table);
     if (access == .administer) return a.guard(subject, profile, schema, object, .alter);
     var result = try a.guard(subject, profile, schema, null, .schema);
+    if (access == .create) {
+        result.requirements[1].?.privileges |= a.create;
+        if (object) |registered| {
+            if (registered.id == 0 or registered.schema != schema.id) return error.InvalidCatalogIdentity;
+            try c.Model.nativeId(registered.authorization);
+            result.requirements[2] = .{ .object = a.reference(registered.authorization), .access = .ownership };
+        }
+        try result.validate();
+        return result;
+    }
     const target = object orelse return error.InvalidCatalogIdentity;
     if (target.id == 0 or target.schema != schema.id) return error.InvalidCatalogIdentity;
     try c.Model.nativeId(target.authorization);

@@ -9,6 +9,13 @@ The [Document library](../../../packages/zig/transit-document/README.md) owns th
 deterministic change codec and merge evaluator independently of Station. The
 installed service supplies its immutable index, publication and acceptance
 boundary; extracting the evaluator does not change that service's lifecycle.
+A signed Catalog caller can declare a partitioned causal or versioned Document
+tree, inspect its pending initialization and look up the resulting schema. The
+name becomes visible after the Catalog verifies genesis on every reserved
+partition. Restart continues the original operation with the same range. The
+caller needs the Document object's native grants to inspect its definition.
+[Direct Document tree declarations](../../../contracts/DIRECT_TABLE_V1.md#direct-document-tree-declarations).
+
 The direct-storage [`DocumentIndex` component](../../../packages/zig/transit-storage/docs/document-index.md)
 stages private candidates over `.tseg` records and paged indexes. It exposes no
 public Document admission, accepted revision lookup or collection lifecycle.

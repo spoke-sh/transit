@@ -368,6 +368,21 @@ test "direct Stream wait binds its scheduling duration while preserving the cons
     try t.expectError(error.InvalidStreamWait, action.validate(request.connection.principal, request.connection.scope));
 }
 
+test "signed Document tree declaration binds the name, original operation and physical kind" {
+    const Fixture = struct { request: w.Request, public_key: [32]u8, intent_digest: [32]u8 };
+    const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-document-tree-v1.json"));
+    defer parsed.deinit();
+    try parsed.value.request.validate(t.allocator);
+    try parsed.value.request.proof.verify(parsed.value.public_key);
+    var scratch: std.heap.ArenaAllocator = .init(t.allocator);
+    defer scratch.deinit();
+    const original = try parsed.value.request.action.document_tree_admit.request(scratch.allocator());
+    try t.expectEqualDeep(parsed.value.intent_digest, try original.intent.digest(t.allocator));
+    var changed = parsed.value.request;
+    changed.action.document_tree_admit.name = "another";
+    try t.expectError(error.InvalidAuthorizationCredential, changed.validate(t.allocator));
+}
+
 test "direct log consumes independent signed intent and preserves saved full-width identity" {
     const Fixture = struct { request: w.Request, public_key: [32]u8, intent_digest: [32]u8 };
     const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-log-v1.json"));

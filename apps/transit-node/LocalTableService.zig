@@ -201,7 +201,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         if (catalog.recoveryState()) |known| prior.* = known else |_| {}
     };
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
-    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .descriptor = executeDescriptor, .source = executeSource, .stream = executeStream, .queue = executeQueue };
+    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .stream = executeStream, .queue = executeQueue };
     const result = if (request.transaction) |selected|
         try c.DirectTransactionRead.apply(allocator, catalog, policy.policy(), selected, request.action, execution)
     else
@@ -395,6 +395,11 @@ fn executeLog(raw: *anyopaque, catalog: *D, binding: d.Binding, policy: D.Policy
     const self: *Self = @ptrCast(@alignCast(raw));
     var runner: Runner = .{ .engine = self.engine, .principal = self.registrar.principal, .key = self.registrar.key, .role = self.registrar.role };
     return runner.runLog(catalog, binding, policy, steps);
+}
+fn executeDocumentTree(raw: *anyopaque, catalog: *D, binding: d.Binding, policy: D.Policy, steps: u16) !c.DirectDocumentTree.Observation {
+    const self: *Self = @ptrCast(@alignCast(raw));
+    var runner: Runner = .{ .engine = self.engine, .principal = self.registrar.principal, .key = self.registrar.key, .role = self.registrar.role };
+    return runner.runPartition(c.DirectDocumentTree, catalog, binding, policy, steps);
 }
 
 fn executeDescriptor(raw: *anyopaque, catalog: *D, request: c.DirectDefinition.Request, policy: D.Policy, steps: u16) !c.DirectDefinition.Observation {

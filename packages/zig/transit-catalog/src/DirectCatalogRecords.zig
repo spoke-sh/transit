@@ -91,10 +91,17 @@ pub const Entry = struct {
     resource: ?u64,
     /// Latest Stream/Queue lifecycle record in this same control log.
     log: ?u64,
+    /// Control-log position for a direct Document tree and its reserved partition range.
+    document: ?u64 = null,
     descriptor: ?u64,
     /// Current state is part of the same paged, WAL-accepted object directory.
     /// Historical operation receipts retain their original log position.
     connector: ?struct { at: u64, state: ?c.DirectSource.State },
+    pub fn partitioned(comptime field: []const u8, object: u64, first: u64, at: u64) Entry {
+        var entry: Entry = .{ .object = object, .partition = first, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = null };
+        @field(entry, field) = at;
+        return entry;
+    }
     pub fn jsonStringify(self: Entry, jws: anytype) !void {
         try jws.beginObject();
         try jws.objectField("object");
@@ -107,6 +114,10 @@ pub const Entry = struct {
         try jws.write(self.resource);
         try jws.objectField("log");
         try jws.write(self.log);
+        if (self.document) |at| {
+            try jws.objectField("document");
+            try jws.write(at);
+        }
         try jws.objectField("descriptor");
         try jws.write(self.descriptor);
         try jws.objectField("connector");
@@ -115,6 +126,10 @@ pub const Entry = struct {
     }
     pub fn validate(self: Entry, config: Configuration) !void {
         if (self.object == 0) return error.InvalidDirectCatalogEntry;
+        if (self.document) |at| {
+            if (at == 0 or self.partition <= config.partition or self.seed != null or self.log != null or self.resource != null or self.descriptor != null or self.connector != null) return error.InvalidDirectCatalogEntry;
+            return;
+        }
         if (self.connector) |connector| {
             if (connector.at == 0 or self.partition != 0 or self.seed != null or self.resource != null or self.log != null or self.descriptor != null) return error.InvalidDirectCatalogEntry;
             if (connector.state) |state| {
@@ -255,7 +270,7 @@ pub const Record = struct {
     definition: p.Growth.Definition,
     previous: [32]u8,
     root: Root,
-    action: union(enum) { initialize, operation: Operation, assertion: c.NameAssertion.Outcome, namespace: c.DirectNamespace.Operation, dependency: c.DirectDependency.Outcome, resource: c.DirectResource.Operation, log: c.DirectLog.Operation, descriptor: c.DirectDefinition.Operation, connector: c.DirectSource.Operation, client_token: c.DirectClientToken.Progress, transaction_record: c.DirectTransactionRecord.Publication },
+    action: union(enum) { initialize, operation: Operation, assertion: c.NameAssertion.Outcome, namespace: c.DirectNamespace.Operation, dependency: c.DirectDependency.Outcome, resource: c.DirectResource.Operation, log: c.DirectLog.Operation, document: c.DirectDocumentTree.Operation, descriptor: c.DirectDefinition.Operation, connector: c.DirectSource.Operation, client_token: c.DirectClientToken.Progress, transaction_record: c.DirectTransactionRecord.Publication },
     pub fn validate(self: Record, position: u64) !void {
         try self.root.validate();
         if (self.root.next_lsn != try std.math.add(u64, position, 1) or !self.root.initialized) return error.InvalidDirectCatalogHistory;
@@ -273,7 +288,7 @@ pub const Record = struct {
                 try value.validate();
                 if (position == 0 or !std.meta.eql(value.binding.target.scope, self.root.configuration.scope) or value.binding.target.branch != self.root.configuration.branch or value.position.partition != self.root.configuration.partition or value.position.next_lsn != self.root.next_lsn) return error.InvalidDirectCatalogHistory;
             },
-            .log => |value| {
+            inline .log, .document => |value| {
                 try value.validate();
                 if (position == 0 or !std.meta.eql(value.binding.target.scope, self.root.configuration.scope) or
                     value.binding.target.branch != self.root.configuration.branch or

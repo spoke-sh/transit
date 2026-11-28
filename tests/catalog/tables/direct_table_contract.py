@@ -202,6 +202,17 @@ with tempfile.TemporaryDirectory(prefix="transit-direct-contract-") as directory
     log_request = {**log_input, "proof": {"claim": log_claim, "signature": key.sign(hashlib.sha256(b"transit.authorization.subject.v1\0" + canonical(log_claim)).digest())}}
     log_fixture = {"request": log_request, "public_key": public_key, "intent_digest": list(log_digest)}
 
+    tree_intent = {**log_intent, "kind": "document", "name": native_name("notes"),
+                   "action": {"rename": native_name("archive")}}
+    tree_digest = hashlib.sha256(b"transit.catalog.document.intent.v1\0" + canonical(tree_intent)).digest()
+    tree_input = {**request_input, "action": {"document_tree_admit": {
+        "binding": {**log_binding, "intent": list(tree_digest)}, "kind": "document",
+        "namespace": 1, "name": "notes", "action": {"rename": "archive"}}}}
+    tree_claim = {**claim, "context": list(hashlib.sha256(b"transit.table.direct.request.v1\0" + canonical(tree_input)).digest())}
+    tree_request = {**tree_input, "proof": {"claim": tree_claim, "signature": key.sign(
+        hashlib.sha256(b"transit.authorization.subject.v1\0" + canonical(tree_claim)).digest())}}
+    tree_fixture = {"request": tree_request, "public_key": public_key, "intent_digest": list(tree_digest)}
+
     kv_intent = {"kind": "kv", "namespace": 1, "name": native_name("state"), "action": {"rename": native_name("renamed_state")}}
     # DDL intent hashing uses the native canonical representation: fixed u8
     # arrays are strings, including all zero padding. The signed wire request
@@ -440,6 +451,7 @@ for columns in ("abc", [0] * 129):
 validator.validate(dependency_request)
 validator.validate(resource_request)
 validator.validate(log_request)
+validator.validate(tree_request)
 validator.validate(kv_declaration_request)
 validator.validate(kv_mutation_request)
 for field in ("binding", "namespace", "name", "action"):
@@ -643,6 +655,8 @@ persist(root / "packages/zig/transit-catalog/src/fixtures/direct-queue-wait-v1.j
         (json.dumps(queue_wait_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-stream-wait-v1.json",
         (json.dumps(wait_fixture, ensure_ascii=False, indent=2) + "\n").encode())
+persist(root / "packages/zig/transit-catalog/src/fixtures/direct-document-tree-v1.json",
+        (json.dumps(tree_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-log-v1.json",
         (json.dumps(log_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-table-filter-v1.json",

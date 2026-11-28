@@ -5017,7 +5017,7 @@
         "BranchSourceChanged": 3,
         "BufferTooSmall": 2,
         "CatalogDefinitionChanged": 2,
-        "CatalogDenied": 103,
+        "CatalogDenied": 104,
         "CatalogDependencyOwned": 1,
         "CatalogHistoryMissing": 2,
         "CatalogIdentityConflict": 11,
@@ -5044,6 +5044,7 @@
         "DataflowIdentityConflict": 5,
         "DataflowRevisionNotFound": 1,
         "DirectRecordMissing": 1,
+        "DocumentInitializationRequiresSettlement": 1,
         "DocumentSourceMissing": 1,
         "DocumentSourceOperationRequired": 7,
         "DocumentSourceWorkLimit": 1,
@@ -5077,11 +5078,11 @@
         "InvalidBranchState": 6,
         "InvalidCatalogConfiguration": 1,
         "InvalidCatalogCursor": 4,
-        "InvalidCatalogDependency": 12,
+        "InvalidCatalogDependency": 13,
         "InvalidCatalogDescriptor": 10,
         "InvalidClientToken": 2,
         "InvalidDirectCatalogCompletion": 1,
-        "InvalidDirectCatalogEntry": 19,
+        "InvalidDirectCatalogEntry": 20,
         "InvalidDirectCatalogName": 3,
         "InvalidDirectCatalogOperation": 30,
         "InvalidDirectCatalogTransition": 1,
@@ -5092,8 +5093,6 @@
         "InvalidHistoricalBinding": 4,
         "InvalidHistoricalState": 9,
         "InvalidKVOperation": 1,
-        "InvalidLogCatalogDefinition": 2,
-        "InvalidLogCatalogOperation": 5,
         "InvalidMaintenanceCursor": 4,
         "InvalidManagedTableRecord": 9,
         "InvalidOwnedRecord": 3,
@@ -5121,8 +5120,7 @@
         "InvalidTransactionTransfer": 1,
         "InvalidTransactionWork": 9,
         "InvalidTransactionWorkspace": 11,
-        "LogCatalogRequestRequired": 1,
-        "LogDeclarationConflict": 13,
+        "LogDeclarationConflict": 12,
         "LogGroupFenced": 3,
         "LogOffsetConflict": 3,
         "LogProducerConflict": 3,
@@ -5283,7 +5281,9 @@
         "acquireTransactionLog()": "<inferred>",
         "admissionReason()": "<inferred>",
         "admit()": "<inferred>",
+        "admitDocumentTree()": "<inferred>",
         "admitLog()": "<inferred>",
+        "admitPartition()": "<inferred>",
         "admitQueueTransfer()": "<inferred>",
         "admitQueueTransferBounded()": "<inferred>",
         "admitRows()": "<inferred>",
@@ -5378,6 +5378,8 @@
         "documentSourceReserve()": "<inferred>",
         "documentSourceUpload()": "<inferred>",
         "documentSourceVerify()": "<inferred>",
+        "documentTreeOperation()": "<inferred>",
+        "documentTreeRegistration()": "<inferred>",
         "entry()": "<inferred>",
         "evaluateTransactionLogStatement()": "<inferred>",
         "executeTransactionBatch()": "<inferred>",
@@ -5417,6 +5419,7 @@
         "inspectLogDefinition()": "<inferred>",
         "inspectManaged()": "<inferred>",
         "inspectNamespace()": "<inferred>",
+        "inspectPartitionDefinition()": "<inferred>",
         "inspectSource()": "<inferred>",
         "inspectStorage()": "<inferred>",
         "inspectTransaction()": "<inferred>",
@@ -5429,11 +5432,13 @@
         "list()": "<inferred>",
         "listBranches()": "<inferred>",
         "listDefinitions()": "<inferred>",
+        "listDocumentTrees()": "<inferred>",
         "listDocuments()": "<inferred>",
         "listHistory()": "<inferred>",
         "listKV()": "<inferred>",
         "listLogs()": "<inferred>",
         "listNamespaces()": "<inferred>",
+        "listPartitions()": "<inferred>",
         "listResources()": "<inferred>",
         "listSources()": "<inferred>",
         "listState()": "<inferred>",
@@ -5445,10 +5450,8 @@
         "logMaintenanceDefinition()": "<inferred>",
         "logMaintenanceNext()": "<inferred>",
         "logOperation()": "<inferred>",
-        "logReason()": "<inferred>",
         "logRecord()": "<inferred>",
         "logRegistration()": "<inferred>",
-        "logRequest()": "<inferred>",
         "lookupBranch()": "<inferred>",
         "lookupHistory()": "<inferred>",
         "maintenanceNext()": "<inferred>",
@@ -5475,8 +5478,17 @@
         "original()": "<inferred>",
         "originalControl()": "anyerror",
         "overlayTransactionRead()": "<inferred>",
+        "partitionDefinition()": "<inferred>",
+        "partitionGuard()": "<inferred>",
+        "partitionOperation()": "<inferred>",
+        "partitionReason()": "<inferred>",
+        "partitionRecord()": "<inferred>",
+        "partitionRegistration()": "<inferred>",
+        "partitionRequest()": "<inferred>",
         "pending()": "<inferred>",
+        "pendingDocumentTrees()": "<inferred>",
         "pendingLogs()": "<inferred>",
+        "pendingPartitions()": "<inferred>",
         "pendingWithView()": "<inferred>",
         "perform()": "<inferred>",
         "performRows()": "<inferred>",
@@ -5487,15 +5499,17 @@
         "prepareBranchAdmission()": "<inferred>",
         "prepareDescriptor()": "<inferred>",
         "prepareHistoryAdmission()": "<inferred>",
-        "prepareLogDefinition()": "<inferred>",
+        "preparePartitionDefinition()": "<inferred>",
         "prepareResourceAllocation()": "<inferred>",
         "prepareSchemaProjection()": "<inferred>",
         "prepareSource()": "<inferred>",
         "preview()": "<inferred>",
         "previewDefinition()": "<inferred>",
+        "previewDocumentTree()": "<inferred>",
         "previewLog()": "<inferred>",
         "previewName()": "<inferred>",
         "previewNamespace()": "<inferred>",
+        "previewPartition()": "<inferred>",
         "previewResource()": "<inferred>",
         "previewRows()": "<inferred>",
         "previewSource()": "<inferred>",
@@ -5520,8 +5534,8 @@
         "recordBatchCompletion()": "<inferred>",
         "recordConnector()": "<inferred>",
         "recordDescriptor()": "<inferred>",
-        "recordLog()": "<inferred>",
         "recordNamespace()": "<inferred>",
+        "recordPartition()": "<inferred>",
         "recordReadGuard()": "<inferred>",
         "recordResource()": "<inferred>",
         "recover()": "<inferred>",
@@ -5542,13 +5556,15 @@
         "resolve()": "<inferred>",
         "resolveDefinition()": "<inferred>",
         "resolveDocument()": "<inferred>",
+        "resolveDocumentTree()": "<inferred>",
         "resolveKV()": "<inferred>",
         "resolveLog()": "<inferred>",
         "resolveNativeBinding()": "<inferred>",
+        "resolvePartition()": "<inferred>",
         "resolveResource()": "<inferred>",
         "resolveSource()": "<inferred>",
         "resolveState()": "<inferred>",
-        "resolveTransactionLog()": "<inferred>",
+        "resolveTransactionPartition()": "<inferred>",
         "resolveTransactionRead()": "<inferred>",
         "resourceAllocation()": "<inferred>",
         "resourceAllocationRequirements()": "<inferred>",
@@ -5624,7 +5640,7 @@
         "transactionView()": "<inferred>",
         "transactionWriteAccess()": "<inferred>",
         "validateEntry()": "<inferred>",
-        "validateLogRequest()": "<inferred>",
+        "validatePartitionRequest()": "<inferred>",
         "validateTransactionTransfer()": "<inferred>",
         "verifiedObject()": "<inferred>",
         "verifiedWorkloadWork()": "<inferred>",
@@ -5635,7 +5651,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3116,
+        "try": 3121,
         "catch": 39
       },
       "imports": [
@@ -6038,7 +6054,7 @@
         "DataIdentityConflict": 1,
         "InvalidCatalogIdentity": 3,
         "InvalidDirectCatalogConfiguration": 1,
-        "InvalidDirectCatalogEntry": 8,
+        "InvalidDirectCatalogEntry": 9,
         "InvalidDirectCatalogHistory": 12,
         "InvalidDirectCatalogName": 1,
         "InvalidDirectCatalogOperation": 12,
@@ -6081,6 +6097,7 @@
           "dependency",
           "resource",
           "log",
+          "document",
           "descriptor",
           "connector",
           "client_token",
@@ -6115,7 +6132,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 97,
+        "try": 99,
         "catch": 4
       },
       "imports": [
@@ -6260,7 +6277,6 @@
         "InvalidDocumentSourceTransition": 2,
         "InvalidHistoricalState": 4,
         "InvalidHistoricalTransition": 1,
-        "InvalidLogCatalogOperation": 2,
         "InvalidPartitionLease": 1,
         "InvalidSourceCaptureTransition": 2,
         "InvalidSourceDeclaration": 2,
@@ -6306,17 +6322,19 @@
         "historyTransferPending()": "<inferred>",
         "historyTransition()": "<inferred>",
         "init()": "<inferred>",
-        "logAt()": "<inferred>",
         "logOperation()": "<inferred>",
         "logRecord()": "<inferred>",
-        "logRecordAt()": "<inferred>",
-        "logTransition()": "<inferred>",
         "namespaceAt()": "<inferred>",
         "namespaceOperation()": "<inferred>",
         "namespaceTransition()": "<inferred>",
         "operation()": "<inferred>",
         "operationAt()": "<inferred>",
         "operationTransition()": "<inferred>",
+        "partitionAt()": "<inferred>",
+        "partitionOperation()": "<inferred>",
+        "partitionRecord()": "<inferred>",
+        "partitionRecordAt()": "<inferred>",
+        "partitionTransition()": "<inferred>",
         "publish()": "<inferred>",
         "queueTransferIndices()": "<inferred>",
         "queueTransferPending()": "<inferred>",
@@ -6809,6 +6827,76 @@
       },
       "imports": [
         "DirectCatalogRecords.zig",
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectDocumentTree.zig": {
+      "errors": {
+        "CatalogRecordTooLarge": 1,
+        "DataIdentityConflict": 1,
+        "DocumentCatalogRequestRequired": 1,
+        "DocumentDeclarationConflict": 1,
+        "DocumentPartitionAllocationOverflow": 2,
+        "InvalidDocumentCatalogDefinition": 1,
+        "InvalidDocumentCatalogIntent": 3,
+        "InvalidDocumentCatalogOperation": 1,
+        "InvalidDocumentPartitioning": 1
+      },
+      "outcomes": {
+        "Command": [
+          "inspect",
+          "admit",
+          "execute",
+          "cancel"
+        ],
+        "Intent.action": [
+          "create",
+          "alter",
+          "rename",
+          "drop"
+        ],
+        "Kind": [
+          "document"
+        ],
+        "Observation": [
+          "not_observed",
+          "operation"
+        ],
+        "Phase": [
+          "admitted",
+          "initializing",
+          "complete",
+          "rejected",
+          "cancelled"
+        ],
+        "Reason": [
+          "none",
+          "name_conflict",
+          "object_conflict",
+          "stale_definition",
+          "dependency"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Definition.genesis()": "<inferred>",
+        "Definition.partition()": "<inferred>",
+        "Definition.validate()": "<inferred>",
+        "Intent.digest()": "<inferred>",
+        "Intent.validate()": "<inferred>",
+        "Operation.validate()": "<inferred>",
+        "Request.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 15,
+        "catch": 1
+      },
+      "imports": [
+        "CatalogIntentCodec.zig",
+        "DirectCatalogRecords.zig",
+        "PartitionCatalog.zig",
         "root.zig",
         "std"
       ]
@@ -7336,8 +7424,10 @@
         "DataIdentityConflict": 1,
         "InvalidLogCatalogDefinition": 1,
         "InvalidLogCatalogIntent": 3,
-        "InvalidLogCatalogOperation": 13,
+        "InvalidLogCatalogOperation": 1,
         "InvalidLogPartitioning": 1,
+        "LogCatalogRequestRequired": 1,
+        "LogDeclarationConflict": 1,
         "LogPartitionAllocationOverflow": 2
       },
       "outcomes": {
@@ -7385,12 +7475,13 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 28,
-        "catch": 3
+        "try": 17,
+        "catch": 1
       },
       "imports": [
         "CatalogIntentCodec.zig",
         "DirectCatalogRecords.zig",
+        "PartitionCatalog.zig",
         "root.zig",
         "std"
       ]
@@ -7660,39 +7751,18 @@
       ]
     },
     "packages/zig/transit-catalog/src/DirectLogProtocol.zig": {
-      "errors": {
-        "DataIdentityConflict": 2,
-        "InvalidTableResponse": 1
-      },
-      "outcomes": {
-        "Ddl.action": [
-          "create",
-          "alter",
-          "rename",
-          "drop"
-        ],
-        "Operation.command": [
-          "inspect",
-          "execute",
-          "cancel"
-        ]
-      },
+      "errors": {},
+      "outcomes": {},
       "error_sets": {},
-      "error_returns": {
-        "Ddl.encode()": "<inferred>",
-        "Ddl.request()": "<inferred>",
-        "Ddl.validate()": "<inferred>",
-        "decodeMetadata()": "<inferred>",
-        "validateMetadata()": "<inferred>"
-      },
+      "error_returns": {},
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 22,
+        "try": 0,
         "catch": 0
       },
       "imports": [
-        "root.zig",
-        "std"
+        "PartitionCatalogProtocol.zig",
+        "root.zig"
       ]
     },
     "packages/zig/transit-catalog/src/DirectMigration.zig": {
@@ -8752,6 +8822,8 @@
           "descriptor",
           "descriptor_sources",
           "foreign_input",
+          "document_operation",
+          "document_partitions",
           "log_operation",
           "log_declaration",
           "queue_destination",
@@ -8819,7 +8891,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 673,
+        "try": 674,
         "catch": 1
       },
       "imports": [
@@ -9164,9 +9236,9 @@
     },
     "packages/zig/transit-catalog/src/DirectTableDispatch.zig": {
       "errors": {
+        "CatalogExecutionUnavailable": 1,
         "InvalidBranchCursor": 1,
         "InvalidCatalogCursor": 7,
-        "LogCatalogExecutionUnavailable": 1,
         "NamedResourceNativeUnavailable": 1,
         "QueueServiceUnavailable": 2,
         "SourceCaptureReadUnavailable": 2,
@@ -9180,6 +9252,7 @@
         "Execution.capture_read()": "anyerror",
         "Execution.ddl()": "anyerror",
         "Execution.descriptor()": "anyerror",
+        "Execution.document_tree()": "anyerror",
         "Execution.log()": "anyerror",
         "Execution.namespace()": "anyerror",
         "Execution.queue()": "anyerror",
@@ -9200,7 +9273,7 @@
         "workloadQueue()": "<inferred>",
         "workloadStream()": "<inferred>"
       },
-      "open_error_set_uses": 13,
+      "open_error_set_uses": 14,
       "propagation": {
         "try": 271,
         "catch": 1
@@ -9407,11 +9480,17 @@
           "resource_lookup",
           "resource_list",
           "log_preview",
+          "document_tree_preview",
           "log_admit",
+          "document_tree_admit",
           "log_operation",
+          "document_tree_operation",
           "log_lookup",
+          "document_tree_lookup",
           "log_list",
+          "document_tree_list",
           "log_pending",
+          "document_tree_pending",
           "check",
           "check_set",
           "list",
@@ -9540,11 +9619,17 @@
           "resource_lookup",
           "resource_list",
           "log_preview",
+          "document_tree_preview",
           "log_admitted",
+          "document_tree_admitted",
           "log_operation",
+          "document_tree_operation",
           "log_lookup",
+          "document_tree_lookup",
           "log_list",
+          "document_tree_list",
           "log_pending",
+          "document_tree_pending",
           "checked",
           "staged",
           "list",
@@ -10728,7 +10813,7 @@
     },
     "packages/zig/transit-catalog/src/DocumentAuthority.zig": {
       "errors": {
-        "InvalidCatalogIdentity": 2
+        "InvalidCatalogIdentity": 3
       },
       "outcomes": {
         "Access": [
@@ -10747,7 +10832,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 3,
+        "try": 5,
         "catch": 0
       },
       "imports": [
@@ -11438,6 +11523,61 @@
         "std"
       ]
     },
+    "packages/zig/transit-catalog/src/PartitionCatalog.zig": {
+      "errors": {},
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "validateDefinition()": "<inferred>",
+        "validateOperation()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 13,
+        "catch": 2
+      },
+      "imports": [
+        "DirectCatalogRecords.zig",
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/PartitionCatalogProtocol.zig": {
+      "errors": {
+        "DataIdentityConflict": 2,
+        "InvalidTableResponse": 1
+      },
+      "outcomes": {
+        "For().<return>.Ddl.action": [
+          "create",
+          "alter",
+          "rename",
+          "drop"
+        ],
+        "For().<return>.Operation.command": [
+          "inspect",
+          "execute",
+          "cancel"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "For().<return>.Ddl.encode()": "<inferred>",
+        "For().<return>.Ddl.request()": "<inferred>",
+        "For().<return>.Ddl.validate()": "<inferred>",
+        "For().<return>.decodeMetadata()": "<inferred>",
+        "For().<return>.validateMetadata()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 22,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-catalog/src/PublishedProjection.zig": {
       "errors": {
         "AuthorizationRevokedMidStream": 1,
@@ -12029,6 +12169,7 @@
         "DirectDocumentIntent.zig",
         "DirectDocumentPreparedDdl.zig",
         "DirectDocumentSource.zig",
+        "DirectDocumentTree.zig",
         "DirectHistory.zig",
         "DirectHistoryDirectory.zig",
         "DirectIntent.zig",
@@ -12121,6 +12262,7 @@
         "NameAssertion.zig",
         "NativeBindingSchema.zig",
         "OperationBinding.zig",
+        "PartitionCatalogProtocol.zig",
         "PublishedProjection.zig",
         "PublishedResource.zig",
         "Records.zig",
