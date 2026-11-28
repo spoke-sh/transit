@@ -843,3 +843,15 @@ or maintained execution contracts, or introduce implicit retention expiry.
 Native Station maintained deltas still merge results by canonical identity and
 reject ORDER BY at bundle admission. This limit does not apply to finite captures
 or managed DATAFLOW recomputation, whose retained revisions carry evaluation order.
+
+## JSON and INTERVAL in projected rows
+
+Literal tag 12 stores the original bounded JSON bytes with the same u32
+little-endian length prefix as text. Tag 13 stores signed months (i32), days
+(i32) and nanoseconds (i64), each little endian. Tag zero continues to denote
+SQL NULL. These encodings are used for retained output, materialization and
+checkpoint restore. The payload bytes contribute to the existing resident,
+spill and result budgets. JSON digit spellings and interval components survive
+copy and restore unchanged. Neither type admits sort, group, join or predicate
+comparison. A projection can carry either while a separate eligible key
+controls filtering or ordering.

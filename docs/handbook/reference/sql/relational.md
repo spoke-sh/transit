@@ -4,7 +4,12 @@ The relational Table profile executes one inner or left equijoin over two
 explicit Tables, or grouped and ordered execution over one Table. Referenced
 columns support BOOL, INT8, INT16, INT32 (INT/INTEGER), BIGINT, UINT64, FLOAT64,
 DECIMAL, DATE, TIME, TIMESTAMP, UUID, TEXT and BINARY. SUM accepts BIGINT or
-DECIMAL. Signed integer keys may join across widths: for example, an INT key
+DECIMAL. JSON and INTERVAL can appear in projected rows. Sort, group, join
+and comparison keys must have their own comparison trait. For example,
+`SELECT id, payload, span FROM entries WHERE id > 0 ORDER BY id LIMIT 10`
+returns JSON payloads and signed interval components in integer-key order.
+Using `ORDER BY payload` or `GROUP BY span` refuses during planning.
+Signed integer keys may join across widths: for example, an INT key
 can match a BIGINT key. Comparison widens without truncation, while result
 columns retain their original types. Other join keys require the same logical
 descriptor and collation. Text comparison and grouping preserve the

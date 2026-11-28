@@ -17582,7 +17582,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 79,
+        "try": 80,
         "catch": 1
       },
       "imports": [
@@ -24986,7 +24986,8 @@
         "QueryIdentityMismatch": 8,
         "RelationalCallerChanged": 2,
         "RelationalResidentBudget": 1,
-        "UnsupportedRelationalConsistency": 1
+        "UnsupportedRelationalConsistency": 1,
+        "UnsupportedRelationalType": 1
       },
       "outcomes": {
         "Action": [
@@ -33361,7 +33362,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 101,
+        "try": 108,
         "catch": 3
       },
       "imports": [
@@ -33482,10 +33483,10 @@
     "packages/zig/transit-sql-frontend/src/RelationalValues.zig": {
       "errors": {
         "InvalidRelationalEncoding": 2,
-        "InvalidRelationalOutput": 4,
-        "InvalidRelationalSourceRow": 9,
+        "InvalidRelationalOutput": 2,
+        "InvalidRelationalSourceRow": 10,
         "RelationalResidentBudget": 3,
-        "UnsupportedRelationalType": 2,
+        "UnsupportedRelationalType": 3,
         "WriteFailed": 1
       },
       "outcomes": {
@@ -33500,7 +33501,9 @@
           "time",
           "timestamp",
           "uuid",
-          "binary"
+          "binary",
+          "json",
+          "interval"
         ]
       },
       "error_sets": {},
@@ -33517,15 +33520,17 @@
         "order()": "<inferred>",
         "payloadLength()": "<inferred>",
         "read()": "<inferred>",
+        "requireComparable()": "<inferred>",
         "validate()": "<inferred>",
         "write()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 31,
+        "try": 41,
         "catch": 1
       },
       "imports": [
+        "BoundedJson.zig",
         "Collation.zig",
         "TableSchema.zig",
         "Types.zig",
