@@ -4,7 +4,7 @@ Station is the application framework above the Transit client. It offers
 GenServer-style behavior, durable calls, scoped names, supervision and typed
 state helpers. It does not replace kernel permission checks or run your handlers
 inside the node. Start with the [ledger example](../../../examples/station-ledger/README.md)
-or the [SDK examples](../../../examples/station-sdk/README.md).
+or the [SDK examples](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/README.md).
 
 ## Behaviors and calls
 

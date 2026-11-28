@@ -15,7 +15,7 @@ handoff log. A listed task establishes no passing result at the current revision
 | Area | Entry points |
 | --- | --- |
 | Formal models and implementation correspondence | [Model guide](verification/models/README.md), [verification guide](verification/README.md), [SQL rewrite specification](../contracts/sql/FuzeRewrite.lean) |
-| Invariants, bounds and SDK scenarios | [Invariant catalog](verification/invariants.json), [classified limits](verification/limits.json), [SDK scenarios](sdk/sdk.json) |
+| Invariants, bounds and SDK scenarios | [Invariant catalog](verification/invariants.json), [classified limits](verification/limits.json), [SDK scenarios](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/sdk.json) |
 | CI selection, lanes and cost | [Task inventory](runner/suite.json), [runner](runner/ci.py), [selection](runner/ci_select.py), [cost reporting](runner/ci_cost.py), [budgets](runner/ci-budgets.json) |
 | Local check orchestration | [Runner index](runner/README.md), [check inputs](runner/checks.json), [check commands](../tasks/check.just) |
 | Local storage, WAL, segments and recovery | [Storage package](../packages/zig/transit-storage/README.md), [local backend](../packages/zig/transit-backend-local/README.md), [process-death schedules](storage/local/local_storage_faults.py), [storage task recipes](../tasks/test.just) |
@@ -24,7 +24,7 @@ handoff log. A listed task establishes no passing result at the current revision
 | Query execution and relational computation | [Query package](../packages/zig/transit-query/README.md), [SQL oracle checks](query/sql), [query test recipes](../tasks/test.just) |
 | Database protocols and sessions | [Wire checks](interfaces/sql_wire/README.md), [session checks](interfaces/sql_sessions/README.md), [installed SQL checks](interfaces/installation/server_sql_local.py) |
 | Station, delivery, resources and effects | [Station package](../packages/zig/transit-station/README.md), [simulation guide](verification/README.md), [runtime test recipes](../tasks/test.just) |
-| SDKs and isolated installed consumers | [Installed checks](sdk/README.md), [SDK guide](../sdks/README.md), [binding tasks](../tasks/bindings.just) |
+| SDKs and isolated installed consumers | [Installed checks](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md), [SDK guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/README.md), [binding tasks](../tasks/bindings.just) |
 | CLI, Board, serving and reactive interfaces | [CLI](../apps/transit-cli/README.md), [Board](../apps/transit-board/README.md), [Board tasks](../tasks/transit-board.just), [interface test recipes](../tasks/test.just) |
 | Flight and Arrow | [Flight checks](interfaces/flight/README.md), [independent Arrow check](query/arrow/arrow.py) |
 | Installation, launchers and reference deployments | [Launchers](../launchers/README.md), [launcher tasks](../tasks/launchers.just), [installed server fixture](interfaces/installation/server.py) |

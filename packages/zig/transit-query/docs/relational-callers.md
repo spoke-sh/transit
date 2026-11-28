@@ -107,7 +107,7 @@ source cuts and current ordinal without advancing execution. This permits recove
 within the same host; it does not resume an earlier host's lost execution.
 
 The Station ABI uses this owned client/session construction. The
-[TypeScript](../../../../sdks/ts/transit-station-sdk/docs/relational.md) API accepts
+[TypeScript](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md) API accepts
 immutable saved bindings and snapshots. The Python API uses the same source
 contract. An older actor connection is not accepted by the current definition.
 

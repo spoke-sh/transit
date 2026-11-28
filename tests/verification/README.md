@@ -14,7 +14,7 @@ different evidence; an inventory entry or incomplete run is never a pass.
 | Executed production guard controls | [Mutation campaigns](mutations/README.md) |
 | Stable invariants and their proof owners | [invariants.json](invariants.json) |
 | Reviewed operation, resident and deployment limits | [limits.json](limits.json) |
-| Installed SDK scenario definitions | [sdk.json](../sdk/sdk.json), [caller guide](../../docs/handbook/reference/sdks.md) |
+| Installed SDK scenario definitions | [sdk.json](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/sdk.json), [caller guide](../../docs/handbook/reference/sdks.md) |
 | Finite offered-load matrix | [scale.json](../performance/scale/scale.json); `just test::scale` |
 | Physical process/transport faults and external profiles | [Fault profile guide](../harness/fault-profiles.md) |
 | Check selection, task ownership, clean execution and automatic artifacts | [Runner](../runner/README.md) |

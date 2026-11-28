@@ -1,13 +1,13 @@
 # TypeScript SDK API design
 
-Status: the [public raw client](../../../sdks/ts/transit-client/README.md) is
+Status: the [public raw client](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/ts/transit-client/README.md) is
 implemented and qualified through a clean tarball consumer. The
-[public Station package](../../../sdks/ts/transit-station-sdk/README.md) implements
+[public Station package](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/ts/transit-station-sdk/README.md) implements
 the contracts below, with strictly checked executable examples and the shared
 real-authority runner schedule. The [shared design](../SDK.md) owns authority,
 lifecycle and recovery rules. The existing `@transit/station` M9 adapter
 remains compatible. The application types/codecs live in
-[@transit/sdk-examples](../../../examples/station-sdk/typescript/README.md);
+[@transit/sdk-examples](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/typescript/README.md);
 configuration and durable stores belong to the application. Public mixed-language
 pairs remain a separate M11 exit gate.
 

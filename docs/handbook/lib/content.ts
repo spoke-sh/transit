@@ -21,6 +21,12 @@ export function resolveLink(
   baseUrl: string,
   revision = "main",
 ): string {
+  const sdkPrefix = `https://github.com/spoke-sh/transit-sdks/blob/${sdkRevision}/`;
+  if (url.startsWith(sdkPrefix)) {
+    const [file, fragment] = url.slice(sdkPrefix.length).split("#", 2);
+    const language = pages.find((entry) => sdkOwns(entry.source) && entry.source === file);
+    if (language) return `${baseUrl}${language.route}${fragment ? `#${fragment}` : ""}`;
+  }
   if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return url;
   const [file, fragment] = url.split("#", 2);
   const target = path.resolve(root, path.dirname(source), decodeURIComponent(file!));

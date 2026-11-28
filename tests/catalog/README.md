@@ -27,7 +27,7 @@ authorization contracts. Read the [catalog package](../../packages/zig/transit-c
 The [test task module](../../tasks/test.just) owns executable commands and matching
 binary inputs. ABI helpers are invoked by their real caller schedules; copied
 fault-host programs run inside private installations. Installed SDK adapters live
-in [sdk/](../sdk/README.md), and direct disk/restart acceptance has a storage owner.
+in [sdk/](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md), and direct disk/restart acceptance has a storage owner.
 Fixture agreement alone does not establish publication, activation or recovery.
 
 [Logical-family round trips](tables/table_logical_types.py) is an unregistered

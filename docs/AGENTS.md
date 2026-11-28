@@ -21,7 +21,7 @@ contents or contributor instructions.
 - Preserve earlier accounts in `history/` with their dates, outcomes, source
   links and limits. Link current owners; do not retroactively certify old claims.
 - Keep exact wire specifications in [contracts](../contracts/), component usage
-  beside its package/app, language guides in [SDKs](../sdks/README.md), and
+  beside its package/app, language guides in [SDKs](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/README.md), and
   executed proof details in [qualification history](history/qualification/README.md)
   with linked raw evidence. Keep the [test index](../tests/README.md) navigational;
   active investigations and handoffs belong in issues/PRs.

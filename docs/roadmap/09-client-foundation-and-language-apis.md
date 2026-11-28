@@ -328,7 +328,7 @@ The following checks are planned work, not results of this planning change.
 | Resources and progress | Fixed resident budget while retained records exceed caches; counting-allocator checks after warmup for admitted shared hot paths; slow queries/parked waits alongside control and multiple principals. Measure OS/I/O allocations separately from bridge/language allocation and GC. |
 | Integrated revision | Affected committed-source `core`, `storage-query`, `interfaces-sql`, `interfaces-relational`, `sdks-conformance`, `sdks-scripting`, `sdks-systems`, `sdks-managed` and installation/browser lanes selected from the final diff. Preserve failed, skipped and incomplete runs; do not describe selected lanes as complete qualification. |
 
-Use the pinned shells, [SDK inventory](../../tests/sdk/README.md),
+Use the pinned shells, [SDK inventory](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md),
 [interface schedules](../../tests/interfaces/README.md) and existing
 [task owners](../../tasks/README.md). Register new executable scenarios with their
 actual callers; do not add placeholder success tasks. Record source and artifact
@@ -617,7 +617,7 @@ those labels identify work packages, not a requirement to publish adapters first
 ### Verification and delivery checklist
 
 Use the pinned development shells and existing owners in
-[installed SDK checks](../../tests/sdk/README.md),
+[installed SDK checks](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md),
 [SQL interfaces](../../tests/interfaces/README.md) and the
 [task reference](../../tasks/README.md). Extend their scenarios and inventory
 with the new context/store/data-client journeys; do not invent successful
@@ -684,7 +684,7 @@ TypeScript on Node, on the currently supported Linux x86_64 installation profile
 | [Catalog](../../packages/zig/transit-catalog/README.md), [direct Query](../../packages/zig/transit-query-direct/README.md) and SQL already exclude Station from their database implementation | Preserve that extraction. Do not redo the old package assessment in M35 or move every `Table*` file merely because it remains in Station. |
 | [Station exports](../../packages/zig/transit-station/src/root.zig) still include Table, Publication and ImmutableIndex helpers; [Query](../../packages/zig/transit-query/build.zig.zon) still composes Station and Station Document | Classify remaining reusable code separately from native-turn, captured-query and behavior adapters. Removing an import alone does not preserve their accepted-work or atomicity contracts. |
 | [M4's shared client](../../packages/zig/transit-sql-client/README.md) supplies `Executor`, `ResultSet`, bounded windows, uncertainty and cleanup; [M5](05-transactions-and-atomic-composition.md#closeout--2026-10-28) is completed for local Table transactions | Bind these implemented owners. Do not create a new SDK result protocol or transaction coordinator. Native KV/Document, Stream/Queue and Station transaction participants remain later owner work. |
-| [Python catalog](../../sdks/python/transit-station/docs/catalog.md) and [TypeScript catalog](../../sdks/ts/transit-station-sdk/docs/catalog.md) expose direct operations from Station packages; existing SDK catalog users drive prepare/stage/admit/execute themselves | Move ordinary data APIs into the client packages and add shared completion helpers, preserving advanced saved-intent controls and exact identities. |
+| [Python catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/catalog.md) and [TypeScript catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/catalog.md) expose direct operations from Station packages; existing SDK catalog users drive prepare/stage/admit/execute themselves | Move ordinary data APIs into the client packages and add shared completion helpers, preserving advanced saved-intent controls and exact identities. |
 | [Raw ABI](../../packages/zig/transit-client/docs/bindings.md) and [client host](../../apps/transit-client-host/README.md) are already independent; [Station host](../../apps/transit-station-host/README.md) has exclusive catalog/query/behavior/codec profiles | Preserve raw-only use while adding a composable data context. Avoid requiring one child process and I/O pool for each facet. |
 | [M8 recovery evidence](../history/qualification/sql.md#event-driven-sql-recovery--2026-10-29) qualifies foreground pending settlement and event-driven recovery; the [matched comparison](../history/qualification/performance.md#event-driven-sql-recovery--2026-10-29) records zero post-statement idle upstream calls alongside write-latency regressions | Consume this delivered owner. Do not rebuild its recovery loop in clients or treat less idle traffic as proof that the latency target is met. |
 | [M7](07-document-storage-and-station-decoupling.md#implementation-plan-for-initial-document-decoupling) has delivered the deterministic `transit-document` core and private `DocumentIndex` staging | This is not a public `DocumentPartition` service. Gate direct Document APIs on acceptance, retention, authorization and the coordinated consumer cutover. |
@@ -1419,7 +1419,7 @@ standalone effects/Station calls retain their later owners.
 
 #### P8 — Qualify one integrated revision and publish supported behavior
 
-Extend the existing [installed SDK schedules](../../tests/sdk/README.md) and
+Extend the existing [installed SDK schedules](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md) and
 owning SQL/catalog/transaction suites instead of replacing them with mock-only
 wrappers. Register new scenarios/consumers in the test inventory and pin the
 native build/installed package inputs. Run focused component checks first,

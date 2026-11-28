@@ -23,7 +23,14 @@ def prepare(revision, parent=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         checkout = parent / revision
         if not checkout.exists():
-            source = os.getenv("TRANSIT_DOCS_SDK_SOURCE", "https://github.com/spoke-sh/transit-sdks.git")
+            source = os.getenv("TRANSIT_DOCS_SDK_SOURCE")
+            if not source:
+                sibling = ROOT.parent / "transit-sdks"
+                local = sibling.is_dir() and subprocess.run(
+                    ["git", "-C", sibling, "cat-file", "-e", f"{revision}^{{commit}}"],
+                    capture_output=True,
+                ).returncode == 0
+                source = str(sibling) if local else "https://github.com/spoke-sh/transit-sdks.git"
             if Path(source).is_dir():
                 source = str(Path(source).resolve())
             with tempfile.TemporaryDirectory(dir=parent) as staging:

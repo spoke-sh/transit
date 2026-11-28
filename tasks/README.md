@@ -22,10 +22,10 @@ development and checks.
 
 ## Task interface
 
-Go SDK work uses `nix develop .#bindings`: `just bindings::go-build` packages the
+In the transit-sdks checkout, run `nix develop` and `just prepare`. `just bindings::go-build` packages the
 module and native library, `just bindings::go-check` runs formatting, vetting,
 race and cgo pointer checks, and `just bindings::go-sdk-test` runs the installed
-raw-client and example recovery proof. The latter belongs to `sdks-systems`.
+raw-client and example recovery proof. The latter belongs to `sdks-systems`. Transit forwards these recipes to the SDK commit in `build/sdk-source.json` and selects the current committed Transit revision.
 
 The root [justfile](../justfile) keeps common commands and modules: `check`, `ci`,
 `fmt`, and `doctor`. Modules under `tasks/` own the grouped recipes:
@@ -175,7 +175,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::server-faults` | Add interrupted provisioning, native gateway denial/capacity and negative provider-rollback checks |
 | `just test::server-capacity` | Fill a newly allocated ext4 image to real ENOSPC, preserve accepted query identity and recover the same installation |
 | `just test::unified-codec` | Check independent v1 bundles and nested Arrow through the native library and local port |
-| `just test::unified-counts [-Dunified-source=kv -Dunified-sdk=python,node,...]` | Extend the signed query rig with partial COUNT progress, exact saved upload retry, worker/node/store restart, current denial, cancellation and installed manifest counters; add `-Dunified-shell=true` for actual SQL-shell COUNT recovery; SDK artifacts must already be built |
+| `just test::unified-counts [-Dunified-source=kv]` | Extend the signed query rig with partial COUNT progress, exact saved upload retry, worker/node/store restart, current denial, cancellation and installed manifest counters; add `-Dunified-shell=true` for actual SQL-shell COUNT recovery; the SDK repository owns installed-caller variants |
 | `just bindings::connector-preparation` | Preserve accepted HTTP/gRPC preparation failures after lost failure-input receipts, corrected configuration, worker/node/store restart and retirement; installed Python evidence reads require current grants and dispatch nothing |
 | `just bindings::unified-codecs` | Build all ten SDKs and verify installed codec consumers against independent default/named bundles and Arrow; no service or recovery claim |
 | `just bindings::unified-compound` | Build all ten SDKs and run filtering Boolean programs through installed callers and the SQL shell across KV, Table and Document, including exact retry, disk restart, current denial and retirement |
@@ -186,7 +186,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::sql` | Compare Zig/ANTLR/PostgreSQL ASTs, durable plan encodings and independently decoded paged Arrow results |
 | `just test::declarative-benchmark [--rows N --samples N --output PATH]` | Verify and measure synthetic declarative components; report all TPC-C/E/H/DS workload blockers; see [benchmark tooling](../tests/performance/declarative/README.md) |
 | `just test::sql-benchmark [--samples N --output PATH]` | Record pure ReleaseSafe compiler and paged count/sum costs with raw samples and binary provenance |
-| `just test::table-query-writer [--sdk LANGUAGE ...]` | Exercise separate catalog initialization/delegation, lost receipts and disk recovery, retained query cuts across same-namespace Table mutations, and independent query/write policies; optionally use installed catalog SDKs |
+| `just test::table-query-writer` | Exercise separate catalog initialization/delegation, lost receipts and disk recovery, retained query cuts across same-namespace Table mutations, and independent query/write policies |
 | `just test::catalog [--sdk python\|node\|rust\|ruby ...]` | Prove atomic named Table creation, shared Zig/C ABI/native-port/CLI callers, supplied-host initialization/creation receipt recovery after disk restart, conditional policy/disposition outcomes, fresh ownership and current native grants |
 | `just test::relational-maintenance` | Prove complete Table-history bases, independent finite/delta agreement, exact resume and disk/cold-store recovery under bounded resident storage |
 | `just test::relational-exchanges` | Compare explicit producer layouts with the independent oracle through bounded native exchanges, exact receipt recovery, worker replacement and maintained publication on disk |
@@ -236,7 +236,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::growing-station` | Focuses growing Station calls, retained Table sources and recovery; also included in the full growing service proof |
 | `just ci::select BASE [HEAD]` | Previews conservative PR qualification selection |
 | `just ci::complete`, `just ci clean --complete` | Includes installed Chromium in ordinary local or clean-checkout qualification |
-| `nix develop .#bindings -c just bindings::sdk-interop` | Builds public SDK/example artifacts, installs external consumers and qualifies ten different-language counter/query pairs; writes a local timing record |
+| `just bindings::sdk-interop` | Builds public SDK/example artifacts, installs external consumers and qualifies ten different-language counter/query pairs; writes a local timing record |
 | `just test::packages` | Runs each library’s standalone test suite for focused package work |
 | `just test::serving-counter` | Typed counter queue, frozen deltas, lost turns, overflow and output-budget rollback |
 | `just test::serving`, `just test::serving-tls`, `just test::serving-capacity` | Signed application admission/recovery, actual nginx termination and bounded concurrent gateway reads; focused M19 proofs |
@@ -337,18 +337,15 @@ SDK qualification is grouped by purpose, with matching hosted job and Just names
 
 | Lane | Qualification |
 | --- | --- |
-| `sdks-conformance` | Generated contracts, native boundary, logical types, cross-language interoperability, SQL and connector fault/preparation proofs |
+| `sdks-conformance` | Native boundary, Zig module identity, logical types, cross-language interoperability and connector fault/preparation proofs |
 | `sdks-scripting` | Installed Python, Node and Ruby consumers |
 | `sdks-systems` | Installed Rust, Go and C/C++ consumers |
 | `sdks-managed` | Installed Java, .NET and Erlang/Elixir consumers |
 
-Each recipe builds its own dependencies. All four lanes are required, share the
-pinned `ci-bindings` shell and `bindings` cache group, and retain separate completion
-reports. `just ci::sdks` runs them sequentially. This replaces the numbered binding
-lanes without adding or removing proofs. The extra jobs repeat shell/cache and
-native preparation within the existing seven-job ceiling; their cost needs new
-hosted measurements. Archived lane names, timings and budget identities remain
-evidence for their original inventories.
+The SDK repository owns all four lanes and its pinned language toolchains. Its
+workflow builds native fixtures for the selected Transit commit, then runs the
+installed suites. Transit CI requires the result for the selected pair.
+`just ci::sdks` runs the forwarded recipes sequentially.
 
 Installed SDK Table schedules select `--cold`: the native history plus SDK and
 prepared-parameter cases exceed the hot-only fixture's 64 MiB total capacity.
@@ -387,7 +384,7 @@ For prerequisites, proof boundaries, and troubleshooting, use the
 isolated the native disk owner.
 
 For repeated installed Rust runner destruction, use
-`nix develop .#bindings --command just bindings::rust-lifetime 256`.
+`just bindings::rust-lifetime 256` from the transit-sdks development shell.
 The focused task accepts 1–1024 fresh malformed-input cases (default 128);
 ordinary Rust SDK qualification also checks retained native code mappings.
 The consumer is installed once and exercised in independent disk-backed fixtures
@@ -525,20 +522,14 @@ qualifications; they do not expand the measured hosted PR lanes.
 
 ## SDK source boundary
 
-Consumer packages live in `sdks/<language>/`; shared runtime libraries remain in
-`packages/`. `just bindings::zig-test` checks shared module identity and compiles
-the work-items application from a source-only copy outside the checkout.
-`just bindings::runtime-boundary` builds the actual Nix runtime and SQL gateway
-with test and SDK source excluded, and verifies that disabled checks and missing
-test inputs fail. Both belong to the ordinary core lane. Root checks
-also reject SDK dependencies in runtime manifests/imports, including negative
-controls for Zig and TypeScript.
-
-Packaged runtime builds pass `-Dchecks=false` to register only the
-[runtime build graph](../build/README.md). Development builds register all checks
-and examples and resolve the public Zig SDK lazily; trying to build a consumer
-example with `-Dsdk-examples=false` is an error. The handbook's SDK navigation reads language
-installation guides from their SDK directories.
+The sibling `spoke-sh/transit-sdks` repository owns consumer packages, examples,
+generation, installation proofs and distribution builds. Transit owns the shared
+implementation under `packages/`. `just bindings::runtime-boundary` runs the
+Nix runtime and SQL gateway with test and SDK sources excluded and exercises
+missing-input controls. In transit-sdks, `just bindings::zig-test` checks module
+identity and compiles the source-only work-items application outside the checkout.
+The handbook stages installation guides from the SDK revision in
+[`build/sdk-source.json`](../build/sdk-source.json).
 
 ## Release artifacts
 

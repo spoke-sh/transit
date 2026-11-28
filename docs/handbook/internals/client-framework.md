@@ -50,8 +50,8 @@ worker's return. Waiting for `C` permits the unsafe order `C < U < R`; it does
 not establish `R < U`. Joining the SDK's host thread does not join a different
 detached I/O thread.
 
-The [Rust loader](../../../sdks/rust/transit-client/src/library.rs) and
-[.NET loader](../../../sdks/dotnet/transit-client/Internal/NativePackage.cs)
+The [Rust loader](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-client/src/library.rs) and
+[.NET loader](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/transit-client/Internal/NativePackage.cs)
 therefore retain and reuse bounded code mappings until process exit. Handles,
 buffers and accepted-work evidence keep their explicit cleanup/recovery rules.
 Removing a private extraction file leaves its existing mapping valid. Each
@@ -99,7 +99,7 @@ must itself be tested.
 The [client binding owner](../../../packages/zig/transit-client/docs/bindings.md) and
 [Station binding owner](../../../packages/zig/transit-station-bindings/README.md)
 define that boundary. [Station and binding evidence](../../history/qualification/catalog.md#m9-station-bindings-and-tables)
-and the [SDK verification inventory](../../../tests/sdk/sdk.json) identify
+and the [SDK verification inventory](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/sdk.json) identify
 independent consumers, host scenarios and reproduction tasks. Shared implementation
 does not prove every host scheduler or platform correct.
 

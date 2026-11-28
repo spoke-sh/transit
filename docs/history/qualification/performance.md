@@ -967,7 +967,7 @@ its new publication, guarded-read or recovery costs.
 The reusable [installed profiles](../../../tests/performance/load/installed.md)
 measure finite managed activation/successors, foreground interference, idle and
 retained restart, plus verified PostgreSQL/MySQL connections under idle and
-partial-startup pressure. The [SDK workload](../../../tests/performance/sdk/README.md)
+partial-startup pressure. The [SDK workload](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/performance/sdk/README.md)
 adds independently verified UTF-8 values and fresh-process installed Node imports.
 Ordinary durability, authority, validation and server deadlines remain enabled;
 maintenance-disabled diagnostics are explicitly separate. Final managed output
@@ -1173,7 +1173,7 @@ integrated source. The measurement packet follows the [current-main implementati
 on base `f4abc3b18d9a621eb9fcb2f2c10ee72a48aa2ae1`, including #313–#319.
 It adds installed UTF-8 SDK reads, managed-computation/foreground observations,
 and PostgreSQL/MySQL connection pressure. The reusable methods live with the
-[SDK measurements](../../../tests/performance/sdk/README.md) and
+[SDK measurements](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/performance/sdk/README.md) and
 [installed workload measurements](../../../tests/performance/load/installed.md).
 
 Clean measurement-driver revision is
@@ -1888,7 +1888,7 @@ their SHA-256 values and has SHA-256
 `startup-debug.jsonl` is the earlier one-fresh/one-restart attribution probe.
 These local artifacts are not distributed with the repository.
 
-The new [SDK workload](../../../tests/performance/sdk/README.md) executes public
+The new [SDK workload](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/performance/sdk/README.md) executes public
 Zig, installed Python synchronous/asynchronous wheels and Node packages outside
 the checkout. One complete campaign on driver revision `42214e3a1` verifies
 **240 workload calls: 200 steady samples and 40 warmups**, ten cases per language, exact
@@ -2012,7 +2012,7 @@ compiled TypeScript outputs for the installer's package-identity check. It is a
 failed campaign, retained as `sdk-integrated-smoke.jsonl` with private fixture
 `/var/tmp/transit-server-proof-_qeo8ced`. Preparing those outputs with the pinned
 TypeScript compiler preserves the original packaged artifacts and their identity
-checks; the [workload guide](../../../tests/performance/sdk/README.md) now documents
+checks; the [workload guide](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/performance/sdk/README.md) now documents
 that preparation when reusing packages from another checkout.
 
 The focused ReleaseSafe `test-cli-lifecycle` check passes in that same committed

@@ -18679,6 +18679,6 @@
   "qualification_audit": "docs/roadmap/development-workflow-audit.md",
   "sdk_import": {
     "repository": "spoke-sh/transit-sdks",
-    "revision": "4c91ed465ba6fe28663657d686f5d932d5bc006e"
+    "revision": "c2b12343781c69d5535c39cf1917ffe46cb66040"
   }
 }

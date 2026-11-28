@@ -88,7 +88,7 @@ Git provenance once per configuration; ordinary Git builds recheck it on every
 invocation, while `-Dsource-revision` supplies explicit metadata to isolated
 builders. See the [release policy](../docs/handbook/reference/versioning.md#software-releases).
 
-For a version change, update `VERSION`, package manifests, exact Transit dependency
+Coordinate a version change with transit-sdks. Update `VERSION`, package manifests, exact Transit dependency
 pins, embedded SDK version resources, loader expectations, consumer fixtures and
 current installation examples together. Preserve upstream dependency versions and
 historical evidence. Regenerate package-manager locks using the pinned tools;
@@ -113,7 +113,7 @@ owned pins and loader version literals in temporary staging trees; source
 manifests and third-party dependency versions remain unchanged.
 
 The release workflow retains each qualified native runtime archive before
-starting container export, SDK packaging and downloaded-installer checks.
+starting container export, SDK packaging and downloaded-installer checks. The SDK workflow at the commit in `build/sdk-source.json` builds the language archives and tests their loaders and installed consumers against those runtime artifacts. The assembler verifies both source commits and the checksums before combining the assets.
 Those jobs report independent results; publication still requires every runtime,
 container, SDK, documentation and Homebrew gate plus ordinary CI. Container
 conversion failures retain public image configuration diagnostics separately

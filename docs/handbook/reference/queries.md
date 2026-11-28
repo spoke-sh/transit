@@ -334,8 +334,8 @@ The Station query ABI and port expose explicit catalog configuration, explanatio
 repeatable one-row pages and close through the shared
 [interactive caller](../../../packages/zig/transit-query/docs/relational-callers.md).
 A complete page rechecks all source rights; host loss expires interactive handles.
-The [TypeScript](../../../sdks/ts/transit-station-sdk/docs/relational.md) and
-[Python](../../../sdks/python/transit-station/docs/relational.md) SDKs expose
+The [TypeScript](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md) and
+[Python](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/relational.md) SDKs expose
 that interactive owner with immutable references and full-width integer and UTF-8 rows.
 Board's [relational worksheet](../../../apps/transit-board/docs/relational.md) exposes
 the same owner through explicit routes and page controls. Active-session

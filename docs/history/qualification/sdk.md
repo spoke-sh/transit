@@ -784,7 +784,7 @@ SQL collation and captured-query lifecycle integration remain separate work.
 
 ## SDK source and runtime boundary
 
-The [SDK directory](../../../sdks/README.md) owns consumer APIs; shared runtime
+The [SDK directory](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/README.md) owns consumer APIs; shared runtime
 implementation remains under `apps/` and `packages/`. These gates cover the
 source split without changing the protocol definition:
 
@@ -5152,7 +5152,7 @@ Raw `sdk-table-queue-java-native2.log` SHA-256: `3bf83303cf2f57d2afa21cda262c01b
 The five freshly built NuGet packages pass the complete installed Station and
 HTTP schedules against the selected ReleaseSafe native prefix
 (`sdk-table-queue-dotnet-native3.log`, exit 0). .NET implements the shared
-[application FIFO](../../../examples/station-sdk/TABLES.md) with strict neutral record
+[application FIFO](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/TABLES.md) with strict neutral record
 codecs, original mutation identities, bounded continuation casts and atomic
 terminal bookkeeping. The schedule verifies 46 outcomes across 462 drain turns,
 including duplicate-key rejection, insert/update/delete, defaults, pending-host
@@ -5176,7 +5176,7 @@ Raw `sdk-table-queue-dotnet-native3.log` SHA-256: `7d97dc9f83549baa9ebe32e2f6809
 
 Fresh native/client/Station/example crates pass the full installed Station and
 HTTP schedules (`sdk-table-queue-rust-native3.log`, exit 0). The Rust application
-uses the shared [durable FIFO](../../../examples/station-sdk/TABLES.md), exact original
+uses the shared [durable FIFO](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/TABLES.md), exact original
 mutation identities, strict owned queue codecs and four-column logical values.
 The installed consumer verifies the neutral message/FIFO fixtures, 46 terminal
 outcomes in 462 drain turns, rejection followed by later queued work, authenticated
@@ -5202,7 +5202,7 @@ Raw `sdk-table-queue-rust-native3.log` SHA-256: `97df38ae57248bae9bff2122a2bfdfa
 ### Erlang and Elixir queued general Table examples
 
 Fresh OTP packages compile with warnings treated as errors and execute the shared
-[durable Table FIFO](../../../examples/station-sdk/TABLES.md) through their public
+[durable Table FIFO](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/TABLES.md) through their public
 record/struct APIs. Erlang completes both installed Station and HTTP schedules in
 `sdk-table-queue-beam-native2.log`; that combined process then exits 1 in the Elixir
 golden fixture before Elixir's authority schedule. After correcting the fixture's
@@ -5230,7 +5230,7 @@ Raw `sdk-table-queue-elixir-native3.log` SHA-256: `bdae68aab46636262919a14ee55f5
 
 Fresh installed C and C++ archives pass both full Station and HTTP schedules
 (`sdk-table-queue-c-native3.log`, exit 0). Both application libraries implement
-the shared [durable Table FIFO](../../../examples/station-sdk/TABLES.md), with explicit
+the shared [durable Table FIFO](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/TABLES.md), with explicit
 owned logical values, original input identities and resumable four-column
 creation. Each schedule verifies 46 terminal outcomes / 462 drain turns, rejection
 followed by queued work, worker replacement, authenticated busy replies, retained

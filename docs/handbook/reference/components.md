@@ -13,9 +13,9 @@ their dependency boundaries do not define a separate product model.
 
 ## Consumer SDKs
 
-Language APIs and native distribution packages live in [sdks/](../../../sdks/README.md).
+Language APIs and native distribution packages live in [sdks/](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/README.md).
 The [SDK handbook](sdks.md) groups installation and client/framework guides by
-language. Zig consumers use the [SDK entry package](../../../sdks/zig/README.md);
+language. Zig consumers use the [SDK entry package](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md);
 the implementations listed below remain shared runtime libraries.
 
 ## Libraries

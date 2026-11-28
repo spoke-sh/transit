@@ -1192,12 +1192,12 @@ all targets. Qualification is Linux x86_64 with Nix-linked native wheels.
 checks the strict public API and installs them outside the checkout using ordinary
 package-manager overrides for unpublished local artifacts. No Station package or
 manual native loader path is present. Python and Node run the same
-[raw-client schedule](../../../tests/sdk/sdk_raw_client.py): copied input/export buffers, native
+[raw-client schedule](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk_raw_client.py): copied input/export buffers, native
 classification, a lost accepted response, seedless host restart, failed host
 response parsing/allocation, current revocation, bounded overlap and responsive
 close after a local await/abort. A second clean consumer installs Station and the
 executable counter/query examples. Python and Node share the
-[runner authority schedule](../../../tests/sdk/sdk_station_runner.py), including every mutation's
+[runner authority schedule](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk_station_runner.py), including every mutation's
 persistence/confirmation hooks, dropped accepted commits, exact seedless recovery
 after host/node/store restart, stale/revoked/expired callers, poisoned reads,
 41-row retained Tables and six original IPC segments. Node additionally checks
@@ -1396,11 +1396,11 @@ null, `i64::MIN`, `i64::MAX` and `9007199254740993`, plus source/destination,
 resource and byte-count metadata. The ring does not select optional host Arrow
 adapters; those remain in the separate six-segment per-SDK schedules. It covers
 ten edges, not all 100 ordered pairs, and does not repeat each fault for each pair.
-`public-language-ring` in the [SDK catalog](../../../tests/sdk/sdk.json) owns the exact
+`public-language-ring` in the [SDK catalog](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk.json) owns the exact
 observations. M9's separate low-level matrix remains executable and passed again.
 
 All artifacts below are version 0.2.0 on Linux x86_64 with their pinned Nix native
-closure; the [runtime table](../../../bindings/README.md#build-and-verification) owns exact
+closure; the [runtime table](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md#build-and-verification) owns exact
 compiler/runtime versions.
 
 | Public target      | Installed artifact                                                        | Optional host Arrow adapter |
@@ -1691,7 +1691,7 @@ The larger run passed 263 traces / 33,250 boundaries in 475.97 seconds. At
 `ea62354`, all four compiling guard mutants were detected, with minimized
 counterexamples retained by the mutation task.
 
-The [shared SDK scenario contract](../../../tests/sdk/sdk.json) now has executable
+The [shared SDK scenario contract](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk.json) now has executable
 owners for admission/commit/reply distinctions, same-principal multi-handle
 contention, host-loss retry, durable continuation, decode failure, local await
 cancellation/disposal and response allocation after commitment.

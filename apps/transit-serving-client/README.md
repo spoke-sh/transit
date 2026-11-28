@@ -9,7 +9,7 @@ credentials or background work between invocations.
 Build with `nix build .#transit-serving-client`. The installed binary retains its
 Nix closure. It requires no source checkout, Zig compiler or ambient PATH lookup.
 Linux amd64 is the executed consumer profile; evaluation elsewhere is not proof.
-The [Go adapter](../../sdks/go/serving/README.md) invokes the same installed host.
+The [Go adapter](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/serving/README.md) invokes the same installed host.
 
 The process accepts one newline-terminated JSON `Caller.Request` on stdin and
 writes one `Caller.Result` on stdout. Those exported Zig types own the process

@@ -322,7 +322,7 @@ reads, canonical saved-operation recovery and explicit dispatch over the shared
 Zig ABI. A bounded native worker preserves stack, cancellation and joined-close
 requirements. Go module/native archives, installed consumers, a runnable recovery
 example and a required bindings task accompany it. See the
-[Go guide](../../sdks/go/README.md) and
+[Go guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/README.md) and
 [executed raw-client evidence](../history/qualification/sdk.md#go-raw-client).
 
 Remaining Go work is catalog/Table, KV/Document and finite-query coverage,

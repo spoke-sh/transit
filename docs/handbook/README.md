@@ -41,11 +41,11 @@ accounts, the overview, standard and template. SDKs has its own sidebar with fou
 read directly from `sdks/<language>/README.md`. Detailed API links retain their
 component owners. All sections share the same site and search index.
 
-For an extraction rehearsal, set `TRANSIT_DOCS_SDK_REVISION` to the full transit-sdks commit before
-installing dependencies, checking the handbook or running the browser proof. Installation fetches
-that commit into the ignored `handbook-sdk-input/` directory. Set `TRANSIT_DOCS_SDK_SOURCE` to a
-local Git checkout to prepare the same revision offline. The language routes, search and workload
-excerpts then read the external SDK sources, and source links identify the chosen commit.
+The handbook stages the SDK commit in `build/sdk-source.json` into the ignored
+`handbook-sdk-input/` directory. For offline builds, set `TRANSIT_DOCS_SDK_SOURCE`
+to a local Git checkout containing that commit. Set `TRANSIT_DOCS_SDK_REVISION`
+to a full SHA to preview another candidate. SDK routes, search, excerpts and
+source links all use the selected revision.
 
 The [SQL reference](reference/sql.md) indexes every statement in the
 checked query/extension grammar, its historical-read fragment and the separate
