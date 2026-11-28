@@ -1,64 +1,80 @@
 # Milestone 6 completion implementation plan
 
-[Milestone 6](06-streams-queues-and-durable-runtime.md) · **Status: In Progress** · Review draft updated 2026-11-21
+[Milestone 6](06-streams-queues-and-durable-runtime.md) · **In Progress** · Review draft, 2026-11-28
 
-The database, declarative Stream/Queue operations and private transactional
-Station foundation are implemented. The next delivery is **connector and
-captured-query migration (Unit E)**, followed by the coordinated public
-Station/SDK/Document cutover (F). Independent Table commit composition,
-`TRUNCATE` and inherited SQL latency work (G) can proceed alongside E. One
-committed-revision qualification pass (H) remains the completion gate.
+**Deliver transactional Exchange capture first.** An application should be able
+to commit its state and an HTTP intent, lose its worker after the peer receives
+the request, then inspect the original attempt, its captured bytes and its outcome.
+The database can already commit the intent and the native authority can admit
+it. The missing piece is the durable handoff from admission through capture and
+caller completion. E2 builds that handoff on disk. E3 exercises it with a real
+peer. Table commit and latency work (G) can start independently.
 
-**Current review basis:** fetched `origin/main` at
-`aa52980ad93b5e32bee2c543c9f82bc3ab4f162a` on 2026-11-21, with
-[`Growth.current_definition`](../../packages/zig/transit-protocol/src/Growth.zig)
-`7344b5ed271c41ea371aaa6e61867b1a4d1f670e9a9176f96793835d8ead20a5`
-(`transit.v1.transactional-log-origin.2026-11-19`).
+**Source basis.** Transit `49dd4fe3eb96ccb0abfe6eb3a92a6f24e969fea5`,
+including #478 (Queue effect admission), #480 (bounded atomic iteration) and
+#481 (SDK extraction). The current v1 definition is
+`dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`.
+The selected SDK source is `c2b12343781c69d5535c39cf1917ffe46cb66040`.
+These identify the inputs to this review. Executed results below retain their
+original revisions. [Protocol definition](../../packages/zig/transit-protocol/src/Growth.zig)
+· [SDK source pin](../../build/sdk-source.json)
 
-- Units A/B landed in PR #471: the 12-profile log baseline, actor/DLQ/GC
-  pressure schedule, shared batching and claim-read release. Their
-  [recorded performance](../history/qualification/performance.md#batched-transactional-station-comparison-and-12-profile-streamqueue-baseline--2026-11-18)
-  remains tied to its original source and workload.
-- Units C/D landed in PR #475 (`1fab91d7c`): authenticated origin,
-  transactional calls/replies, Timer Queue observation, Registry/Supervisor and
-  server service hosting. The [slice plan](station-calls-services-implementation.md)
-  records implementation; retain its installed fault/performance acceptance
-  obligations and H's final integration gates. These APIs remain internal.
-- The [connector and captured-query implementation plan](station-consumer-migration-implementation.md)
-  decomposes E into six review units. E1's verified committed Queue effect
-  admission and private recovery adapter are implemented for review. E2's
-  capture ownership and E3's installed transactional HTTP journey remain the
-  next checkpoint; retained-query migration and public activation remain open.
-
-This refresh supersedes earlier next-step sequencing and remaining estimates.
-It preserves M6's R0–R10 acceptance criteria, source-attributed evidence and
-M7's direct Document prerequisite. Milestone 6 remains **In Progress**.
+| Reuse at this revision | Evidence and remaining limit |
+| --- | --- |
+| Declarative Streams and Queues | SQL and typed callers already declare objects, append, consume or claim, wait and settle progress. Finite `STREAM_SLICE` reads retained history. Mixed transactions compose Table/KV state, log appends and exact input settlement. Preserve the Queue checkpoint, DLQ and replay proofs. [Stream and Queue reference](../handbook/reference/streams.md) · [SQL streaming](../handbook/reference/sql/streaming.md) |
+| Private transactional Station | A behavior commits its fenced inbox ACK, state, journal and outbox in one database decision. A/B (#471) supplied shared batching, claim-read release and a 12-profile baseline. C/D (#475) supplied private calls/replies, timers, names, supervision and server roles. Public Station and retained Document consumers still use native turns. [Executed baseline](../history/qualification/performance.md#batched-transactional-station-comparison-and-12-profile-streamqueue-baseline--2026-11-18) · [C/D proof obligations](station-calls-services-implementation.md) |
+| Verified effect admission (E1) | #478 verifies a committed Queue row and binds it permanently to its original native effect. The private adapter prepares, serializes, admits and inspects a saved command. Its caller owns persistence, scheduling ACK, capture and completion. Current HTTP/RPC workers use Publication-backed Exchange. [Admission contract](../../contracts/TRANSIT_V1.md#committed-queue-effect-admission) · [Adapter](../../packages/zig/transit-station/src/transactional/Effect.zig) · [Exchange contract](../../contracts/STATION_EXCHANGE_V1.md#transactional-admission-foundation) |
 
 ## How much work remains
 
-Use **12–14 review units**: E's six units, F's provisional 3–4, G's 2–3 and
-H's one integration unit. These are review boundaries, not elapsed-time
-commitments. Re-estimate effort after E1 settles authenticated effect admission;
-the previous E estimate of 2–3 units and combined engineer-week totals are not
-current estimates. Implementation of M7 itself is outside this count.
+Budget **11–13 review units** excluding M7 implementation. E2–E6 account for
+five, F for three or four, G for two or three, and H for one. A–D and E1 are
+implementation inputs. Their fault, cost and integration obligations carry into
+qualification. The count describes review scope. The installed HTTP recovery
+test will give the first basis for estimating migration effort across transports.
 
-1. **Track 1: E → F.** Deliver original effect admission, transactional capture,
-   installed HTTP, the remaining effect consumers, captured queries and server
-   activation. Then cut over public bindings, all 11 SDKs, real examples and
-   Board inspection with M7's Document consumers, deleting legacy Station
-   persistence and the last native delivery dependencies together.
-2. **Track 2: G.** Prove account-wide token routing, combine eligible Table DML
-   token/mutation/outcome in one authoritative WAL commit, implement `TRUNCATE`,
-   and qualify the inherited 19 ms INSERT and 10–20 ms warm SELECT targets with
-   unchanged synchronous durability. This track has no Station dependency.
-3. **Closeout: H.** Qualify one committed revision across all lanes, required
-   deployments, object-tier recovery and isolated performance campaigns. Earlier
-   passes cannot be combined into a current-revision milestone pass.
+| Order and dependency | Implementation owner and review outcome | Evidence needed to exit |
+| --- | --- | --- |
+| **E2 · Exchange capture**, after E1 | `transit-exchange`, the shared data client and direct storage owners implement the pending directory, chunk publication, holds and authorized reader described below. | A replacement discovers the original from disk. It recovers the same effect, exact sealed prefix and outstanding holds across lost replies and collection. |
+| **E3 · Installed HTTP**, after E2 | Connect the transactional HTTP worker to the existing server service host and HTTP transport. Commit more than four state mutations including a value over 256 bytes with input ACK, journal and intent. | A counting peer receives one request on success. Kill the worker after peer receipt and before durable observation. Replacement reports the evidenced outcome or uncertainty. Reopening and replay leave the peer count unchanged. |
+| **E4 · Other consumers**, after E3 | Port gRPC, outbound Flight and SOURCE import to the same Exchange storage and hold APIs. | Exercise all four finite RPC shapes with exact status/trailers. Replay Flight with credentials and peer unavailable. Interrupt SOURCE publication and hold release, then resolve their original identities. |
+| **E5 · Retained queries**, can start after E2 | Move non-Document job progress, source acquisition/closure and results from `UnifiedBehavior` and `CapturedTablePin` to declared data. Keep finite execution in `transit-query-direct`. | After an interrupted upload or replacement, an independent caller recovers the same job and source cut. Cancellation preserves its actual terminal disposition. Denial after buffering withholds rows, schema and terminal counts. Test empty results and incomplete prefixes. |
+| **E6 · Activation**, after E4 and E5 | Run migrated workers under `transit server` with bounded Queue waits, paged recovery, separate data/control capacity and joined shutdown. | Disable the native courier in the migrated composition. Enqueue during waiter registration, saturate workers and restart the host. Every eligible original remains discoverable. Inventory surviving native-turn consumers for F. |
+| **F · Public cutover**, E6 with M7 | Stage public Station, native ABI/port and host, consumer SDKs/examples, and Board reads. Integrate these with M7 direct Document lifecycle (C4), transaction participation (C5) and consumer replacement (C7). | Execute the installed caller, replacement and read-only Board journeys at matching runtime/SDK revisions. Reject foreign or missing definitions before execution. Remove the legacy turn, private Table helpers and global delivery service when the last supported consumer migrates. [M7 gates](07-document-storage-and-station-decoupling.md#remaining-work-packages-and-gates) |
+| **G · Table writes**, independent | Prove account-wide token routing before combining token, mutation and outcome in one eligible partition WAL decision. Implement the frozen empty successor for `TRUNCATE`. | Race token reuse across partitions and operation kinds. Crash after commit, insert another row, then retry the original truncate. Its count and historical cuts survive and the new row remains. Prove native SQL, console, PostgreSQL and MySQL, then measure the inherited ≤19 ms INSERT and 10–20 ms warm SELECT with synchronous durability. [Table contract and cost gates](#g-finish-single-wal-table-commit-composition-truncate-and-latency) |
+| **H · Qualification**, after F and G | Freeze a runtime commit, definition and compatible SDK revision. Map every R0–R10 exit to the source, command, workload, independent observations and raw artifacts. | Pass the clean lanes, local/Compose/Substrate and pinned MinIO recovery profiles, 12-profile log baseline and isolated Station/SQL comparisons. Keep each failed or incomplete run in the record. [Full closure matrix](#h-qualify-one-final-revision-and-close-milestone-6) |
 
-Keep `transit server` as the service host and generic API publication/UI work in
-M13. E's migrated compositions must work without native courier delivery, but
-**global courier removal waits for F/M7's last native consumer**. M7 and F share
-an integration gate; neither must finish deletion before the other can develop.
+## First implementation unit — transactional Exchange capture
+
+The first review can exercise E2 entirely against the disk-backed service with
+external dispatch disabled. Use the committed row key and digest verified by E1
+as the join between the actor's transaction and the recoverable Exchange.
+Before admission, stage the permitted request bytes in bounded chunks. The
+actor's transaction must freeze their exact coverage and caller hold with the
+application state, inbox ACK, journal and outbox intent. An aborted decision
+leaves no published intent. Retain a recoverable preparation for staged chunks
+until commitment or explicit abandonment. The following steps start from that
+committed intent.
+
+| Step | Proposed durable operation | Crash or refusal that decides the review |
+| --- | --- | --- |
+| 1. Save and admit | Store the exact signed admission and original selection in a paged pending directory before admission. Retain the claim's payload-read dependency. Use the existing native mapping to resolve admission. | Kill after admission commits and before the response. A fresh worker finds the directory entry, resolves the original effect under current rights and detects a changed binding or collected effect explicitly. |
+| 2. Settle scheduling | Record the verified mapping and outstanding capture obligation durably before, or in the same database decision as, the exact lease ACK. Save the settlement original before dispatch. Release the claim read separately once the remaining work can recover without its bytes. | Race ACK receipt loss with expiry/redelivery. A stale epoch cannot settle the new lease. Restart discovers one pending effect even when the scheduling input is already ACKed. |
+| 3. Capture the response | Put descriptor, progress and holder records in declared KV/Table state. Store bounded immutable chunks in a Stream. Bind each append to its ordinal, digest and progress decision. Extend the frozen request coverage with ordered response members, lengths, redactions and explicit empty records. Require terminal protocol evidence before publishing complete coverage. | Kill on either side of chunk commit and seal. Compare recovered bytes and coverage with an independent fixture. A missing chunk, changed digest or absent terminal record leaves an explicit gap or error. Measure resident bytes while the transcript grows beyond one page. |
+| 4. Observe and release | Save the native observation original. Publish the caller's transactional completion against the recorded effect disposition. Register caller, descendant and SOURCE holds before exposing a reference. Make their exact cuts and pending records visible to the storage graph. | Race closure with a late seal, revoke reads after buffering and run collection while a hold is live. Preserve sealed evidence, the original terminal disposition and protected bytes. Explicit release, policy-authorized expiry and collection have separate outcomes. |
+
+Write the proposed storage identities, budgets, crash outcomes and current-v1
+fixtures in the Exchange contract before adapting workers. Keep public native
+Exchange consumers on their supported contract until the coordinated cutover.
+Use `transit-data-client` for database decisions, retain the signed native owner
+for attempt authorization and observation, and leave HTTP/gRPC terminal framing
+with each adapter. The installed E3 review adds the peer counter and process
+kills before authorization, after dispatch, after seal and before reply delivery.
+A replacement must be able to report an unknown outcome without sending again.
+[Shared transaction client](../../packages/zig/transit-data-client/README.md)
+· [Storage graph](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig)
+· [E1 disk controls](../../apps/transit-node/local_catalog_policy_test.zig)
+· [Consumer fault matrix](station-consumer-migration-implementation.md#failure-and-resource-acceptance-matrix)
 
 ## Delivered basis and remaining closeout obligations
 
@@ -156,8 +172,7 @@ before building `C`–`F`.
 
 ## Review units and effort estimate
 
-Review units describe the current decomposition. Effort estimates remain open
-until E1 establishes the effect-admission contract and its implementation cost.
+The estimates below count the remaining review boundaries at the source revision above.
 
 | Unit | Track | Deliverable | Review units remaining | Status or entry gate |
 | --- | --- | --- | ---: | --- |
@@ -165,11 +180,11 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 6 | [Detailed next slice](station-consumer-migration-implementation.md); A–D foundation available |
+| **E** | 1 | Capture, connectors, retained queries and activation | 5 | E1 merged in #478. Start with [E2 capture](#first-implementation-unit--transactional-exchange-capture) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **12–14** | Re-estimate effort after E1 |
+| **Total** | | Remaining M6 review scope, excluding M7 implementation | **11–13** | Revisit effort after installed HTTP recovery |
 
 ---
 
@@ -327,9 +342,9 @@ measured idle CPU/requests and first-work wakeup latency stay bounded.
 
 ## E Migrate connectors, retained Query consumers and courier polling
 
-The [2026-11-21 implementation plan](station-consumer-migration-implementation.md)
-is the execution owner for E. Its six units put authenticated original effect
-admission and transactional capture before adapters. The current native courier
+The [consumer migration design](station-consumer-migration-implementation.md)
+records the E1–E6 contracts and fault schedules. E1 landed in #478. E2 supplies
+the capture and recovery records that the remaining consumers need. The native courier
 already uses pending-index notifications and bounded waits. Remove native
 courier dependence from migrated compositions here; remove the global legacy
 service only with F/M7's final consumer cutover. The scope below is retained,
@@ -389,9 +404,13 @@ framework, language bindings, examples and read-only inspection:
    the public `transit-station` interface above `transit-data-client` (keeping
    the private fault-injection harness test-only). Update
    `transit-station-bindings` (`station_abi` and port protocol),
-   `transit-station-host`, all 11 SDKs in
-   `sdks/{zig,beam,c,cpp,dotnet,go,java,python,ruby,rust,ts}`, local application
-   installation/bootstrap and runnable examples (`station-ledger`, `station-sdk`,
+   `transit-station-host` and the runtime's native fixtures in Transit. Migrate
+   consumer packages, SDK examples and installed language proofs in
+   `spoke-sh/transit-sdks`. Exercise each of the 11 SDK families through its
+   supported surface, including the raw Go caller. Pin the compatible SDK
+   commit in both the SDK source manifest and the reusable CI workflow.
+   Exercise the runtime-only build with the SDK tree absent.
+   Test local application installation/bootstrap and runnable examples (`station-ledger`, `station-sdk`,
    `station-http`, `station-grpc`, `station-document`, `work-items`, `exchange`,
    `flight`, `state-query`, `counter`) across `local`, `compose` and
    Kubernetes/Substrate `reference` launchers.
@@ -403,10 +422,11 @@ framework, language bindings, examples and read-only inspection:
    Delete superseded `GenServer`, `Turn`, `Publication*`, `ImmutableIndex`,
    `BlockRecord`, `TableCreation`/`TableWrite`/`TableStatement`/`TableReader`/`TableData`/`TablePages`
    and `station_bindings.TableBridge` (preserving `transit-catalog`'s
-   `DirectTableBridge` and M13's separate serving/UI-compiler cutover). Advance
-   `Growth.current_definition`, regenerate all schemas/ABIs/signing fixtures via
-   `just check contracts`, and verify fail-closed rejection of pre-cutover
-   artifacts.
+   `DirectTableBridge` and M13's separate serving/UI-compiler cutover). Replace
+   `Growth.current_definition`, regenerate schemas/ABIs/signing fixtures and run
+   `just check contracts`. Exercise missing/foreign-definition rejection before
+   execution. Preserve the matching old build and its retained data for
+   recovery of pre-cutover work.
 
 **Exit:** every installed SDK family, runnable example, launcher profile
 (`local`, `compose`, `reference` on Substrate) and read-only Board inspection
@@ -467,7 +487,9 @@ and ReleaseSafe/Debug artifacts; unioning passes from earlier commits cannot
 close the milestone:
 
 1. **Execute the complete clean-lane and external deployment matrix:**
-   Pass all 13 clean lanes in [`suite.json`](../../tests/runner/suite.json)
+   Execute all 13 lanes for the selected pair. The runtime owns nine lanes and
+   the [pinned SDK workflow](../../.github/workflows/ci.yml) owns the four
+   installed SDK lanes. Use the lane inventory in [`suite.json`](../../tests/runner/suite.json)
    (`formal`, `core`, `storage-query`, `installation-ui`, `launchers`,
    `sdks-conformance`, `sdks-scripting`, `sdks-systems`, `sdks-managed`,
    `browser`, `interfaces-sql`, `interfaces-relational`,
@@ -484,9 +506,9 @@ close the milestone:
    Promote final supported behavior and exact limits to the handbook references,
    component READMEs and `contracts/`, record commands/hashes/raw reports in
    `docs/history/qualification/`, and update
-   [Milestone 6](06-streams-queues-and-durable-runtime.md),
-   [the roadmap index](README.md) and linked issues (`#125`, `#127`, `#76`,
-   `#211`) to `Completed` together.
+   [Milestone 6](06-streams-queues-and-durable-runtime.md)
+   and [the roadmap index](README.md) to `Completed` together. Record the M6
+   outcomes in the linked trackers under their respective scopes.
 
 **Exit:** every `R0`–`R10` requirement maps to executed, source-attributed
 evidence at that single revision with zero unexplained legacy Station survivors
@@ -496,32 +518,27 @@ or open required gates.
 
 ```mermaid
 flowchart LR
-  A["A: Log baselines & actor/GC pressure"] --> B["B: Shared batching, claim release & turn cost"]
-  B --> C["C: Authenticated calls & replies"]
-  B --> D["D: Timers, Registry & Supervisor"]
-  C --> E["E: Effect admission, capture, connectors & Query"]
-  D --> E
-  C --> F["F: Public SDK/example/Board cutover & Turn deletion"]
-  D --> F
-  E --> F
-  M7["M7 C4/C5/C7: DocumentPartition participant"] -.-> F
-  M13["M13: Generic serving & UI-compiler boundary"] -.-> F
-  G["G: Single-WAL Table commit, TRUNCATE & 19ms/10-20ms SQL"] --> H["H: Single-revision qualification & M6 closeout"]
-  M8["M8: Cohosted SQL ingress"] -.-> G
-  F --> H
+  E1["Merged A–D and E1"] --> E2["E2 · Exchange capture"]
+  E2 --> E3["E3 · Installed HTTP"]
+  E3 --> E4["E4 · gRPC, Flight and SOURCE"]
+  E2 --> E5["E5 · Retained queries"]
+  E4 --> E6["E6 · Server activation"]
+  E5 --> E6
+  E6 --> F["F · Public Station cutover"]
+  M7["M7 · Direct Document, transaction and callers"] --> F
+  F --> H["H · Qualify the runtime and SDK revision pair"]
+  G["G · Table commit, TRUNCATE and SQL latency"] --> H
 ```
 
-Solid arrows show M6's internal ordering; dashed arrows show external milestone
-boundaries. **Recommended immediate execution order:** with A–D implemented,
-execute E1–E3's original effect/capture/HTTP checkpoint, then E4–E6. Run G's
-contract and Table implementation work independently when capacity permits.
-Integrate F with M7 before H's final qualification.
+G can start alongside E2. Coordinate its SQL ingress measurements with M8.
+M13 owns generic serving and Board hosting. F changes the authorized read-only
+Station projections in Board.
 
 ### Key decisions for review
 
 | Decision | Recommendation | Consequence if changed |
 | --- | --- | --- |
-| Immediate Track 1 priority | E1 original effect admission, then E2 capture and E3 installed HTTP | A Queue payload or execution-origin tuple cannot replace native effect authority; settle that boundary before migrating transports |
+| Immediate Track 1 priority | Use E1 for admission. Build E2 on disk and exercise it with one installed HTTP peer in E3. | The crash after peer receipt distinguishes recoverable capture evidence from an uncertain remote outcome. |
 | Service hosting boundary | Reuse `transit server`'s `#460` Station service supervisor and `#465` `transit-http` | Avoids inventing new controller/courier daemons while keeping kernel/SQL packages free of `Station` |
 | Serving & Board scope | Keep `/serving/v1`, `/reactive/v1`, `transit-station-app` UI retirement and Board hosting in M13 | M6 updates Board's read-only Station/Queue/effect metadata projections without blocking on M13's full frontend cutover |
 | M7 Document dependency | Stage non-Document `F` migrations early; hold final `GenServer`/`Turn` deletion for M7 `C4`/`C5`/`C7` | Preserves the single-writable-engine rule; closing M6 earlier would require an explicit roadmap split moving `transit-station-document` consumer cutover solely to M7 |
@@ -546,6 +563,7 @@ Implementation PRs add the owning checks below inside `nix develop` (using
 | Shared transaction batching, claim `release` & private runner (`B`) | `just test direct-state-transaction`, `direct-mixed-transaction`, `station-transaction`, `local-data-collection`, standalone Zig SDK build gate, and `test::station-transaction-baseline` / `test::station-turn-baseline` |
 | Stream/Queue baselines & collector pressure (`A`, `E`) | `just test direct-table-service`, `direct-workload-token`, `direct-workload-result`, `direct-queue-transfer`, `direct-automatic-queue-transfer`, `local-native-collection`, `local-data-collection`, `tier-data-collection`, `queue-lease-transaction-model` and `test::log-runtime-baseline` |
 | Station calls, timers, names, supervision & connectors (`C`–`F`) | `just test station`, `server`, `server-faults`, `server-applications`, `server-application-faults`, HTTP/gRPC/Flight connector fault suites, affected `sdks-*` lanes and `launchers::{local,compose,reference}::test-station` |
+| Transactional Exchange and installed consumers (E2–E6) | Extend the [consumer checks](station-consumer-migration-implementation.md#verification-and-documentation-delivery) with E2 capture/hold recovery, E3 peer-counted worker loss, E4 protocol replay, E5 original source closure and E6 waiter/replacement schedules. |
 | Public wire/ABI/stored definitions (`B`–`G`) | `just check contracts`, foreign/missing-definition rejection tests and all dependent SDK/browser/caller checks |
 | Table token/commit composition, `TRUNCATE` & SQL (`G`) | `just test sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
 | Board read-only inspection (`F`) | `just transit-board::check` and affected browser inspection proofs |

@@ -15,26 +15,21 @@ durable service work concerns Station calls, behaviors and effect consumers;
 it must not make ordinary serving depend on Station. Share neutral transaction,
 history and recovery owners, with Station adapters above that boundary.
 
-The [completion implementation plan, refreshed 2026-11-21](streams-queues-runtime-completion.md)
-reconciles remaining work at `origin/main` revision `aa52980ad`. Units A/B landed
-in PR #471 (12-profile log baseline, actor/DLQ/GC pressure, shared batching and
-claim-read release). PR #475 (`1fab91d7c`) implemented Units C/D's
-[transactional calls, timers, names and supervision](station-calls-services-implementation.md)
-behind the internal API boundary. Preserve their source-specific proof limits
-and final integration obligations.
+The [implementation plan for review](streams-queues-runtime-completion.md) starts
+from `49dd4fe3e` (2026-11-28). Stream/Queue SQL, mixed transactions, the private
+transactional behavior, batching and log baselines (#471), internal calls and
+services (#475), and verified admission of a committed Queue effect (#478)
+are implemented. The [consumer migration design](station-consumer-migration-implementation.md)
+records E1's authority and recovery contract.
 
-The next [connector and captured-query implementation plan](station-consumer-migration-implementation.md)
-expands Unit E into six review units: original effect admission, transactional
-capture storage, one installed HTTP journey, remaining effect consumers,
-captured queries and server activation. E1's verified committed Queue effect
-admission and private recovery adapter are implemented for review; capture
-storage and the installed HTTP journey remain pending. Unit G's single-WAL Table token/commit
-composition, `TRUNCATE` and inherited latency targets can proceed independently.
-Unit F's public ABI/11-SDK/example/Board cutover and global legacy delivery/turn
-removal remain jointly gated with M7 C4/C5/C7; Unit H qualifies one final
-revision. The remaining decomposition is 12–14 review units, excluding M7
-implementation, with effort to be re-estimated after E's authority contract.
-M6 remains **In Progress**.
+Start with [transactional Exchange capture (E2)](streams-queues-runtime-completion.md#first-implementation-unit--transactional-exchange-capture).
+The first installed proof (E3) kills the HTTP worker after the peer receives
+the request and recovers the same effect without a second send. Remaining
+connectors, captured queries and server activation follow. The public Station,
+ABI, SDK and Board cutover (F) joins M7's direct Document and consumer gates.
+Consumer SDKs and their installed proofs now live in `spoke-sh/transit-sdks`.
+Single-WAL Table commit, `TRUNCATE` and latency work (G) can proceed
+independently. H qualifies a frozen runtime/SDK pair against all R0–R10 exits.
 
 The [private Station implementation plan, 2026-11-11](station-transaction-implementation.md)
 records **Batch 5: one private transactional Station behavior**. The native

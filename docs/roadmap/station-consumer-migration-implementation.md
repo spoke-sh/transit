@@ -2,12 +2,9 @@
 
 [Milestone 6](06-streams-queues-and-durable-runtime.md) · [Completion plan](streams-queues-runtime-completion.md) · **Status: In Progress** · Updated 2026-11-21
 
-Implement **Unit E / Batch 7a** next: move connector intent, capture and retained
-query progress onto declared data and shared transactions. Start with one real
-HTTP consumer that survives replacement without repeating an uncertain external
-attempt. Extend that owner to gRPC, outbound Flight and retained query consumers,
-then prepare the public Station cutover. Run **Unit G**, the independent Table
-commit and latency work, alongside this sequence when engineering capacity permits.
+E1 landed in #478 (`9e68d9dcf`). The [current milestone plan](streams-queues-runtime-completion.md)
+starts from that admission contract and defines the [next implementation unit](streams-queues-runtime-completion.md#first-implementation-unit--transactional-exchange-capture).
+The design and source assessment below record the November 21 E1–E6 proposal.
 
 An application must be able to inspect its original input, committed state and
 output intent, authorized attempt, capture coverage and terminal disposition.
@@ -211,11 +208,9 @@ landed cutover; never reuse a fingerprint after changing stored semantics.
 | **E5 Captured query consumers** | `transit-query` retained jobs and source adapters, `transit-query-direct`, `transit-query-host`; shared result readers | Direct Table/KV capture, upload recovery, cancellation, result reopen and source closure pass independent-caller disk/fault tests with no native turn in the migrated path. Revocation after buffering withholds metadata, rows and completion. Document cases remain explicit M7 obligations. |
 | **E6 Server activation and cutover handoff** | Server-owned roles, provisioning, waiter/pool ownership, installed test fixtures and removal inventory | Migrated HTTP/RPC/query compositions work with native courier disabled; idle/load/shutdown and control-reserve tests pass. Every surviving native delivery/Turn dependency has an owner and an F/M7 removal gate. Public consumers remain supported until their coordinated cutover. |
 
-**First implementation PR or review series:** E1, then E2 and E3. Its reviewable
-outcome is the installed HTTP journey above, including failure/unknown cases and
-read-only inspection. A contract-only E1 change does not count as connector
-migration. E4–E6 complete the internal migration basis for F; they do not by
-themselves close M6.
+**First installed checkpoint.** Integrate E1, E2 and E3 to demonstrate the
+HTTP journey above, including failure, unknown outcomes and read-only inspection.
+E4–E6 complete the internal migration basis for F.
 
 ```mermaid
 flowchart LR
@@ -266,13 +261,9 @@ baseline, not an acceptable connector latency target or a new result.
 | **G Table write lifecycle** | Can start now without Station. First prove account-wide token routing/uniqueness across partitions and statement kinds; then one authoritative eligible partition WAL commit with reconstructible catalog bookkeeping. Add frozen empty-successor `TRUNCATE` with exact counts, retained history and original retry. Execute matched synchronous-durability campaigns for the inherited 19 ms INSERT and 10–20 ms warm SELECT targets; smoke ceilings do not replace them. |
 | **H Completion qualification** | F and G complete. Freeze one commit/definition and run all required clean lanes, local/Compose/Substrate/MinIO profiles, the complete 12-profile log baseline and final Station/SQL campaigns. Map every M6 R0–R10 criterion to executed evidence before changing milestone status. |
 
-The old 2–3 review-unit estimate for E does not account explicitly for the
-effect-admission and capture-ownership contracts above. Use these **six review
-units** to schedule it, and re-estimate effort after E1. With the completion
-plan's provisional F (3–4), G (2–3) and H (1) decomposition, the remaining scope
-is **12–14 review units**, excluding implementation of M7 itself. These are
-review boundaries, not elapsed-time commitments. Do not carry forward the old
-engineer-week total as a fresh estimate.
+E1 accounts for the first of six consumer review units. The [remaining
+milestone estimate](streams-queues-runtime-completion.md#how-much-work-remains)
+also includes the public cutover, Table work and final qualification.
 
 ## Verification and documentation delivery
 
