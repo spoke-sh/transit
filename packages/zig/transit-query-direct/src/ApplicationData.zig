@@ -26,7 +26,7 @@ pub fn extractCell(output: std.mem.Allocator, captured: Captured, nullable: bool
         }
         return error.UnknownProgramField;
     }
-    return fromValidated(output, decoded.field.type, decoded.cell);
+    return fromValidated(output, decoded.field.type, decoded.cell, true);
 }
 
 pub const bindField = a.Schema.bindField;
@@ -37,11 +37,19 @@ const requireType = a.Schema.requireType;
 pub fn fromCell(output: std.mem.Allocator, field: f.Types.Field, cell: Cell) !Value {
     try cell.validate(field, .{});
     try requireType(field.type, 0);
-    return fromValidated(output, field.type, cell);
+    return fromValidated(output, field.type, cell, false);
 }
-fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell) anyerror!Value {
+fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell, captured: bool) anyerror!Value {
     if (cell == .null) return .null;
-    if (cell != .value) return error.ProgramTypeMismatch;
+    if (cell != .value) {
+        if (!captured) return error.ProgramTypeMismatch;
+        return switch (cell) {
+            .missing => error.MissingRequiredField,
+            .type_error => error.QueryTypeError,
+            .conflict => error.QueryConflict,
+            else => unreachable,
+        };
+    }
     const value = cell.value;
     return switch (type_) {
         .int8, .int16, .int32, .int64 => .{ .integer = std.math.cast(i64, value.atom.signed) orelse return error.Overflow },
@@ -55,7 +63,7 @@ fn fromValidated(output: std.mem.Allocator, type_: f.Types.Type, cell: Cell) any
         .json => .{ .json = try output.dupe(u8, value.json) },
         .structure => |fields| blk: {
             const result = try output.alloc(a.Values.Field, fields.len);
-            for (fields, value.structure, result) |source, member, *target| target.* = .{ .name = try output.dupe(u8, source.name), .value = try fromValidated(output, source.type, member) };
+            for (fields, value.structure, result) |source, member, *target| target.* = .{ .name = try output.dupe(u8, source.name), .value = try fromValidated(output, source.type, member, captured) };
             break :blk .{ .record = result };
         },
         else => return error.ProgramTypeMismatch,
