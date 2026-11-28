@@ -350,6 +350,14 @@ fn reserve(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableCli
     return .{ .original = original, .fresh = true };
 }
 
+/// A persisted dispatch reservation is permanent. A replacement may submit
+/// that signed original but can never receive its external send permission.
+pub fn dispatchReserved(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !bool {
+    try self.requireWriter(client);
+    const path = self.key('a', 0);
+    return (try KV.read(self.state, arena, client, &path)).bytes != null;
+}
+
 /// Only the activation which first persisted the dispatch and observed its
 /// receipt can receive an attempt to send. A replay may settle Transit work.
 pub fn authorize(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !?u64 {

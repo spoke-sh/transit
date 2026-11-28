@@ -1809,7 +1809,10 @@ fn rpcRoute(init: std.process.Init, path: []const u8) !RpcWorker.Route {
 fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorker.http.Transport.Endpoint {
     const file = try std.fmt.allocPrint(init.arena.allocator(), "{s}.endpoint", .{path});
     const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(32));
-    const trust = if (case == .http_success) try std.fmt.allocPrint(init.arena.allocator(), "{s}.pem", .{path}) else null;
+    const trust = switch (case) {
+        .http_success, .http_pre_dispatch, .http_authorized, .http_unknown => try std.fmt.allocPrint(init.arena.allocator(), "{s}.pem", .{path}),
+        else => null,
+    };
     return .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = 30000 };
 }
 fn withholdBuffered(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, admin: anytype, role: u64, capture: Capture, buffered: Capture.Buffered, cursor: *Capture.Cursor) !void {

@@ -301,13 +301,15 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
 
     base = f"{profile}.station-{case}"
     server = ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    if case == "http_success":
+    tls_cases = ("http_success", "http_pre_dispatch", "http_authorized", "http_unknown")
+    if case in tls_cases:
         def certificate(stem):
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
                             stem + ".key", "-out", stem + ".pem", "-days", "1", "-subj", "/CN=localhost",
                             "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True, timeout=20)
         certificate(base)
-        certificate(base + ".other")
+        if case == "http_success":
+            certificate(base + ".other")
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(base + ".pem", base + ".key")
         server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -348,6 +350,8 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
                 finish.set()
             else:
                 assert child.wait(timeout=60) == 0
+        if case in tls_cases:
+            Path(base + ".pem").unlink()
         expected_requests = [("/committed", expected_request)] * expected_count
         assert requests == expected_requests
         restart()

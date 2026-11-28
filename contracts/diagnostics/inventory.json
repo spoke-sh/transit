@@ -15279,11 +15279,11 @@
         "ExchangeMemberConflict": 7,
         "ExchangeMemberPending": 1,
         "ExchangeStillHeld": 2,
-        "ExchangeStillOpen": 2,
+        "ExchangeStillOpen": 3,
         "ExchangeUnavailable": 1,
         "ExpiredReconciliation": 1,
         "IncompatibleDefinition": 1,
-        "InvalidExchangeAttempt": 12,
+        "InvalidExchangeAttempt": 14,
         "InvalidExchangeCursor": 2,
         "InvalidExchangePhase": 10,
         "InvalidExchangeRecord": 22,
@@ -15340,6 +15340,7 @@
         "decodeHead()": "<inferred>",
         "digest()": "<inferred>",
         "discover()": "<inferred>",
+        "dispatchReserved()": "<inferred>",
         "encode()": "<inferred>",
         "fail()": "<inferred>",
         "freezeRequest()": "<inferred>",
@@ -15349,6 +15350,7 @@
         "member()": "<inferred>",
         "native()": "<inferred>",
         "notifyCaller()": "<inferred>",
+        "observed()": "<inferred>",
         "open()": "<inferred>",
         "openRequest()": "<inferred>",
         "operation()": "<inferred>",
@@ -15368,7 +15370,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 202,
+        "try": 209,
         "catch": 0
       },
       "imports": [
@@ -42202,10 +42204,11 @@
     },
     "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
       "errors": {
-        "HttpEndpointChanged": 2,
+        "HttpEndpointChanged": 3,
         "HttpExplicitTrustRequired": 1,
         "HttpRequestTooLarge": 1,
         "IncompatibleDefinition": 1,
+        "InvalidExchangeAttempt": 1,
         "InvalidHttpCredential": 1,
         "InvalidHttpEndpoint": 2,
         "InvalidHttpFraming": 5,
@@ -42232,7 +42235,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 52,
+        "try": 56,
         "catch": 2
       },
       "imports": [
