@@ -55,6 +55,14 @@ pub const Function = enum {
 };
 pub const Binary = enum { equal, not_equal, less, less_equal, greater, greater_equal, and_, or_, add, subtract, concatenate };
 pub const Unary = enum { not_, negate, is_null, is_not_null };
+pub const Arithmetic = @import("DecimalArithmetic.zig");
+pub const DecimalOp = struct {
+    left: *Expression,
+    /// A second operand denotes DECIMAL_ADD. One operand denotes DECIMAL_RESCALE.
+    right: ?*Expression,
+    result: @import("Types.zig").Decimal,
+    rounding: Arithmetic.RoundingMode,
+};
 pub const Expression = struct {
     id: Id,
     span: Span,
@@ -66,6 +74,11 @@ pub const Expression = struct {
         bytes: Values.Hex,
         uuid: [16]u8,
         timestamp: i64,
+        date: i32,
+        decimal: Arithmetic.DecimalValue,
+        decimal_op: DecimalOp,
+        json: []const u8,
+        interval: @import("Types.zig").Semantics.Interval,
         name: []const u8,
         field: struct { base: *Expression, name: []const u8 },
         call: struct { function: Function, arguments: []const *Expression },

@@ -123,7 +123,11 @@ fn expression(self: *Self, value: *const a.Expression) anyerror!void {
         },
         .text_cast => |operand| try self.expression(operand),
         .row => |items| for (items) |item| try self.expression(item),
-        .null, .boolean, .integer, .text, .bytes, .uuid, .timestamp, .name => {},
+        .decimal_op => |op| {
+            try self.expression(op.left);
+            if (op.right) |right| try self.expression(right);
+        },
+        .null, .boolean, .integer, .text, .bytes, .uuid, .timestamp, .date, .decimal, .json, .interval, .name => {},
     }
 }
 fn block(self: *Self, body: []const a.Instruction) anyerror!void {

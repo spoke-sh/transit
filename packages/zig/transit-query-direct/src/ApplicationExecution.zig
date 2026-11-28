@@ -1030,6 +1030,8 @@ fn refuse(self: Self, value: M.Declaration, progress: T.Progress, original: I.Wo
         error.TableDefinitionChanged, error.DataflowSourceChanged => .source_changed,
         error.ProgramRowAssertionFailed => .row_assertion,
         error.ProgramCardinalityMismatch,
+        error.DecimalOverflow,
+        error.InexactDecimalRounding,
         error.Overflow,
         error.ProgramTypeMismatch,
         error.ProgramArgumentMismatch,

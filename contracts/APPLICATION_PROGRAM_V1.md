@@ -214,6 +214,28 @@ scope. Failure inside `ON FAILURE` terminates that handler without recursively
 entering it again. These local checks do not replace durable fencing,
 transaction recovery or dispatch authorization.
 
+## Exact scalar expressions in ordered programs
+
+`DATE '2024-02-29'` binds to a signed Gregorian day count. Dates compare
+with other dates. `INTERVAL(1,-2,3)` retains signed months, days and
+nanoseconds independently in i32, i32 and i64 fields. Timestamp arithmetic
+accepts the existing microsecond duration produced by `SECONDS`. An interval
+has no implicit conversion to that duration or program comparison operation.
+
+`NUMERIC(23,3) '9007199254740993.125'` retains the signed coefficient,
+precision and scale. Use `DECIMAL_ADD(left,right,p,s,mode)` or
+`DECIMAL_RESCALE(value,p,s,mode)` to declare a result type. `REJECT` refuses
+loss of significant digits, `HALF_EVEN` rounds ties to even, and
+`TOWARD_ZERO` truncates toward zero. Overflow or inexact
+`REJECT` rescaling refuses the transaction. A comparison or assignment
+between NUMERIC values requires matching precision and scale.
+
+`JSON 'null'` is a present JSON document. SQL NULL is a nullable value.
+JSON literals use the logical JSON byte, depth and token limits. Wide number
+tokens remain exact, and duplicate member names after unescaping refuse even
+in an unselected CASE arm. JSON exposes the existing extraction functions.
+Its projection supplies no comparison or ordering operation.
+
 ## Explicit cell capture in ordered reads
 
 `SELECT CELLS (column, ...) FROM table` captures the named public fields. The
