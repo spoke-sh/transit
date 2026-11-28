@@ -60,7 +60,9 @@ HTTP polling, activation or physical power-loss recovery.
 The private transactional adapter reads HTTP members from the retained Stream.
 Its SHT1 input freezes the committed Queue source, capture declaration digest,
 native effect and attempt, exact coverage and terminal, and SOURCE holder.
-The configured host binds these to the original poll and verifier. Opening a
+The configured host binds these to the original poll, verifier and frozen
+endpoint digest for its CONNECTION. The capture must match the declared
+executor, GET path and native attempt. Opening a
 pass cross-checks the original native observation and its recorded result.
 Each member is verified under the current KV and Stream grants. The final
 member must agree with the HTTP framing validator and the sealed status.

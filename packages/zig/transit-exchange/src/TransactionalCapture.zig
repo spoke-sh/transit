@@ -83,7 +83,8 @@ pub fn validate(self: Self) !void {
         return error.InvalidExchangeRecord;
 }
 
-fn digest(self: Self) !Digest {
+/// Commitment to the complete immutable capture declaration.
+pub fn digest(self: Self) !Digest {
     try self.validate();
     return p.Json.hashBounded("transit.exchange.transactional.capture.v1", self, 8192);
 }

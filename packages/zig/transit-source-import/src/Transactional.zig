@@ -58,7 +58,7 @@ pub const Origin = struct {
     writer: c.DirectTableClient,
     reader: c.DirectTableClient,
     destination: Journal,
-    expected: struct { poll: p.Source.Poll, attempt: d.Operation, verifier: d.Definition, reference: Reference },
+    expected: struct { endpoint: [32]u8, poll: p.Source.Poll, attempt: d.Operation, verifier: d.Definition, reference: Reference },
     scratch: *std.heap.ArenaAllocator,
 
     verified: ?Capture = null,
@@ -67,6 +67,8 @@ pub const Origin = struct {
         if (!std.meta.eql(saved.origin, self.expected.reference) or !std.meta.eql(saved.poll, self.expected.poll) or
             !std.meta.eql(saved.attempt, self.expected.attempt) or !std.meta.eql(saved.verifier, self.expected.verifier) or
             !std.meta.eql(saved.source.interpretation, saved.origin.holder.object) or
+            saved.attempt.principal != saved.source.executor or saved.attempt.operation != saved.origin.original.attempt or
+            !std.meta.eql(saved.attempt.scope, saved.source.interpretation.object.scope) or
             self.reader.connection.principal != saved.origin.holder.principal or
             self.destination.policy.subject.principal() != self.reader.connection.principal or
             !std.meta.eql(self.reader.connection, saved.key.connection)) return error.SourceOriginalUnverified;
@@ -75,13 +77,20 @@ pub const Origin = struct {
     fn resolve(self: *Origin, saved: Saved) !Capture {
         try self.requireBinding(saved);
         _ = self.scratch.reset(.retain_capacity);
-        return Capture.discover(self.scratch, self.writer, saved.origin.directory, saved.origin.original.source.key);
+        const value = try Capture.discover(self.scratch, self.writer, saved.origin.directory, saved.origin.original.source.key);
+        const scope: http.Service.Scope = .{ .method = switch (saved.source.http.method) {
+            .GET => .GET,
+        }, .target = saved.source.http.path };
+        if (value.writer != saved.source.executor or value.protocol != http.protocol_format or
+            !std.meta.eql(try value.digest(), saved.origin.original.declaration) or !std.meta.eql(value.endpoint, self.expected.endpoint) or
+            !std.meta.eql(value.policy, try http_worker.policyDigest(scope))) return error.SourceOriginalUnverified;
+        return value;
     }
 
     fn capture(self: *Origin, saved: Saved) !Capture {
         const observed = saved.origin.original;
         const value = try self.resolve(saved);
-        if (value.protocol != http.protocol_format or !std.meta.eql(try value.observed(self.scratch, self.writer, self.reader), observed)) return error.SourceOriginalUnverified;
+        if (!std.meta.eql(try value.observed(self.scratch, self.writer, self.reader), observed)) return error.SourceOriginalUnverified;
         return value;
     }
     pub fn authorize(self: *Origin, saved: Saved) !void {
