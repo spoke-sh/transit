@@ -2,6 +2,7 @@
 const std = @import("std");
 const http = @import("root.zig");
 const transport = @import("transit_http").Transport;
+pub const Trust = transport.Trust;
 pub const Endpoint = transport.Endpoint;
 pub const Result = transport.Result;
 pub const WriteGate = transport.WriteGate;

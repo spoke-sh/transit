@@ -27,33 +27,18 @@ pub const Binding = struct {
 };
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
 
-fn loadTrust(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint) !std.crypto.Certificate.Bundle {
-    var bundle: std.crypto.Certificate.Bundle = .empty;
-    errdefer bundle.deinit(allocator);
-    if (endpoint.tls) {
-        const path = endpoint.ca_file orelse return error.HttpExplicitTrustRequired;
-        const file = try std.Io.Dir.cwd().openFile(io, path, .{});
-        defer file.close(io);
-        const size = try file.length(io);
-        if (size > 1024 * 1024) return error.CertificateAuthorityBundleTooBig;
-        var reader = std.Io.File.Reader.initSize(file, io, &.{}, size);
-        try bundle.addCertsFromFile(allocator, &reader, std.Io.Clock.real.now(io).toSeconds());
-        if (bundle.map.count() == 0) return error.EmptyCertificateAuthorityBundle;
-    }
-    return bundle;
+fn loadTrust(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint) !http.Transport.Trust {
+    if (!endpoint.tls) return .{};
+    return http.Transport.Trust.load(allocator, io, endpoint.ca_file orelse return error.HttpExplicitTrustRequired);
 }
 pub fn endpointDigest(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint, revision: u64) ![32]u8 {
     var bundle = try loadTrust(allocator, io, endpoint);
     defer bundle.deinit(allocator);
     return digestWithTrust(endpoint, revision, &bundle);
 }
-fn digestWithTrust(endpoint: http.Transport.Endpoint, revision: u64, bundle: *const std.crypto.Certificate.Bundle) ![32]u8 {
+fn digestWithTrust(endpoint: http.Transport.Endpoint, revision: u64, bundle: *const http.Transport.Trust) ![32]u8 {
     try endpoint.validate();
-    const trust: ?[32]u8 = if (endpoint.tls) blk: {
-        var digest: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(bundle.bytes.items, &digest, .{});
-        break :blk digest;
-    } else null;
+    const trust: ?[32]u8 = if (endpoint.tls) bundle.digest() else null;
     return p.Json.hashBounded("transit.station.http.transactional.endpoint.v1", .{
         .revision = revision,
         .host = endpoint.host,
@@ -220,7 +205,7 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
             var work: Exchange = .{ .arena = .init(gpa), .attempt = attempt, .capture = capture, .client = client, .ordinal = status.coverage.members };
             defer work.arena.deinit();
             var body: std.Io.Reader = .fixed(req.body);
-            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check, .trust = if (binding.endpoint.tls) &trust else null });
+            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check, .trust = if (binding.endpoint.tls) &trust.bundle else null });
             if (result) |response| {
                 const terminal = work.completion orelse return error.InvalidHttpFraming;
                 if (terminal.status != response.status or terminal.response_bytes != response.bytes or terminal.request_bytes != req.body.len) return error.InvalidHttpFraming;

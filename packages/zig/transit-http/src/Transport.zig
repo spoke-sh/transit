@@ -4,6 +4,7 @@ const std = @import("std");
 const http = @import("root.zig");
 const tls = @import("transit_tls");
 const Chunked = @import("Chunked.zig");
+pub const Trust = tls.Trust;
 pub const segment_bytes = 4096;
 pub const Endpoint = struct {
     host: []const u8,

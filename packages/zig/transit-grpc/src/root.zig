@@ -3,6 +3,7 @@ const std = @import("std");
 const http = @import("http");
 const wire = @import("grpc");
 const tls = @import("transit_tls");
+pub const Trust = tls.Trust;
 pub const Validation = @import("Validation.zig");
 const fail = Validation.fail;
 pub const Descriptor = @import("Descriptor.zig");
@@ -105,6 +106,11 @@ pub const Capture = struct {
     /// allowlisted representation. This low-level transport does not redact.
     emit: *const fn (*anyopaque, Event) anyerror!void,
 };
+pub const WriteGate = struct {
+    context: *anyopaque,
+    check: *const fn (*anyopaque) anyerror!void,
+    trust: ?*Trust = null,
+};
 pub const Result = struct {
     status: u32,
     sent_messages: u32,
@@ -136,7 +142,7 @@ fn ioCause(err: anyerror, reader: *const std.Io.net.Stream.Reader, writer: *cons
     }
     return if (err == error.WriteFailed) writer.err orelse err else err;
 }
-fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture) !Result {
+fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture, gate: ?WriteGate) !Result {
     try endpoint.validate();
     try request.validate(endpoint.limits);
     // One finite arena budgets HPACK, connection state, metadata and deframing.
@@ -145,10 +151,12 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request,
     defer std.crypto.secureZero(u8, memory);
     var allocator: std.heap.FixedBufferAllocator = .init(memory);
     const bounded = allocator.allocator();
-    var trust: std.crypto.Certificate.Bundle = .empty;
-    defer trust.deinit(bounded);
+    var local_trust: std.crypto.Certificate.Bundle = .empty;
+    defer local_trust.deinit(bounded);
+    const frozen = if (gate) |g| g.trust else null;
+    const trust = if (frozen) |anchors| &anchors.bundle else &local_trust;
     const now = std.Io.Clock.real.now(io);
-    if (endpoint.tls) {
+    if (endpoint.tls and frozen == null) {
         const path = endpoint.ca_file orelse return error.MissingGrpcTrust;
         try trust.addCertsFromFilePath(bounded, io, now, std.Io.Dir.cwd(), path);
     }
@@ -167,7 +175,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request,
         try io.randomSecure(&entropy);
         secure = tls.Client.init(&reader.interface, &writer.interface, .{
             .host = .{ .explicit = endpoint.host },
-            .ca = .{ .bundle = .{ .gpa = bounded, .io = io, .lock = &lock, .bundle = &trust } },
+            .ca = .{ .bundle = .{ .gpa = bounded, .io = io, .lock = &lock, .bundle = trust } },
             .read_buffer = &buffers[2],
             .write_buffer = &buffers[3],
             .entropy = &entropy,
@@ -191,6 +199,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request,
     var channel = wire.Channel.init(bounded, &session, .{ .max_recv_message_size = endpoint.limits.message_bytes, .max_send_message_size = endpoint.limits.message_bytes, .scheme = if (endpoint.tls) "https" else "http", .read_chunk = 4096, .user_agent = null });
     var authority_buffer: [280]u8 = undefined;
     channel.authority = try std.fmt.bufPrint(&authority_buffer, "{s}:{d}", .{ endpoint.host, endpoint.port });
+    if (gate) |g| try g.check(g.context);
     var call = channel.start(request.method, .{ .metadata = request.metadata, .timeout = .fromMillis(endpoint.timeout_ms) }) catch |err| return ioCause(err, &reader, &writer, if (endpoint.tls) &secure else null);
     defer call.deinit();
     var result: Result = .{ .status = 0, .sent_messages = 0, .received_messages = 0, .sent_bytes = 0, .received_bytes = 0, .half_closed = false };
@@ -257,6 +266,12 @@ fn timeout(io: std.Io, milliseconds: u32) !void {
     try io.sleep(.fromMilliseconds(milliseconds), .awake);
 }
 pub fn execute(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture) !Result {
+    return executeChecked(gpa, io, endpoint, request, capture, null);
+}
+
+/// Recheck the permit after peer authentication and HTTP/2 negotiation,
+/// immediately before the first request HEADERS frame can be written.
+pub fn executeChecked(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture, gate: ?WriteGate) !Result {
     try endpoint.validate();
     try request.validate(endpoint.limits);
     const Choice = union(enum) { response: anyerror!Result, timeout: anyerror!void };
@@ -264,7 +279,7 @@ pub fn execute(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: 
     var select: std.Io.Select(Choice) = .init(io, &choices);
     defer select.cancelDiscard();
     try select.concurrent(.timeout, timeout, .{ io, endpoint.timeout_ms });
-    try select.concurrent(.response, run, .{ gpa, io, endpoint, request, capture });
+    try select.concurrent(.response, run, .{ gpa, io, endpoint, request, capture, gate });
     return switch (try select.await()) {
         .response => |value| value,
         .timeout => error.GrpcOutcomeUnknown,
