@@ -2223,25 +2223,35 @@
         "ExpectedConfig": 1,
         "FileNotFound": 1,
         "InvalidClock": 1,
-        "InvalidConfiguration": 1
+        "InvalidConfiguration": 1,
+        "InvalidController": 3
       },
-      "outcomes": {},
+      "outcomes": {
+        "Mode": [
+          "observe",
+          "lifecycle",
+          "http_exchange"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Gate.stopped()": "anyerror",
+        "Mode.controller()": "<inferred>",
         "advance()": "<inferred>",
         "main()": "<inferred>",
-        "run()": "<inferred>"
+        "run()": "<inferred>",
+        "runHttp()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 15,
-        "catch": 3
+        "try": 21,
+        "catch": 6
       },
       "imports": [
         "Files.zig",
         "station_transaction_internal",
         "std",
+        "transactional_http_internal",
         "transit_query"
       ]
     },
@@ -2249,8 +2259,8 @@
       "errors": {
         "DuplicateStationService": 1,
         "FileNotFound": 2,
-        "InvalidController": 4,
-        "InvalidStationManifest": 2,
+        "InvalidController": 6,
+        "InvalidStationManifest": 3,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
         "ServerStopped": 1,
@@ -2267,13 +2277,15 @@
         "Group.check()": "<inferred>",
         "Group.create()": "<inferred>",
         "Group.joinStops()": "<inferred>",
+        "Service.jsonStringify()": "<inferred>",
         "checkAccess()": "<inferred>",
         "external()": "<inferred>",
+        "txMode()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 39,
+        "try": 50,
         "catch": 2
       },
       "imports": [
@@ -2285,6 +2297,7 @@
         "StationRole.zig",
         "station_transaction_internal",
         "std",
+        "transactional_http_internal",
         "transit_query"
       ]
     },
@@ -2627,6 +2640,7 @@
       "imports": [
         "std",
         "telemetry",
+        "transactional_http_internal",
         "transit_station_http"
       ]
     },
@@ -15254,6 +15268,112 @@
       "imports": [
         "root.zig",
         "std"
+      ]
+    },
+    "packages/zig/transit-exchange/src/TransactionalCapture.zig": {
+      "errors": {
+        "ActorProgressUnresolved": 3,
+        "CatalogDenied": 2,
+        "ExchangeDependencyReleased": 2,
+        "ExchangeMemberConflict": 7,
+        "ExchangeMemberPending": 1,
+        "ExchangeStillHeld": 2,
+        "ExchangeStillOpen": 2,
+        "ExchangeUnavailable": 1,
+        "ExpiredReconciliation": 1,
+        "IncompatibleDefinition": 1,
+        "InvalidExchangeAttempt": 12,
+        "InvalidExchangeCursor": 2,
+        "InvalidExchangePhase": 10,
+        "InvalidExchangeRecord": 22,
+        "InvalidExchangeStream": 1,
+        "MissingExchange": 7,
+        "MissingExchangeEffect": 1,
+        "MissingExchangeMember": 3,
+        "MissingExchangeStream": 1,
+        "UnknownExchangeDependency": 1,
+        "WrongExchangeHolder": 3
+      },
+      "outcomes": {
+        "Disposition": [
+          "observed",
+          "closed_unknown",
+          "cancelled",
+          "abandoned"
+        ],
+        "Holder.purpose": [
+          "descendant",
+          "source"
+        ],
+        "Page": [
+          "member",
+          "end"
+        ],
+        "Phase": [
+          "preparing",
+          "ready",
+          "capturing",
+          "sealed",
+          "complete",
+          "unknown",
+          "retired"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Buffered.disclose()": "<inferred>",
+        "abandon()": "<inferred>",
+        "active()": "<inferred>",
+        "attach()": "<inferred>",
+        "authorize()": "<inferred>",
+        "authorized()": "<inferred>",
+        "buffer()": "<inferred>",
+        "callerOutcome()": "<inferred>",
+        "checkEffectGrant()": "<inferred>",
+        "checkExecutor()": "<inferred>",
+        "checkRead()": "<inferred>",
+        "checkSend()": "<inferred>",
+        "collect()": "<inferred>",
+        "completeCaller()": "<inferred>",
+        "create()": "<inferred>",
+        "decodeHead()": "<inferred>",
+        "digest()": "<inferred>",
+        "discover()": "<inferred>",
+        "encode()": "<inferred>",
+        "fail()": "<inferred>",
+        "freezeRequest()": "<inferred>",
+        "hold()": "<inferred>",
+        "inspect()": "<inferred>",
+        "load()": "<inferred>",
+        "member()": "<inferred>",
+        "native()": "<inferred>",
+        "notifyCaller()": "<inferred>",
+        "open()": "<inferred>",
+        "openRequest()": "<inferred>",
+        "operation()": "<inferred>",
+        "parse()": "<inferred>",
+        "publishMember()": "<inferred>",
+        "readPinned()": "<inferred>",
+        "requireWriter()": "<inferred>",
+        "reserve()": "<inferred>",
+        "resultValue()": "<inferred>",
+        "retire()": "<inferred>",
+        "save()": "<inferred>",
+        "seal()": "<inferred>",
+        "settle()": "<inferred>",
+        "stage()": "<inferred>",
+        "streamReceipt()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 202,
+        "catch": 0
+      },
+      "imports": [
+        "station_transaction_internal",
+        "std",
+        "transit_exchange"
       ]
     },
     "packages/zig/transit-exchange/src/Worker.zig": {
@@ -42000,6 +42120,49 @@
         "std"
       ]
     },
+    "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
+      "errors": {
+        "CertificateAuthorityBundleTooBig": 1,
+        "EmptyCertificateAuthorityBundle": 1,
+        "HttpEndpointChanged": 2,
+        "HttpExplicitTrustRequired": 1,
+        "HttpRequestTooLarge": 1,
+        "IncompatibleDefinition": 1,
+        "InvalidHttpCredential": 1,
+        "InvalidHttpEndpoint": 2,
+        "InvalidHttpFraming": 5,
+        "InvalidHttpRequest": 7,
+        "MissingHttpCredential": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Binding.validate()": "<inferred>",
+        "Exchange.append()": "<inferred>",
+        "Exchange.check()": "<inferred>",
+        "Exchange.record()": "<inferred>",
+        "advance()": "<inferred>",
+        "checked()": "<inferred>",
+        "digestWithTrust()": "<inferred>",
+        "endpointDigest()": "<inferred>",
+        "loadTrust()": "<inferred>",
+        "policyDigest()": "<inferred>",
+        "prepareMember()": "<inferred>",
+        "readRequest()": "<inferred>",
+        "render()": "<inferred>",
+        "run()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 55,
+        "catch": 2
+      },
+      "imports": [
+        "exchange_transaction_internal",
+        "std",
+        "transit_station_http"
+      ]
+    },
     "packages/zig/transit-station-http/src/Transport.zig": {
       "errors": {},
       "outcomes": {},
@@ -43683,6 +43846,28 @@
         "transit_catalog"
       ]
     },
+    "packages/zig/transit-station/src/transactional/ControlKV.zig": {
+      "errors": {
+        "ActorProgressUnresolved": 4,
+        "InvalidEffectSource": 2
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "read()": "<inferred>",
+        "write()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 6,
+        "catch": 0
+      },
+      "imports": [
+        "Actor.zig",
+        "std",
+        "transit_catalog"
+      ]
+    },
     "packages/zig/transit-station/src/transactional/Effect.zig": {
       "errors": {
         "EffectSourceConflict": 1,
@@ -43707,6 +43892,55 @@
       },
       "imports": [
         "Actor.zig",
+        "std",
+        "transit_catalog"
+      ]
+    },
+    "packages/zig/transit-station/src/transactional/EffectDirectory.zig": {
+      "errors": {
+        "ActorProgressUnresolved": 3,
+        "EffectSourceConflict": 7,
+        "InvalidEffectSource": 25,
+        "QueueLeaseExpired": 1,
+        "QueueLeaseFenced": 1,
+        "QueueSettlementClosed": 1,
+        "TransactionConflict": 2
+      },
+      "outcomes": {
+        "Stored.value": [
+          "count",
+          "page",
+          "entry"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Original.selected()": "<inferred>",
+        "Original.validate()": "<inferred>",
+        "Page.next()": "<inferred>",
+        "acknowledge()": "<inferred>",
+        "acknowledgeRedelivery()": "<inferred>",
+        "decode()": "<inferred>",
+        "link()": "<inferred>",
+        "lookup()": "<inferred>",
+        "pageAt()": "<inferred>",
+        "put()": "<inferred>",
+        "readEntry()": "<inferred>",
+        "readPage()": "<inferred>",
+        "recordRedelivery()": "<inferred>",
+        "register()": "<inferred>",
+        "resolve()": "<inferred>",
+        "selectedRow()": "<inferred>",
+        "settle()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 64,
+        "catch": 0
+      },
+      "imports": [
+        "ControlKV.zig",
+        "Effect.zig",
         "std",
         "transit_catalog"
       ]
@@ -44267,7 +44501,9 @@
       },
       "imports": [
         "Actor.zig",
+        "ControlKV.zig",
         "Effect.zig",
+        "EffectDirectory.zig",
         "Envelope.zig",
         "Observer.zig",
         "Pool.zig",
