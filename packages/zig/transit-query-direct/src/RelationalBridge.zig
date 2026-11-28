@@ -365,3 +365,15 @@ test "neutral output keeps full-width bag identity and exact signed and unsigned
     const parsed = try f.QueryValues.parse(Row, arena.allocator(), json);
     try t.expectEqualDeep(foreign, parsed.value);
 }
+
+test "group identities reject projection-only scalars" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    var output: f.RelationalExecution.Output = .{ .identity = .{ .group = .{ .len = 1 } }, .len = 1 };
+    output.cells[0] = .null;
+    const schema: f.Types.Type = .{ .structure = &.{.{ .name = "count", .type = .int64 }} };
+    for ([_]f.RelationalValues.Literal{ .{ .json = "null" }, .{ .interval = .{ .months = 1, .days = 0, .nanos = 0 } } }) |literal| {
+        output.identity.group.values[0] = literal;
+        try std.testing.expectError(error.UnsupportedRelationalType, row(memory.allocator(), output, schema));
+    }
+}
