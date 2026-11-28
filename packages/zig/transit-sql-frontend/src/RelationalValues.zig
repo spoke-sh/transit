@@ -16,21 +16,26 @@ pub const Literal = union(enum(u8)) {
     timestamp: i64 = 9,
     uuid: [16]u8 = 10,
     binary: []const u8 = 11,
+    json: []const u8 = 12,
+    interval: types.Semantics.Interval = 13,
 };
 /// Largest fixed scalar encoding (tag plus decimal/UUID payload).
 pub const fixed_bytes = 17;
 pub fn supported(kind: types.Type) bool {
     return switch (kind) {
-        .boolean, .int8, .int16, .int32, .int64, .uint64, .float64, .decimal, .date, .time, .timestamp, .uuid, .utf8, .binary => true,
+        .boolean, .int8, .int16, .int32, .int64, .uint64, .float64, .decimal, .date, .time, .timestamp, .uuid, .utf8, .binary, .json, .interval => true,
         else => false,
     };
 }
 pub fn variable(kind: types.Type) bool {
-    return kind == .utf8 or kind == .binary;
+    return kind == .utf8 or kind == .binary or kind == .json;
 }
-fn payload(value: Literal) ?[]const u8 {
+pub fn requireComparable(kind: types.Type) !void {
+    if (kind == .json or kind == .interval) return error.UnsupportedRelationalType;
+}
+pub fn payload(value: Literal) ?[]const u8 {
     return switch (value) {
-        .text, .binary => |bytes| bytes,
+        .text, .binary, .json => |bytes| bytes,
         else => null,
     };
 }
@@ -38,14 +43,15 @@ fn setPayload(value: *Literal, bytes: []const u8) void {
     switch (value.*) {
         .text => value.text = bytes,
         .binary => value.binary = bytes,
+        .json => value.json = bytes,
         else => unreachable,
     }
 }
 pub fn encodedLength(value: Value) usize {
     const present = value orelse return 1;
     return 1 + switch (present) {
-        .text, .binary => |bytes| 4 + bytes.len,
-        .decimal, .uuid => @as(usize, 16),
+        .text, .binary, .json => |bytes| 4 + bytes.len,
+        .decimal, .uuid, .interval => @as(usize, 16),
         .boolean => @as(usize, 1),
         .date => @as(usize, 4),
         else => @as(usize, 8),
@@ -53,10 +59,11 @@ pub fn encodedLength(value: Value) usize {
 }
 pub fn cellBytes(value: types.Values.Cell) !usize {
     if (value == .null) return 5;
+    if (value == .value and value.value == .json) return 5 + value.value.json.len;
     if (value != .value or value.value != .atom) return error.InvalidRelationalOutput;
     return 5 + @as(usize, switch (value.value.atom) {
         .signed, .unsigned, .float, .time, .timestamp => 8,
-        .decimal, .uuid => 16,
+        .decimal, .uuid, .interval => 16,
         .boolean => 1,
         .date => 4,
         .bytes => |bytes| bytes.len,
@@ -77,7 +84,9 @@ pub fn payloadLength(values: []const Value) !usize {
 
 pub fn cell(value: Value) types.Values.Cell {
     const atom = value orelse return .null;
+    if (atom == .json) return .{ .value = .{ .json = atom.json } };
     return .{ .value = .{ .atom = switch (atom) {
+        .json => unreachable,
         .integer => |v| .{ .signed = v },
         .text, .binary => |v| .{ .bytes = v },
         inline else => |v, tag| @unionInit(types.Values.Atom, @tagName(tag), v),
@@ -85,6 +94,7 @@ pub fn cell(value: Value) types.Values.Cell {
 }
 pub fn fromCell(value: types.Values.Cell, column: table.Column) !Value {
     const result: Value = if (value == .null) null else blk: {
+        if (value == .value and value.value == .json and column.type == .json) break :blk .{ .json = value.value.json };
         if (value != .value or value.value != .atom) return error.InvalidRelationalSourceRow;
         const atom = value.value.atom;
         try types.Semantics.validate(atom, column.type);
@@ -97,6 +107,7 @@ pub fn fromCell(value: types.Values.Cell, column: table.Column) !Value {
             .decimal => .{ .decimal = atom.decimal },
             .boolean => .{ .boolean = atom.boolean },
             .date => .{ .date = atom.date },
+            .interval => .{ .interval = atom.interval },
             .time => .{ .time = atom.time },
             .timestamp => .{ .timestamp = atom.timestamp },
             .uuid => .{ .uuid = atom.uuid },
@@ -113,7 +124,10 @@ pub fn validate(value: Value, column: table.Column) !void {
         return;
     };
     if ((present == .text and column.type != .utf8) or (present == .binary and column.type != .binary)) return error.InvalidRelationalSourceRow;
-    types.Semantics.validate(cell(value).value.atom, column.type) catch return error.InvalidRelationalSourceRow;
+    if (present == .json) {
+        if (column.type != .json) return error.InvalidRelationalSourceRow;
+        try @import("BoundedJson.zig").validate(present.json);
+    } else types.Semantics.validate(cell(value).value.atom, column.type) catch return error.InvalidRelationalSourceRow;
     if (payload(present)) |bytes| {
         if (bytes.len > max_text_bytes) return error.InvalidRelationalSourceRow;
         if (present == .text) try collation.validateBytes(bytes, column.collation);
@@ -121,6 +135,7 @@ pub fn validate(value: Value, column: table.Column) !void {
 }
 /// NULL sorts first for group identity; it never establishes a join match.
 pub fn order(left: Value, right: Value, column: table.Column) !std.math.Order {
+    try requireComparable(column.type);
     var nullable = column;
     nullable.nullable = true;
     try validate(left, nullable);
@@ -132,6 +147,7 @@ pub fn order(left: Value, right: Value, column: table.Column) !std.math.Order {
 /// Hash exactly the same canonical bytes used by declared-collation ordering.
 /// A fixed hashing buffer avoids materializing an expanded variable-width key.
 pub fn hashInto(hash: *std.crypto.hash.sha2.Sha256, value: Value, column: table.Column) !void {
+    try requireComparable(column.type);
     var nullable = column;
     nullable.nullable = true;
     try validate(value, nullable);
@@ -175,44 +191,45 @@ pub const Buffer = struct {
 
     pub fn copyCells(allocator: std.mem.Allocator, cells: []types.Values.Cell) !Buffer {
         var length: usize = 0;
-        for (cells) |value| {
-            if (value == .null) continue;
-            if (value != .value or value.value != .atom) return error.InvalidRelationalOutput;
-            switch (value.value.atom) {
-                .signed, .unsigned, .float, .decimal, .boolean, .date, .time, .timestamp, .uuid => {},
-                .bytes => |bytes| {
-                    if (bytes.len > max_text_bytes - length) return error.RelationalResidentBudget;
-                    length += bytes.len;
-                },
-                else => return error.InvalidRelationalOutput,
+        for (cells) |*value| {
+            _ = try cellBytes(value.*);
+            if (cellPayload(value)) |ref| {
+                if (ref.len > max_text_bytes - length) return error.RelationalResidentBudget;
+                length += ref.len;
             }
         }
-        if (length == 0) {
-            for (cells) |*value| if (value.* == .value and value.value.atom == .bytes) {
-                value.value.atom.bytes = "";
-            };
-            return .{};
-        }
-        const bytes = try allocator.alloc(u8, length);
+        const bytes: []u8 = if (length != 0) try allocator.alloc(u8, length) else &.{};
         var offset: usize = 0;
-        for (cells) |*value| if (value.* == .value and value.value.atom == .bytes) {
-            const destination = bytes[offset..][0..value.value.atom.bytes.len];
-            @memcpy(destination, value.value.atom.bytes);
+        for (cells) |*value| if (cellPayload(value)) |ref| {
+            const destination = bytes[offset..][0..ref.len];
+            @memcpy(destination, ref.*);
             offset += destination.len;
-            value.value.atom.bytes = destination;
+            ref.* = destination;
         };
         return .{ .allocator = allocator, .bytes = bytes };
     }
 };
 
+fn cellPayload(value: *types.Values.Cell) ?*[]const u8 {
+    if (value.* != .value) return null;
+    if (value.value == .json) return &value.value.json;
+    if (value.value == .atom and value.value.atom == .bytes) return &value.value.atom.bytes;
+    return null;
+}
+
 pub fn write(writer: *std.Io.Writer, value: Value) !void {
     const present = value orelse return writer.writeByte(0);
     try writer.writeByte(@backingInt(std.meta.activeTag(present)));
     switch (present) {
-        .text, .binary => |bytes| {
+        .text, .binary, .json => |bytes| {
             if (bytes.len > max_text_bytes) return error.InvalidRelationalSourceRow;
             try writer.writeInt(u32, @intCast(bytes.len), .little);
             try writer.writeAll(bytes);
+        },
+        .interval => |v| {
+            try writer.writeInt(i32, v.months, .little);
+            try writer.writeInt(i32, v.days, .little);
+            try writer.writeInt(i64, v.nanos, .little);
         },
         .float => |number| try writer.writeInt(u64, @bitCast(number), .little),
         .boolean => |flag| try writer.writeByte(@intFromBool(flag)),
@@ -226,12 +243,18 @@ pub fn read(reader: *std.Io.Reader) !Value {
     if (tag == 0) return null;
     const kind = std.enums.fromInt(std.meta.Tag(Literal), tag) orelse return error.InvalidRelationalSourceRow;
     return switch (kind) {
-        .text, .binary => blk: {
+        .text, .binary, .json => blk: {
             const length = try reader.takeInt(u32, .little);
             if (length > max_text_bytes) return error.InvalidRelationalSourceRow;
             const bytes = try reader.take(length);
-            break :blk if (kind == .text) .{ .text = bytes } else .{ .binary = bytes };
+            break :blk switch (kind) {
+                .text => .{ .text = bytes },
+                .binary => .{ .binary = bytes },
+                .json => .{ .json = bytes },
+                else => unreachable,
+            };
         },
+        .interval => .{ .interval = .{ .months = try reader.takeInt(i32, .little), .days = try reader.takeInt(i32, .little), .nanos = try reader.takeInt(i64, .little) } },
         .float => .{ .float = @bitCast(try reader.takeInt(u64, .little)) },
         .boolean => .{ .boolean = switch (try reader.takeByte()) {
             0 => false,
@@ -392,4 +415,27 @@ test "relational scalar keys retain exact types through ordering encoding and ow
         try t.expectError(error.InvalidRelationalSourceRow, validate(.{ .integer = entry[1] }, column));
         try t.expectError(error.InvalidRelationalSourceRow, validate(.{ .integer = -entry[1] - 1 }, column));
     }
+}
+
+test "ordering an independent key transports exact JSON and interval bytes" {
+    const t = std.testing;
+    const json: table.Column = .{ .id = 1, .name = "doc", .type = .json, .nullable = true };
+    const interval: table.Column = .{ .id = 2, .name = "span", .type = .interval };
+    var source = "{\"number\":9007199254740993}".*;
+    const span: types.Semantics.Interval = .{ .months = -1, .days = std.math.maxInt(i32), .nanos = std.math.minInt(i64) };
+    var cells = [_]types.Values.Cell{ .{ .value = .{ .json = &source } }, .null, .{ .value = .{ .atom = .{ .interval = span } } } };
+    var owned = try Buffer.copyCells(t.allocator, &cells);
+    defer owned.deinit();
+    @memset(&source, 'x');
+    var output: [96]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&output);
+    for (cells, [_]table.Column{ json, json, interval }) |input, descriptor| try write(&writer, try fromCell(input, descriptor));
+    var reader: std.Io.Reader = .fixed(writer.buffered());
+    try t.expectEqualStrings("{\"number\":9007199254740993}", (try read(&reader)).?.json);
+    try t.expect((try read(&reader)) == null);
+    try t.expectEqualDeep(span, (try read(&reader)).?.interval);
+    try t.expectError(error.UnsupportedRelationalType, order(null, null, json));
+    try t.expectError(error.UnsupportedRelationalType, order(.{ .interval = span }, .{ .interval = span }, interval));
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
+    try t.expectError(error.UnsupportedRelationalType, hashInto(&hash, null, json));
 }
