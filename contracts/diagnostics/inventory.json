@@ -35762,11 +35762,15 @@
       "error_returns": {
         "Bound.schema()": "<inferred>",
         "Create.bind()": "<inferred>",
-        "parse()": "<inferred>"
+        "Create.describe()": "<inferred>",
+        "Shape.schema()": "<inferred>",
+        "columnsFor()": "<inferred>",
+        "parse()": "<inferred>",
+        "requireProfile()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 30,
         "catch": 0
       },
       "imports": [
