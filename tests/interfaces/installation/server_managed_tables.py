@@ -54,7 +54,7 @@ def observe(client, action, deadline):
             time.sleep(.1)
 
 
-def await_head(fixture, name, ready):
+def await_head(fixture, name, ready, *, poll_seconds=.1):
     # Keep one session while watching. The independent decoder verifies the
     # schema, observation and terminal count of every distinct SHOW result.
     client = None
@@ -90,7 +90,7 @@ def await_head(fixture, name, ready):
             if ready(current['observation']['head']):
                 return current
             assert time.monotonic() < deadline, current
-            time.sleep(.1)
+            time.sleep(poll_seconds)
     finally:
         # A canceled request can close its HTTP connection. Session cleanup
         # uses the same session identity on a fresh transport.
