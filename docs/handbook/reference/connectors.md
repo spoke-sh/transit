@@ -129,8 +129,9 @@ interfaces retain their Publication-backed capture contract.
 [Transactional Exchange](../../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
 · [HTTP worker profile](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
-An installed `http_outbox` service can discover the request directly from one
-declared actor's Queue. It waits for that PID and saves the selected source in
+The installed `http_outbox` and `rpc_outbox` services discover committed HTTP
+or finite RPC requests directly from one declared actor's Queue. Outbound Flight
+DoGet uses the RPC service and retains its Arrow replay checks. It waits for that PID and saves the selected source in
 the actor's control KV before releasing the claim's payload. On restart the
 service can recover the original effect using its actor and route registration.
 A provider-placed installation can select `external.delivery = actor_outboxes`

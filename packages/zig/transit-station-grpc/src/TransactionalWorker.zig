@@ -69,6 +69,26 @@ pub const Route = struct {
 
 pub const Binding = struct { connection: c.DirectTableProtocol.Connection, directory: Capture.Directory, source: [32]u8, route: Route };
 pub const File = struct { binding: []const u8, version: u64, path: []const u8 };
+pub const OutboxBinding = struct {
+    actor: @FieldType(Capture.Outbox, "actor"),
+    route: Route,
+    files: []const File = &.{},
+
+    pub fn validate(self: OutboxBinding) !void {
+        try self.actor.validate();
+        try self.route.endpoint.validate();
+        if (self.route.revision == 0 or self.route.revision > p.max_counter) return error.InvalidGrpcPolicy;
+        if (self.route.endpoint.ca_file) |path| {
+            if (!self.route.endpoint.tls or !std.fs.path.isAbsolute(path)) return error.InvalidGrpcPolicy;
+        } else if (self.route.endpoint.tls) return error.MissingGrpcTrust;
+        try validateFiles(self.route, self.files);
+        for (self.files) |file| if (!std.fs.path.isAbsolute(file.path)) return error.InvalidGrpcCredential;
+    }
+
+    pub fn binding(self: OutboxBinding, source: [32]u8) Binding {
+        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .route = self.route };
+    }
+};
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding, files: []const File = &.{} };
 
 /// Prepare exactly one member. The actor freezes the complete request and
@@ -217,13 +237,32 @@ fn validateFiles(route: Route, files: []const File) !void {
     }
 }
 
-pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, binding: Binding, files: []const File) !Capture.Disposition {
+fn discover(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, binding: Binding) !Capture {
     if (!std.meta.eql(client.connection, binding.connection)) return error.CatalogDenied;
+    const capture = try Capture.discover(arena, client, binding.directory, binding.source);
+    if (capture.protocol != rpc.protocol_format or !std.meta.eql(capture.policy, try binding.route.policyDigest())) return error.GrpcRequestChanged;
+    try capture.checkExecutor(arena, client);
+    return capture;
+}
+
+/// Verify the selected protocol and frozen route before acknowledging Queue
+/// delivery. A reserved or terminal attempt can recover with its CA offline.
+pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, binding: Binding, files: []const File) !Capture {
+    const capture = try discover(arena, client, binding);
+    const progress = try capture.inspect(arena, client);
+    if (progress.phase == .ready and !try capture.dispatchReserved(arena, client)) {
+        var anchors = try binding.route.trust(arena.allocator(), io);
+        defer anchors.deinit(arena.allocator());
+        try binding.route.requireCapture(capture, &anchors);
+        try validateFiles(binding.route, files);
+    }
+    return capture;
+}
+
+pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, binding: Binding, files: []const File) !Capture.Disposition {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const capture = try Capture.discover(&arena, client, binding.directory, binding.source);
-    if (capture.protocol != rpc.protocol_format or !std.meta.eql(capture.policy, try binding.route.policyDigest())) return error.GrpcRequestChanged;
-    try capture.checkExecutor(&arena, client);
+    const capture = try discover(&arena, client, binding);
     const progress = try capture.inspect(&arena, client);
     if (progress.disposition) |settled| {
         if (progress.caller_held) _ = try capture.notifyCaller(&arena, client);
