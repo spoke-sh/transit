@@ -39,7 +39,16 @@ pub fn payload(value: Literal) ?[]const u8 {
         else => null,
     };
 }
-fn setPayload(value: *Literal, bytes: []const u8) void {
+/// Recognize a variable-width slot before reading its offset and length.
+pub fn emptyPayload(tag: u8) ?Literal {
+    return switch (std.enums.fromInt(std.meta.Tag(Literal), tag) orelse return null) {
+        .text => .{ .text = "" },
+        .binary => .{ .binary = "" },
+        .json => .{ .json = "" },
+        else => null,
+    };
+}
+pub fn setPayload(value: *Literal, bytes: []const u8) void {
     switch (value.*) {
         .text => value.text = bytes,
         .binary => value.binary = bytes,
