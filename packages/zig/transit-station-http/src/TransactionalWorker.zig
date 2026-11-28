@@ -27,14 +27,31 @@ pub const Binding = struct {
 };
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
 
+fn loadTrust(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint) !std.crypto.Certificate.Bundle {
+    var bundle: std.crypto.Certificate.Bundle = .empty;
+    errdefer bundle.deinit(allocator);
+    if (endpoint.tls) {
+        const path = endpoint.ca_file orelse return error.HttpExplicitTrustRequired;
+        const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+        defer file.close(io);
+        const size = try file.length(io);
+        if (size > 1024 * 1024) return error.CertificateAuthorityBundleTooBig;
+        var reader = std.Io.File.Reader.initSize(file, io, &.{}, size);
+        try bundle.addCertsFromFile(allocator, &reader, std.Io.Clock.real.now(io).toSeconds());
+        if (bundle.map.count() == 0) return error.EmptyCertificateAuthorityBundle;
+    }
+    return bundle;
+}
 pub fn endpointDigest(allocator: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint, revision: u64) ![32]u8 {
+    var bundle = try loadTrust(allocator, io, endpoint);
+    defer bundle.deinit(allocator);
+    return digestWithTrust(endpoint, revision, &bundle);
+}
+fn digestWithTrust(endpoint: http.Transport.Endpoint, revision: u64, bundle: *const std.crypto.Certificate.Bundle) ![32]u8 {
     try endpoint.validate();
     const trust: ?[32]u8 = if (endpoint.tls) blk: {
-        const path = endpoint.ca_file orelse return error.HttpExplicitTrustRequired;
-        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
-        defer allocator.free(bytes);
         var digest: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+        std.crypto.hash.sha2.Sha256.hash(bundle.bytes.items, &digest, .{});
         break :blk digest;
     } else null;
     return p.Json.hashBounded("transit.station.http.transactional.endpoint.v1", .{
@@ -178,7 +195,7 @@ pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTabl
         !std.meta.eql(try policyDigest(binding.scope), capture.policy) or
         !std.meta.eql(try endpointDigest(arena.allocator(), io, binding.endpoint, binding.endpoint_revision), capture.endpoint))
         return error.HttpEndpointChanged;
-    _ = try capture.inspect(arena, client);
+    try capture.checkExecutor(arena, client);
     return capture;
 }
 
@@ -196,11 +213,14 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
     if (status.pending) try capture.publishMember(&arena, client);
     if (status.phase == .ready) {
         const req = try readRequest(arena.allocator(), capture, client, binding);
+        var trust = try loadTrust(gpa, io, binding.endpoint);
+        defer trust.deinit(gpa);
+        if (!std.meta.eql(capture.endpoint, try digestWithTrust(binding.endpoint, binding.endpoint_revision, &trust))) return error.HttpEndpointChanged;
         if (try capture.authorize(&arena, client)) |attempt| {
             var work: Exchange = .{ .arena = .init(gpa), .attempt = attempt, .capture = capture, .client = client, .ordinal = status.coverage.members };
             defer work.arena.deinit();
             var body: std.Io.Reader = .fixed(req.body);
-            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check });
+            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check, .trust = if (binding.endpoint.tls) &trust else null });
             if (result) |response| {
                 const terminal = work.completion orelse return error.InvalidHttpFraming;
                 if (terminal.status != response.status or terminal.response_bytes != response.bytes or terminal.request_bytes != req.body.len) return error.InvalidHttpFraming;

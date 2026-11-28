@@ -110,7 +110,9 @@ fn encode(allocator: std.mem.Allocator, value: anytype) ![]const u8 {
 }
 fn parse(comptime T: type, allocator: std.mem.Allocator, bytes: []const u8) !T {
     if (bytes.len > max_record_bytes) return error.InvalidExchangeRecord;
-    return (try p.Json.parseFromSliceOwned(T, allocator, bytes)).value;
+    const value = (try p.Json.parseFromSliceOwned(T, allocator, bytes)).value;
+    if (!p.Json.eqlSlice(bytes, value)) return error.InvalidExchangeRecord;
+    return value;
 }
 
 fn decodeHead(self: Self, allocator: std.mem.Allocator, bytes: []const u8) !Head {
@@ -630,16 +632,29 @@ pub fn openRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.Direct
     return .{ .capture = try self.digest(), .principal = client.connection.principal, .basis = head.request orelse return error.InvalidExchangePhase, .through = Coverage.empty, .disposition = null, .terminal = null };
 }
 
+fn checkEffectGrant(self: Self, client: c.DirectTableClient) !void {
+    const auth: c.client.AuthorizationClient = .{ .transport = client.authority, .realm = self.state.object.scope.realm, .principal = self.writer, .role = client.connection.role, .key = client.key };
+    var guard: p.Authorization.Guard = .{ .subject = try auth.proof(client.connection.audience, try self.digest()), .requirements = @splat(null) };
+    guard.requirements[0] = .{ .object = .{ .kind = .process, .id = self.pid }, .privileges = p.permission(.effect) };
+    _ = try auth.check(guard);
+}
+
+/// Hosts check the attached native effect and current executor privileges when
+/// establishing or renewing readiness for this finite activation.
+pub fn checkExecutor(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
+    try self.requireWriter(client);
+    const head = (try self.checkRead(arena, client)).head;
+    _ = try self.native(client, head);
+    try self.checkEffectGrant(client);
+}
+
 /// Recheck the live native grant, admitted attempt, capture rights and owner
 /// clock immediately before the adapter discloses application bytes to a peer.
 pub fn checkSend(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, attempt: u64) !void {
     try self.requireWriter(client);
     const head = (try self.authorized(arena, client)).head;
     if (head.phase != .capturing or head.attempt != attempt or head.pending != null) return error.InvalidExchangeAttempt;
-    const auth: c.client.AuthorizationClient = .{ .transport = client.authority, .realm = self.state.object.scope.realm, .principal = self.writer, .role = client.connection.role, .key = client.key };
-    var guard: p.Authorization.Guard = .{ .subject = try auth.proof(client.connection.audience, try self.digest()), .requirements = @splat(null) };
-    guard.requirements[0] = .{ .object = .{ .kind = .process, .id = self.pid }, .privileges = p.permission(.effect) };
-    _ = try auth.check(guard);
+    try self.checkEffectGrant(client);
     const now = try c.DirectQueueClient.apply(arena, client, .{ .current_time = self.input.target });
     if (now != .current_time or now.current_time.time.latest_ms >= self.deadline_ms) return error.ExpiredReconciliation;
     _ = try self.active(client, head);

@@ -151,7 +151,8 @@ transaction. The worker verifies the endpoint commitment, scope, rendered head,
 body length and frozen member chain before authorizing a send. This profile
 accepts credential-free requests with at most 65,536 body bytes. A request
 template or rendered head must fit one declared member. TLS requires an explicit
-CA file and binds its content digest. Each receive callback persists its bytes
+CA file. The request binds the digest of the parsed trust anchors. The TLS
+handshake uses that same in-memory bundle. Each receive callback persists its bytes
 before the adapter can advance. A complete HTTP framing record is required
 before observing a result. The original actor consumes the signed writer's
 Queue notification and releases its caller hold with the application result.

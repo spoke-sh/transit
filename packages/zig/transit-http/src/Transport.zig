@@ -43,6 +43,9 @@ pub const Result = struct { status: u16, bytes: u64, omitted_headers: u32 };
 pub const WriteGate = struct {
     context: *anyopaque,
     check: *const fn (*anyopaque) anyerror!void,
+    /// Optional trust anchors already loaded and bound by this executor. The
+    /// caller keeps the bundle alive until the transport and its timeout join.
+    trust: ?*std.crypto.Certificate.Bundle = null,
 };
 fn secretHeader(name: []const u8) bool {
     for ([_][]const u8{ "set-cookie", "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate" }) |field| if (std.ascii.eqlIgnoreCase(name, field)) return true;
@@ -111,10 +114,12 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: http.Req
     const head = try request.render(endpoint.host, endpoint.port, &head_buffer, secrets, false);
     // A missing resolver must not send placeholder text as a real credential.
     for (request.headers) |field| for (field.value) |piece| if (piece == .secret and secrets == null) return error.MissingHttpCredential;
-    var trust: std.crypto.Certificate.Bundle = .empty;
-    defer trust.deinit(gpa);
+    var local_trust: std.crypto.Certificate.Bundle = .empty;
+    defer local_trust.deinit(gpa);
+    const frozen_trust = if (gate) |checked| checked.trust else null;
+    const trust = frozen_trust orelse &local_trust;
     const now = std.Io.Clock.real.now(io);
-    if (endpoint.tls) {
+    if (endpoint.tls and frozen_trust == null) {
         if (endpoint.ca_file) |path| try trust.addCertsFromFilePath(gpa, io, now, std.Io.Dir.cwd(), path) else try trust.rescan(gpa, io, now);
     }
     // Numeric dial target and authenticated virtual host are deliberately separate.
@@ -140,7 +145,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: http.Req
         try io.randomSecure(&entropy);
         secure = tls.Client.init(&raw_reader.interface, &raw_writer.interface, .{
             .host = .{ .explicit = endpoint.host },
-            .ca = .{ .bundle = .{ .gpa = gpa, .io = io, .lock = &lock, .bundle = &trust } },
+            .ca = .{ .bundle = .{ .gpa = gpa, .io = io, .lock = &lock, .bundle = trust } },
             .read_buffer = &tls_input,
             .write_buffer = &tls_output,
             .entropy = &entropy,
