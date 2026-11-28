@@ -25194,12 +25194,11 @@
         "Cancelled": 3,
         "IncompleteSource": 3,
         "InvalidQueryBudget": 2,
-        "InvalidTableCursor": 1,
         "QueryClosed": 1,
         "QueryConflict": 1,
         "QueryPageBudget": 1,
         "QueryTypeError": 1,
-        "SourceChanged": 1
+        "SourceChanged": 2
       },
       "outcomes": {},
       "error_sets": {},

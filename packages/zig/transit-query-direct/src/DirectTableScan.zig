@@ -219,8 +219,8 @@ pub fn batchIdentity(self: *const Self) ?f.TableRow.Identity {
 /// Rewinds traverse the same retained identity index. The common sequential
 /// call uses the already buffered page; no new snapshot or name lookup occurs.
 pub fn nextAfter(self: *Self, after: ?f.TableRow.Identity) !?f.LogicalQuery.Row {
-    // Relational rewinds require identity order; only the finite count owner
-    // selects a range and it consumes next() without identity-based rewinds.
+    // Table scans seek in identity order. A KV prefix traverses key order and
+    // must recover the exact previous identity before returning its successor.
     std.debug.assert(self.count_range == null and self.reader.filter == null);
     try self.checkCancellation();
     if (std.meta.eql(after, self.after)) return self.next();
@@ -240,7 +240,7 @@ pub fn nextAfter(self: *Self, after: ?f.TableRow.Identity) !?f.LogicalQuery.Row 
         while (try self.nextBorrowed()) |_| {
             if (std.meta.eql(after, self.after)) return self.next();
         }
-        return error.InvalidTableCursor;
+        return error.SourceChanged;
     }
     while (try self.next()) |value| {
         var row = value;
