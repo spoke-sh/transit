@@ -9298,6 +9298,8 @@
       "error_returns": {
         "bind()": "<inferred>",
         "bindPrepared()": "<inferred>",
+        "bindTyped()": "<inferred>",
+        "bindValues()": "<inferred>",
         "prepare()": "<inferred>"
       },
       "open_error_set_uses": 0,
@@ -15984,7 +15986,7 @@
         "ProgramArgumentMismatch": 1,
         "ProgramTooComplex": 2,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 11,
+        "ProgramTypeMismatch": 12,
         "UnexpectedNativeObservation": 2,
         "UnknownProgramVariable": 1
       },
@@ -16013,7 +16015,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 37,
+        "try": 41,
         "catch": 0
       },
       "imports": [
@@ -23836,7 +23838,7 @@
         "ProgramRowAssertionFailed": 2,
         "ProgramTooComplex": 1,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 24,
+        "ProgramTypeMismatch": 27,
         "ProtectedProgramValue": 1,
         "QueryConflict": 2,
         "QueryPageBudget": 1,
@@ -24070,11 +24072,13 @@
         "DataflowIdentityConflict": 1,
         "DataflowLeaseFenced": 14,
         "DataflowSourceChanged": 1,
+        "DecimalOverflow": 1,
         "DuplicateBrowserParameter": 1,
         "DuplicateOrEmptyCookie": 1,
         "DuplicateProgramField": 1,
         "EffectInsideAtomic": 2,
         "IncompatibleDefinition": 1,
+        "InexactDecimalRounding": 1,
         "InvalidApplicationEffect": 19,
         "InvalidDirectRecord": 49,
         "InvalidProgramJson": 1,
@@ -24417,7 +24421,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 48,
+        "try": 50,
         "catch": 0
       },
       "imports": [
@@ -31239,7 +31243,7 @@
         "PredicateTooLarge": 2,
         "ProgramTooComplex": 1,
         "ProgramTooDeep": 2,
-        "ProgramTypeMismatch": 8,
+        "ProgramTypeMismatch": 11,
         "SourceChanged": 1,
         "UnknownColumn": 2,
         "UnsupportedComparison": 2
@@ -31310,6 +31314,11 @@
           "bytes",
           "uuid",
           "timestamp",
+          "date",
+          "decimal",
+          "decimal_op",
+          "json",
+          "interval",
           "name",
           "field",
           "call",
@@ -31410,8 +31419,10 @@
         "ApplicationProgramTypes.zig",
         "ApplicationSchema.zig",
         "ApplicationValue.zig",
+        "DecimalArithmetic.zig",
         "PerfectHash.zig",
         "SqlInput.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
@@ -31450,11 +31461,13 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 98,
+        "try": 104,
         "catch": 0
       },
       "imports": [
         "ApplicationProgram.zig",
+        "BoundedJson.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
@@ -31469,8 +31482,8 @@
         "InvalidProgramCookie": 1,
         "InvalidProgramPage": 3,
         "InvalidProgramStatus": 3,
-        "InvalidSqlSyntax": 9,
-        "LiteralOutOfRange": 1,
+        "InvalidSqlSyntax": 11,
+        "LiteralOutOfRange": 3,
         "MutationOutsideAtomic": 4,
         "NestedAtomicProgram": 1,
         "ProgramTooComplex": 6,
@@ -31490,6 +31503,8 @@
         "binary()": "anyerror",
         "binding()": "<inferred>",
         "block()": "anyerror",
+        "component()": "<inferred>",
+        "decimalType()": "<inferred>",
         "effect()": "<inferred>",
         "enter()": "<inferred>",
         "expression()": "anyerror",
@@ -31513,11 +31528,12 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 283,
-        "catch": 7
+        "try": 324,
+        "catch": 9
       },
       "imports": [
         "ApplicationProgram.zig",
+        "BoundedJson.zig",
         "Sql.zig",
         "SqlInput.zig",
         "Types.zig",
@@ -31538,7 +31554,7 @@
         "ProgramResourceKindMismatch": 2,
         "ProgramTooComplex": 2,
         "ProgramTooDeep": 1,
-        "ProgramTypeMismatch": 29,
+        "ProgramTypeMismatch": 32,
         "ProtectedProgramValue": 4,
         "UnknownProgramField": 4,
         "UnknownProgramResource": 1,
@@ -31562,7 +31578,10 @@
           "protected_json",
           "capability",
           "failure",
-          "cell"
+          "cell",
+          "date",
+          "decimal",
+          "interval"
         ],
         "Requirements.Feature": [
           "protected_values",
@@ -31605,13 +31624,14 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 165,
+        "try": 172,
         "catch": 0
       },
       "imports": [
         "ApplicationProgram.zig",
         "NativeBinding.zig",
         "Sql.zig",
+        "Types.zig",
         "std"
       ]
     },
@@ -31649,7 +31669,7 @@
         "ProgramNullabilityMismatch": 1,
         "ProgramTooComplex": 4,
         "ProgramTooDeep": 3,
-        "ProgramTypeMismatch": 10,
+        "ProgramTypeMismatch": 12,
         "ProtectedProgramValue": 2,
         "UnexpectedToken": 2,
         "UnknownField": 1,
@@ -31674,7 +31694,10 @@
           "capability",
           "failure",
           "sealed",
-          "cell"
+          "cell",
+          "date",
+          "decimal",
+          "interval"
         ]
       },
       "error_sets": {},
@@ -31694,12 +31717,13 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 27,
+        "try": 28,
         "catch": 2
       },
       "imports": [
         "ApplicationCell.zig",
         "ApplicationProgram.zig",
+        "Types.zig",
         "std",
         "transit_protocol"
       ]
@@ -34032,16 +34056,17 @@
       "errors": {
         "CellTooLarge": 1,
         "InvalidLiteral": 1,
-        "InvalidParameterIndex": 1,
+        "InvalidParameterIndex": 2,
         "InvalidQuerySchema": 1,
         "InvalidSqlSyntax": 2,
         "ParameterCountMismatch": 1,
+        "ParameterTypeConflict": 1,
         "PredicateTooComplex": 2,
         "PredicateTooDeep": 1,
-        "TypeMismatch": 1,
+        "TypeMismatch": 2,
         "UnboundParameters": 1,
         "UnknownColumn": 2,
-        "UnsupportedComparison": 1,
+        "UnsupportedComparison": 2,
         "UnsupportedNullComparison": 1
       },
       "outcomes": {
@@ -34068,23 +34093,28 @@
         "Expression.parse()": "<inferred>",
         "Expression.push()": "<inferred>",
         "Syntax.bind()": "<inferred>",
+        "Syntax.bindLogical()": "<inferred>",
         "Syntax.bindParameters()": "<inferred>",
         "Syntax.bindParametersDiagnostic()": "<inferred>",
+        "Syntax.checkParameters()": "<inferred>",
+        "Syntax.lower()": "<inferred>",
         "parameterValue()": "<inferred>",
         "parse()": "<inferred>",
+        "readParameter()": "<inferred>",
         "syntax()": "<inferred>",
         "syntaxWithLookup()": "<inferred>",
         "validateParameter()": "<inferred>"
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 40,
+        "try": 44,
         "catch": 2
       },
       "imports": [
         "Finite.zig",
         "LogicalPredicate.zig",
         "PredicateMachine.zig",
+        "QueryCollations.zig",
         "Scalar.zig",
         "Sql.zig",
         "SqlReference.zig",
@@ -34622,11 +34652,17 @@
     },
     "packages/zig/transit-sql-frontend/src/TableDml.zig": {
       "errors": {
+        "CellTooLarge": 1,
         "DuplicateAssignment": 2,
         "InvalidMutationColumns": 6,
         "InvalidMutationPlan": 1,
+        "InvalidParameterIndex": 2,
         "InvalidRowWidth": 1,
         "MutationBatchTooLarge": 5,
+        "ParameterCountMismatch": 1,
+        "ParameterTypeConflict": 1,
+        "TypeMismatch": 1,
+        "UnboundParameters": 1,
         "UnknownSource": 1,
         "UnsupportedMutationPredicate": 1,
         "UnsupportedStatement": 1,
@@ -34657,8 +34693,12 @@
         "Plan.validateShape()": "<inferred>",
         "Syntax.bind()": "<inferred>",
         "Syntax.bindParameters()": "<inferred>",
+        "Syntax.bindValues()": "<inferred>",
+        "Syntax.checkParameters()": "<inferred>",
+        "Syntax.lower()": "<inferred>",
         "Value.bind()": "<inferred>",
         "Value.parse()": "<inferred>",
+        "checkSite()": "<inferred>",
         "compile()": "<inferred>",
         "compileWithEditor()": "<inferred>",
         "header()": "<inferred>",
@@ -34673,7 +34713,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 100,
+        "try": 111,
         "catch": 5
       },
       "imports": [
@@ -34684,6 +34724,7 @@
         "SqlLogicalPredicate.zig",
         "SqlReference.zig",
         "SqlTyped.zig",
+        "TableConstraints.zig",
         "TableSchema.zig",
         "Types.zig",
         "std"
@@ -34728,12 +34769,15 @@
     },
     "packages/zig/transit-sql-frontend/src/TableDmlPrepared.zig": {
       "errors": {
+        "CellTooLarge": 1,
         "InvalidParameterIndex": 1,
         "InvalidRowWidth": 1,
         "ParameterCountMismatch": 1,
         "ParameterGap": 2,
         "ParameterTypeConflict": 1,
-        "TableSchemaChanged": 1
+        "TableSchemaChanged": 1,
+        "TypeMismatch": 1,
+        "UnsupportedComparison": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -34741,13 +34785,16 @@
         "adoptOwned()": "<inferred>",
         "adoptSyntax()": "<inferred>",
         "bind()": "<inferred>",
+        "bindOwned()": "<inferred>",
+        "bindValues()": "<inferred>",
+        "checkBinding()": "<inferred>",
         "infer()": "<inferred>",
         "init()": "<inferred>",
         "register()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 31,
         "catch": 0
       },
       "imports": [

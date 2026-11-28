@@ -19,14 +19,17 @@ pub const Syntax = struct {
         return self.bindParametersDiagnostic(allocator, schema, name, location, parameters, null);
     }
     pub fn bindParametersDiagnostic(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom, diagnostic: ?*sql.Binding) !Predicate.Program {
-        return self.lower(allocator, schema, name, location, parameters, diagnostic, null);
+        return self.lower(t.Values.Atom, allocator, schema, name, location, parameters, diagnostic, null);
     }
 
     pub fn checkParameters(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, descriptors: []const t.Type, collations: @import("QueryCollations.zig")) !void {
-        const shape = try self.lower(allocator, schema, name, location, null, null, descriptors);
+        const shape = try self.lower(t.Values.Atom, allocator, schema, name, location, null, null, descriptors);
         try shape.validateCollations(schema, collations);
     }
-    fn lower(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom, diagnostic: ?*sql.Binding, descriptors: ?[]const t.Type) !Predicate.Program {
+    pub fn bindLogical(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Value) !Predicate.Program {
+        return self.lower(t.Values.Value, allocator, schema, name, location, parameters, null, null);
+    }
+    fn lower(self: Syntax, comptime Operand: type, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?Operand, diagnostic: ?*sql.Binding, descriptors: ?[]const t.Type) !Predicate.Program {
         if (schema != .structure or schema.structure.len == 0 or schema.structure.len > 128) return error.InvalidQuerySchema;
         if (self.instructions.len > Predicate.Program.max_instructions) return error.PredicateTooComplex;
         const instructions = try allocator.alloc(Predicate.Program.Instruction, self.instructions.len);
@@ -56,7 +59,7 @@ pub const Syntax = struct {
                                 break :blk .all;
                             };
                             const value: ?t.Values.Atom = switch (compare.value) {
-                                .parameter => |site| try parameterValue(site, parameters, schema.structure[index].type, location),
+                                .parameter => |site| try readParameter(Operand, site, parameters, schema.structure[index].type, location),
                                 .literal => |literal| literal_blk: {
                                     var failure: ?Parser.Literal.Span = null;
                                     const cell = literal.bind(allocator, schema.structure[index].type, &failure) catch |err| {
@@ -130,13 +133,20 @@ pub fn validateParameter(value: t.Values.Atom, expected: t.Type) !void {
     try t.Semantics.validate(value, expected);
 }
 pub fn parameterValue(site: sql.Parameter, parameters: ?[]const ?t.Values.Atom, expected: t.Type, location: ?*sql.Location) !?t.Values.Atom {
+    return readParameter(t.Values.Atom, site, parameters, expected, location);
+}
+fn readParameter(comptime Operand: type, site: sql.Parameter, parameters: ?[]const ?Operand, expected: t.Type, location: ?*sql.Location) !?t.Values.Atom {
     if (location) |at| at.* = .{ .offset = site.offset };
     if (site.index == 0) return error.InvalidParameterIndex;
     const values = parameters orelse return error.UnboundParameters;
     if (site.index > values.len) return error.ParameterCountMismatch;
-    const value = values[site.index - 1];
-    if (value) |atom| try validateParameter(atom, expected);
-    return value;
+    const value = values[site.index - 1] orelse return null;
+    const atom = if (Operand == t.Values.Atom) value else switch (value) {
+        .atom => |scalar| scalar,
+        else => return error.TypeMismatch,
+    };
+    try validateParameter(atom, expected);
+    return atom;
 }
 pub fn syntax(parser: *Parser, hints: ?t.Type, name: []const u8, unsupported: anyerror) !Syntax {
     return syntaxWithLookup(parser, hints, name, unsupported, null);
