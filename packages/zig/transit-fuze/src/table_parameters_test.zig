@@ -169,3 +169,16 @@ test "prepared Table DML type checks logical JSON and interval sites without eva
     try e.expectError(error.UnsupportedComparison, f.TableDmlPrepared.init(e.allocator, "DELETE FROM tests WHERE doc = $1", "tests", basis, .transit, null));
     try e.expectError(error.UnsupportedComparison, f.TableDmlPrepared.init(e.allocator, "UPDATE tests SET span=$1 WHERE span=$1", "tests", basis, .transit, null));
 }
+
+test "logical Table parameters distinguish unbound, NULL and a non-atom predicate operand" {
+    var arena: std.heap.ArenaAllocator = .init(e.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var prepared = try f.TableDmlPrepared.init(e.allocator, "DELETE FROM people WHERE id = $1", "people", schema, .transit, null);
+    defer prepared.deinit();
+    try e.expectError(error.UnboundParameters, prepared.syntax.bind(a, "people", schema, null));
+    try e.expectError(error.ParameterCountMismatch, prepared.syntax.bindValues(a, "people", schema, null, &.{}));
+    try e.expectError(error.TypeMismatch, prepared.syntax.bindValues(a, "people", schema, null, &.{.{ .json = "null" }}));
+    _ = try prepared.syntax.bindValues(a, "people", schema, null, &.{null});
+    try e.expectError(error.TableSchemaChanged, prepared.bindValues(a, "renamed", schema, &.{}, null));
+}
