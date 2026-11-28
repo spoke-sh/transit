@@ -146,3 +146,39 @@ test "prepared NULL respects non-null constraints and LIMIT instead of applying 
     try e.expectEqual(@as([32]u8, @splat(2)), fresh.plan.source_basis);
     try e.expectError(error.SourceChanged, select.instantiate(e.allocator, "people", row_type, @splat(3), @splat(2), &.{ null, .{ .unsigned = 0 } }, null));
 }
+
+test "prepared Table DML type checks logical JSON and interval sites without evaluating unknown values" {
+    const fields = [_]f.TableSchema.Column{
+        .{ .id = 1, .name = "doc", .type = .json, .nullable = true },
+        .{ .id = 2, .name = "span", .type = .interval, .nullable = false },
+    };
+    const basis: f.TableSchema.Schema = .{ .object = 1, .revision = 1, .next_column = 3, .columns = &fields, .primary_key = &.{} };
+    var template = try f.TableDmlPrepared.init(e.allocator, "INSERT INTO tests VALUES ($1,$2),(NULL,$2)", "tests", basis, .transit, null);
+    defer template.deinit();
+    try e.expectEqualDeep(&[_]f.Types.Type{ .json, .interval }, template.parameterTypes());
+    var doc = "{\"v\":9007199254740993}".*;
+    const span: f.Types.Values.Value = .{ .atom = .{ .interval = .{ .months = -1, .days = 3, .nanos = std.math.minInt(i64) } } };
+    var bound = try template.bindValues(e.allocator, "tests", basis, &.{ .{ .json = &doc }, span }, null);
+    defer bound.deinit();
+    @memset(&doc, 0);
+    try e.expectEqualStrings("{\"v\":9007199254740993}", bound.plan.action.insert[0][0].value.json);
+    try e.expectEqualDeep(span, bound.plan.action.insert[0][1].value);
+    try e.expectEqual(Cell.null, bound.plan.action.insert[1][0]);
+    try e.expectError(error.DuplicateField, template.bindValues(e.allocator, "tests", basis, &.{ .{ .json = "{\"v\":1,\"\\u0076\":2}" }, span }, null));
+    try e.expectError(error.NullNotAllowed, template.bindValues(e.allocator, "tests", basis, &.{ .{ .json = "null" }, null }, null));
+    try e.expectError(error.UnsupportedComparison, f.TableDmlPrepared.init(e.allocator, "DELETE FROM tests WHERE doc = $1", "tests", basis, .transit, null));
+    try e.expectError(error.UnsupportedComparison, f.TableDmlPrepared.init(e.allocator, "UPDATE tests SET span=$1 WHERE span=$1", "tests", basis, .transit, null));
+}
+
+test "logical Table parameters distinguish unbound, NULL and a non-atom predicate operand" {
+    var arena: std.heap.ArenaAllocator = .init(e.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var prepared = try f.TableDmlPrepared.init(e.allocator, "DELETE FROM people WHERE id = $1", "people", schema, .transit, null);
+    defer prepared.deinit();
+    try e.expectError(error.UnboundParameters, prepared.syntax.bind(a, "people", schema, null));
+    try e.expectError(error.ParameterCountMismatch, prepared.syntax.bindValues(a, "people", schema, null, &.{}));
+    try e.expectError(error.TypeMismatch, prepared.syntax.bindValues(a, "people", schema, null, &.{.{ .json = "null" }}));
+    _ = try prepared.syntax.bindValues(a, "people", schema, null, &.{null});
+    try e.expectError(error.TableSchemaChanged, prepared.bindValues(a, "renamed", schema, &.{}, null));
+}

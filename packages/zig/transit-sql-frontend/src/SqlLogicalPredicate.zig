@@ -19,6 +19,20 @@ pub const Syntax = struct {
         return self.bindParametersDiagnostic(allocator, schema, name, location, parameters, null);
     }
     pub fn bindParametersDiagnostic(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom, diagnostic: ?*sql.Binding) !Predicate.Program {
+        return self.lower(t.Values.Atom, allocator, schema, name, location, parameters, diagnostic, null);
+    }
+
+    pub fn checkParameters(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, descriptors: []const t.Type, collations: @import("QueryCollations.zig")) !void {
+        return self.checkParametersDiagnostic(allocator, schema, name, location, descriptors, collations, null);
+    }
+    pub fn checkParametersDiagnostic(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, descriptors: []const t.Type, collations: @import("QueryCollations.zig"), diagnostic: ?*sql.Binding) !void {
+        const shape = try self.lower(t.Values.Atom, allocator, schema, name, location, null, diagnostic, descriptors);
+        try shape.validateCollations(schema, collations);
+    }
+    pub fn bindLogical(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Value) !Predicate.Program {
+        return self.lower(t.Values.Value, allocator, schema, name, location, parameters, null, null);
+    }
+    fn lower(self: Syntax, comptime Operand: type, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?Operand, diagnostic: ?*sql.Binding, descriptors: ?[]const t.Type) !Predicate.Program {
         if (schema != .structure or schema.structure.len == 0 or schema.structure.len > 128) return error.InvalidQuerySchema;
         if (self.instructions.len > Predicate.Program.max_instructions) return error.PredicateTooComplex;
         const instructions = try allocator.alloc(Predicate.Program.Instruction, self.instructions.len);
@@ -27,44 +41,67 @@ pub const Syntax = struct {
                 .conjunction => .conjunction,
                 .disjunction => .disjunction,
                 .negate => .negate,
-                .atom => |atom| .{ .atom = switch (atom) {
-                    .state => |state| .{ .state = .{ .column = @intCast(try state.column.resolve(name, schema.structure, location)), .value = state.value } },
-                    .compare => |compare| blk: {
-                        const index = try compare.column.resolve(name, schema.structure, location);
-                        const value: ?t.Values.Atom = switch (compare.value) {
-                            .parameter => |site| try parameterValue(site, parameters, schema.structure[index].type, location),
-                            .literal => |literal| literal_blk: {
-                                var failure: ?Parser.Literal.Span = null;
-                                const cell = literal.bind(allocator, schema.structure[index].type, &failure) catch |err| {
-                                    const offset = (failure orelse literal.span).start;
-                                    if (location) |at| at.* = .{ .offset = offset };
-                                    if (diagnostic) |detail| {
-                                        detail.subject = sql.Binding.Name.init(schema.structure[index].name) catch null;
-                                        detail.location = .{ .offset = offset };
-                                        detail.scope_len = @min(name.len, detail.scope.len);
-                                        @memcpy(detail.scope[0..detail.scope_len], name[0..detail.scope_len]);
-                                        detail.expected = @tagName(schema.structure[index].type);
-                                        detail.actual = if (literal.value == .string) "utf8" else @tagName(literal.value);
-                                        switch (literal.value) {
-                                            .string => |text| sql.Binding.supplied(detail, @import("Scalar.zig").Scalar{ .utf8 = text }),
-                                            .boolean => |boolean| sql.Binding.supplied(detail, @import("Scalar.zig").Scalar{ .boolean = boolean }),
-                                            else => detail.actual = @tagName(literal.value),
+                .atom => |atom| .{
+                    .atom = switch (atom) {
+                        .state => |state| .{ .state = .{ .column = @intCast(try state.column.resolve(name, schema.structure, location)), .value = state.value } },
+                        .compare => |compare| blk: {
+                            const index = try compare.column.resolve(name, schema.structure, location);
+                            if (descriptors) |types| if (compare.value == .parameter) {
+                                const site = compare.value.parameter;
+                                if (location) |at| at.* = .{ .offset = site.offset };
+                                if (site.index == 0 or site.index > types.len) return error.InvalidParameterIndex;
+                                const expected = schema.structure[index].type;
+                                if (!try expected.eql(types[site.index - 1])) return error.ParameterTypeConflict;
+                                try expected.requireDisclosable();
+                                switch (expected) {
+                                    .int8, .int16, .int32, .int64, .int128, .uint8, .uint16, .uint32, .uint64, .uint128, .float32, .float64, .decimal, .boolean, .utf8, .binary, .date, .time, .timestamp, .uuid => {},
+                                    else => {
+                                        if (diagnostic) |detail| {
+                                            detail.parameter = site.index;
+                                            detail.expected = @tagName(expected);
                                         }
-                                    }
-                                    if ((err == error.InvalidSqlSyntax or err == error.InvalidLiteral) and !literalShape(literal, schema.structure[index].type)) return error.TypeMismatch;
-                                    return err;
-                                };
-                                if (location) |at| at.* = .{ .offset = literal.span.start };
-                                if (cell == .null) return error.UnsupportedNullComparison;
-                                if (cell != .value or cell.value != .atom) return error.UnsupportedComparison;
-                                break :literal_blk cell.value.atom;
-                            },
-                        };
-                        const bound: Predicate.Atom = if (value) |scalar| .{ .compare = .{ .column = @intCast(index), .op = compare.op, .value = scalar } } else .{ .null_compare = .{ .column = @intCast(index), .op = compare.op } };
-                        try bound.validate(schema);
-                        break :blk bound;
+                                        return error.UnsupportedComparison;
+                                    },
+                                }
+                                // This node preserves the predicate stack shape only.
+                                // checkParameters discards it after structural validation.
+                                break :blk .all;
+                            };
+                            const value: ?t.Values.Atom = switch (compare.value) {
+                                .parameter => |site| try readParameter(Operand, site, parameters, schema.structure[index].type, location),
+                                .literal => |literal| literal_blk: {
+                                    var failure: ?Parser.Literal.Span = null;
+                                    const cell = literal.bind(allocator, schema.structure[index].type, &failure) catch |err| {
+                                        const offset = (failure orelse literal.span).start;
+                                        if (location) |at| at.* = .{ .offset = offset };
+                                        if (diagnostic) |detail| {
+                                            detail.subject = sql.Binding.Name.init(schema.structure[index].name) catch null;
+                                            detail.location = .{ .offset = offset };
+                                            detail.scope_len = @min(name.len, detail.scope.len);
+                                            @memcpy(detail.scope[0..detail.scope_len], name[0..detail.scope_len]);
+                                            detail.expected = @tagName(schema.structure[index].type);
+                                            detail.actual = if (literal.value == .string) "utf8" else @tagName(literal.value);
+                                            switch (literal.value) {
+                                                .string => |text| sql.Binding.supplied(detail, @import("Scalar.zig").Scalar{ .utf8 = text }),
+                                                .boolean => |boolean| sql.Binding.supplied(detail, @import("Scalar.zig").Scalar{ .boolean = boolean }),
+                                                else => detail.actual = @tagName(literal.value),
+                                            }
+                                        }
+                                        if ((err == error.InvalidSqlSyntax or err == error.InvalidLiteral) and !literalShape(literal, schema.structure[index].type)) return error.TypeMismatch;
+                                        return err;
+                                    };
+                                    if (location) |at| at.* = .{ .offset = literal.span.start };
+                                    if (cell == .null) return error.UnsupportedNullComparison;
+                                    if (cell != .value or cell.value != .atom) return error.UnsupportedComparison;
+                                    break :literal_blk cell.value.atom;
+                                },
+                            };
+                            const bound: Predicate.Atom = if (value) |scalar| .{ .compare = .{ .column = @intCast(index), .op = compare.op, .value = scalar } } else .{ .null_compare = .{ .column = @intCast(index), .op = compare.op } };
+                            try bound.validate(schema);
+                            break :blk bound;
+                        },
                     },
-                } },
+                },
             };
         }
         const result: Predicate.Program = .{ .instructions = instructions };
@@ -105,13 +142,20 @@ pub fn validateParameter(value: t.Values.Atom, expected: t.Type) !void {
     try t.Semantics.validate(value, expected);
 }
 pub fn parameterValue(site: sql.Parameter, parameters: ?[]const ?t.Values.Atom, expected: t.Type, location: ?*sql.Location) !?t.Values.Atom {
+    return readParameter(t.Values.Atom, site, parameters, expected, location);
+}
+fn readParameter(comptime Operand: type, site: sql.Parameter, parameters: ?[]const ?Operand, expected: t.Type, location: ?*sql.Location) !?t.Values.Atom {
     if (location) |at| at.* = .{ .offset = site.offset };
     if (site.index == 0) return error.InvalidParameterIndex;
     const values = parameters orelse return error.UnboundParameters;
     if (site.index > values.len) return error.ParameterCountMismatch;
-    const value = values[site.index - 1];
-    if (value) |atom| try validateParameter(atom, expected);
-    return value;
+    const value = values[site.index - 1] orelse return null;
+    const atom = if (Operand == t.Values.Atom) value else switch (value) {
+        .atom => |scalar| scalar,
+        else => return error.TypeMismatch,
+    };
+    try validateParameter(atom, expected);
+    return atom;
 }
 pub fn syntax(parser: *Parser, hints: ?t.Type, name: []const u8, unsupported: anyerror) !Syntax {
     return syntaxWithLookup(parser, hints, name, unsupported, null);

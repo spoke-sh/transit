@@ -45,6 +45,13 @@ pub fn bind(self: *const Self, allocator: std.mem.Allocator, client: c.DirectTab
     return self.bindPrepared(allocator, client, operation, values, ingestion, location, false);
 }
 pub fn bindPrepared(self: *const Self, allocator: std.mem.Allocator, client: c.DirectTableClient, operation: u64, values: []const ?f.Types.Values.Atom, ingestion: c.storage.TablePartition.Ingestion, location: ?*f.Sql.Location, fresh_prepared: bool) !c.DirectTableIntent {
+    return self.bindTyped(f.Types.Values.Atom, allocator, client, operation, values, ingestion, location, fresh_prepared);
+}
+/// Bind logical SQL operands while checking the original live Table and write right.
+pub fn bindValues(self: *const Self, allocator: std.mem.Allocator, client: c.DirectTableClient, operation: u64, values: []const ?f.Types.Values.Value, ingestion: c.storage.TablePartition.Ingestion, location: ?*f.Sql.Location) !c.DirectTableIntent {
+    return self.bindTyped(f.Types.Values.Value, allocator, client, operation, values, ingestion, location, false);
+}
+fn bindTyped(self: *const Self, comptime Operand: type, allocator: std.mem.Allocator, client: c.DirectTableClient, operation: u64, values: []const ?Operand, ingestion: c.storage.TablePartition.Ingestion, location: ?*f.Sql.Location, fresh_prepared: bool) !c.DirectTableIntent {
     if (operation == 0) return error.InvalidDataOperation;
     if (!std.meta.eql(self.binding.connection, client.connection)) return error.CatalogIdentityConflict;
     var metadata = self.metadata;
@@ -55,7 +62,8 @@ pub fn bindPrepared(self: *const Self, allocator: std.mem.Allocator, client: c.D
         try self.binding.check(client.connection, metadata);
         _ = try self.binding.require(client, right(self.template.syntax.subject.kind));
     }
-    var plan = try self.template.bind(allocator, self.template.name, self.template.schema.schema, values, location);
+    const bindPlan = if (Operand == f.Types.Values.Value) f.TableDmlPrepared.bindValues else f.TableDmlPrepared.bind;
+    var plan = try bindPlan(&self.template, allocator, self.template.name, self.template.schema.schema, values, location);
     defer plan.deinit();
     return c.DirectTableIntent.fromDml(allocator, client.connection, metadata, operation, plan.plan, ingestion);
 }

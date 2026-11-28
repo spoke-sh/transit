@@ -53,12 +53,7 @@ pub fn prepareProjectedAt(allocator: std.mem.Allocator, client: c.DirectTableCli
     for (schema.schema.columns, semantics[0..schema.schema.columns.len]) |column, *value| value.* = column.semantics;
     var template = try f.LogicalPrepared.initSemantics(allocator, text, name, row_type, basis, detail, dialect, semantics[0..schema.schema.columns.len]);
     errdefer template.deinit();
-    var witnesses: [f.LogicalPrepared.max_parameters]?f.Types.Values.Atom = undefined;
-    for (template.parameterTypes(), witnesses[0..template.count]) |kind, *value| value.* = try f.LogicalPrepared.witness(kind);
-    var prototype = try template.bind(allocator, name, row_type, basis, witnesses[0..template.count], detail);
-    defer prototype.deinit();
-    var output_fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
-    var output = try (try prototype.plan.outputSchema(&output_fields)).clone(allocator);
+    var output = try template.outputSchema(allocator);
     errdefer output.deinit();
     if (projection != null) _ = try binding.require(client, access);
     var stored_metadata = metadata;
