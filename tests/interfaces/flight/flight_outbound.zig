@@ -35,6 +35,7 @@ pub fn main(init: std.process.Init) !void {
     const workspace = try init.gpa.alloc(u8, 8 * 1024 * 1024 + 65536);
     defer init.gpa.free(workspace);
     var rows: u64 = 0;
+    var batches: u32 = 0;
     var complete = false;
     while (try replay.next(workspace)) |event| switch (event) {
         .schema => {},
@@ -49,6 +50,7 @@ pub fn main(init: std.process.Init) !void {
             try std.testing.expect(!schema.fields[0].nullable and schema.fields[1].nullable);
             var batch = (try reader.nextRecordBatch()).?;
             defer batch.deinit();
+            batches += 1;
             const ids: a.Int64Array = .{ .data = batch.column(0).data() };
             const values: a.Int64Array = .{ .data = batch.column(1).data() };
             for (0..batch.numRows()) |index| {
@@ -66,6 +68,6 @@ pub fn main(init: std.process.Init) !void {
     try std.testing.expect(complete and rows == 41);
     var buffer: [512]u8 = undefined;
     var output = std.Io.File.stdout().writerStreaming(init.io, &buffer);
-    try output.interface.print("{{\"complete\":true,\"rows\":{d},\"batches\":{d}}}\n", .{ rows, replay.batches });
+    try output.interface.print("{{\"complete\":true,\"rows\":{d},\"batches\":{d}}}\n", .{ rows, batches });
     try output.interface.flush();
 }
