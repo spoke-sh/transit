@@ -23,7 +23,10 @@ pub const Syntax = struct {
     }
 
     pub fn checkParameters(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, descriptors: []const t.Type, collations: @import("QueryCollations.zig")) !void {
-        const shape = try self.lower(t.Values.Atom, allocator, schema, name, location, null, null, descriptors);
+        return self.checkParametersDiagnostic(allocator, schema, name, location, descriptors, collations, null);
+    }
+    pub fn checkParametersDiagnostic(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, descriptors: []const t.Type, collations: @import("QueryCollations.zig"), diagnostic: ?*sql.Binding) !void {
+        const shape = try self.lower(t.Values.Atom, allocator, schema, name, location, null, diagnostic, descriptors);
         try shape.validateCollations(schema, collations);
     }
     pub fn bindLogical(self: Syntax, allocator: std.mem.Allocator, schema: t.Type, name: []const u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Value) !Predicate.Program {
@@ -52,7 +55,13 @@ pub const Syntax = struct {
                                 try expected.requireDisclosable();
                                 switch (expected) {
                                     .int8, .int16, .int32, .int64, .int128, .uint8, .uint16, .uint32, .uint64, .uint128, .float32, .float64, .decimal, .boolean, .utf8, .binary, .date, .time, .timestamp, .uuid => {},
-                                    else => return error.UnsupportedComparison,
+                                    else => {
+                                        if (diagnostic) |detail| {
+                                            detail.parameter = site.index;
+                                            detail.expected = @tagName(expected);
+                                        }
+                                        return error.UnsupportedComparison;
+                                    },
                                 }
                                 // This node preserves the predicate stack shape only.
                                 // checkParameters discards it after structural validation.

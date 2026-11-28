@@ -24668,7 +24668,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 51,
+        "try": 48,
         "catch": 2
       },
       "imports": [
@@ -32759,7 +32759,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 24,
         "catch": 4
       },
       "imports": [
@@ -34097,6 +34097,7 @@
         "Syntax.bindParameters()": "<inferred>",
         "Syntax.bindParametersDiagnostic()": "<inferred>",
         "Syntax.checkParameters()": "<inferred>",
+        "Syntax.checkParametersDiagnostic()": "<inferred>",
         "Syntax.lower()": "<inferred>",
         "parameterValue()": "<inferred>",
         "parse()": "<inferred>",
@@ -35107,7 +35108,7 @@
       "errors": {
         "DuplicateColumn": 1,
         "DuplicateProjection": 1,
-        "InvalidParameterSite": 1,
+        "InvalidParameterSite": 2,
         "InvalidProjection": 1,
         "InvalidQuerySchema": 2,
         "InvalidSqlSyntax": 1,
@@ -35129,6 +35130,8 @@
         "Syntax.bind()": "<inferred>",
         "Syntax.bindParameters()": "<inferred>",
         "Syntax.bindParametersDiagnostic()": "<inferred>",
+        "Syntax.describe()": "<inferred>",
+        "Syntax.lower()": "<inferred>",
         "alias()": "<inferred>",
         "compile()": "<inferred>",
         "compileSemantics()": "<inferred>",
@@ -35151,7 +35154,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 73,
+        "try": 75,
         "catch": 2
       },
       "imports": [

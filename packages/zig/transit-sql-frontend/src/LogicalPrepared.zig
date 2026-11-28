@@ -97,14 +97,12 @@ fn adoptOwned(arena: *std.heap.ArenaAllocator, descriptor: t.Decoded, syntax: Se
         if (diagnostic) |detail| detail.missing_parameter = @intCast(i + 1);
         return error.ParameterGap;
     };
-    var witnesses: [max_parameters]?t.Values.Atom = undefined;
     if (diagnostic) |detail| detail.* = .{};
-    for (result.parameterTypes(), witnesses[0..result.count], 0..) |kind, *value, i| value.* = witness(kind) catch |err| {
-        result.at(@intCast(i + 1), diagnostic);
-        if (diagnostic) |detail| detail.expected = @tagName(kind);
+    var fields: [128]t.Field = undefined;
+    _ = syntax.describe(alloc, name, descriptor.type, basis, location, result.parameterTypes(), diagnostic, &fields) catch |err| {
+        if (diagnostic) |detail| if (detail.parameter) |index| result.at(index, diagnostic);
         return err;
     };
-    _ = try syntax.bindParametersDiagnostic(alloc, name, descriptor.type, basis, location, witnesses[0..result.count], diagnostic);
     // Transfer only the final arena state, including validation allocations.
     // Syntax retains no diagnostic pointer.
     result.arena = arena.*;
@@ -119,15 +117,14 @@ pub fn deinit(self: *Self) void {
 pub fn parameterTypes(self: *const Self) []const t.Type {
     return self.types[0..self.count];
 }
-/// Describe a template without source acquisition or execution. Typed witnesses
-/// determine only the output shape; callers still bind the real values later.
+/// Determine the descriptor from checked syntax without constructing a value for
+/// any parameter. Binding will validate every supplied value on its actual use.
 pub fn outputSchema(self: *const Self, allocator: std.mem.Allocator) !t.Decoded {
-    var values: [max_parameters]?t.Values.Atom = undefined;
-    for (self.parameterTypes(), values[0..self.count]) |kind, *value| value.* = try witness(kind);
-    var bound = try self.bind(allocator, self.name, self.descriptor.type, self.basis, values[0..self.count], null);
-    defer bound.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
     var fields: [128]t.Field = undefined;
-    return (try bound.plan.outputSchema(&fields)).clone(allocator);
+    const output = try self.syntax.describe(arena.allocator(), self.name, self.descriptor.type, self.basis, null, self.parameterTypes(), null, &fields);
+    return output.clone(allocator);
 }
 fn at(self: *const Self, index: u32, diagnostic: ?*sql.Binding) void {
     const detail = diagnostic orelse return;
