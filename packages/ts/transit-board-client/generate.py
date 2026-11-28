@@ -5,7 +5,7 @@ import sys
 root = Path(__file__).resolve().parents[3]
 source = json.loads((root / "contracts/transit-board-v1.openapi.json").read_text())
 
-sys.path.insert(0, str(root / "bindings"))
+sys.path.insert(0, str(root / "tasks"))
 from schema_types import declarations_at
 
 def clean(s):
