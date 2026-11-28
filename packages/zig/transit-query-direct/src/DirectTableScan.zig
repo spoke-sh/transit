@@ -113,7 +113,7 @@ pub fn selectPoint(self: *Self, plan: f.LogicalQuery.Plan) void {
 pub fn selectAccess(self: *Self, plan: f.LogicalQuery.Plan) !void {
     // Historical sources evaluate the same plan over their original layout.
     // Current physical access paths require separate historical qualification.
-    if (self.view != null or self.reader.basis.catalog != null or self.reader.basis.projection != null) return;
+    if (self.reader.prefix != null or self.view != null or self.reader.basis.catalog != null or self.reader.basis.projection != null) return;
     self.selectPoint(plan);
     if (self.point_key == null) self.count_range = CountRange.qualify(self.reader.schema.schema, plan);
     if (self.point_key != null or self.count_range != null) return;
@@ -230,10 +230,18 @@ pub fn nextAfter(self: *Self, after: ?f.TableRow.Identity) !?f.LogicalQuery.Row 
     self.after = null;
     self.complete = false;
     self.reader.after = null;
+    self.reader.prefix_after = null;
     self.reader.consumed = 0;
     self.ordinal = 0;
     self.selected = 0;
     self.reader.complete = false;
+    if (self.reader.prefix != null) {
+        if (after == null) return self.next();
+        while (try self.nextBorrowed()) |_| {
+            if (std.meta.eql(after, self.after)) return self.next();
+        }
+        return error.InvalidTableCursor;
+    }
     while (try self.next()) |value| {
         var row = value;
         if (after == null or f.RelationalExecution.identityOrder(self.after.?, after.?) == .gt) return row;

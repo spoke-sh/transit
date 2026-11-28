@@ -25,7 +25,9 @@ pub fn run(client: c.DirectTableClient, binding: Binding, admission: ?c.DirectRe
     var request: ?q.RetainedTableSelect.Request = null;
     if (phase == null) {
         request = try upload.request(&arena);
-        phase = try input.prepare(&arena, admission orelse return error.MissingQueryAdmission);
+        const grant = admission orelse return error.MissingQueryAdmission;
+        try request.?.requireSource(grant);
+        phase = try input.prepare(&arena, grant);
     } else if (admission) |grant| {
         // Inspect immutable equality locally. A terminal restart does not need
         // a fresh delegation, access to the upload, or renewed source rights.
@@ -34,7 +36,10 @@ pub fn run(client: c.DirectTableClient, binding: Binding, admission: ?c.DirectRe
     const current = try Result.phase(input, &arena);
     if (current) |result| if (result != .running) return settle(input, &arena, result);
     if (phase == .closing or phase == .closed) return error.IncompleteQueryResult;
-    if (request == null) request = try upload.request(&arena);
+    if (request == null) {
+        request = try upload.request(&arena);
+        try request.?.requireSource(try input.admission(&arena));
+    }
     if (phase == .acquiring) _ = input.acquire(&arena) catch |err| return resolve(input, &arena, err);
     var writer = Result.Writer.open(input, request.?, binding.page_rows) catch |err| return resolve(input, &arena, err);
     defer writer.deinit();

@@ -250,7 +250,7 @@ pub const Reader = struct {
         const original = try input.receipt(arena);
         const client = try caller(input, viewer, original.grant);
         const context = try p.Json.hashBounded("transit.query.retained-result.read.v1", .{ input.slot, self.index, self.rows, self.previous }, 8192);
-        const guard = try original.retained.authority.guard(try client.proof(viewer.connection.audience, context));
+        const guard = try original.retained.authority.readGuard(try client.proof(viewer.connection.audience, context), if (original.grant.binding.kv_prefix == null) .table else .kv);
         _ = try client.check(guard);
         const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
         if (head.phase == .cancelled) return error.QueryCancelled;

@@ -12,12 +12,19 @@ pub const Descriptor = struct {
     name: c.TableAuthority.Name,
     statement: q.protocol.DataLifecycle.Content,
     limits: Query.Limits,
+    prefix: ?c.DirectTableProtocol.Binary = null,
 
     pub fn commitment(self: Descriptor, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
         try self.name.validate();
         try self.limits.validate();
         try self.statement.validate();
         if (self.statement.bytes > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
+        if (self.prefix) |prefix| {
+            const digest = try c.DirectKV.Prefix.signedPrefix(prefix);
+            const bytes = try q.protocol.Json.valueAllocBounded(allocator, .{ .format = "retained-kv-prefix-select-v1", .name = self.name.slice(), .statement = self.statement, .limits = self.limits, .prefix = digest }, 2048);
+            defer allocator.free(bytes);
+            return c.storage.LogBatch.content(bytes);
+        }
         const bytes = try q.protocol.Json.valueAllocBounded(allocator, .{
             .format = "retained-table-select-v1",
             .name = self.name.slice(),
@@ -32,10 +39,16 @@ pub const Request = struct {
     name: []const u8,
     sql: []const u8,
     limits: Query.Limits,
+    prefix: ?c.DirectTableProtocol.Binary = null,
+
+    pub fn requireSource(self: Request, grant: c.DirectReadDelegation) !void {
+        const prefix: ?[32]u8 = if (self.prefix) |wire| try c.DirectKV.Prefix.signedPrefix(wire) else null;
+        if (!std.meta.eql(prefix, grant.binding.kv_prefix)) return error.QueryIdentityMismatch;
+    }
 
     pub fn descriptor(self: Request) !Descriptor {
         if (self.sql.len == 0 or self.sql.len > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
-        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits };
+        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits, .prefix = self.prefix };
     }
 
     pub fn commitment(self: Request, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
@@ -64,7 +77,7 @@ pub fn open(input: Input, request: Request, compute: Query.Compute) !Self {
     var scratch: std.heap.ArenaAllocator = .init(allocator);
     errdefer scratch.deinit();
     const active = try input.pinned(&scratch);
-    var query = try Query.openRetained(allocator, active.client, active.basis.snapshot, request.name, request.sql, request.limits, null, null, compute);
+    var query = try Query.openRetainedSource(allocator, active.client, active.basis.snapshot, request.prefix, request.name, request.sql, request.limits, null, null, compute);
     errdefer query.deinit();
     if (!std.meta.eql(active.basis, query.source())) return error.SourceChanged;
     return .{ .input = input, .query = query, .scratch = scratch };

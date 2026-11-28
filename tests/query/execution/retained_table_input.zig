@@ -247,6 +247,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .complete);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_pending);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_prepared);
+        try verifyKVPrefix(&arena, input, fresh, admin, role);
     } else if (std.mem.startsWith(u8, stage, "host-")) {
         var fresh = client;
         fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
@@ -365,6 +366,71 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     try t.expectError(error.QueryCancelled, reader.next(caller, arena.allocator()));
     _ = try input.beginClose(arena);
     try input.settle(arena);
+}
+
+/// Read an exact binary prefix through the worker after the live value changes.
+/// Insert keys out of order to exercise resume by row identity in key order.
+fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.DirectTableClient, admin: anytype, role: u64) !void {
+    const created = try declare(arena, caller, role, 91704, 91890, "sample_kv");
+    const definition = created.interpretation.interpretation;
+    const absent: KV.BinaryRow = .{ .bytes = null, .revision = null };
+    const keys = [_][]const u8{ "b", "a\xff", "a\x00", "c", "a", "aa", "z", "a\xff\x00" };
+    for (keys) |key| try KV.commitBinaryRows(arena, caller, definition, "transit.test.prefix-source.v1", &.{absent.put(key, key)});
+    const frozen = (try KV.apply(arena, caller, .{ .observe = definition.object })).definition;
+    const selected: Select.Request = .{ .name = "sample_kv", .sql = "SELECT * FROM sample_kv", .limits = request.limits, .prefix = try w.Binary.encode(arena.allocator(), "a") };
+    var input = original;
+    input.slot.job.operation += 100;
+    input.slot.upload = null;
+    input.slot.request = try selected.commitment(arena.allocator());
+    const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = input.slot.definition, .connection = caller.connection, .executor = input.worker.connection.principal, .owner = op(caller, 91913), .interpretation = definition, .expected = frozen.position, .selection = .exact, .retention = .snapshot, .kv_prefix = try c.DirectKV.Prefix.commitment("a"), .purpose = try input.slot.purpose() });
+    var wrong = selected;
+    wrong.prefix = try w.Binary.encode(arena.allocator(), "");
+    try t.expectError(error.QueryIdentityMismatch, wrong.requireSource(grant));
+    try selected.requireSource(grant);
+    _ = try input.prepare(arena, grant);
+    const basis = try input.acquire(arena);
+    try t.expectEqual(@as(u64, keys.len), basis.row_count);
+    const changed = try KV.readBinaryRow(arena, caller, definition, "aa");
+    try KV.commitBinaryRows(arena, caller, definition, "transit.test.prefix-source.v1", &.{ changed.put("aa", "later"), absent.put("ab", "later") });
+
+    var writer = try Result.Writer.open(input, selected, 2);
+    defer writer.deinit();
+    try writer.prepare();
+    const ref = c.TableAuthority.reference(frozen.authorization);
+    _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = 0 } });
+    try t.expectError(error.AccessDenied, writer.commit());
+    _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
+    while (!try writer.commit()) try writer.prepare();
+    _ = try input.beginClose(arena);
+    try input.settle(arena);
+    const held = try caller.call(q.direct.DirectTableRetention.statusAction(grant));
+    defer held.deinit();
+    try t.expect(held.value.result.kv.hold == .released);
+    var result = try Result.Reader.init(input);
+    defer result.deinit();
+    _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = 0 } });
+    try t.expectError(error.AccessDenied, result.next(caller, arena.allocator()));
+    _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
+    const expected = [_][]const u8{ "a", "a\x00", "aa", "a\xff", "a\xff\x00" };
+    var count: usize = 0;
+    while (true) {
+        const page = try result.next(caller, arena.allocator());
+        var schema = try f.LogicalInspect.infer(arena.allocator(), page.arrow, result.workspace);
+        defer schema.deinit();
+        var records = try f.LogicalInspect.decode(arena.allocator(), schema.descriptor.type, page.arrow, page.rows, result.workspace);
+        defer records.deinit();
+        for (records.rows) |row| {
+            try t.expect(count < expected.len);
+            try t.expectEqualSlices(u8, expected[count], row.cells[0].value.atom.bytes);
+            try t.expectEqualSlices(u8, expected[count], row.cells[1].value.atom.bytes);
+            count += 1;
+        }
+        if (page.total) |total| {
+            try t.expectEqual(@as(u64, expected.len), total);
+            break;
+        }
+    }
+    try t.expectEqual(expected.len, count);
 }
 
 fn declare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u64, object: u64, operation: u64, name: []const u8) !c.DirectKV.Definition {

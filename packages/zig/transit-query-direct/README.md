@@ -4,7 +4,7 @@ Finite SQL query execution over authorized direct Tables, exported as
 `transit_query_direct`. The package depends on Catalog, Fuze and the public
 protocol. Its compiled dependency graph excludes Station.
 
-A private retained query host can record one Table input in a declared,
+A private retained query host can record one Table or KV-prefix input in a declared,
 worker-owned, non-null binary KV. `RetainedTableInput` commits a signed
 acquisition and a permanent pin-owner claim together. The purpose binds the
 job, source ordinal, frozen request and exact KV definition. Each acquisition
@@ -20,15 +20,16 @@ read access revalidates the sealed bytes before execution. Abandoning a
 partial upload preserves its terminal state. The SQL frontend's statement size
 limit bounds materialization for compilation.
 
-For a finite single-Table SELECT, `RetainedTableSelect` checks the original
+For a finite single-source SELECT, `RetainedTableSelect` checks the original
 statement, source name and execution limits before opening the retained cut.
 `fill` buffers one bounded batch. `disclose` verifies the active input,
 original signed delegation and fresh requester access before handing back
 schema, rows or a terminal count. A replacement can execute against the same
-cut from the beginning. Its cursor and previously delivered prefix are local.
+cut from the beginning. For a KV source, its signed request binds the exact binary
+prefix and the reader resumes its original cut in key order. Its cursor and previously delivered prefix are local.
 A host can persist this traversal with `RetainedTableResult.Writer`. Each
 decision writes a canonical logical Arrow page, advances the verified prefix
-and fences the input revision under the original requester's Table rights. A
+and fences the input revision under the original requester's Table SELECT or KV READ rights. A
 replacement traverses the same cut, verifies committed pages and resumes at
 the first missing page. It adopts the recorded page size when its budget
 permits. Cancellation competes with the next page on the same head revision.

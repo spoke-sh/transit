@@ -27,10 +27,11 @@ pub const Retained = struct {
     pub fn basis(self: Retained, grant: Grant) !c.DirectTableReader.Basis {
         const result: c.DirectTableReader.Basis = .{
             .snapshot = try snapshot(grant, self.handle),
-            .interpretation = .{ .kind = .table, .interpretation = grant.binding.interpretation, .content = .{ .bytes = self.declaration_bytes, .sha256 = grant.binding.interpretation.digest }, .schema_fingerprint = self.schema, .retired = false },
+            .interpretation = .{ .kind = if (grant.binding.kv_prefix == null) .table else .kv, .interpretation = grant.binding.interpretation, .content = .{ .bytes = self.declaration_bytes, .sha256 = grant.binding.interpretation.digest }, .schema_fingerprint = self.schema, .retired = false },
             .accepted = self.accepted,
             .changed_lsn = self.changed_lsn,
             .row_count = self.rows,
+            .kv_prefix = grant.binding.kv_prefix,
             .authority = self.authority,
         };
         try result.interpretation.validate();
@@ -66,25 +67,62 @@ pub fn delegated(self: Remote, grant: Grant) !c.DirectTableClient {
     result.delegation = grant;
     return result;
 }
+pub fn statusAction(grant: Grant) c.DirectTableProtocol.Action {
+    const binding = grant.binding;
+    const object = binding.interpretation.object;
+    if (binding.kv_prefix != null) return .{ .kv = .{ .hold = .{ .object = object, .owner = binding.owner, .interpretation = binding.interpretation, .expected = binding.expected } } };
+    return .{ .pin_status = .{ .object = object, .owner = binding.owner } };
+}
+
 pub fn pin(self: Remote, grant: Grant) !Retained {
     const client = try self.delegated(grant);
     const acquisition: c.DirectTableProtocol.Acquisition = .{ .object = grant.binding.interpretation.object, .owner = grant.binding.owner, .expected = grant.binding.expected, .selection = grant.binding.selection };
-    const response = client.call(if (grant.binding.retention == .history) .{ .retain_history = acquisition } else .{ .pin = acquisition }) catch |err| return readFailure(client, err);
+    const response = client.call(if (grant.binding.kv_prefix != null) .{ .kv = .{ .pin = .{ .object = acquisition.object, .owner = acquisition.owner, .expected = acquisition.expected } } } else if (grant.binding.retention == .history) .{ .retain_history = acquisition } else .{ .pin = acquisition }) catch |err| return readFailure(client, err);
     defer response.deinit();
-    const found = client.call(.{ .snapshot = .{ .object = grant.binding.interpretation.object, .handle = response.value.result.pin } }) catch |err| return readFailure(client, err);
+    const handle = if (grant.binding.kv_prefix != null) response.value.result.kv.pin else response.value.result.pin;
+    const found = client.call(if (grant.binding.kv_prefix != null) .{ .kv = .{ .retained = .{ .object = acquisition.object, .source = handle } } } else .{ .snapshot = .{ .object = acquisition.object, .handle = handle } }) catch |err| return readFailure(client, err);
     defer found.deinit();
-    const value = found.value.result.snapshot;
+    const value = if (grant.binding.kv_prefix != null) found.value.result.kv.retained else found.value.result.snapshot;
     try grant.requireSource(value.interpretation.interpretation, value.accepted);
-    return .{ .handle = response.value.result.pin, .accepted = value.accepted, .authority = value.authority, .declaration_bytes = value.interpretation.content.bytes, .schema = value.interpretation.schema_fingerprint, .changed_lsn = value.changed_lsn, .rows = value.row_count };
+    return .{ .handle = handle, .accepted = value.accepted, .authority = value.authority, .declaration_bytes = value.interpretation.content.bytes, .schema = value.interpretation.schema_fingerprint, .changed_lsn = value.changed_lsn, .rows = value.row_count };
 }
 pub fn close(self: Remote, grant: Grant, known: ?Handle) !void {
     const client = try self.delegated(grant);
-    try client.closeOriginalPin(grant.binding.interpretation.object, grant.binding.owner, grant.binding.expected, known);
+    try closePin(client, grant, known);
 }
 pub fn closeAuthorized(self: Remote, grant: Grant, authorization: Grant.Closure, known: ?Handle) !void {
     var client = try self.delegated(grant);
     client.closure = authorization;
-    try client.closeOriginalPin(grant.binding.interpretation.object, grant.binding.owner, grant.binding.expected, known);
+    try closePin(client, grant, known);
+}
+
+fn closePin(client: c.DirectTableClient, grant: Grant, known: ?Handle) !void {
+    const binding = grant.binding;
+    const object = binding.interpretation.object;
+    if (binding.kv_prefix == null) return client.closeOriginalPin(object, binding.owner, binding.expected, known);
+    if (known) |handle| {
+        try grant.requirePin(object, handle.owner);
+        try handle.content.validate();
+    }
+    const observed = try client.call(statusAction(grant));
+    defer observed.deinit();
+    const handle = switch (observed.value.result.kv.hold) {
+        .unavailable => return if (known == null) {} else error.InvalidKVResponse,
+        .released => known orelse return,
+        .waiting => return error.IncompleteSource,
+        .held => |handle| blk: {
+            if (known) |original| if (!std.meta.eql(original, handle)) return error.InvalidKVResponse;
+            break :blk handle;
+        },
+        .eligible => blk: {
+            if (known != null) return error.InvalidKVResponse;
+            const captured = try client.call(.{ .kv = .{ .pin = .{ .object = object, .owner = binding.owner, .expected = binding.expected } } });
+            defer captured.deinit();
+            break :blk captured.value.result.kv.pin;
+        },
+    };
+    const release = try client.call(.{ .kv = .{ .release = .{ .object = object, .source = handle } } });
+    defer release.deinit();
 }
 
 /// Bind a configured executor route to an immutable original grant. Callers

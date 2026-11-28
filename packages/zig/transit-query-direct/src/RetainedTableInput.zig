@@ -75,9 +75,8 @@ fn requireWorker(self: Input, grant: Grant) !c.DirectTableClient {
 }
 
 fn checkCurrent(client: c.DirectTableClient, grant: Grant) !void {
-    const status = try client.call(.{ .pin_status = .{ .object = grant.binding.interpretation.object, .owner = grant.binding.owner } });
+    const status = try client.call(Remote.statusAction(grant));
     defer status.deinit();
-    if (status.value.result != .pin_state) return error.InvalidTableResponse;
 }
 
 /// A permanent pin-owner claim and the original signed acquisition are one KV
@@ -122,9 +121,12 @@ pub fn inspect(self: Input, arena: *std.heap.ArenaAllocator) !?Phase {
     return if (try self.load(arena)) |loaded| loaded.state.phase else null;
 }
 
+pub fn admission(self: Input, arena: *std.heap.ArenaAllocator) !Grant {
+    return (try self.require(arena)).state.grant;
+}
+
 pub fn requireAdmission(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !void {
-    const known = try self.require(arena);
-    if (!std.meta.eql(known.state.grant, grant)) return error.QueryIdentityMismatch;
+    if (!std.meta.eql(try self.admission(arena), grant)) return error.QueryIdentityMismatch;
 }
 
 fn require(self: Input, arena: *std.heap.ArenaAllocator) !Loaded {
@@ -183,7 +185,7 @@ pub const Receipt = struct {
     }
 
     pub fn executionGuard(self: Receipt) !q.protocol.Authorization.Guard {
-        return self.retained.authority.guard(.{ .signed = self.grant.proof });
+        return self.retained.authority.readGuard(.{ .signed = self.grant.proof }, if (self.grant.binding.kv_prefix == null) .table else .kv);
     }
 };
 
