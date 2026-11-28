@@ -32,17 +32,15 @@ failure: ?e.Failure = null,
 pub fn bufferBytes(plan: r.Plan) !usize {
     try plan.validate();
     var bytes: usize = fixed_bytes;
-    if (plan.join != null) for (plan.sources[0].schema.columns) |column| {
-        if (values.variable(column.type)) {
-            bytes += values.max_text_bytes;
-            break;
-        }
-    };
+    if (plan.join != null) {
+        var left_payload: usize = 0;
+        for (plan.sources[0].schema.columns) |column| left_payload = @min(values.max_text_bytes, left_payload + values.payloadLimit(column.type));
+        bytes += left_payload;
+    }
     var keys_buf: [r.max_groups]r.Column = undefined;
-    for (plan.keyColumns(&keys_buf)) |reference| if (values.variable((try plan.resolveColumn(reference)).type)) {
-        bytes += values.max_text_bytes;
-        break;
-    };
+    var key_payload: usize = 0;
+    for (plan.keyColumns(&keys_buf)) |reference| key_payload = @min(values.max_text_bytes, key_payload + values.payloadLimit((try plan.resolveColumn(reference)).type));
+    bytes += key_payload;
     if (plan.hasAggregateOrder()) bytes += values.max_text_bytes;
     return bytes;
 }

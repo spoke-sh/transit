@@ -373,7 +373,7 @@ pub const Plan = struct {
                     try @import("RelationalValues.zig").requireComparable(descriptor.type);
                     var nullable = descriptor;
                     nullable.nullable = true;
-                    try @import("RelationalValues.zig").validate(instruction.compare.value, nullable);
+                    try @import("RelationalValues.zig").validateLiteral(instruction.compare.value, nullable);
                 }
                 if (source) |index| if (column.source != index) return error.InvalidRelationalFilterScope;
                 depth += 1;
@@ -422,7 +422,7 @@ pub const Plan = struct {
                     try @import("RelationalValues.zig").requireComparable(descriptor.type);
                     var nullable = descriptor;
                     nullable.nullable = true;
-                    try @import("RelationalValues.zig").validate(instruction.compare.value, nullable);
+                    try @import("RelationalValues.zig").validateLiteral(instruction.compare.value, nullable);
                 }
                 depth += 1;
             } else switch (instruction) {

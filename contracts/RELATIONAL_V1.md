@@ -855,3 +855,17 @@ spill and result budgets. JSON digit spellings and interval components survive
 copy and restore unchanged. Neither type admits sort, group, join or predicate
 comparison. A projection can carry either while a separate eligible key
 controls filtering or ordering.
+
+A projected exceptional cell uses tag 14, a little-endian u32 byte count,
+and the canonical schema-bound cell payload defined by the logical value
+codec. Its field comes from the captured source or output descriptor. The
+payload retains the original type-error kind and every conflict alternative
+in native counter/replica order. Missing is admitted only by an optional
+field. Table columns remain required fields. Receivers check the descriptor,
+alternative bounds and variable-byte budget when restoring the record.
+
+A projection can retain an exceptional payload while filtering or sorting by
+another column. A comparison of the exceptional operand reports its native
+type or conflict error. State predicates inspect the tag. SQL literal
+parameters keep their scalar/value rules. Readers predating tag 14 reject a
+record containing that tag.
