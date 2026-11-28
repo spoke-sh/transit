@@ -20,11 +20,7 @@ pub const Row = struct {
     pub fn fromCells(allocator: std.mem.Allocator, identity: r.RowIdentity, columns: []const table.Column, cells: []const Cell) !Row {
         if (columns.len != cells.len or columns.len > table.max_columns) return error.InvalidRelationalSourceRow;
         var result: Row = .{ .identity = identity };
-        for (columns, cells, 0..) |column, value, i| {
-            if (!v.supported(column.type)) continue;
-            result.values[i] = try v.fromCell(value, column);
-        }
-        result.buffer = try v.Buffer.copy(allocator, &result.values);
+        result.buffer = try v.Buffer.fromCells(allocator, result.values[0..columns.len], columns, cells);
         return result;
     }
     pub fn clone(self: Row, allocator: std.mem.Allocator) !Row {
@@ -63,7 +59,7 @@ pub const Projection = struct {
         if (source != 0 or plan.scalars.instructions.len == 0) return result;
         const kernel = Kernel.bind(plan);
         // Preserve the existing filter-before-projection scalar failure frontier.
-        if (!kernel.filters[0].matches(result, null) or !kernel.predicate.matches(result, null)) return result;
+        if (!try kernel.filters[0].matches(result, null) or !try kernel.predicate.matches(result, null)) return result;
         const computed = try plan.scalars.evaluate(cells, &self.workspace);
         for (computed, self.workspace.fields[0..computed.len], 0..) |cell, field, i| {
             if (!v.supported(field.type)) continue;
@@ -147,6 +143,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
         groups: Groups,
         phase: Checkpoint.Phase = .input,
         left: ?Row = null,
+        state_scratch: std.heap.ArenaAllocator,
         after_left: ?r.RowIdentity = null,
         after_right: ?r.RowIdentity = null,
         matched: bool = false,
@@ -177,10 +174,11 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
             const encoded = try (try bound.plan.outputSchema(&fields)).encode(&bytes);
             if (encoded.len > bound.plan.budgets.result_bytes) return error.RelationalResultBudget;
             try sources.validate(bound);
-            return .{ .allocator = allocator, .bound = bound, .kernel = Kernel.bind(bound.plan), .sources = sources, .groups = groups, .grouped = grouped, .result_bytes = encoded.len };
+            return .{ .allocator = allocator, .state_scratch = .init(allocator), .bound = bound, .kernel = Kernel.bind(bound.plan), .sources = sources, .groups = groups, .grouped = grouped, .result_bytes = encoded.len };
         }
 
         pub fn deinit(self: *Self) void {
+            self.state_scratch.deinit();
             if (self.left) |*row| row.deinit();
             if (self.after_group) |*key| key.deinit();
             if (self.failure) |*failure| failure.group.deinit();
@@ -218,6 +216,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
         /// Each call performs at most one source read and one group update.
         /// A failed execution is terminal; its provisional state is not a result.
         pub fn step(self: *Self) !Event {
+            _ = self.state_scratch.reset(.retain_capacity);
             if (self.phase == .failed) return error.FailedRelationalQuery;
             errdefer self.phase = .failed;
             try self.sources.validate(self.bound);
@@ -262,7 +261,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
                 };
                 defer row.deinit();
                 self.after_left = row.identity;
-                if (!self.kernel.filters[0].matches(row, null)) return .progress;
+                if (!try self.kernel.filters[0].matches(row, null)) return .progress;
                 self.after_right = null;
                 self.matched = false;
                 if (plan.join != null) {
@@ -277,7 +276,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
                 var right = owned_right;
                 defer right.deinit();
                 self.after_right = right.identity;
-                if (!self.kernel.filters[1].matches(null, right)) return .progress;
+                if (!try self.kernel.filters[1].matches(null, right)) return .progress;
                 const a = Kernel.cell(self.kernel.join[0], left, right);
                 const b = Kernel.cell(self.kernel.join[1], left, right);
                 if (!try r.joinMatches(a, b, try plan.joinColumn())) return .progress;
@@ -315,7 +314,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
         }
         fn contribute(self: *Self, left: Row, right: ?Row) !Event {
             const plan = self.bound.plan;
-            if (!self.kernel.predicate.matches(left, right)) return .progress;
+            if (!try self.kernel.predicate.matches(left, right)) return .progress;
             const pair: Pair = .{ .left = left.identity, .right = if (right) |row| row.identity else null };
             if (!plan.usesGroups()) {
                 if (plan.limit) |limit| if (self.result_rows >= limit) {
@@ -324,7 +323,9 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
                     return .complete;
                 };
                 var result: Output = .{ .identity = .{ .pair = pair }, .len = @intCast(plan.outputs.len) };
-                for (self.kernel.outputs[0..plan.outputs.len], 0..) |column, i| result.cells[i] = v.cell(Kernel.cell(column, left, right));
+                for (self.kernel.outputs[0..plan.outputs.len], plan.outputs, 0..) |column, out, i| {
+                    result.cells[i] = try v.materialize(Kernel.cell(column, left, right), (try plan.resolveColumn(out.expression.column)).field(), self.state_scratch.allocator());
+                }
                 const emitted = try self.emit(result);
                 if (plan.limit) |limit| if (self.result_rows >= limit) {
                     self.phase = .complete;
@@ -334,7 +335,10 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
             var keys_buf: [r.max_groups]r.Column = undefined;
             const keys = plan.keyColumns(&keys_buf);
             var key: Key = .{ .pair = if (self.grouped) null else pair, .len = @intCast(keys.len) };
-            for (self.kernel.groups[0..keys.len], 0..) |column, i| key.values[i] = Kernel.cell(column, left, right);
+            for (self.kernel.groups[0..keys.len], keys, 0..) |column, reference, i| {
+                const value = Kernel.cell(column, left, right);
+                key.values[i] = if (self.grouped or plan.ordersByColumn(reference)) try v.ordinary(value) else value;
+            }
             const previous = if (self.grouped) try self.groups.get(key) else null;
             var group = previous orelse Group{ .key = try key.clone(self.allocator) };
             defer group.deinit();
@@ -347,10 +351,10 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
                     const observed: error{Overflow}!void = switch (expr) {
                         .column => {},
                         .count_all => group.states[i].observe(.count_all, null),
-                        .count => group.states[i].observe(.count, if (Kernel.cell(self.kernel.outputs[i], left, right) != null) 0 else null),
+                        .count => group.states[i].observe(.count, if (try v.ordinary(Kernel.cell(self.kernel.outputs[i], left, right)) != null) 0 else null),
                         .sum => |column| blk: {
                             const kind = (plan.resolveColumn(column) catch unreachable).type;
-                            const value = Kernel.cell(self.kernel.outputs[i], left, right);
+                            const value = try v.ordinary(Kernel.cell(self.kernel.outputs[i], left, right));
                             break :blk if (kind == .decimal)
                                 group.states[i].observeDecimal(if (value) |present| present.decimal else null, kind)
                             else
@@ -406,7 +410,7 @@ pub fn Execution(comptime Sources: type, comptime Groups: type) type {
             }
             for (plan.outputs, 0..) |field, i| result.cells[i] = switch (field.expression) {
                 .column => |column| value: {
-                    for (keys, 0..) |key, j| if (key.eql(column)) break :value v.cell(group.key.values[j]);
+                    for (keys, 0..) |key, j| if (key.eql(column)) break :value try v.materialize(group.key.values[j], (try plan.resolveColumn(column)).field(), self.state_scratch.allocator());
                     unreachable;
                 },
                 .count_all => .{ .value = .{ .atom = .{ .unsigned = group.states[i].rows } } },
@@ -550,7 +554,9 @@ pub fn pairOrder(a: Pair, b: Pair) std.math.Order {
     if (b.right == null) return .gt;
     return identityOrder(a.right.?, b.right.?);
 }
-pub fn orderValue(left: v.Value, right: v.Value, descriptor: table.Column, direction: r.Direction, nulls: r.NullOrder) !std.math.Order {
+pub fn orderValue(raw_left: v.Value, raw_right: v.Value, descriptor: table.Column, direction: r.Direction, nulls: r.NullOrder) !std.math.Order {
+    const left = try v.ordinary(raw_left);
+    const right = try v.ordinary(raw_right);
     if (left == null and right == null) return .eq;
     if (left == null) return if (nulls == .first) .lt else .gt;
     if (right == null) return if (nulls == .first) .gt else .lt;

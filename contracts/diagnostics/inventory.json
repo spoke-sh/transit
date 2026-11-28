@@ -17679,7 +17679,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 48,
+        "try": 50,
         "catch": 2
       },
       "imports": [
@@ -17746,7 +17746,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 72,
+        "try": 85,
         "catch": 4
       },
       "imports": [
@@ -17802,14 +17802,19 @@
       ]
     },
     "packages/zig/transit-fuze/src/RelationalKernel.zig": {
-      "errors": {},
+      "errors": {
+        "QueryConflict": 1,
+        "QueryTypeError": 1
+      },
       "outcomes": {},
       "error_sets": {},
-      "error_returns": {},
+      "error_returns": {
+        "Predicate.matches()": "<inferred>"
+      },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 0,
-        "catch": 7
+        "try": 2,
+        "catch": 8
       },
       "imports": [
         "RelationalExecution.zig",
@@ -17834,7 +17839,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 36,
+        "try": 40,
         "catch": 0
       },
       "imports": [
@@ -17846,7 +17851,7 @@
       "errors": {
         "IncompatibleDefinition": 1,
         "InvalidRelationalEncoding": 1,
-        "InvalidRelationalOutput": 23,
+        "InvalidRelationalOutput": 24,
         "RelationalSourceChanged": 1,
         "WriteFailed": 1
       },
@@ -17861,7 +17866,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 45,
+        "try": 52,
         "catch": 2
       },
       "imports": [
@@ -25057,7 +25062,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 58,
+        "try": 59,
         "catch": 22
       },
       "imports": [
@@ -33513,12 +33518,37 @@
         "transit_protocol"
       ]
     },
+    "packages/zig/transit-sql-frontend/src/RelationalState.zig": {
+      "errors": {
+        "InvalidRelationalSourceRow": 5,
+        "OutOfMemory": 1,
+        "RelationalResidentBudget": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "decode()": "<inferred>",
+        "length()": "<inferred>",
+        "state()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 2,
+        "catch": 1
+      },
+      "imports": [
+        "Types.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-sql-frontend/src/RelationalValues.zig": {
       "errors": {
         "InvalidRelationalEncoding": 2,
         "InvalidRelationalOutput": 2,
-        "InvalidRelationalSourceRow": 10,
-        "RelationalResidentBudget": 3,
+        "InvalidRelationalSourceRow": 14,
+        "QueryConflict": 1,
+        "QueryTypeError": 1,
+        "RelationalResidentBudget": 4,
         "UnsupportedRelationalType": 3,
         "WriteFailed": 1
       },
@@ -33536,35 +33566,45 @@
           "uuid",
           "binary",
           "json",
-          "interval"
+          "interval",
+          "exceptional"
         ]
       },
       "error_sets": {},
       "error_returns": {
         "Buffer.copy()": "<inferred>",
         "Buffer.copyCells()": "<inferred>",
+        "Buffer.fromCells()": "<inferred>",
+        "Buffer.materializeCells()": "<inferred>",
         "Comparing.consume()": "std . Io . Writer . Error",
         "Comparing.drain()": "std . Io . Writer . Error",
+        "addLength()": "<inferred>",
+        "cell()": "<inferred>",
         "cellBytes()": "<inferred>",
         "checkEncoding()": "<inferred>",
         "encodeOwned()": "<inferred>",
         "fromCell()": "<inferred>",
         "hashInto()": "<inferred>",
+        "materialize()": "<inferred>",
         "order()": "<inferred>",
+        "ordinary()": "<inferred>",
+        "ownConflicts()": "<inferred>",
         "payloadLength()": "<inferred>",
         "read()": "<inferred>",
         "requireComparable()": "<inferred>",
         "validate()": "<inferred>",
+        "validateLiteral()": "<inferred>",
         "write()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 41,
+        "try": 73,
         "catch": 1
       },
       "imports": [
         "BoundedJson.zig",
         "Collation.zig",
+        "RelationalState.zig",
         "TableSchema.zig",
         "Types.zig",
         "std"

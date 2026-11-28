@@ -145,9 +145,9 @@ pub fn row(allocator: Allocator, value: f.RelationalExecution.Output, schema: f.
                     .uuid => .uuid,
                     .text => .utf8,
                     .binary => .binary,
-                    .json, .interval => return error.UnsupportedRelationalType,
+                    .json, .interval, .exceptional => return error.UnsupportedRelationalType,
                 };
-                break :key_value try f.LogicalJson.atomToForeign(allocator, f.RelationalValues.cell(scalar).value.atom, kind);
+                break :key_value try f.LogicalJson.atomToForeign(allocator, (try f.RelationalValues.cell(scalar)).value.atom, kind);
             } else null;
             break :blk .{ .group = keys };
         },

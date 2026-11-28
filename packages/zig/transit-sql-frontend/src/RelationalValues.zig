@@ -3,6 +3,7 @@
 const std = @import("std");
 const table = @import("TableSchema.zig");
 const types = @import("Types.zig");
+pub const Special = @import("RelationalState.zig");
 const collation = @import("Collation.zig");
 pub const Literal = union(enum(u8)) {
     integer: i64 = 1,
@@ -18,6 +19,7 @@ pub const Literal = union(enum(u8)) {
     binary: []const u8 = 11,
     json: []const u8 = 12,
     interval: types.Semantics.Interval = 13,
+    exceptional: []const u8 = 14,
 };
 /// Largest fixed scalar encoding (tag plus decimal/UUID payload).
 pub const fixed_bytes = 17;
@@ -30,12 +32,19 @@ pub fn supported(kind: types.Type) bool {
 pub fn variable(kind: types.Type) bool {
     return kind == .utf8 or kind == .binary or kind == .json;
 }
+/// Fixed scalar payloads may carry a bounded list of conflict alternatives.
+pub fn payloadLimit(kind: types.Type) usize {
+    if (variable(kind)) return max_text_bytes;
+    if (!supported(kind)) return 0;
+    // State/count, then counter/replica/state and at most one 16-byte value.
+    return 2 + types.Query.max_conflicts * (8 + 8 + 1 + 16);
+}
 pub fn requireComparable(kind: types.Type) !void {
     if (kind == .json or kind == .interval) return error.UnsupportedRelationalType;
 }
 pub fn payload(value: Literal) ?[]const u8 {
     return switch (value) {
-        .text, .binary, .json => |bytes| bytes,
+        .text, .binary, .json, .exceptional => |bytes| bytes,
         else => null,
     };
 }
@@ -45,6 +54,7 @@ pub fn emptyPayload(tag: u8) ?Literal {
         .text => .{ .text = "" },
         .binary => .{ .binary = "" },
         .json => .{ .json = "" },
+        .exceptional => .{ .exceptional = "" },
         else => null,
     };
 }
@@ -53,13 +63,14 @@ pub fn setPayload(value: *Literal, bytes: []const u8) void {
         .text => value.text = bytes,
         .binary => value.binary = bytes,
         .json => value.json = bytes,
+        .exceptional => value.exceptional = bytes,
         else => unreachable,
     }
 }
 pub fn encodedLength(value: Value) usize {
     const present = value orelse return 1;
     return 1 + switch (present) {
-        .text, .binary, .json => |bytes| 4 + bytes.len,
+        .text, .binary, .json, .exceptional => |bytes| 4 + bytes.len,
         .decimal, .uuid, .interval => @as(usize, 16),
         .boolean => @as(usize, 1),
         .date => @as(usize, 4),
@@ -67,7 +78,22 @@ pub fn encodedLength(value: Value) usize {
     };
 }
 pub fn cellBytes(value: types.Values.Cell) !usize {
-    if (value == .null) return 5;
+    switch (value) {
+        .missing, .null => return 5,
+        .type_error => return 6,
+        .conflict => |alternatives| {
+            var bytes: usize = 6;
+            for (alternatives) |alt| {
+                bytes += 17 + switch (alt.value) {
+                    .null => @as(usize, 0),
+                    .type_error => @as(usize, 1),
+                    .value => |v| (try cellBytes(.{ .value = v })) - 5,
+                };
+            }
+            return bytes;
+        },
+        .value => {},
+    }
     if (value == .value and value.value == .json) return 5 + value.value.json.len;
     if (value != .value or value.value != .atom) return error.InvalidRelationalOutput;
     return 5 + @as(usize, switch (value.value.atom) {
@@ -91,10 +117,29 @@ pub fn payloadLength(values: []const Value) !usize {
     return length;
 }
 
-pub fn cell(value: Value) types.Values.Cell {
+pub fn ordinary(value: Value) !Value {
+    if (value) |v| if (v == .exceptional) return switch (try Special.state(v.exceptional)) {
+        .type_error => error.QueryTypeError,
+        .conflict => error.QueryConflict,
+        .missing => null,
+        else => unreachable,
+    };
+    return value;
+}
+
+pub fn materialize(value: Value, field: types.Field, allocator: std.mem.Allocator) !types.Values.Cell {
+    if (value) |v| if (v == .exceptional) {
+        _ = try Special.state(v.exceptional);
+        return types.Codec.decodeBoundBorrowingBytes(allocator, field, v.exceptional);
+    };
+    return cell(value);
+}
+
+pub fn cell(value: Value) !types.Values.Cell {
     const atom = value orelse return .null;
     if (atom == .json) return .{ .value = .{ .json = atom.json } };
     return .{ .value = .{ .atom = switch (atom) {
+        .exceptional => return error.InvalidRelationalSourceRow,
         .json => unreachable,
         .integer => |v| .{ .signed = v },
         .text, .binary => |v| .{ .bytes = v },
@@ -126,6 +171,10 @@ pub fn fromCell(value: types.Values.Cell, column: table.Column) !Value {
     try validate(result, column);
     return result;
 }
+pub fn validateLiteral(value: Value, column: table.Column) !void {
+    if (value) |v| if (v == .exceptional) return error.InvalidRelationalSourceRow;
+    return validate(value, column);
+}
 pub fn validate(value: Value, column: table.Column) !void {
     if (!supported(column.type)) return error.UnsupportedRelationalType;
     const present = value orelse {
@@ -133,25 +182,33 @@ pub fn validate(value: Value, column: table.Column) !void {
         return;
     };
     if ((present == .text and column.type != .utf8) or (present == .binary and column.type != .binary)) return error.InvalidRelationalSourceRow;
+    if (present == .exceptional) {
+        if (present.exceptional.len > max_text_bytes) return error.RelationalResidentBudget;
+        var alternatives: Special.Alternatives = undefined;
+        _ = try Special.decode(present.exceptional, column.field(), &alternatives);
+        return;
+    }
     if (present == .json) {
         if (column.type != .json) return error.InvalidRelationalSourceRow;
         try @import("BoundedJson.zig").validate(present.json);
-    } else types.Semantics.validate(cell(value).value.atom, column.type) catch return error.InvalidRelationalSourceRow;
+    } else types.Semantics.validate((try cell(value)).value.atom, column.type) catch return error.InvalidRelationalSourceRow;
     if (payload(present)) |bytes| {
         if (bytes.len > max_text_bytes) return error.InvalidRelationalSourceRow;
         if (present == .text) try collation.validateBytes(bytes, column.collation);
     }
 }
 /// NULL sorts first for group identity; it never establishes a join match.
-pub fn order(left: Value, right: Value, column: table.Column) !std.math.Order {
+pub fn order(raw_left: Value, raw_right: Value, column: table.Column) !std.math.Order {
     try requireComparable(column.type);
+    const left = try ordinary(raw_left);
+    const right = try ordinary(raw_right);
     var nullable = column;
     nullable.nullable = true;
     try validate(left, nullable);
     try validate(right, nullable);
     if (left == null) return if (right == null) .eq else .lt;
     if (right == null) return .gt;
-    return collation.compareCell(cell(left), cell(right), column.type, column.collation);
+    return collation.compareCell(try cell(left), try cell(right), column.type, column.collation);
 }
 /// Hash exactly the same canonical bytes used by declared-collation ordering.
 /// A fixed hashing buffer avoids materializing an expanded variable-width key.
@@ -162,7 +219,7 @@ pub fn hashInto(hash: *std.crypto.hash.sha2.Sha256, value: Value, column: table.
     try validate(value, nullable);
     var scratch: [256]u8 = undefined;
     var writer: std.Io.Writer.Hashing(std.crypto.hash.sha2.Sha256) = .initHasher(hash.*, &scratch);
-    try collation.appendSortKey(&writer.writer, cell(value), column.type, column.collation);
+    try collation.appendSortKey(&writer.writer, try cell(try ordinary(value)), column.type, column.collation);
     try writer.writer.flush();
     hash.* = writer.hasher;
 }
@@ -172,6 +229,7 @@ pub fn hashInto(hash: *std.crypto.hash.sha2.Sha256, value: Value, column: table.
 pub const Buffer = struct {
     allocator: ?std.mem.Allocator = null,
     bytes: []u8 = &.{},
+    alternatives: []types.Values.Alternative = &.{},
 
     /// Copy all text into one allocation and retarget the supplied directory.
     /// Failure leaves every input view unchanged. Integers need no allocation.
@@ -194,43 +252,129 @@ pub const Buffer = struct {
         return .{ .allocator = allocator, .bytes = bytes };
     }
     pub fn deinit(self: *Buffer) void {
-        if (self.allocator) |allocator| allocator.free(self.bytes);
+        if (self.allocator) |allocator| {
+            allocator.free(self.bytes);
+            allocator.free(self.alternatives);
+        }
         self.* = .{};
     }
 
     pub fn copyCells(allocator: std.mem.Allocator, cells: []types.Values.Cell) !Buffer {
         var length: usize = 0;
-        for (cells) |*value| {
-            _ = try cellBytes(value.*);
-            if (cellPayload(value)) |ref| {
-                if (ref.len > max_text_bytes - length) return error.RelationalResidentBudget;
-                length += ref.len;
+        var count: usize = 0;
+        for (cells) |*item| {
+            _ = try cellBytes(item.*);
+            if (item.* == .conflict) {
+                if (item.conflict.len > types.Query.max_conflicts) return error.InvalidRelationalSourceRow;
+                count += item.conflict.len;
+                for (item.conflict) |alt| if (alt.value == .value) {
+                    var value = alt.value.value;
+                    if (valuePayload(&value)) |ref| try addLength(&length, ref.*.len);
+                };
+            } else if (item.* == .value) {
+                if (valuePayload(&item.value)) |ref| try addLength(&length, ref.*.len);
+            }
+        }
+        const alternatives: []types.Values.Alternative = if (count != 0) try allocator.alloc(types.Values.Alternative, count) else &.{};
+        errdefer allocator.free(alternatives);
+        const bytes: []u8 = if (length != 0) try allocator.alloc(u8, length) else &.{};
+        var rest = bytes;
+        var unused = alternatives;
+        for (cells) |*item| {
+            if (item.* == .conflict) {
+                const owned = unused[0..item.conflict.len];
+                @memcpy(owned, item.conflict);
+                unused = unused[owned.len..];
+                for (owned) |*alt| if (alt.value == .value) copyPayload(&alt.value.value, &rest);
+                item.conflict = owned;
+            } else if (item.* == .value) copyPayload(&item.value, &rest);
+        }
+        return if (length == 0 and count == 0) .{} else .{ .allocator = allocator, .bytes = bytes, .alternatives = alternatives };
+    }
+
+    /// Detach the slots from the input frame. Decoded conflict alternatives
+    /// borrow their scalar payloads from the same owned bytes as ordinary values.
+    pub fn materializeCells(allocator: std.mem.Allocator, slots: []Value, fields: []const types.Field, cells: []types.Values.Cell) !Buffer {
+        var result = try copy(allocator, slots);
+        errdefer result.deinit();
+        var count: usize = 0;
+        for (slots) |slot| if (slot) |v| if (v == .exceptional and try Special.state(v.exceptional) == .conflict) {
+            if (v.exceptional.len < 2 or v.exceptional[1] > types.Query.max_conflicts) return error.InvalidRelationalSourceRow;
+            count += v.exceptional[1];
+        };
+        if (count != 0) {
+            result.alternatives = try allocator.alloc(types.Values.Alternative, count);
+            result.allocator = allocator;
+        }
+        var unused = result.alternatives;
+        for (slots, fields, cells) |slot, field, *out| {
+            if (slot) |v| if (v == .exceptional) {
+                const n = if (try Special.state(v.exceptional) == .conflict) v.exceptional[1] else 0;
+                out.* = try Special.decode(v.exceptional, field, unused[0..n]);
+                unused = unused[n..];
+                continue;
+            };
+            out.* = try cell(slot);
+        }
+        return result;
+    }
+
+    /// Reserve once and write captured cells directly into the same owned row
+    /// buffer as text and JSON. Input slices remain borrowed until this returns.
+    pub fn fromCells(allocator: std.mem.Allocator, output: []Value, columns: []const table.Column, cells: []const types.Values.Cell) !Buffer {
+        var length: usize = 0;
+        for (columns, cells, output) |column, item, *slot| {
+            if (!supported(column.type)) continue;
+            if (Special.isExceptional(item)) {
+                try addLength(&length, try Special.length(item, column.field()));
+            } else {
+                slot.* = try fromCell(item, column);
+                if (slot.*) |v| if (payload(v)) |bytes| try addLength(&length, bytes.len);
             }
         }
         const bytes: []u8 = if (length != 0) try allocator.alloc(u8, length) else &.{};
-        var offset: usize = 0;
-        for (cells) |*value| if (cellPayload(value)) |ref| {
-            const destination = bytes[offset..][0..ref.len];
-            @memcpy(destination, ref.*);
-            offset += destination.len;
-            ref.* = destination;
-        };
-        return .{ .allocator = allocator, .bytes = bytes };
+        errdefer allocator.free(bytes);
+        var rest = bytes;
+        for (columns, cells, output) |column, item, *slot| {
+            if (!supported(column.type)) continue;
+            if (Special.isExceptional(item)) {
+                const encoded = try types.Codec.encodeBound(item, column.field(), rest);
+                slot.* = .{ .exceptional = encoded };
+                rest = rest[encoded.len..];
+            } else if (slot.*) |*v| if (payload(v.*)) |data| {
+                const owned = rest[0..data.len];
+                @memcpy(owned, data);
+                setPayload(v, owned);
+                rest = rest[owned.len..];
+            };
+        }
+        return if (length == 0) .{} else .{ .allocator = allocator, .bytes = bytes };
     }
 };
 
-fn cellPayload(value: *types.Values.Cell) ?*[]const u8 {
-    if (value.* != .value) return null;
-    if (value.value == .json) return &value.value.json;
-    if (value.value == .atom and value.value.atom == .bytes) return &value.value.atom.bytes;
+fn addLength(total: *usize, add: usize) !void {
+    if (add > max_text_bytes - total.*) return error.RelationalResidentBudget;
+    total.* += add;
+}
+fn valuePayload(value: *types.Values.Value) ?*[]const u8 {
+    if (value.* == .json) return &value.json;
+    if (value.* == .atom and value.atom == .bytes) return &value.atom.bytes;
     return null;
+}
+fn copyPayload(value: *types.Values.Value, rest: *[]u8) void {
+    if (valuePayload(value)) |ref| {
+        const owned = rest.*[0..ref.*.len];
+        @memcpy(owned, ref.*);
+        ref.* = owned;
+        rest.* = rest.*[owned.len..];
+    }
 }
 
 pub fn write(writer: *std.Io.Writer, value: Value) !void {
     const present = value orelse return writer.writeByte(0);
     try writer.writeByte(@backingInt(std.meta.activeTag(present)));
     switch (present) {
-        .text, .binary, .json => |bytes| {
+        .text, .binary, .json, .exceptional => |bytes| {
             if (bytes.len > max_text_bytes) return error.InvalidRelationalSourceRow;
             try writer.writeInt(u32, @intCast(bytes.len), .little);
             try writer.writeAll(bytes);
@@ -252,7 +396,7 @@ pub fn read(reader: *std.Io.Reader) !Value {
     if (tag == 0) return null;
     const kind = std.enums.fromInt(std.meta.Tag(Literal), tag) orelse return error.InvalidRelationalSourceRow;
     return switch (kind) {
-        .text, .binary, .json => blk: {
+        .text, .binary, .json, .exceptional => blk: {
             const length = try reader.takeInt(u32, .little);
             if (length > max_text_bytes) return error.InvalidRelationalSourceRow;
             const bytes = try reader.take(length);
@@ -260,6 +404,7 @@ pub fn read(reader: *std.Io.Reader) !Value {
                 .text => .{ .text = bytes },
                 .binary => .{ .binary = bytes },
                 .json => .{ .json = bytes },
+                .exceptional => .{ .exceptional = bytes },
                 else => unreachable,
             };
         },
@@ -405,7 +550,7 @@ test "relational scalar keys retain exact types through ordering encoding and ow
         var reader: std.Io.Reader = .fixed(writer.buffered());
         const decoded = try read(&reader);
         try t.expectEqual(std.math.Order.eq, try order(case.high, decoded, column));
-        try t.expectEqual(std.math.Order.eq, try order(case.high, try fromCell(cell(decoded), column), column));
+        try t.expectEqual(std.math.Order.eq, try order(case.high, try fromCell(try cell(decoded), column), column));
         var first: std.crypto.hash.sha2.Sha256 = .init(.{});
         var second = first;
         try hashInto(&first, case.high, column);
@@ -447,4 +592,32 @@ test "ordering an independent key transports exact JSON and interval bytes" {
     try t.expectError(error.UnsupportedRelationalType, order(.{ .interval = span }, .{ .interval = span }, interval));
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
     try t.expectError(error.UnsupportedRelationalType, hashInto(&hash, null, json));
+}
+
+fn ownConflicts(allocator: std.mem.Allocator) !void {
+    const column: table.Column = .{ .id = 1, .name = "data", .type = .json, .nullable = true };
+    var source_bytes = "{\"x\":1}".*;
+    const original: types.Values.Cell = .{ .conflict = &.{
+        .{ .replica = 7, .counter = 2, .value = .{ .value = .{ .json = &source_bytes } } },
+        .{ .replica = 8, .counter = 2, .value = .{ .type_error = .utf8 } },
+    } };
+    var slots: [1]Value = .{null};
+    var input = try Buffer.fromCells(allocator, &slots, &.{column}, &.{original});
+    defer input.deinit();
+    @memset(&source_bytes, 0);
+    var result: [1]types.Values.Cell = undefined;
+    var output = try Buffer.materializeCells(allocator, &slots, &.{column.field()}, &result);
+    defer output.deinit();
+    @memset(input.bytes, 0);
+    var copied = result;
+    var clone = try Buffer.copyCells(allocator, &copied);
+    defer clone.deinit();
+    @memset(output.bytes, 0);
+    try std.testing.expectEqualStrings("{\"x\":1}", copied[0].conflict[0].value.value.json);
+    try std.testing.expectEqual(@as(u64, 8), copied[0].conflict[1].replica);
+    try std.testing.expectEqual(types.Kind.utf8, copied[0].conflict[1].value.type_error);
+}
+
+test "relational conflict rows detach every alternative and unwind each allocation failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, ownConflicts, .{});
 }

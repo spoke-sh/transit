@@ -299,7 +299,7 @@ test "text spill charges payload bytes and poisons allocation failures before di
     try t.expectError(error.FailedRelationalSpill, limited.next(null));
 }
 
-test "disk ordered projection retains variable JSON bytes, signed intervals and SQL NULL" {
+test "disk ordered projection retains JSON, intervals and exact exceptional cell payloads" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var source = sources[0];
@@ -317,18 +317,28 @@ test "disk ordered projection retains variable JSON bytes, signed intervals and 
     defer spill.deinit();
     const Rows = struct {
         const document = "{ \"wide\" : 9007199254740993 }";
+        const conflict: e.Cell = .{ .conflict = &.{
+            .{ .replica = 2, .counter = 7, .value = .{ .value = .{ .json = document } } },
+            .{ .replica = 4, .counter = 9, .value = .{ .type_error = .utf8 } },
+        } };
+        schema: []const @TypeOf(columns[0]),
         pub fn validate(_: *@This(), _: r.Bound) !void {}
-        pub fn next(_: *@This(), _: u8, after: ?r.RowIdentity) !?e.Row {
+        pub fn next(self: *@This(), _: u8, after: ?r.RowIdentity) !?e.Row {
             const i = if (after) |id| id.operation else 0;
-            if (i == 2) return null;
-            var row: e.Row = .{ .identity = .{ .origin = 1, .operation = i + 1, .ordinal = 0 } };
-            row.values[0] = .{ .integer = @intCast(i) };
-            row.values[1] = if (i == 0) .{ .json = document } else null;
-            row.values[2] = if (i == 0) .{ .interval = .{ .months = 2, .days = -3, .nanos = 4 } } else null;
-            return row;
+            if (i == 4) return null;
+            const doc: e.Cell = switch (i) {
+                0 => .{ .value = .{ .json = document } },
+                1 => .null,
+                2 => .{ .type_error = .binary },
+                else => conflict,
+            };
+            const span: e.Cell = if (i == 0) .{ .value = .{ .atom = .{ .interval = .{ .months = 2, .days = -3, .nanos = 4 } } } } else .null;
+            return try e.Row.fromCells(t.allocator, .{ .origin = 1, .operation = i + 1, .ordinal = 0 }, self.schema, &.{
+                .{ .value = .{ .atom = .{ .signed = i } } }, doc, span,
+            });
         }
     };
-    var rows: Rows = .{};
+    var rows: Rows = .{ .schema = source.schema.columns };
     var run = try e.Execution(*Rows, *Spill).init(t.allocator, bound, &rows, &spill);
     defer run.deinit();
     var seen: usize = 0;
@@ -338,14 +348,25 @@ test "disk ordered projection retains variable JSON bytes, signed intervals and 
         .row => |owned| {
             var row = owned;
             defer row.deinit();
-            if (seen == 0) {
-                try t.expect(row.cells[0] == .null and row.cells[1] == .null);
-            } else {
-                try t.expectEqualStrings(Rows.document, row.cells[0].value.json);
-                try t.expectEqual(@as(i32, -3), row.cells[1].value.atom.interval.days);
+            switch (seen) {
+                0 => try t.expectEqualDeep(Rows.conflict, row.cells[0]),
+                1 => try t.expectEqualDeep(e.Cell{ .type_error = .binary }, row.cells[0]),
+                2 => try t.expect(row.cells[0] == .null and row.cells[1] == .null),
+                3 => {
+                    try t.expectEqualStrings(Rows.document, row.cells[0].value.json);
+                    try t.expectEqual(@as(i32, -3), row.cells[1].value.atom.interval.days);
+                },
+                else => return error.UnexpectedRelationalOutput,
             }
+            const Record = q.fuze.RelationalOutput;
+            const record: Record = .{ .binding = try bound.fingerprint(), .ordinal = seen, .row = row };
+            const bytes = try record.encodeAlloc(t.allocator, bound);
+            defer t.allocator.free(bytes);
+            var restored = try Record.decode(t.allocator, bound, bytes);
+            defer restored.deinit();
+            try t.expectEqualDeep(row.cells[0], restored.row.cells[0]);
             seen += 1;
         },
     };
-    try t.expectEqual(@as(usize, 2), seen);
+    try t.expectEqual(@as(usize, 4), seen);
 }

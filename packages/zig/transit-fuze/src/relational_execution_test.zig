@@ -758,3 +758,22 @@ test "sorted projection retains JSON and interval when only the independent key 
         try t.expectError(error.UnsupportedRelationalType, bad.bind(&.{source}, .captured, base().budgets, null));
     }
 }
+
+test "relational filters inspect a state at the referenced operand and preserve failure order" {
+    const Kernel = @import("RelationalKernel.zig");
+    const field = r.Column{ .source = 0, .id = 2 };
+    const input = [_]e.Cell{ .{ .value = .{ .atom = .{ .signed = 1 } } }, .{ .type_error = .binary } };
+    var row = try e.Row.fromCells(t.allocator, .{ .origin = 1, .operation = 1, .ordinal = 0 }, &columns, &input);
+    defer row.deinit();
+    var plan = base();
+    plan.filter = .{ .instructions = &.{.{ .compare = .{ .column = .{ .source = 0, .id = 1 }, .op = .equal, .value = .{ .integer = 0 } } }} };
+    try t.expect(!try Kernel.bind(plan).predicate.matches(row, null));
+    plan.filter = .{ .instructions = &.{.{ .is_null = field }} };
+    try t.expect(!try Kernel.bind(plan).predicate.matches(row, null));
+    plan.filter = .{ .instructions = &.{.{ .compare = .{ .column = field, .op = .equal, .value = .{ .integer = 0 } } }} };
+    try t.expectError(error.QueryTypeError, Kernel.bind(plan).predicate.matches(row, null));
+    const values = @import("transit_sql_frontend").RelationalValues;
+    try t.expectError(error.QueryTypeError, values.order(row.values[1], null, columns[1]));
+    try t.expectError(error.QueryTypeError, values.order(null, row.values[1], columns[1]));
+    try t.expectError(error.MissingRequiredField, e.Row.fromCells(t.allocator, row.identity, &columns, &.{ input[0], .missing }));
+}

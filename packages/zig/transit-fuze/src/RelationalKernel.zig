@@ -21,7 +21,7 @@ const Predicate = struct {
                 .less_equal => .le,
                 .greater => .gt,
                 .greater_equal => .ge,
-            }, .value = values.cell(v.value).value.atom } }, (plan.resolveColumn(v.column) catch unreachable).type, (plan.resolveColumn(v.column) catch unreachable).collation) },
+            }, .value = (values.cell(v.value) catch unreachable).value.atom } }, (plan.resolveColumn(v.column) catch unreachable).type, (plan.resolveColumn(v.column) catch unreachable).collation) },
             .is_null, .is_not_null => |column| .{ .atom = k.Atom.bindType(.{ .state = .{ .column = predicateColumn(plan, column), .value = if (input == .is_null) .null else .value } }, (plan.resolveColumn(column) catch unreachable).type) },
             .negate => .negate,
             .conjunction => .conjunction,
@@ -29,7 +29,7 @@ const Predicate = struct {
         };
         return result;
     }
-    pub fn matches(self: *const Predicate, left: ?Row, right: ?Row) bool {
+    pub fn matches(self: *const Predicate, left: ?Row, right: ?Row) !bool {
         if (self.len == 0) return true;
         var stack: [r.max_instructions]Truth = undefined;
         var depth: usize = 0;
@@ -37,8 +37,20 @@ const Predicate = struct {
             .atom => |atom| {
                 const value = cell(@as(u16, atom.column & 127) | (@as(u16, atom.column >> 7) << 8), left, right);
                 var outcome: [1]k.Outcome = undefined;
-                atom.run(atom, .{ .constant = .{ .value = values.cell(value), .len = 1 } }, 0, &outcome);
-                stack[depth] = outcome[0].truth;
+                if (value != null and value.? == .exceptional) {
+                    const state = try values.Special.state(value.?.exceptional);
+                    outcome[0] = if (atom.run == k.Atom.states) .{ .truth = Truth.fromBool(state == atom.state) } else switch (state) {
+                        .type_error => .type_error,
+                        .conflict => .conflict,
+                        .missing => .{ .truth = .unknown },
+                        else => unreachable,
+                    };
+                } else atom.run(atom, .{ .constant = .{ .value = try values.cell(value), .len = 1 } }, 0, &outcome);
+                stack[depth] = switch (outcome[0]) {
+                    .truth => |truth| truth,
+                    .type_error => return error.QueryTypeError,
+                    .conflict => return error.QueryConflict,
+                };
                 depth += 1;
             },
             .negate => stack[depth - 1] = stack[depth - 1].negate(),
