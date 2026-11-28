@@ -13,9 +13,12 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed };
 fn hasCapture(case: Case) bool {
-    return case == .capture or case == .http_success or case == .http_unknown;
+    return switch (case) {
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed => true,
+        else => false,
+    };
 }
 const Saved = struct { definition: p.Growth.Definition, actor: Actor.Declaration, activation: p.Transaction.Execution, case: Case, enqueue: p.StreamQueue.Append };
 fn replacement(case: Case) u64 {
@@ -104,7 +107,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         const stream = try createLog(init, client, &output, role, base + 6, stream_name, .stream);
         var capture: Capture = .{ .definition = p.Growth.current_definition, .namespace = actor.namespace, .state = state, .stream = stream, .stream_name = try .init(stream_name), .id = base, .writer = client.connection.principal, .pid = pid, .input = .{ .target = inbox, .operation = identity, .ordinal = 0 }, .protocol = 1, .caller_protocol = actor.protocol, .endpoint = @splat(31), .policy = @splat(32), .deadline_ms = 4000000000000, .limits = .{ .segment_bytes = 4096, .capture_bytes = 65536, .segments = 64 } };
         if (case != .capture) {
-            const endpoint = try peerEndpoint(init, path);
+            const endpoint = try peerEndpoint(init, path, case);
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
             capture.policy = try HttpWorker.policyDigest(http_scope);
         }
@@ -1784,10 +1787,20 @@ fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
 const http_scope: HttpWorker.http.Service.Scope = .{ .method = .POST, .target = "/committed" };
-fn peerEndpoint(init: std.process.Init, path: []const u8) !HttpWorker.http.Transport.Endpoint {
+fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorker.http.Transport.Endpoint {
     const file = try std.fmt.allocPrint(init.arena.allocator(), "{s}.endpoint", .{path});
     const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(32));
-    return .{ .host = "localhost", .address = "127.0.0.1", .tls = false, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = 30000 };
+    const trust = if (case == .http_success) try std.fmt.allocPrint(init.arena.allocator(), "{s}.pem", .{path}) else null;
+    return .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = 30000 };
+}
+fn withholdBuffered(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, admin: anytype, role: u64, capture: Capture, buffered: Capture.Buffered, cursor: *Capture.Cursor) !void {
+    const meta = (try c.DirectLogClient.apply(arena, client, .{ .lookup = .{ .namespace = 1, .name = capture.stream_name.slice() } })).lookup.?;
+    const authority = c.TableAuthority.reference(meta.declaration.properties.authorization);
+    const prior = cursor.*;
+    _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = 0 } });
+    try t.expectError(error.AccessDenied, buffered.disclose(capture, arena, client, cursor));
+    try t.expectEqualDeep(prior, cursor.*);
+    _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = role } });
 }
 fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, saved: Saved, path: []const u8, phase: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
@@ -1799,7 +1812,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
         if (saved.case != .capture) {
-            const endpoint = try peerEndpoint(init, path);
+            const endpoint = try peerEndpoint(init, path, saved.case);
             const request: HttpWorker.http.Request = .{ .method = .POST, .target = &.{.{ .literal = "/committed" }}, .body_bytes = large_value.len };
             const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = http_scope };
             for (0..3) |ordinal| {
@@ -1835,7 +1848,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     const directory: s.EffectDirectory = .{ .control = saved.actor.control, .outbox = saved.actor.outbox };
     if (std.mem.eql(u8, phase, "attach")) {
         const digest = try saved.actor.digest(arena.allocator());
-        const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "worker-claim", 0), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
+        const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "worker-claim", 0), .maximum = 1, .lease_ms = if (saved.case == .capture) 500 else saved.actor.lease_ms, .predicate = null };
         const selection = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .claim = claim } } })).operation.?.claim;
         const page = (try Queue.apply(&arena, client, .{ .page = .{ .cursor = .{ .receipt = selection, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 32768 } } })).page;
         try t.expectEqual(@as(usize, 1), page.rows.len);
@@ -1843,7 +1856,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         const admission = try s.Effect.prepare(saved.actor, page, 0, saved.activation.generation, caps.principal_sequence + 1, client.key);
         const key = try directory.register(&arena, client, .{ .saved = admission, .ack = .{ .lease = page.rows[0].lease.original, .operation = Actor.operation(client.connection, digest, 1, "worker-ack", 0), .action = .ack } });
         try capture.attach(&arena, client, directory, client, key);
-        _ = try directory.acknowledge(&arena, client, key);
+        if (saved.case != .capture) _ = try directory.acknowledge(&arena, client, key);
         const release: p.QueueRead.Release = .{ .claim = selection, .operation = Actor.operation(client.connection, digest, 1, "worker-release", 0) };
         const released = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .release = release } } })).operation.?.release;
         try released.requireRelease(release);
@@ -1852,13 +1865,45 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         if (saved.case == .capture) {
             try t.expect((try capture.authorize(&arena, client)) != null);
         } else {
-            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path), .endpoint_revision = 1, .scope = http_scope } };
+            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = http_scope } };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), worker_config);
         }
         return;
     }
+    if (std.mem.eql(u8, phase, "redelivery")) {
+        const key = (try directory.pageAt(&arena, client, 0)).keys[0].?;
+        const entry = (try directory.lookup(&arena, client, key)).?;
+        const first = entry.original.ack;
+        const digest = try saved.actor.digest(arena.allocator());
+        for (0..120) |_| {
+            const sample = (try Queue.apply(&arena, client, .{ .current_time = saved.actor.outbox })).current_time;
+            if (sample.time.earliest_ms >= first.lease.expires_ms) break;
+            try init.io.sleep(.fromMilliseconds(250), .awake);
+        } else return error.QueueLeaseDidNotExpire;
+        if (directory.acknowledge(&arena, client, key)) |_| return error.ExpiredLeaseAcknowledged else |err| {
+            if (err != error.QueueLeaseExpired and err != error.QueueLeaseFenced) return err;
+        }
+        const selection = for (0..60) |i| {
+            const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "redelivered-claim", @intCast(i)), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
+            const attempt = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .claim = claim } } })).operation.?.claim;
+            if (attempt.rows != 0) break attempt;
+            try init.io.sleep(.fromMilliseconds(250), .awake);
+        } else return error.QueueRowDidNotRedeliver;
+        const cursor: p.QueueRead.Cursor = .{ .receipt = selection, .next = 0 };
+        const page = (try Queue.apply(&arena, client, .{ .page = .{ .cursor = cursor, .limits = .{ .rows = 1, .encoded_bytes = 32768 } } })).page;
+        try t.expectEqual(@as(usize, 1), page.rows.len);
+        const ack: p.StreamQueue.Settlement = .{ .lease = page.rows[0].lease.original, .operation = Actor.operation(client.connection, digest, 1, "redelivered-ack", 0), .action = .ack };
+        try t.expect(ack.lease.epoch > first.lease.epoch);
+        var forged = ack;
+        forged.lease.epoch += 1;
+        try t.expectError(error.InvalidEffectSource, directory.recordRedelivery(&arena, client, key, cursor, forged));
+        try directory.recordRedelivery(&arena, client, key, cursor, ack);
+        try t.expectError(error.InvalidEffectSource, directory.acknowledgeRedelivery(&arena, client, key, first));
+        _ = try directory.acknowledgeRedelivery(&arena, client, key, ack);
+        return;
+    }
     if (std.mem.eql(u8, phase, "httpverify")) {
-        const ok = saved.case == .http_success;
+        const ok = saved.case == .http_success or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
         const effect = try directory.resolve(&arena, client, original);
@@ -1905,6 +1950,10 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         return;
     }
     if (std.mem.eql(u8, phase, "response")) {
+        const key = (try directory.pageAt(&arena, client, 0)).keys[0].?;
+        const admission = (try directory.lookup(&arena, client, key)).?;
+        try t.expectEqualDeep(admission.redelivery.?, (try directory.acknowledgeRedelivery(&arena, client, key, admission.redelivery.?)).settlement);
+        try t.expectEqual(admission.effect.?, (try directory.resolve(&arena, client, key)).id);
         try t.expect(try capture.authorize(&arena, client) == null);
         for (2..12) |i| {
             _ = arena.reset(.retain_capacity);
@@ -1922,10 +1971,14 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         return;
     }
     const holder: Capture.Holder = .{ .token = 7, .principal = client.connection.principal, .purpose = .source, .object = saved.actor.table };
+    var descendant = holder;
+    descendant.token += 1;
+    descendant.purpose = .descendant;
     if (std.mem.eql(u8, phase, "observe")) {
         try t.expectEqual(Capture.Disposition.observed, try capture.settle(&arena, client));
         const basis = try capture.hold(&arena, client, client, holder, false);
         try t.expectEqual(@as(u32, 13), basis.members);
+        try t.expectEqualDeep(basis, try capture.hold(&arena, client, client, descendant, false));
         try t.expectEqualDeep(basis, try capture.hold(&arena, client, client, holder, false));
         const receipt = try capture.notifyCaller(&arena, client);
         try t.expectEqualDeep(receipt, try capture.notifyCaller(&arena, client));
@@ -1937,14 +1990,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         for (0..13) |i| {
             _ = arena.reset(.retain_capacity);
             const buffered = try capture.buffer(&arena, client, client, cursor);
-            if (i == 0) {
-                const meta = (try c.DirectLogClient.apply(&arena, client, .{ .lookup = .{ .namespace = 1, .name = capture.stream_name.slice() } })).lookup.?;
-                const authority = c.TableAuthority.reference(meta.declaration.properties.authorization);
-                _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = 0 } });
-                try t.expectError(error.AccessDenied, buffered.disclose(capture, &arena, client, &cursor));
-                try t.expectEqual(@as(u32, 0), cursor.through.members);
-                _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = role } });
-            }
+            if (i == 0) try withholdBuffered(&arena, client, admin, role, capture, buffered, &cursor);
             const part = (try buffered.disclose(capture, &arena, client, &cursor)).member;
             try t.expectEqual(@as(u32, @intCast(i)), part.evidence.ordinal);
             try t.expectEqualSlices(u8, switch (i) {
@@ -1954,7 +2000,9 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 else => &sequenceValue(i),
             }, part.bytes);
         }
-        const end = (try (try capture.buffer(&arena, client, client, cursor)).disclose(capture, &arena, client, &cursor)).end;
+        const terminal = try capture.buffer(&arena, client, client, cursor);
+        try withholdBuffered(&arena, client, admin, role, capture, terminal, &cursor);
+        const end = (try terminal.disclose(capture, &arena, client, &cursor)).end;
         try t.expectEqual(Capture.Disposition.observed, end.disposition.?);
         try t.expectEqual(@as(u64, large_value.len + 10 * 128 + 8), end.coverage.bytes);
         try t.expectEqual(@as(u32, 200), end.terminal.?.code);
@@ -1974,6 +2022,10 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     if (std.mem.eql(u8, phase, "cleanup")) {
         _ = try capture.hold(&arena, client, client, holder, true);
         _ = try capture.hold(&arena, client, client, holder, true);
+        try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
+        try t.expectError(error.ExchangeStillHeld, capture.collect(&arena, client));
+        try t.expectError(error.ExchangeDependencyReleased, capture.hold(&arena, client, client, holder, false));
+        _ = try capture.hold(&arena, client, client, descendant, true);
         try capture.retire(&arena, client);
         var done = false;
         for (0..13) |_| {
@@ -1983,6 +2035,47 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expect(done and try capture.collect(&arena, client));
         try t.expectError(error.ExchangeUnavailable, capture.open(&arena, client));
         try t.expectEqual(@as(u64, 13), (try Stream.apply(&arena, client, .{ .observe = capture.stream })).cut.next);
+        return;
+    }
+    if (std.mem.eql(u8, phase, "directory")) {
+        const Emit = struct {
+            fn run(_: *anyopaque, turn: *s.Turn) !void {
+                try turn.emit("directory entry");
+            }
+        };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        const digest = try saved.actor.digest(arena.allocator());
+        for (0..8) |i| {
+            _ = arena.reset(.retain_capacity);
+            try enqueueEnvelope(&arena, client, saved.actor.inbox, 846001 + i, saved.actor.pid, .{ .kind = .cast, .payload = "emit" });
+            try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &capture, .run = Emit.run }));
+            const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, i, "directory-claim", 0), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
+            const selection = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .claim = claim } } })).operation.?.claim;
+            const page = (try Queue.apply(&arena, client, .{ .page = .{ .cursor = .{ .receipt = selection, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 8192 } } })).page;
+            try t.expectEqual(@as(usize, 1), page.rows.len);
+            const process = try client.authority.query(.{ .realm = client.connection.scope.realm, .principal = client.connection.principal, .kind = .{ .process = saved.actor.pid } }, client.key);
+            const signed = try s.Effect.prepare(saved.actor, page, 0, saved.activation.generation, process.principal_sequence + 1, client.key);
+            const key = try directory.register(&arena, client, .{ .saved = signed, .ack = .{ .lease = page.rows[0].lease.original, .operation = Actor.operation(client.connection, digest, i, "directory-ack", 0), .action = .ack } });
+            _ = try directory.acknowledge(&arena, client, key);
+            const release: p.QueueRead.Release = .{ .claim = selection, .operation = Actor.operation(client.connection, digest, i, "directory-release", 0) };
+            try (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .release = release } } })).operation.?.release.requireRelease(release);
+        }
+        return;
+    }
+    if (std.mem.eql(u8, phase, "pages")) {
+        const first = try directory.pageAt(&arena, client, 0);
+        const second = try directory.pageAt(&arena, client, (try first.next()).?);
+        try t.expect(try second.next() == null and second.keys[1] == null);
+        var keys: [9][32]u8 = undefined;
+        for (0..keys.len) |i| {
+            _ = arena.reset(.retain_capacity);
+            keys[i] = if (i < first.keys.len) first.keys[i].? else second.keys[0].?;
+            for (keys[0..i]) |prior| try t.expect(!std.meta.eql(prior, keys[i]));
+            const entry = (try directory.lookup(&arena, client, keys[i])).?;
+            try t.expectEqual(@as(u64, i), entry.original.source().offset);
+            try t.expectEqual(entry.effect.?, (try directory.resolve(&arena, client, keys[i])).id);
+        }
         return;
     }
     return error.InvalidPhase;

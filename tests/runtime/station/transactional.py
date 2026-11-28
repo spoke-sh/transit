@@ -1,10 +1,12 @@
 """Installed private behavior and replacement schedules; preserve failed owners."""
+from contextlib import nullcontext
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import signal
+import ssl
 import subprocess
 import threading
 import time
@@ -20,18 +22,28 @@ CASES = ("small", "large", "head", "begin", "claim", "input", "acquire", "dispat
 FAULTS = CASES[2:13]
 
 
-ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture", "http_success", "http_unknown")
+HTTP_FAULTS = {
+    "http_pre_dispatch": ("dispatch", "before"),
+    "http_authorized": ("dispatch", "after"),
+    "http_sealed": ("observe", "before"),
+    "http_observed": ("observe", "after"),
+}
+HTTP_CASES = ("http_success", "http_unknown", *HTTP_FAULTS)
+ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture") + HTTP_CASES
 
 
 class CapacityProxy:
     """Forwards HTTP calls to the authority, or returns 503 HttpCapacity on demand."""
 
-    def __init__(self, target_url):
+    def __init__(self, target_url, stop_at=None):
         parsed = urlparse(target_url)
         self.host = parsed.hostname
         self.port = parsed.port
         self.refuse = False
         self.refusals = 0
+        self.stop_at = stop_at
+        self.stopped = threading.Event()
+        self.resume = threading.Event()
         owner = self
 
         class Server(ThreadingHTTPServer):
@@ -55,6 +67,14 @@ class CapacityProxy:
                     self.end_headers()
                     self.wfile.write(payload)
                     return
+                command = {}
+                if owner.stop_at and self.path == "/v1/command":
+                    command = json.loads(body)["request"]["command"]
+                if owner.stop_at and owner.stop_at[0] in command and owner.stop_at[1] == "before":
+                    owner.stopped.set()
+                    owner.resume.wait(timeout=60)
+                    self.close_connection = True
+                    return
                 headers = {"Content-Type": "application/json"}
                 for key in ("x-transit-control", "x-transit-wait"):
                     if key in self.headers:
@@ -64,6 +84,12 @@ class CapacityProxy:
                     conn.request("POST", self.path, body, headers)
                     resp = conn.getresponse()
                     data = resp.read()
+                    if owner.stop_at and owner.stop_at[0] in command and owner.stop_at[1] == "after":
+                        assert resp.status == 200
+                        owner.stopped.set()
+                        owner.resume.wait(timeout=60)
+                        self.close_connection = True
+                        return
                     self.send_response(resp.status)
                     self.send_header("Content-Type", resp.getheader("Content-Type", "application/json"))
                     self.send_header("Content-Length", str(len(data)))
@@ -84,6 +110,7 @@ class CapacityProxy:
         return self
 
     def __exit__(self, *_):
+        self.resume.set()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=15)
@@ -272,10 +299,20 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
             self.end_headers()
             self.wfile.write(response_body)
 
+    base = f"{profile}.station-{case}"
     server = ThreadingHTTPServer(("127.0.0.1", 0), Peer)
+    if case == "http_success":
+        def certificate(stem):
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
+                            stem + ".key", "-out", stem + ".pem", "-days", "1", "-subj", "/CN=localhost",
+                            "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True, timeout=20)
+        certificate(base)
+        certificate(base + ".other")
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(base + ".pem", base + ".key")
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
-    base = f"{profile}.station-{case}"
     Path(f"{base}.endpoint").write_text(str(server.server_port))
     seed = Path(f"{base}.seed")
     seed.touch(mode=0o600)
@@ -286,19 +323,36 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
             subprocess.run([caller, url, f"station-transaction-{phase}-{case}", str(profile)], check=True, timeout=180)
         restart()
         cmd = [worker, "--transactional", f"{base}.worker"]
-        child = subprocess.Popen(cmd)
-        assert received.wait(timeout=45), f"{case}: peer did not receive the committed request"
-        if case == "http_unknown":
-            child.kill()
-            assert child.wait(timeout=15) == -signal.SIGKILL
-            finish.set()
-        else:
-            assert child.wait(timeout=60) == 0
-        assert requests == [("/committed", expected_request)]
+        worker_config = json.loads(Path(f"{base}.worker").read_text())
+        if case == "http_success":
+            ca = Path(base + ".pem")
+            original_ca = ca.read_bytes()
+            ca.write_bytes(Path(base + ".other.pem").read_bytes())
+            rejected = subprocess.run(cmd, capture_output=True, timeout=30)
+            assert rejected.returncode != 0 and b"HttpEndpointChanged" in rejected.stderr
+            assert requests == []
+            ca.write_bytes(original_ca)
+        expected_count = 0 if case in ("http_pre_dispatch", "http_authorized") else 1
+        with CapacityProxy(url, HTTP_FAULTS[case]) if case in HTTP_FAULTS else nullcontext() as proxy:
+            if proxy is not None:
+                scoped_config = Path(f"{base}.proxy-worker")
+                scoped_config.write_text(json.dumps(worker_config | {"url": proxy.url}))
+                child = subprocess.Popen([worker, "--transactional", str(scoped_config)])
+                assert proxy.stopped.wait(timeout=60), f"{case}: worker did not reach {proxy.stop_at}"
+            else:
+                child = subprocess.Popen(cmd)
+                assert received.wait(timeout=45), f"{case}: peer did not receive the committed request"
+            if case != "http_success":
+                child.kill()
+                assert child.wait(timeout=15) == -signal.SIGKILL
+                finish.set()
+            else:
+                assert child.wait(timeout=60) == 0
+        expected_requests = [("/committed", expected_request)] * expected_count
+        assert requests == expected_requests
         restart()
         # The installed server service child recovers from the same directory.
         # Its input contains the admitted row key, never an external send permit.
-        worker_config = json.loads(Path(f"{base}.worker").read_text())
         status = Path(f"{base}.status")
         role_config = Path(f"{base}.role")
         boot = [126] * 16
@@ -313,7 +367,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
         restart()
         subprocess.run(cmd, check=True, timeout=60)
         subprocess.run([caller, url, f"station-transaction-httpverify-{case}", str(profile)], check=True, timeout=180)
-        assert requests == [("/committed", expected_request)]
+        assert requests == expected_requests
     finally:
         finish.set()
         if child is not None and child.poll() is None:
@@ -323,7 +377,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
         server.server_close()
         thread.join(timeout=15)
         assert not thread.is_alive()
-    return dict(case=case, peer_requests=len(requests), worker_sigkill=case == "http_unknown", owner_sigkill_restarts=3, passed=True)
+    return dict(case=case, peer_requests=len(requests), worker_sigkill=case != "http_success", owner_sigkill_restarts=3, passed=True)
 
 
 def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None):
@@ -332,15 +386,15 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:
-        if case in ("http_success", "http_unknown"):
+        if case in HTTP_CASES:
             assert http_bin is not None and transit_bin is not None
             outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case))
             continue
         if case == "capture":
-            phases = ("setup", "stage", "freeze", "attach", "response", "seal", "observe", "replay", "cleanup")
+            phases = ("setup", "stage", "freeze", "attach", "redelivery", "response", "seal", "observe", "replay", "cleanup", "directory", "pages")
             for phase in phases:
                 subprocess.run([caller, url, f"station-transaction-{phase}-capture", str(profile)], check=True, timeout=180)
-                restart()
+                restart(maintenance=phase == "attach")
             outcomes.append(dict(case=case, owner_sigkill_restarts=len(phases), passed=True))
             continue
         if case == "server_services":
