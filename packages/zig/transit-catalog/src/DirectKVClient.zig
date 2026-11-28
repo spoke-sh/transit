@@ -46,6 +46,32 @@ pub const Read = struct {
         return result;
     }
 };
+/// Revision-conditional bytes in a declared, non-null BINARY KV. Every returned
+/// slice belongs to the caller's output arena.
+pub const BinaryRow = struct {
+    bytes: ?[]const u8,
+    revision: ?c.fuze.TableRow.Identity,
+    policy_revision: u64 = 0,
+
+    pub fn put(self: BinaryRow, key: []const u8, bytes: []const u8) c.storage.KVPartition.Change {
+        return .{ .put = .{ .key = key, .value = .{ .value = .{ .atom = .{ .bytes = bytes } } }, .expect = if (self.revision == null) .absent else .present, .expected_revision = self.revision } };
+    }
+};
+
+pub fn readBinaryRow(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, definition: d.Definition, key: []const u8) !BinaryRow {
+    try definition.validate();
+    try client.connection.object(definition.object);
+    const observed = try applyObserved(output, client, .{ .get = .{ .object = definition.object, .key = key } });
+    if (observed.result != .value) return error.KVReadUnresolved;
+    const result = observed.result.value;
+    const spec: c.storage.KVDeclaration.Spec = .{ .value_type = .binary, .nullable = false };
+    if (!std.meta.eql(result.interpretation.interpretation, definition) or !std.meta.eql(result.spec, spec) or
+        (result.revision == null) != (result.value == null)) return error.KVRecordMismatch;
+    const cell = result.value orelse return .{ .bytes = null, .revision = null, .policy_revision = observed.policy_revision };
+    if (cell != .value or cell.value != .atom or cell.value.atom != .bytes) return error.KVRecordMismatch;
+    return .{ .bytes = cell.value.atom.bytes, .revision = result.revision, .policy_revision = observed.policy_revision };
+}
+
 pub const Result = union(enum) {
     declaration: K.DeclarationResult,
     lookup: ?K.Definition,

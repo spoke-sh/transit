@@ -1,0 +1,196 @@
+//! One retained Table input in a worker-owned, declared BINARY KV. A host
+//! commits eligibility before acquiring the pin, and closing before releasing
+//! it. The input receipt carries no authorization to disclose query results.
+const std = @import("std");
+const q = @import("root.zig");
+const c = q.catalog;
+const d = q.protocol.DataLifecycle;
+const KV = c.DirectKVClient;
+const Remote = q.DirectTableRetention;
+const Grant = c.DirectReadDelegation;
+const Input = @This();
+const max_record_bytes = 8192;
+
+pub const Slot = struct {
+    definition: q.protocol.Growth.Definition,
+    store: d.Definition,
+    job: d.Operation,
+    source: u32,
+    request: d.Content,
+
+    pub fn purpose(self: Slot) ![32]u8 {
+        if (self.definition != q.protocol.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.store.validate();
+        try self.job.validate();
+        try self.request.validate();
+        if (!std.meta.eql(self.job.scope, self.store.object.scope)) return error.QueryIdentityMismatch;
+        return q.protocol.Json.hashBounded("transit.query.retained-table.input.v1", self, max_record_bytes);
+    }
+
+    fn key(self: Slot) ![32]u8 {
+        return q.protocol.Json.hashBounded("transit.query.retained-table.slot.v1", .{ self.store, self.job, self.source }, max_record_bytes);
+    }
+};
+
+pub const Phase = enum { acquiring, pinned, closing, closed };
+const State = struct {
+    slot: Slot,
+    grant: Grant,
+    phase: Phase,
+    retained: ?Remote.Retained = null,
+    cleanup: ?Grant.Closure = null,
+
+    fn validate(self: State, allocator: std.mem.Allocator, slot: Slot) !void {
+        if (!std.meta.eql(self.slot, slot) or !std.meta.eql(self.grant.binding.purpose, try slot.purpose()) or
+            self.grant.binding.connection.principal != slot.job.principal or
+            !std.meta.eql(slot.job.scope, self.grant.binding.connection.scope) or
+            self.grant.binding.connection.branch != slot.store.object.branch or self.grant.binding.retention != .snapshot) return error.QueryIdentityMismatch;
+        try self.grant.validate(allocator);
+        if ((self.phase == .acquiring and self.retained != null) or (self.phase == .pinned and self.retained == null) or
+            (self.cleanup != null and self.phase != .closing and self.phase != .closed)) return error.InvalidQueryRecord;
+        if (self.retained) |retained| _ = try retained.basis(self.grant);
+        if (self.cleanup) |cleanup| _ = try cleanup.proof(self.grant, allocator);
+    }
+};
+const Loaded = struct { row: KV.BinaryRow, state: State };
+
+slot: Slot,
+worker: c.DirectTableClient,
+
+fn ownerKey(grant: Grant) ![32]u8 {
+    return q.protocol.Json.hashBounded("transit.query.retained-table.pin-owner.v1", grant.binding.owner, max_record_bytes);
+}
+
+fn requireWorker(self: Input, grant: Grant) !c.DirectTableClient {
+    try self.worker.connection.object(self.slot.store.object);
+    return Remote.delegatedClient(self.worker, grant);
+}
+
+fn checkCurrent(client: c.DirectTableClient, grant: Grant) !void {
+    const status = try client.call(.{ .pin_status = .{ .object = grant.binding.interpretation.object, .owner = grant.binding.owner } });
+    defer status.deinit();
+    if (status.value.result != .pin_state) return error.InvalidTableResponse;
+}
+
+/// A permanent pin-owner claim and the original signed acquisition are one KV
+/// decision. Exact repeats return the original phase, including terminal closure.
+pub fn prepare(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !Phase {
+    const state: State = .{ .slot = self.slot, .grant = grant, .phase = .acquiring };
+    try state.validate(arena.allocator(), self.slot);
+    const client = try self.requireWorker(grant);
+    try checkCurrent(client, grant);
+    if (try self.load(arena)) |known| {
+        if (!std.meta.eql(known.state.grant, grant)) return error.QueryNamespaceInUse;
+        return known.state.phase;
+    }
+    const allocator = arena.allocator();
+    const key = try self.slot.key();
+    const claim_key = try ownerKey(grant);
+    const claim = try KV.readBinaryRow(arena, self.worker, self.slot.store, &claim_key);
+    if (claim.bytes != null) return error.QueryNamespaceInUse;
+    const identity = try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, grant.binding.owner }, max_record_bytes);
+    const encoded = try q.protocol.Json.valueAllocBounded(allocator, state, max_record_bytes);
+    const empty: KV.BinaryRow = .{ .bytes = null, .revision = null };
+    try self.commit(arena, &.{ empty.put(&key, encoded), claim.put(&claim_key, identity) });
+    return .acquiring;
+}
+
+fn load(self: Input, arena: *std.heap.ArenaAllocator) !?Loaded {
+    _ = try self.slot.purpose();
+    const row = try KV.readBinaryRow(arena, self.worker, self.slot.store, &try self.slot.key());
+    const bytes = row.bytes orelse return null;
+    if (bytes.len > max_record_bytes) return error.InvalidQueryRecord;
+    const allocator = arena.allocator();
+    const state = (try q.protocol.Json.parseFromSliceOwned(State, allocator, bytes)).value;
+    try state.validate(allocator, self.slot);
+    _ = try self.requireWorker(state.grant);
+    const claim = try KV.readBinaryRow(arena, self.worker, self.slot.store, &try ownerKey(state.grant));
+    if (!std.mem.eql(u8, claim.bytes orelse return error.InvalidQueryRecord, try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, state.grant.binding.owner }, max_record_bytes))) return error.QueryNamespaceInUse;
+    return .{ .row = row, .state = state };
+}
+
+fn require(self: Input, arena: *std.heap.ArenaAllocator) !Loaded {
+    return (try self.load(arena)) orelse error.QueryNotFound;
+}
+
+fn commit(self: Input, arena: *std.heap.ArenaAllocator, changes: []const c.storage.KVPartition.Change) !void {
+    const binding: d.Binding = .{
+        .definition = self.slot.definition,
+        .identity = .{ .scope = self.worker.connection.scope, .principal = self.worker.connection.principal, .operation = 1 },
+        .target = self.slot.store.object,
+        .action = .insert,
+        .expected_definition = self.slot.store,
+        .expected_data = null,
+        .intent = undefined,
+    };
+    var mutation = try KV.prepareMutation(arena, binding, .{ .value_type = .binary, .nullable = false }, changes);
+    const digest = try q.protocol.Json.hashBounded("transit.query.retained-table.write.v1", .{ self.slot.store, mutation.binding.intent }, max_record_bytes);
+    mutation.binding.identity.operation = std.mem.readInt(u64, digest[0..8], .big) | 1;
+    const result = try KV.apply(arena, self.worker, .{ .mutate = mutation });
+    if (result != .operation or result.operation == null or !std.meta.eql(result.operation.?.binding, mutation.binding) or
+        result.operation.?.outcome.affected != changes.len) return error.InvalidKVResponse;
+}
+
+fn save(self: Input, arena: *std.heap.ArenaAllocator, prior: Loaded, state: State) !void {
+    try state.validate(arena.allocator(), self.slot);
+    const key = try self.slot.key();
+    const value = try q.protocol.Json.valueAllocBounded(arena.allocator(), state, max_record_bytes);
+    try self.commit(arena, &.{prior.row.put(&key, value)});
+}
+
+/// A stale worker can repeat the exact acquisition after reply loss. Its
+/// revision-conditional write cannot undo a concurrent closing decision.
+pub fn acquire(self: Input, arena: *std.heap.ArenaAllocator) !c.DirectTableReader.Basis {
+    const prior = try self.require(arena);
+    var state = prior.state;
+    if (state.phase == .closing or state.phase == .closed) return error.QueryClosed;
+    const remote: Remote = .{ .client = self.worker };
+    const actual = try remote.pin(state.grant);
+    if (state.retained) |known| {
+        if (!std.meta.eql(known, actual)) return error.SourceChanged;
+    } else {
+        state.phase = .pinned;
+        state.retained = actual;
+        try self.save(arena, prior, state);
+    }
+    return actual.basis(state.grant);
+}
+
+pub fn beginClose(self: Input, arena: *std.heap.ArenaAllocator) !Phase {
+    const prior = try self.require(arena);
+    var state = prior.state;
+    if (state.phase != .closed and state.phase != .closing) {
+        state.phase = .closing;
+        try self.save(arena, prior, state);
+    }
+    return state.phase;
+}
+
+/// After credential rotation a fresh closure proof can settle only this original.
+pub fn authorizeCleanup(self: Input, arena: *std.heap.ArenaAllocator, authorization: Grant.Closure) !void {
+    const prior = try self.require(arena);
+    var state = prior.state;
+    if (state.phase == .closed) return;
+    if (state.phase != .closing) return error.QueryActive;
+    var client = try self.requireWorker(state.grant);
+    client.closure = authorization;
+    try checkCurrent(client, state.grant);
+    if (state.cleanup) |saved| {
+        if (std.meta.eql(saved, authorization)) return;
+        if (authorization.credential_epoch <= saved.credential_epoch) return error.QueryDenied;
+    }
+    state.cleanup = authorization;
+    try self.save(arena, prior, state);
+}
+
+pub fn settle(self: Input, arena: *std.heap.ArenaAllocator) !void {
+    const prior = try self.require(arena);
+    var state = prior.state;
+    if (state.phase == .closed) return;
+    if (state.phase != .closing) return error.QueryActive;
+    const handle = if (state.retained) |value| value.handle else null;
+    const remote: Remote = .{ .client = self.worker };
+    if (state.cleanup) |authorization| try remote.closeAuthorized(state.grant, authorization, handle) else try remote.close(state.grant, handle);
+    state.phase = .closed;
+    try self.save(arena, prior, state);
+}

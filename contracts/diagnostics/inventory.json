@@ -7102,7 +7102,9 @@
         "InvalidKVOperation": 3,
         "InvalidKVResponse": 3,
         "InvalidTransactionGuard": 2,
-        "KVBatchTooLarge": 2
+        "KVBatchTooLarge": 2,
+        "KVReadUnresolved": 1,
+        "KVRecordMismatch": 2
       },
       "outcomes": {
         "Action": [
@@ -7141,12 +7143,13 @@
         "prepareDeclaration()": "<inferred>",
         "prepareMutation()": "<inferred>",
         "putRevision()": "<inferred>",
+        "readBinaryRow()": "<inferred>",
         "save()": "<inferred>",
         "singlePutRevision()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 32,
+        "try": 35,
         "catch": 0
       },
       "imports": [
@@ -25204,6 +25207,56 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/RetainedTableInput.zig": {
+      "errors": {
+        "IncompatibleDefinition": 1,
+        "InvalidKVResponse": 1,
+        "InvalidQueryRecord": 3,
+        "InvalidTableResponse": 1,
+        "QueryActive": 2,
+        "QueryClosed": 1,
+        "QueryDenied": 1,
+        "QueryIdentityMismatch": 2,
+        "QueryNamespaceInUse": 3,
+        "QueryNotFound": 1,
+        "SourceChanged": 1
+      },
+      "outcomes": {
+        "Phase": [
+          "acquiring",
+          "pinned",
+          "closing",
+          "closed"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Slot.key()": "<inferred>",
+        "Slot.purpose()": "<inferred>",
+        "State.validate()": "<inferred>",
+        "acquire()": "<inferred>",
+        "authorizeCleanup()": "<inferred>",
+        "beginClose()": "<inferred>",
+        "checkCurrent()": "<inferred>",
+        "commit()": "<inferred>",
+        "load()": "<inferred>",
+        "ownerKey()": "<inferred>",
+        "prepare()": "<inferred>",
+        "require()": "<inferred>",
+        "requireWorker()": "<inferred>",
+        "save()": "<inferred>",
+        "settle()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 49,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/TableChangeReader.zig": {
       "errors": {
         "Cancelled": 2,
@@ -25291,6 +25344,7 @@
         "ManagedTable.zig",
         "RelationalBridge.zig",
         "RelationalSpill.zig",
+        "RetainedTableInput.zig",
         "TableChangeReader.zig",
         "transit_catalog",
         "transit_fuze",
@@ -43873,7 +43927,9 @@
     "packages/zig/transit-station/src/transactional/ControlKV.zig": {
       "errors": {
         "ActorProgressUnresolved": 4,
-        "InvalidEffectSource": 2
+        "InvalidEffectSource": 1,
+        "KVReadUnresolved": 1,
+        "KVRecordMismatch": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -43883,8 +43939,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 6,
-        "catch": 0
+        "try": 3,
+        "catch": 1
       },
       "imports": [
         "Actor.zig",
