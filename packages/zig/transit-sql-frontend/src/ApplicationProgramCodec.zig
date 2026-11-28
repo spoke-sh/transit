@@ -104,6 +104,10 @@ const Validator = struct {
                 if (op.right) |right| try self.expression(right, depth + 1);
             },
             .text => |literal| try self.text(literal, false),
+            .json => |literal| {
+                try self.text(literal, false);
+                try @import("BoundedJson.zig").validate(literal);
+            },
             .bytes => |literal| {
                 self.text_bytes = try std.math.add(usize, self.text_bytes, literal.bytes.len);
                 if (self.text_bytes > a.max_source_bytes) return error.ProgramTooComplex;

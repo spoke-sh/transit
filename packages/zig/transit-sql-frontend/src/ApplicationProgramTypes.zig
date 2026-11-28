@@ -325,6 +325,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
             }
             break :blk .{ .kind = .decimal, .decimal = op.result, .nullable = nullable };
         },
+        .json => Value.public(.json),
         .date => Value.public(.date),
         .timestamp => Value.public(.timestamp),
         .name => |name| blk: {
@@ -971,4 +972,26 @@ test "ordered DATE literals use exact Gregorian days and refuse timestamp coerci
     var mismatch = try ast.parse(t.allocator, invalid, null);
     defer mismatch.deinit();
     try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, mismatch.program, &resources, null));
+}
+
+test "ordered JSON literals persist losslessly and validate unselected arms" {
+    const t = std.testing;
+    const prefix = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET raw = ";
+    const suffix = "; END;";
+    const json = "{\"wide\":9007199254740993,\"n\":null}";
+    var parsed = try ast.parse(t.allocator, prefix ++ "JSON '" ++ json ++ "'" ++ suffix, null);
+    defer parsed.deinit();
+    const encoded = try ast.Codec.encode(t.allocator, parsed.program, @splat(1));
+    defer t.allocator.free(encoded);
+    var decoded = try ast.Codec.decode(t.allocator, encoded);
+    defer decoded.deinit();
+    const first = decoded.program.body.instructions[0];
+    try t.expectEqualStrings(json, first.value.let.value.expression.value.json);
+    var bound = try bind(t.allocator, decoded.program, &.{.{ .name = "jobs", .kind = .queue, .fields = &.{} }}, null);
+    defer bound.deinit();
+    try t.expectEqual(.json, bound.values[first.id].?.kind);
+    try t.expectError(error.DuplicateField, ast.parse(t.allocator, prefix ++ "CASE WHEN TRUE THEN JSON 'null' ELSE JSON '{\"a\":1,\"\\u0061\":2}' END" ++ suffix, null));
+    var comparison = try ast.parse(t.allocator, prefix ++ "JSON 'null' = JSON 'null'" ++ suffix, null);
+    defer comparison.deinit();
+    try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, comparison.program, &.{.{ .name = "jobs", .kind = .queue, .fields = &.{} }}, null));
 }

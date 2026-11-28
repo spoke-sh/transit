@@ -127,7 +127,7 @@ fn expression(self: *Self, value: *const a.Expression) anyerror!void {
             try self.expression(op.left);
             if (op.right) |right| try self.expression(right);
         },
-        .null, .boolean, .integer, .text, .bytes, .uuid, .timestamp, .date, .decimal, .name => {},
+        .null, .boolean, .integer, .text, .bytes, .uuid, .timestamp, .date, .decimal, .json, .name => {},
     }
 }
 fn block(self: *Self, body: []const a.Instruction) anyerror!void {

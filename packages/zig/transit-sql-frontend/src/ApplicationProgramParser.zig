@@ -234,6 +234,11 @@ fn primary(self: *Self) anyerror!*a.Expression {
         const mode = std.meta.stringToEnum(a.Arithmetic.RoundingMode, try self.name()) orelse return error.InvalidSqlSyntax;
         try self.require(')');
         result = try self.node(start, .{ .decimal_op = .{ .left = left, .right = right, .result = descriptor.decimal, .rounding = mode } });
+    } else if (self.nextIsString() and self.word("JSON")) {
+        try self.advance();
+        const text = try self.quoted(.string);
+        try @import("BoundedJson.zig").validate(text);
+        result = try self.node(start, .{ .json = text });
     } else if (self.nextIsString() and self.word("DATE")) {
         try self.advance();
         const value = try @import("Types.zig").Semantics.bind(try self.quoted(.string), .date);

@@ -43,6 +43,7 @@ fn expression(self: Self, node: *const a.Expression, depth: usize) anyerror!Valu
         .boolean => |value| .{ .boolean = value },
         .integer => |value| .{ .integer = value },
         .text => |value| .{ .text = value },
+        .json => |value| .{ .json = value },
         .bytes => |value| .{ .binary = value.bytes },
         .uuid => |value| .{ .uuid = value },
         .decimal => |v| .{ .decimal = v },
