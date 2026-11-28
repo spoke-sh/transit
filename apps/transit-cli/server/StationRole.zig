@@ -189,45 +189,92 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     }
 }
 
+// One attempt can remain blocked at its peer while a separate, read-only
+// client verifies the actor, Queue and control KV for the supervisor.
+const OutboxProgress = struct {
+    completed: std.atomic.Value(u64) = .init(0),
+    retry_error: std.atomic.Value(u16) = .init(0),
+};
+
 fn runOutbox(init: std.process.Init, config: Config, registration: Http.OutboxBinding, client: tx_station.catalog.DirectTableClient) !void {
     try registration.validate();
     const outbox = try Http.Capture.Outbox.init(init.gpa, registration.actor);
-    var scratch: std.heap.ArenaAllocator = .init(init.gpa);
-    defer scratch.deinit();
+    var progress: OutboxProgress = .{};
     var status: Status = .{ .boot = config.boot, .ready = false, .completed_passes = 0 };
     try Files.json(init.io, init.gpa, config.status_file, status);
+    var failure: ?anyerror = null;
     errdefer {
         status.ready = false;
+        if (failure) |err| status.error_name = @errorName(err);
+        status.completed_passes = progress.completed.load(.acquire);
+        status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
         Files.json(init.io, init.gpa, config.status_file, status) catch {};
     }
-    var checked: ?std.Io.Timestamp = null;
-    var published_passes: ?u64 = null;
+
+    // Installation credentials are shared, connection state and buffers are
+    // not. Only the data task can submit claims, settlements or effects.
+    var authority = q.wire.Client.init(init.gpa, init.io, config.url);
+    defer authority.deinit();
+    authority.timeout_ms = config.request_timeout_ms;
+    authority.observer = client.authority.observer;
+    var service = q.wire.Client.init(init.gpa, init.io, config.url);
+    defer service.deinit();
+    service.timeout_ms = config.request_timeout_ms;
+    service.observer = client.service.observer;
+    var reader = client;
+    reader.authority = &authority;
+    reader.service = &service;
+    var scratch: std.heap.ArenaAllocator = .init(init.gpa);
+    defer scratch.deinit();
+    outbox.check(&scratch, reader) catch |err| {
+        failure = err;
+        return err;
+    };
+    const Task = union(enum) { work: anyerror!void, control: anyerror!void };
+    var events: [2]Task = undefined;
+    var tasks: std.Io.Select(Task) = .init(init.io, &events);
+    defer tasks.cancelDiscard();
+    try tasks.concurrent(.control, outboxControl, .{ init, config, outbox, reader, &progress, &scratch, &status });
+    try tasks.concurrent(.work, outboxWork, .{ init, config, outbox, registration, client, &progress });
+    switch (try tasks.await()) {
+        inline else => |result| result catch |err| {
+            failure = err;
+            return err;
+        },
+    }
+}
+
+fn outboxControl(init: std.process.Init, config: Config, outbox: Http.Capture.Outbox, client: tx_station.catalog.DirectTableClient, progress: *OutboxProgress, scratch: *std.heap.ArenaAllocator, status: *Status) !void {
+    while (true) {
+        // The first check ran before either task started.
+        const failure = progress.retry_error.load(.acquire);
+        status.ready = failure == 0;
+        status.error_name = if (failure == 0) null else @errorName(@errorFromInt(failure));
+        status.completed_passes = progress.completed.load(.acquire);
+        status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
+        try Files.json(init.io, init.gpa, config.status_file, status.*);
+        try init.io.sleep(.fromMilliseconds(1000), .awake);
+        _ = scratch.reset(.retain_capacity);
+        try outbox.check(scratch, client);
+    }
+}
+
+fn outboxWork(init: std.process.Init, config: Config, outbox: Http.Capture.Outbox, registration: Http.OutboxBinding, client: tx_station.catalog.DirectTableClient, progress: *OutboxProgress) !void {
+    var scratch: std.heap.ArenaAllocator = .init(init.gpa);
+    defer scratch.deinit();
+    const wait_ms = @min(config.interval_ms, 1000);
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const now = std.Io.Clock.awake.now(init.io);
-        if (checked == null or checked.?.durationTo(now).toMilliseconds() >= 1000 or published_passes != status.completed_passes) {
-            try outbox.check(&scratch, client);
-            status.ready = true;
-            status.error_name = null;
-            status.observed_ms = @intCast(now.toMilliseconds());
-            try Files.json(init.io, init.gpa, config.status_file, status);
-            published_passes = status.completed_passes;
-            checked = now;
-        }
-        const progressed = outboxStep(init, &scratch, outbox, client, registration, @min(config.interval_ms, 1000)) catch |err| {
-            status.error_name = @errorName(err);
-            status.ready = false;
-            status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
-            try Files.json(init.io, init.gpa, config.status_file, status);
-            // Every retry reads the same durable round. No transport error
-            // grants a new send or allows the cursor to skip an uncertain ACK.
+        const progressed = outboxStep(init, &scratch, outbox, client, registration, wait_ms) catch |err| {
+            // Recover the durable round before submitting an original again.
             if ((!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) and
                 err != error.ActorProgressUnresolved and err != error.TransactionConflict) return err;
-            checked = null;
-            try init.io.sleep(.fromMilliseconds(@min(config.interval_ms, 1000)), .awake);
+            progress.retry_error.store(@intFromError(err), .release);
+            try init.io.sleep(.fromMilliseconds(wait_ms), .awake);
             continue;
         };
-        if (progressed) status.completed_passes += 1;
+        if (progressed) _ = progress.completed.fetchAdd(1, .release);
+        progress.retry_error.store(0, .release);
     }
 }
 

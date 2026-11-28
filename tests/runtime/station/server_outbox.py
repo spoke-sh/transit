@@ -24,6 +24,8 @@ def run(transit, caller):
     base = Path(str(profile) + ".station-http_outbox")
     status = host.installation / "station" / "exchange" / "status.json"
     requests = []
+    received = threading.Event()
+    release_peer = threading.Event()
 
     class Peer(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -33,6 +35,9 @@ def run(transit, caller):
 
         def do_POST(self):
             requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            received.set()
+            if not release_peer.wait(timeout=25):
+                return
             body = bytes((i * 7 + 11) % 256 for i in range(8193))
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
@@ -95,6 +100,12 @@ def run(transit, caller):
         start()
         boot = json.loads(status.read_text())["boot"]
         call("station-transaction-freeze-http_outbox")
+        assert received.wait(timeout=90), "the committed request did not reach its peer"
+        blocked_at = json.loads(status.read_text())["observed_ms"]
+        wait_status(status, host.process,
+                    lambda view: view["ready"] and view["boot"] == boot and
+                    view["observed_ms"] > blocked_at and view["completed_passes"] == 0, timeout=20)
+        release_peer.set()
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and view["completed_passes"] == 1,
                     timeout=120)
@@ -115,6 +126,7 @@ def run(transit, caller):
         passed = True
         print("Installed actor outbox served one POST, survived replacement and rejected a delivery-profile switch.")
     finally:
+        release_peer.set()
         peer.shutdown()
         peer.server_close()
         thread.join(timeout=15)

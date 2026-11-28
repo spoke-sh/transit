@@ -75,9 +75,10 @@ POST and the actor reads the retained 8,193-byte response. A further restart
 returns to an idle Queue wait. The external installation fixture provisions
 actor outbox delivery, checks that the native courier has no key or grant, and
 restarts the entire server after delivery. It also rejects a native watch and a
-subsequent change of delivery profile. Multi-actor fairness,
-isolation under saturation and activation of the other consumers remain E6
-exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
+subsequent change of delivery profile. The peer can hold its response while
+the worker publishes fresh, authorized readiness with zero completed passes.
+Fairness across actors, saturation of database admission and activation of the
+other consumers remain E6 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
 · [Installed replacement fixture](../../tests/runtime/station/transactional.py)
 · [External server fixture](../../tests/runtime/station/server_outbox.py)
 
