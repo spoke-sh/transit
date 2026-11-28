@@ -237,13 +237,20 @@ const Value = struct {
         const value = try parser.literal(expected);
         return .{ .span = value.span, .literal = value };
     }
-    fn bind(self: Value, allocator: std.mem.Allocator, column: s.Column, location: ?*sql.Location, parameters: []const ?t.Values.Value) !s.Assignment {
+    fn bind(self: Value, allocator: std.mem.Allocator, column: s.Column, location: ?*sql.Location, parameters: ?[]const ?t.Values.Value) !s.Assignment {
         var failure: ?Parser.Literal.Span = null;
         const cell: @FieldType(s.Assignment, "value") = if (self.parameter) |site| blk: {
             if (location) |at| at.* = .{ .offset = site.offset };
             if (site.index == 0) return error.InvalidParameterIndex;
-            if (site.index > parameters.len) return error.ParameterCountMismatch;
-            break :blk .{ .cell = if (parameters[site.index - 1]) |value| .{ .value = value } else .null };
+            const supplied = parameters orelse return error.UnboundParameters;
+            if (site.index > supplied.len) return error.ParameterCountMismatch;
+            const value = supplied[site.index - 1] orelse break :blk .{ .cell = .null };
+            switch (value) {
+                .atom => |atom| try SqlPredicate.validateParameter(atom, column.type),
+                .json => |bytes| if (bytes.len > t.Query.max_cell_bytes) return error.CellTooLarge,
+                else => return error.TypeMismatch,
+            }
+            break :blk .{ .cell = .{ .value = value } };
         } else if (self.literal) |literal| .{ .cell = literal.bind(allocator, column.type, &failure) catch |err| {
             if (location) |at| at.* = .{ .offset = (failure orelse self.span).start };
             return err;
@@ -269,7 +276,7 @@ pub const Syntax = struct {
         return self.bindParameters(allocator, name, schema, location, null);
     }
     pub fn bindParameters(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom) !Plan {
-        const supplied = parameters orelse &.{};
+        const supplied = parameters orelse return (try self.lower(false, allocator, name, schema, location, null)).?;
         const values = try allocator.alloc(?t.Values.Value, supplied.len);
         for (supplied, values) |v, *out| out.* = if (v) |atom| .{ .atom = atom } else null;
         return self.bindValues(allocator, name, schema, location, values);
@@ -285,7 +292,7 @@ pub const Syntax = struct {
     pub fn checkParameters(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, descriptors: []const t.Type) !void {
         _ = try self.lower(true, allocator, name, schema, location, descriptors);
     }
-    fn lower(self: Syntax, comptime checking: bool, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, parameters: if (checking) []const t.Type else []const ?t.Values.Value) !?Plan {
+    fn lower(self: Syntax, comptime checking: bool, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, parameters: if (checking) []const t.Type else ?[]const ?t.Values.Value) !?Plan {
         try schema.validate();
         if (!std.mem.eql(u8, self.subject.name, name)) {
             if (location) |at| at.* = .{ .offset = self.subject_span.start };
@@ -367,9 +374,7 @@ pub const Syntax = struct {
             if (checking) {
                 try predicate.checkParameters(allocator, row_type, name, location, parameters, .fromTable(schema));
             } else {
-                const atoms = try allocator.alloc(?t.Values.Atom, parameters.len);
-                for (parameters, atoms) |value, *out| out.* = if (value != null and value.? == .atom) value.?.atom else null;
-                plan.predicate = try predicate.bindParameters(allocator, row_type, name, location, atoms);
+                plan.predicate = try predicate.bindLogical(allocator, row_type, name, location, parameters);
             }
         }
         if (checking) return null;

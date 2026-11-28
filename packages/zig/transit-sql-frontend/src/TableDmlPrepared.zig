@@ -112,16 +112,22 @@ fn infer(self: *Self, location: ?*sql.Location) !void {
 /// New execution only. The caller separately checks catalog metadata/current
 /// rights before turning the bound plan into an immutable TableIntent.
 pub fn bind(self: *const Self, allocator: std.mem.Allocator, name: []const u8, schema: f.TableSchema.Schema, values: []const ?t.Values.Atom, location: ?*sql.Location) !dml.Owned {
+    try self.checkBinding(name, schema, values.len);
     var parameters: [max_parameters]?t.Values.Value = undefined;
-    if (values.len > parameters.len) return error.ParameterCountMismatch;
     for (values, parameters[0..values.len]) |value, *out| out.* = if (value) |atom| .{ .atom = atom } else null;
-    return self.bindValues(allocator, name, schema, parameters[0..values.len], location);
+    return self.bindOwned(allocator, schema, parameters[0..values.len], location);
 }
 /// JSON payloads have a distinct logical representation. SQL NULL remains
 /// an absent operand and cannot be mistaken for the present JSON text "null".
 pub fn bindValues(self: *const Self, allocator: std.mem.Allocator, name: []const u8, schema: f.TableSchema.Schema, values: []const ?t.Values.Value, location: ?*sql.Location) !dml.Owned {
+    try self.checkBinding(name, schema, values.len);
+    return self.bindOwned(allocator, schema, values, location);
+}
+fn checkBinding(self: *const Self, name: []const u8, schema: f.TableSchema.Schema, count: usize) !void {
     if (!std.mem.eql(u8, name, self.name) or !std.mem.eql(u8, &try schema.fingerprint(), &try self.schema.schema.fingerprint())) return error.TableSchemaChanged;
-    if (values.len != self.count) return error.ParameterCountMismatch;
+    if (count != self.count) return error.ParameterCountMismatch;
+}
+fn bindOwned(self: *const Self, allocator: std.mem.Allocator, schema: f.TableSchema.Schema, values: []const ?t.Values.Value, location: ?*sql.Location) !dml.Owned {
     for (values, self.parameterTypes(), self.sites[0..self.count]) |value, kind, site| {
         if (location) |at| at.* = .{ .offset = site.?.offset };
         if (value) |v| switch (v) {

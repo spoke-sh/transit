@@ -96,3 +96,12 @@ backtick identifiers. SQL strings are never assembled from values. The
 [parameter contract](../../../../contracts/SQL_PARAMETERS_V1.md#catalog-table-preparation)
 defines the precise dialect, limits and ownership. These APIs are separate from
 the six-scalar SDK/CLI compilation interface above.
+
+For Table INSERT and UPDATE, the Zig `DirectTablePreparedDml.bindValues` API
+accepts a sequence of optional logical values. Bind JSON as `.{ .json = "null" }`
+to store the present JSON document `null`, or pass a null operand to store SQL
+NULL in a nullable column. Bind an interval as an atom with signed `months`,
+`days` and `nanos` components. Preparation checks column types and the known
+parts of each row. Binding validates the supplied values and freezes the work
+under the current Table identity and write right. JSON and INTERVAL support
+assignment. Comparisons with either type are refused at preparation.

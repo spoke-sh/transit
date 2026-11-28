@@ -229,6 +229,15 @@ Execution uses the normal bounded Table query path and its current disclosure
 checks, including terminal and empty results. Result metadata is owned by the
 template and available without scanning data.
 
+`TableDmlPrepared.bindValues` and `DirectTablePreparedDml.bindValues` accept
+`[]const ?Types.Values.Value` for typed Table mutations. An absent operand
+supplies SQL NULL. Present JSON uses the logical JSON payload and its existing
+byte, depth and duplicate-key checks. INTERVAL uses the signed months, days and
+nanoseconds atom. A bound intent owns all supplied bytes. Structural preparation
+checks each unknown assignment against its declared type and validates independent
+literals, defaults and constraints before it returns a template. Value-dependent
+checks run during concrete binding. Neither type admits a comparison parameter.
+
 `DirectTablePreparedDml.bind` rechecks current operation rights and metadata and
 returns a new `DirectTableIntent` with an explicit operation identity and ingestion
 selection. Binding leaves that work unadmitted. `DirectTableClient` exposes
