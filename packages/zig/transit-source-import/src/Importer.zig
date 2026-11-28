@@ -3,17 +3,42 @@ const root = @import("root.zig");
 const c = root.data.catalog;
 const p = c.protocol;
 const Capture = c.DirectSourceCapture;
-const Saved = root.Saved;
-const Journal = root.Journal;
+const Publication = struct {
+    fn WithOrigin(comptime Origin: type) type {
+        return struct {
+            const Replay = root.http.ReplayWithClient(Origin);
+            pub fn bind(_: *Origin, _: root.Saved, _: root.Journal) !void {}
+            pub fn preparePublication(_: *Origin, _: root.Saved) !void {}
+            pub fn verifyOriginal(origin: *Origin, saved: root.Saved) !void {
+                try origin.authorize(saved);
+            }
+            pub fn open(origin: *Origin, saved: root.Saved) !Replay {
+                const replay = try Replay.open(origin, saved.origin.reference, .captured);
+                if (!std.meta.eql(replay.cursor.descriptor, saved.origin.descriptor)) return error.SourceOriginalUnverified;
+                return replay;
+            }
+            pub fn read(replay: *Replay, _: *std.heap.ArenaAllocator) !?Replay.Part {
+                return replay.read();
+            }
+            pub fn bytes(part: *const Replay.Part) []const u8 {
+                return part.bytes.slice();
+            }
+        };
+    }
+};
 
 /// Origin supplies current-authorized Exchange open/read, original verification,
 /// a combined publication guard, and authenticated retain/release operations for
 /// the saved token/holder. These callbacks belong to the explicitly trusted host;
 /// arbitrary caller assertions and a declaration executor ID are insufficient.
 pub fn Importer(comptime Origin: type) type {
+    return WithOrigin(Origin, root.Saved, Publication.WithOrigin(Origin));
+}
+pub fn WithOrigin(comptime Origin: type, comptime Saved: type, comptime Reader: type) type {
+    const Journal = root.JournalFor(Saved);
     return struct {
         const Self = @This();
-        const Replay = root.http.ReplayWithClient(Origin);
+        const Replay = Reader.Replay;
         pub const scratch_bytes = 2 * 1024 * 1024;
         saved: Saved,
         origin: *Origin,
@@ -22,6 +47,7 @@ pub fn Importer(comptime Origin: type) type {
         active: Capture.Admission = .{ .limit = Capture.resident_bytes },
         memory: c.fuze.MemoryBudget,
         scratch: std.heap.ArenaAllocator,
+        part_scratch: std.heap.ArenaAllocator,
         replay: ?Replay = null,
         verifier: ?Capture.Verifier = null,
         hash: std.crypto.hash.sha2.Sha256 = .init(.{}),
@@ -35,17 +61,20 @@ pub fn Importer(comptime Origin: type) type {
         /// Saved's borrowed strings and Origin must outlive this stable owner.
         pub fn init(self: *Self, allocator: std.mem.Allocator, saved: Saved, origin: *Origin, journal: Journal, admission: *Capture.Admission) !void {
             try saved.validate();
+            try Reader.bind(origin, saved, journal);
             try admission.acquire();
             errdefer admission.release();
             // Reserve the adapter and its nested candidate operation together.
             // Accepted active owners cannot exhaust the pool and deadlock while
             // each waits to acquire its own staging/verification workspace.
             try admission.acquire();
-            self.* = .{ .saved = saved, .origin = origin, .journal = journal, .admission = admission, .memory = .{ .parent = allocator, .limit = scratch_bytes }, .scratch = undefined };
+            self.* = .{ .saved = saved, .origin = origin, .journal = journal, .admission = admission, .memory = .{ .parent = allocator, .limit = scratch_bytes }, .scratch = undefined, .part_scratch = undefined };
             self.scratch = .init(self.memory.allocator());
+            self.part_scratch = .init(self.memory.allocator());
         }
         pub fn deinit(self: *Self) void {
             self.resetPass();
+            self.part_scratch.deinit();
             self.scratch.deinit();
             self.admission.release();
             self.admission.release();
@@ -66,7 +95,7 @@ pub fn Importer(comptime Origin: type) type {
         fn verifyOriginal(raw: *anyopaque, evidence: p.SourceCapture.Evidence) !void {
             const self: *Self = @ptrCast(@alignCast(raw));
             if (self.expected == null or !std.meta.eql(self.expected.?, evidence)) return error.SourceOriginalUnverified;
-            try self.origin.authorize(self.saved);
+            try Reader.verifyOriginal(self.origin, self.saved);
         }
         fn guard(raw: *anyopaque, allocator: std.mem.Allocator, required: p.Authorization.Guard, evidence: p.SourceCapture.Evidence) !c.storage.PublicationGuard {
             const self: *Self = @ptrCast(@alignCast(raw));
@@ -108,6 +137,7 @@ pub fn Importer(comptime Origin: type) type {
             var next = observed.state;
             self.expected = next.evidence;
             if (next.phase == .released) return next;
+            if (next.evidence != null and next.phase != .settled) try Reader.preparePublication(self.origin, self.saved);
             // Closure needs no body work budget. A denied/uncertain original
             // operation remains pending, and cannot become an inferred abort.
             if (next.cancel) return self.closeOriginal(allocator, observed);
@@ -119,13 +149,12 @@ pub fn Importer(comptime Origin: type) type {
                 },
                 .held, .copying => {
                     if (self.replay == null) {
-                        next.work_bytes = try std.math.add(u64, next.work_bytes, self.saved.origin.descriptor.bytes);
+                        next.work_bytes = try std.math.add(u64, next.work_bytes, self.saved.origin.bytes());
                         next.work_parts = try std.math.add(u64, next.work_parts, self.saved.passParts());
                         if (next.work_bytes > self.saved.work.bytes or next.work_parts > self.saved.work.parts) return error.SourceHandoffWorkLimit;
                         observed = try self.journal.advance(allocator, self.saved, observed, next);
                         try self.origin.authorize(self.saved);
-                        self.replay = try Replay.open(self.origin, self.saved.origin.reference, .captured);
-                        if (!std.meta.eql(self.replay.?.cursor.descriptor, self.saved.origin.descriptor)) return error.SourceOriginalUnverified;
+                        self.replay = try Reader.open(self.origin, self.saved);
                     }
                     if (!try self.readPass(next.phase == .copying)) return observed.state;
                     const completion = try self.replay.?.validator.finish();
@@ -174,12 +203,13 @@ pub fn Importer(comptime Origin: type) type {
         }
         fn readPass(self: *Self, copying: bool) !bool {
             for (0..256) |_| {
-                const part = (try self.replay.?.read()) orelse return error.HttpReplayGap;
-                self.read_bytes = try std.math.add(u64, self.read_bytes, part.bytes.len);
+                _ = self.part_scratch.reset(.retain_capacity);
+                const part = (try Reader.read(&self.replay.?, &self.part_scratch)) orelse return error.HttpReplayGap;
+                const bytes = Reader.bytes(&part);
+                self.read_bytes = try std.math.add(u64, self.read_bytes, bytes.len);
                 self.read_parts += 1;
-                if (self.read_bytes > self.saved.origin.descriptor.bytes or self.read_parts > self.saved.passParts()) return error.SourceHandoffWorkLimit;
+                if (self.read_bytes > self.saved.origin.bytes() or self.read_parts > self.saved.passParts()) return error.SourceHandoffWorkLimit;
                 if (part.kind == .response_body) {
-                    const bytes = part.bytes.slice();
                     self.body_bytes = try std.math.add(u64, self.body_bytes, bytes.len);
                     if (self.body_bytes > self.saved.source.http.response_max_bytes) return error.SourceCaptureWorkLimit;
                     self.hash.update(bytes);
@@ -195,7 +225,7 @@ pub fn Importer(comptime Origin: type) type {
                     }
                 }
                 if (part.complete) {
-                    if (self.read_bytes != self.saved.origin.descriptor.bytes) return error.HttpReplayGap;
+                    if (self.read_bytes != self.saved.origin.bytes()) return error.HttpReplayGap;
                     if (copying and self.used != 0) try self.upload(self.body_bytes - self.used);
                     return true;
                 }
