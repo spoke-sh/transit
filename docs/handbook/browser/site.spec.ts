@@ -440,7 +440,10 @@ test("every published Mermaid diagram renders", async ({ page, baseURL }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const entry of pages) {
-    const source = readFileSync(path.resolve(__dirname, "../../..", physicalSource(entry.source)), "utf8");
+    const source = readFileSync(
+      path.resolve(__dirname, "../../..", physicalSource(entry.source)),
+      "utf8",
+    );
     const count = source.match(/^```mermaid$/gm)?.length ?? 0;
     if (!count) continue;
     await page.goto(new URL(entry.route, baseURL).href);
