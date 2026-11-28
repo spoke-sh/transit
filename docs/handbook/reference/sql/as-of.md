@@ -74,6 +74,19 @@ is accepted, releasing the original selection or replacing a live definition
 cannot change the computation or its retained result. Release before acceptance
 fails explicitly. Closing an interactive read does not release the selection.
 
+A native SQL session can declare an ordinary view. Choose stable column names
+and author the filter over one Table.
+
+```sql
+CREATE VIEW selected_items AS SELECT id AS item, note FROM items WHERE id = 2;
+SELECT item, note FROM selected_items;
+DROP VIEW selected_items RESTRICT;
+```
+
+The declaration retains the base definition, projected column identities and
+filter. Drop a dependent view before retiring the Table. Creation, observation
+and restricted retirement use the original catalog operation across restarts.
+
 Versioned views are resolved through the same retained catalog. Their accepted
 typed projection/filter and exact Table dependency remain fixed after replacement
 or name reuse; stored SQL is provenance. SELECT supports the outer finite

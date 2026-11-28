@@ -512,7 +512,7 @@ pub const features = [_]l.FeatureDescriptor{
         .corpus_sources = &.{ "packages/zig/transit-catalog/src/fixtures/direct-catalog-definition-v1.json", "packages/zig/transit-catalog/src/fixtures/direct-history-metadata-v1.json" },
         .states = .{ .parse = .rejected, .lower = .implemented, .execute = .implemented, .recover = .implemented, .transport = .implemented },
         .reference_verified = false,
-        .profile = "Native DirectDefinition declarations and Catalog definitions inspection; no SQL CREATE VIEW/GRAPH/FOREIGN claim",
+        .profile = "Typed catalog declarations and inspection for views, graphs and foreign resources; ordinary SQL view DDL is covered by X-HISTORICAL-VIEWS",
         .evidence_sources = &.{ "packages/zig/transit-catalog/src/catalog_definition_test.zig", "packages/zig/transit-catalog/src/direct_catalog_test.zig", "tests/interfaces/sql_sessions/history.py" },
     },
     .{
@@ -526,8 +526,8 @@ pub const features = [_]l.FeatureDescriptor{
         .corpus_sources = &.{"packages/zig/transit-catalog/src/fixtures/direct-catalog-definition-v1.json"},
         .states = .{ .parse = .implemented, .lower = .implemented, .execute = .implemented, .recover = .implemented, .transport = .implemented },
         .reference_verified = false,
-        .profile = "Database SQL SELECT/DESCRIBE/EXPLAIN over current or historical accepted typed views",
-        .evidence_sources = &.{ "packages/zig/transit-query-direct/src/DirectView.zig", "tests/interfaces/sql_sessions/history.py" },
+        .profile = "Single-Table CREATE VIEW and DROP VIEW RESTRICT through native SQL; current or historical SELECT/DESCRIBE/EXPLAIN over accepted views",
+        .evidence_sources = &.{ "packages/zig/transit-query-direct/src/DirectView.zig", "tests/interfaces/sql_sessions/history.py", "packages/zig/transit-sql-frontend/src/ViewDdl.zig", "tests/interfaces/installation/server_sql_types.py" },
     },
 };
 
@@ -722,10 +722,17 @@ pub const compiler_cases = [_]l.CompilerCase{
         .accept = false,
     },
     .{
-        .id = "create-view-explicitly-unqualified",
-        .feature = "X-CATALOG-DEFINITIONS",
-        .entrypoint = .table_ddl,
+        .id = "create-view-single-table",
+        .feature = "X-HISTORICAL-VIEWS",
+        .entrypoint = .view_ddl,
         .sql = "CREATE VIEW v AS SELECT id FROM t",
+        .accept = true,
+    },
+    .{
+        .id = "create-view-wildcard",
+        .feature = "X-HISTORICAL-VIEWS",
+        .entrypoint = .view_ddl,
+        .sql = "CREATE VIEW v AS SELECT * FROM t",
         .accept = false,
     },
 };

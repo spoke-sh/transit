@@ -598,7 +598,8 @@
           "transaction",
           "dataflow",
           "workload",
-          "connector"
+          "connector",
+          "catalog_view"
         ]
       },
       "T27": {
@@ -1383,7 +1384,8 @@
           "transaction",
           "dataflow",
           "workload",
-          "connector"
+          "connector",
+          "catalog_view"
         ]
       },
       "T29": {
@@ -1449,6 +1451,8 @@
           "resume_sink",
           "retire_sink",
           "drop_sink",
+          "create_view",
+          "drop_view",
           "produce",
           "consume",
           "commit_offset",

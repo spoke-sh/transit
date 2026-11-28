@@ -225,6 +225,7 @@ pub const DirectSourceClient = @import("DirectSourceClient.zig");
 pub const DirectSource = @import("DirectSource.zig");
 pub const SourceAuthority = @import("SourceAuthority.zig");
 
+pub const DirectPreparedView = @import("DirectPreparedView.zig");
 pub const DirectDefinition = @import("DirectDefinition.zig");
 
 pub const ManagedTableRecords = @import("ManagedTableRecords.zig");
