@@ -70,7 +70,7 @@ cost run:
 # Isolated Rust clean/no-op/SDK-edit/shared-native-edit feedback measurements.
 [positional-arguments]
 benchmark *args:
-    python3 -B tests/runner/build_feedback.py "$@"
+    python3 -B tasks/sdk_task.py test::build-feedback "$@"
 
 # Run all SDK conformance and language suites sequentially.
 sdks:

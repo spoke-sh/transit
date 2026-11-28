@@ -1446,10 +1446,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     if (b.option(bool, "unified-lifecycle", "Qualify current grants and cancellation during staged v1 capture") orelse false) unified_query_test.addArg("--lifecycle");
     if (b.option(bool, "unified-counts", "Qualify partial COUNT progress through disk recovery, denial and cancellation") orelse false) unified_query_test.addArg("--counts");
     if (b.option([]const u8, "unified-source", "Limit unified query proof to kv, table or document")) |kind| unified_query_test.addArg(kind);
-    if (b.option([]const u8, "unified-sdk", "Comma-separated installed SDKs for unified query recovery")) |languages| {
-        var selected = std.mem.splitScalar(u8, languages, ',');
-        while (selected.next()) |language| unified_query_test.addArgs(&.{ "--sdk", language });
-    }
     unified_query_test.has_side_effects = true;
     unified_query_test.stdio = .inherit;
     b.step("test-unified-query", "Qualify unified query daemons over native disk storage").dependOn(&unified_query_test.step);
@@ -1962,11 +1958,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     relational_callers_native.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
     relational_callers_native.addArtifactArg(authority_fixture);
     relational_callers_native.addArtifactArg(direct_table_client);
-    const relational_sdk = b.option(enum { python, node }, "relational-sdk", "Include installed relational SDK callers");
-    relational_callers_native.addArg(if (relational_sdk) |language| switch (language) {
-        .python => "relational-python",
-        .node => "relational-node",
-    } else "relational");
+    relational_callers_native.addArg("relational");
     relational_callers_native.addArtifactArg(station_bindings.artifact("transit_station"));
     relational_callers_native.addArtifactArg(station_host);
     relational_callers_native.has_side_effects = true;

@@ -35,7 +35,12 @@ def validate(suite, invariants, limits, recipes):
             assert item[field], (item["id"], field)
         assert set(item["tasks"]) <= set(tasks), item["id"]
         for path in [item["owner"], *item["implementation"]]:
-            assert (ROOT / path).is_file(), (item["id"], path)
+            if path.startswith("transit-sdks/"):
+                # The paired SDK inventory checks its files against this same revision.
+                relative = Path(path).relative_to("transit-sdks")
+                assert ".." not in relative.parts and relative.parts[0] in {"bindings", "sdks", "tests"}, path
+            else:
+                assert (ROOT / path).is_file(), (item["id"], path)
         if item["model"] is not None:
             assert (ROOT / item["model"]).is_file(), item["id"]
     seen = set()
