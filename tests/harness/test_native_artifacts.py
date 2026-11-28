@@ -117,43 +117,18 @@ class Artifacts(unittest.TestCase):
             cpu='native', resolved_cpu='x86_64', compiler='fixture', runtime_library_path='/fixture/lib', artifacts=sorted(EXPECTED[family]))))
         return prefix
 
-    def test_c_packages_reject_mixed_profiles_and_changed_definitions(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for family in ('clients', 'c-sdk'):
-                (root / family).mkdir()
-                self.fixture(root / family, family)
-            native, sdk = (root / family / 'outputs' for family in ('clients', 'c-sdk'))
-            metadata = sdk / 'build.json'
-            original = metadata.read_text()
-            for change, expected in [('profile', 'build input: optimize'), ('definition', 'contract definition')]:
-                with self.subTest(change=change):
-                    if change == 'profile':
-                        metadata.write_text(original.replace('"debug"', '"safe"'))
-                    else:
-                        metadata.write_text(original)
-                        (sdk / 'contracts/client.json').write_text('{"definition":"foreign"}')
-                    result = subprocess.run([sys.executable, str(ROOT / 'bindings/build_c.py'),
-                        str(root / 'packages'), '--native-prefix', str(native), '--sdk-prefix', str(sdk)],
-                        capture_output=True, text=True)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(expected, result.stderr)
-                    self.assertEqual(list((root / 'packages').iterdir()), [])
-
-    def test_c_artifact_identity_includes_sdk_and_example_inputs(self):
+    def test_client_identity_excludes_downstream_sdk_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(['git', 'init', '--quiet', root], check=True)
             common = root / 'build.zig'
             common.write_text('// native graph')
-            baseline = source_identity(root, 'c-sdk')
             native = source_identity(root, 'clients')
             for name in ('bindings/build.zig', 'sdks/c/transit-client/src/client.cpp',
                          'sdks/cpp/transit-client/include/client.hpp', 'examples/station-sdk/c/src/main.c'):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('// changed source')
-                self.assertNotEqual(source_identity(root, 'c-sdk'), baseline)
                 self.assertEqual(source_identity(root, 'clients'), native)
                 path.unlink()
 

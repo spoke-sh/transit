@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "expected": {
+    "growing-profile-abi": {
+      "protocol_version": 1,
+      "authenticated_principal": 65536,
+      "identical_retry": true,
+      "uncertain_status": 6,
+      "invalid_receipt_status": 6,
+      "invalid_read_status": 8,
+      "admitted_inputs": 1,
+      "revoked_read_status": 4,
+      "revoked_retry_status": 4
+    },
+    "admission-commit-reply": {
+      "consumed_after_admission": 0,
+      "consumed_after_commit": 1,
+      "reply_admitted_before_delivery": 0,
+      "reply_consumed_after_delivery": 0,
+      "reply_consumed_after_handler": 1,
+      "reply_value_preserved": true
+    },
+    "same-principal-handles": {
+      "conflicting_winners": 1,
+      "duplicate_receipts_equal": true,
+      "admitted_inputs": 2,
+      "consumed_inputs": 0
+    },
+    "host-loss-retry": {
+      "uncertain_status": 6,
+      "wire_bytes_equal": true,
+      "receipt_position": 1
+    },
+    "query-abi": {
+      "rows": 41,
+      "segments": 6,
+      "exact_retry": true,
+      "restarted_after_seal": true,
+      "service_initializations": 1,
+      "requester_initializations": 1,
+      "owned_ipc_after_close": true,
+      "port_bytes_equal": true,
+      "stale_scope_status": 13,
+      "revoked_result_status": 4
+    },
+    "decode-failure": {
+      "blocked_observations": 2,
+      "input_unchanged": true,
+      "state_unchanged": true,
+      "consumed_inputs": 0
+    }
+  }
+}

@@ -5,8 +5,8 @@ on:
       profile:
         description: 'Fault profile (outside ordinary PR cost samples)'
         type: choice
-        options: [sdk, application, query, reactive, discovery]
-        default: sdk
+        options: [application, query, reactive, discovery]
+        default: application
   schedule:
     - cron: '53 5 * * 1'
 permissions:

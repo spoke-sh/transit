@@ -12,7 +12,7 @@ current grants and turn commit boundary as a raw caller.
 Status: the [Station package](../../packages/zig/transit-station/README.md) implements
 the bounded M9 profile: GenServer turns, associated state, durable calls, typed
 Tables, captured Arrow replies, scoped registries, timed waits, supervision and
-versioned Board lenses. [Language adapters](../../bindings/README.md) share that
+versioned Board lenses. [Language adapters](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md) share that
 implementation; the [runnable example](../../examples/station-ledger/docs/running.md)
 composes three workers across the development profiles. The package guides define implemented bounds;
 broader behavior below remains architectural direction.
@@ -68,10 +68,10 @@ that leaves each language to build its own SDK.
 M11 adds idiomatic public SDKs above the implemented adapters.
 It also adds qualified Ruby public SDKs over the shared native port;
 Ruby is outside the M9-qualified binding matrix.
-The public [C](../../sdks/c/transit-station/README.md) and
-[C++](../../sdks/cpp/transit-station-sdk/README.md) runners now qualify the same
+The public [C](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/c/transit-station/README.md) and
+[C++](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/cpp/transit-station-sdk/README.md) runners now qualify the same
 handler/recovery/Table/query schedule with installed example binaries.
-The [Java SDK](../../sdks/java/transit-station-sdk/README.md) qualifies typed
+The [Java SDK](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/java/transit-station-sdk/README.md) qualifies typed
 records/interfaces, scoped synchronous callbacks, bounded asynchronous runner
 operations and owned query IPC through the same schedule. .NET, Erlang and Elixir
 now qualify corresponding native-language interfaces. All public targets run

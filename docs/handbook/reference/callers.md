@@ -146,7 +146,7 @@ and serving diagnostics identify the local connection policy as the failed bound
 
 ## Transaction callers
 
-The [Zig SDK](../../../sdks/zig/README.md#table-transactions) exposes signed Table
+The [Zig SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md#table-transactions) exposes signed Table
 transaction controls and the shared SQL client. Native SQL, the console and
 PostgreSQL/MySQL use the same [local Table transaction semantics](sql/transactions.md).
 Successful private DML is provisional. Preserve the original begin handle and

@@ -825,17 +825,16 @@ console-latency-gate *args:
     zig build transit -Doptimize=ReleaseSafe --prefix .cache/transit-latency/release
     python3 -B tests/runner/launch.py tests/performance/console/gate.py --cli .cache/transit-latency/release/bin/transit --node .cache/transit-latency/release/bin/transit --host .cache/transit-latency/release/bin/transit "$@"
 
-# Installed Catalog/Query SDK costs; enter nix develop .#bindings first.
+# Measure installed Catalog/Query SDK costs in the pinned SDK checkout.
 # Packages and optimized native clients must already be prepared before timing.
 [positional-arguments]
 sdk-performance *args:
-    zig build transit sdk-performance-client -Doptimize=ReleaseSafe --prefix .cache/transit-sdk-performance/release 1>&2
-    python3 -B tests/runner/launch.py tests/performance/sdk/run.py --cli .cache/transit-sdk-performance/release/bin/transit --node .cache/transit-sdk-performance/release/bin/transit --host .cache/transit-sdk-performance/release/bin/transit --zig .cache/transit-sdk-performance/release/bin/transit-sdk-performance --wheels .cache/bindings/ReleaseSafe/wheels --node-packages .cache/bindings/ReleaseSafe/node "$@"
+    python3 -B tasks/sdk_task.py test::sdk-performance "$@"
 
 # Fresh-process module imports from actual installed SDK packages.
 [positional-arguments]
 sdk-import-cost packages *args:
-    python3 -B tests/runner/launch.py tests/performance/sdk/imports.py --node-packages {{quote(packages)}} "${@:2}"
+    python3 -B tasks/sdk_task.py test::sdk-import-cost "$@"
 
 # Finite installed managed-work and wire pressure with verified outcomes.
 [positional-arguments]

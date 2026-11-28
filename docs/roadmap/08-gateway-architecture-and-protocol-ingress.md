@@ -133,7 +133,7 @@ is unchanged. A sealed candidate root is not an accepted Document revision.
 | Named initialization | [`DirectResource`](../../packages/zig/transit-catalog/src/DirectResource.zig), [`NamedResource`](../../packages/zig/transit-station-app/src/NamedResource.zig) | M7 replaces Document writer/native-allocation initialization and publication checks; native KV keeps its separate lifecycle |
 | Query projections | [`transit-query`](../../packages/zig/transit-query/src/root.zig) imports `transit_station_document` | M7 accepted-revision reader with current authorization, exact cuts and five-state projections |
 | Shared bindings/host actions | [`DocumentCodec`](../../packages/zig/transit-station-bindings/src/DocumentCodec.zig), [`DocumentBridge`](../../packages/zig/transit-station-bindings/src/DocumentBridge.zig), ABI/host schemas | M7 neutral direct contract; M9 reusable client infrastructure without another merge/recovery implementation |
-| Public SDKs | [`sdks/zig`](../../sdks/zig/README.md) exports `transit_station_document`; ten non-Zig Document APIs use the Station boundary | Coordinated binding and language API migration; importing the neutral evaluator is not a caller cutover |
+| Public SDKs | [`sdks/zig`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) exports `transit_station_document`; ten non-Zig Document APIs use the Station boundary | Coordinated binding and language API migration; importing the neutral evaluator is not a caller cutover |
 | Inspection/deployment | [`Board Document adapter`](../../packages/zig/transit-board-api/src/Document.zig), [`station-document` example](../../examples/station-document/README.md), workers, launchers and placement proofs | Public read-only metadata, real direct callers and a worker/courier-free create/edit/read/recover proof |
 
 M7 owns its existing P0–P5 contract/storage/catalog/consumer sequence. M8 owns
@@ -926,7 +926,7 @@ threads identify hypotheses, not a current-main score or a common denominator.
 ##### F0 refresh — Establish the comparison and expose amplification
 
 Owners: existing [installed workload runner](../../tests/performance/load/installed.md),
-[SDK driver](../../tests/performance/sdk/README.md), console/startup runners and
+[SDK driver](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/performance/sdk/README.md), console/startup runners and
 domain-owned telemetry. Deliver this as the first reviewable measurement PR.
 
 1. Freeze one clean ReleaseSafe control at the reviewed main revision, with
@@ -1240,7 +1240,7 @@ do not make a broad optimization a prerequisite without a demonstrated cause.
 ##### F0 — Freeze the baseline and locate the costs
 
 Owners: existing [console](../../tests/performance/console/console_latency.py),
-[SDK](../../tests/performance/sdk/README.md),
+[SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/performance/sdk/README.md),
 [installed workload](../../tests/performance/load/installed.md) runners and
 [domain-owned telemetry](../handbook/reference/observability.md).
 

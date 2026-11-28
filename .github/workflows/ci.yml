@@ -35,8 +35,7 @@ jobs:
       checks: ${{ steps.select.outputs.checks }}
       documentation: ${{ steps.select.outputs.documentation }}
       runtime_matrix: ${{ steps.select.outputs.runtime_matrix }}
-      sdk_matrix: ${{ steps.select.outputs.sdk_matrix }}
-      native_matrix: ${{ steps.select.outputs.native_matrix }}
+      sdk_revision: ${{ steps.sdk.outputs.revision }}
       runtime_checks: ${{ steps.select.outputs.runtime_checks }}
       sdks: ${{ steps.select.outputs.sdks }}
       selection: ${{ steps.select.outputs.selection }}
@@ -45,6 +44,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: sdk
+        run: jq -r '"revision=\(.revision)"' build/sdk-source.json >> "$GITHUB_OUTPUT"
       - name: Select required checks
         id: select
         env:
@@ -150,24 +151,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
-  native:
-    name: native-${{ matrix.family }}-${{ matrix.optimize }}
-    needs: plan
-    if: needs.plan.outputs.sdks == 'true'
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
-    uses: ./.github/workflows/ci-lane.yml
-    with:
-      lane: native-${{ matrix.family }}-${{ matrix.optimize }}
-      shell: ci-experience
-      cache: experience
-      timeout: 45
-      selection: ${{ needs.plan.outputs.selection }}
-      cache_mode: ${{ inputs.cache_mode || 'reuse' }}
-      native_family: ${{ matrix.family }}
-      native_optimize: ${{ matrix.optimize }}
   checks:
     name: ${{ matrix.lane }}
     needs: plan
@@ -186,27 +169,16 @@ jobs:
       selection: ${{ needs.plan.outputs.selection }}
       cache_mode: ${{ inputs.cache_mode || 'reuse' }}
   sdks:
-    name: ${{ matrix.lane }}
-    needs: [plan, native]
+    needs: plan
     if: needs.plan.outputs.sdks == 'true'
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix: ${{ fromJSON(needs.plan.outputs.sdk_matrix) }}
-    uses: ./.github/workflows/ci-lane.yml
+    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@c2b12343781c69d5535c39cf1917ffe46cb66040
     with:
-      lane: ${{ matrix.lane }}
-      shell: ${{ matrix.shell }}
-      cache: ${{ matrix.cache }}
-      cache_writer: ${{ matrix.cache_writer }}
-      timeout: ${{ matrix.timeout }}
-      selection: ${{ needs.plan.outputs.selection }}
-      cache_mode: ${{ inputs.cache_mode || 'reuse' }}
-      native_bundle: true
+      sdk_revision: ${{ needs.plan.outputs.sdk_revision }}
+      transit_revision: ${{ github.sha }}
   foundation-and-protocol:
     # Preserve the previous required-check name across the decomposition.
     if: always()
-    needs: [plan, console-latency, checks, native, sdks, documentation]
+    needs: [plan, console-latency, checks, sdks, documentation]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every selected check
@@ -217,7 +189,6 @@ jobs:
           CHECKS: ${{ needs.plan.outputs.runtime_checks }}
           SDKS: ${{ needs.plan.outputs.sdks }}
           SDK_RESULT: ${{ needs.sdks.result }}
-          NATIVE_RESULT: ${{ needs.native.result }}
           DOCUMENTATION: ${{ needs.plan.outputs.documentation }}
           RESULT: ${{ needs.checks.result }}
           DOCS: ${{ needs.documentation.result }}
@@ -231,8 +202,8 @@ jobs:
             true:success|false:skipped) ;;
             *) exit 1 ;;
           esac
-          case "$SDKS:$NATIVE_RESULT:$SDK_RESULT" in
-            true:success:success|false:skipped:skipped) ;;
+          case "$SDKS:$SDK_RESULT" in
+            true:success|false:skipped) ;;
             *) exit 1 ;;
           esac
           case "$DOCUMENTATION:$DOCS" in

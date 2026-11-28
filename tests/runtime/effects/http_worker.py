@@ -466,7 +466,7 @@ def run(node, provision, worker, library, board=None, browser=False):
                 from interfaces.http.http_board import inspect_capture
                 inspect_capture(fixture, admin, url, saved, board, provision, state, browser)
 
-            from sdk.station_growing_abi import Native
+            from harness.abi_support import GrowingServer as Native
             from harness.abi_support import rejects
             libraries = fixture.root / "libraries"
             libraries.mkdir()

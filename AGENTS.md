@@ -308,7 +308,7 @@ nix develop --command just test::nightly-performance "$perf_run/selection.json" 
   Telemetry loss or failure must not change authority or stall control progress.
 - Keep Kubernetes/Substrate as the reference runtime and AX excluded. Providers
   handle physical lifecycle; durable Transit history remains execution authority.
-- Put consumer language SDKs and native distribution packages in `sdks/<language>/`.
+- Develop consumer language SDKs, their package builds and installed tests in the sibling `spoke-sh/transit-sdks` repository.
   Keep runtime apps and shared implementation in `apps/` and `packages/`; they
   must not depend on SDKs. Board and its browser libraries stay with the runtime.
   SDKs may depend on shared packages. Use the public Zig SDK for consumer examples.

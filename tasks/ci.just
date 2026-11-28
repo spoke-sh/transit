@@ -12,7 +12,7 @@ _default:
 
 # Run every hosted lane sequentially with the pinned language qualification tools.
 all:
-    nix develop .#bindings --command python3 -B tests/runner/ci.py all
+    nix develop .#ci-experience --command python3 -B tests/runner/ci.py all
 
 # Run committed HEAD in a clean clone; optionally select one lane or complete CI.
 [positional-arguments]
@@ -21,7 +21,7 @@ clean *args:
 
 # Ordinary hosted qualification including Chromium (install it first).
 complete:
-    nix develop .#bindings --command python3 -B tests/runner/ci.py complete
+    nix develop .#ci-experience --command python3 -B tests/runner/ci.py complete
 
 # Preview conservative PR selection between Git revisions.
 select base head="HEAD":
@@ -70,7 +70,7 @@ cost run:
 # Isolated Rust clean/no-op/SDK-edit/shared-native-edit feedback measurements.
 [positional-arguments]
 benchmark *args:
-    python3 -B tests/runner/build_feedback.py "$@"
+    python3 -B tasks/sdk_task.py test::build-feedback "$@"
 
 # Run all SDK conformance and language suites sequentially.
 sdks:

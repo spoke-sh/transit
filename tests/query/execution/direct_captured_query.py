@@ -15,7 +15,7 @@ import urllib.request
 from harness.services import free_port, wait_ready
 
 
-def run(node, caller, python_native=None, ruby_host=None, java_packages=None, dotnet_packages=None, c_packages=None, beam_packages=None, rust_packages=None, node_packages=None, python_packages=None, ruby_packages=None, maintained_only=False, relational_failures_only=False, source_pages_only=False, exchanges_only=False, exchange_workers_only=False, unified_boundaries_only=False, captured_only=False, follow_only=False, named_only=False, relational_only=False, example=None):
+def run(node, caller, python_native=None, ruby_host=None, java_packages=None, dotnet_packages=None, c_packages=None, beam_packages=None, rust_packages=None, node_packages=None, python_packages=None, ruby_packages=None, maintained_only=False, relational_failures_only=False, source_pages_only=False, exchanges_only=False, exchange_workers_only=False, unified_boundaries_only=False, captured_only=False, follow_only=False, named_only=False, relational_only=False, example=None, peers=None):
     if example is not None and not follow_only:
         raise ValueError("the example schedule requires --follow-only")
     if (maintained_only or relational_failures_only or source_pages_only or exchanges_only or exchange_workers_only or unified_boundaries_only or follow_only or named_only or relational_only) and any((python_native, ruby_host, java_packages, dotnet_packages, c_packages, beam_packages, rust_packages, node_packages, python_packages, ruby_packages)):
@@ -29,31 +29,31 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
         root = Path(directory)
         installed = []
         if java_packages is not None:
-            from sdk.sdk_unified import install_java
-            installed.append(install_java(root / "java", None, Path(java_packages).resolve(), direct=True))
+
+            installed.append(peers.unified.install_java(root / "java", None, Path(java_packages).resolve(), direct=True))
         if dotnet_packages is not None:
-            from sdk.sdk_unified import install_dotnet
-            installed.append(install_dotnet(root / "dotnet", None, Path(dotnet_packages).resolve(), direct=True))
+
+            installed.append(peers.unified.install_dotnet(root / "dotnet", None, Path(dotnet_packages).resolve(), direct=True))
         if c_packages is not None:
-            from sdk.sdk_unified import install_c
+
             for language in ("c", "cpp"):
-                installed.append(install_c(root / language, None, language, Path(c_packages).resolve(), direct=True))
+                installed.append(peers.unified.install_c(root / language, None, language, Path(c_packages).resolve(), direct=True))
         if beam_packages is not None:
-            from sdk.sdk_unified import install_beam
+
             for language in ("erlang", "elixir"):
-                installed.append(install_beam(root / language, None, language, Path(beam_packages).resolve(), direct=True))
+                installed.append(peers.unified.install_beam(root / language, None, language, Path(beam_packages).resolve(), direct=True))
         if rust_packages is not None:
-            from sdk.sdk_unified import install_rust
-            installed.append(install_rust(root / "rust", None, Path(rust_packages).resolve(), direct=True))
+
+            installed.append(peers.unified.install_rust(root / "rust", None, Path(rust_packages).resolve(), direct=True))
         if node_packages is not None:
-            from sdk.sdk_unified import install_node
-            installed.append(install_node(root / "node", None, Path(node_packages).resolve(), direct=True))
+
+            installed.append(peers.unified.install_node(root / "node", None, Path(node_packages).resolve(), direct=True))
         if python_packages is not None:
-            from sdk.sdk_unified import install_python_direct
-            installed.append(install_python_direct(root / "python", Path(python_packages).resolve()))
+
+            installed.append(peers.unified.install_python_direct(root / "python", Path(python_packages).resolve()))
         if ruby_packages is not None:
-            from sdk.sdk_unified import install_ruby
-            installed.append(install_ruby(root / "ruby", None, Path(ruby_packages).resolve(), direct=True))
+
+            installed.append(peers.unified.install_ruby(root / "ruby", None, Path(ruby_packages).resolve(), direct=True))
         profile = root / "profile.json"
         config = root / "node.json"
         seed = root / "registrar.seed"
@@ -219,10 +219,10 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
             for consumer in installed:
                 consumer(endpoint, profile, phase)
             if python_native is not None:
-                from sdk.consumers.python.python_direct_capture import run as python_capture
+                python_capture = peers.python_capture
                 python_capture(profile, endpoint, phase, python_native)
             if ruby_host is not None:
-                subprocess.run(["ruby", str(ROOT / "tests/sdk/consumers/ruby/ruby_direct_capture.rb"),
+                subprocess.run(["ruby", str(peers.ruby_capture),
                     endpoint, str(profile), phase, str(Path(ruby_host).resolve())], check=True, timeout=120)
 
         def start():
@@ -419,7 +419,7 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
             log.close()
 
 
-if __name__ == "__main__":
+def main_with_callers(peers=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("node")
     parser.add_argument("caller")
@@ -444,4 +444,8 @@ if __name__ == "__main__":
     parser.add_argument("--node-packages")
     parser.add_argument("--python-packages")
     parser.add_argument("--ruby-packages")
-    run(**vars(parser.parse_args()))
+    run(**vars(parser.parse_args()), peers=peers)
+
+
+if __name__ == "__main__":
+    main_with_callers()

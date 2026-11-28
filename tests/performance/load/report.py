@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from performance.sdk.report import distribution, integer
+import math
+import statistics
 
 MANAGED_PHASES = ('acquire', 'evaluate', 'prepare', 'execute', 'checkpoint_prepare', 'checkpoint_execute', 'decide', 'abort')
 OWNER_COUNTERS = dict(
@@ -14,6 +15,21 @@ OWNER_COUNTERS = dict(
                    'reservation_logical_bytes'})
 UNAVAILABLE = ('heap_allocations', 'live_allocation_bytes', 'peak_workspace_bytes', 'physical_object_writes',
                'physical_log_writes', 'physical_syncs', 'retained_bytes', 'reclaimable_bytes', 'copies')
+
+
+def integer(value, minimum=0):
+    if type(value) is not int or value < minimum:
+        raise ValueError('invalid count or timing')
+    return value
+
+
+def distribution(values):
+    ordered = sorted(integer(value) for value in values)
+    if not ordered:
+        raise ValueError('missing samples')
+    return dict(n=len(ordered), p50_ns=statistics.median(ordered),
+                p95_ns=ordered[math.ceil(len(ordered) * .95) - 1], max_ns=ordered[-1])
+
 
 
 def counters(value):

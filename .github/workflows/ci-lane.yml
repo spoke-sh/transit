@@ -23,15 +23,7 @@ on:
       cache_mode:
         type: string
         default: 'reuse'
-      native_bundle:
-        type: boolean
-        default: false
-      native_family:
-        type: string
-        default: ''
-      native_optimize:
-        type: string
-        default: ''
+
 permissions:
   contents: read
 jobs:
@@ -41,7 +33,6 @@ jobs:
     # measured feedback budgets. Task-local progress deadlines are unchanged.
     timeout-minutes: ${{ inputs.timeout }}
     env:
-      CI_NATIVE_BUNDLE_DIR: ${{ inputs.native_bundle && format('{0}/.cache/ci-native', github.workspace) || '' }}
       ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache/ci-zig
       ZIG_LOCAL_PKG_DIR: .cache/ci-zig/p
       TRANSIT_CI_SELECTION_PATH: .cache/ci/selection.json
@@ -127,46 +118,13 @@ jobs:
       - name: Install locked Board frontend dependencies
         if: inputs.lane == 'formal' || inputs.lane == 'installation-ui' || inputs.lane == 'launchers' || inputs.lane == 'browser'
         run: nix develop .#${{ inputs.shell }} --command just transit-board::install
-      - name: Install locked Node binding dependencies
-        if: inputs.cache == 'bindings'
-        run: nix develop .#${{ inputs.shell }} --command vp install --frozen-lockfile --filter @transit/station --filter '@transit/*'
       - name: Install locked contract compiler dependencies
         if: inputs.lane == 'core'
-        run: nix develop .#${{ inputs.shell }} --command vp install --frozen-lockfile --filter transit --filter @transit/client
-      - name: Download immutable native publications
-        if: inputs.native_bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: native-*-bundles-${{ github.run_attempt }}
-          path: .cache/ci-native-archives
-          merge-multiple: true
-      - name: Unpack native publications
-        if: inputs.native_bundle
-        run: |
-          for archive in .cache/ci-native-archives/*.tar.gz; do
-            python3 -B tests/runner/launch.py tests/harness/native_artifacts.py unpack "$archive" .cache/ci-native
-          done
-      - name: Build portable native publication
-        if: inputs.native_family != ''
-        env:
-          FAMILY: ${{ inputs.native_family }}
-          OPTIMIZE: ${{ inputs.native_optimize }}
-        run: nix develop .#${{ inputs.shell }} --command python3 -B tests/runner/launch.py tests/harness/native_artifacts.py export "$FAMILY" --optimize "$OPTIMIZE" --output ".cache/ci-native-export/$FAMILY-$OPTIMIZE.tar.gz"
-      - name: Publish immutable native files
-        if: inputs.native_family != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: native-${{ inputs.native_family }}-${{ inputs.native_optimize }}-bundles-${{ github.run_attempt }}
-          path: .cache/ci-native-export/*.tar.gz
-          include-hidden-files: true
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 2
+        run: nix develop .#${{ inputs.shell }} --command vp install --frozen-lockfile --filter transit
       - name: Install browser and host dependencies
         if: inputs.lane == 'browser'
         run: nix develop .#${{ inputs.shell }} --command vp exec --filter @transit/board-web playwright install --with-deps chromium
       - name: Run ${{ inputs.lane }} checks
-        if: inputs.native_family == ''
         run: nix develop .#${{ inputs.shell }} --command just ci::${{ inputs.lane }}
       - name: Summarize build and SDK feedback
         if: always()
@@ -231,7 +189,7 @@ jobs:
       - name: Save Zig standard libraries and fetched packages
         # One writer, including Zig's costly C++ standard library build. Source
         # changes reuse this immutable compiler/dependency cache in every lane.
-        if: ${{ !cancelled() && inputs.cache_mode != 'cold' && inputs.cache == 'bindings' && inputs.cache_writer && steps.zig-cache.outcome == 'success' && steps.zig-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cache_mode != 'cold' && inputs.lane == 'core' && inputs.cache_writer && steps.zig-cache.outcome == 'success' && steps.zig-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |

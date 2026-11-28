@@ -5,6 +5,7 @@ import ctypes as c
 import json
 from pathlib import Path
 import threading
+import time
 
 
 class TransitError(Exception):
@@ -157,3 +158,49 @@ def rejects(status, function, *args):
         assert error.status == status, (error.status, error.detail)
         return error.detail
     raise AssertionError("Expected a native rejection")
+
+
+class GrowingServer:
+    def __init__(self, libraries, url, seed, config):
+        self.api = _Library(libraries, 'station')
+        self.pointer = c.c_void_p()
+        data, endpoint, key = _json(config), url.encode(), _seed(seed)
+        try:
+            status = self.api.lib.station_growing_create(1, endpoint, len(endpoint), key,
+                data, len(data), c.byref(self.pointer))
+            if status:
+                raise TransitError(status)
+        finally:
+            c.memset(key, 0, 32)
+
+    def close(self):
+        self.api.lib.station_growing_destroy(self.pointer)
+        self.pointer = c.c_void_p()
+
+    def prepare(self):
+        return self.api.call('station_growing_prepare', self.pointer, time.time_ns() // 1_000_000 + 30000)
+
+    def dispatch(self):
+        return self.api.call('station_growing_dispatch', self.pointer)
+
+    def apply(self, scope, action):
+        data = _json(action)
+        return self.api.call('station_growing_apply', self.pointer, scope, data, len(data))
+
+    def finish(self, scope, failed=False):
+        return self.api.call('station_growing_finish_result', self.pointer, scope, int(failed))
+
+    def discard(self, scope):
+        status = self.api.lib.station_growing_discard(self.pointer, scope)
+        if status:
+            raise TransitError(status)
+
+    def pending(self):
+        pointer = c.c_void_p()
+        status = self.api.lib.station_growing_pending(self.pointer, c.byref(pointer))
+        try:
+            if status:
+                raise TransitError(status)
+            return c.string_at(self.api.data(pointer), self.api.size(pointer))
+        finally:
+            self.api.destroy(pointer)

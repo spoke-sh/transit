@@ -2,6 +2,7 @@
 """Combine qualified SDK assets with the runtime release before publication."""
 import argparse
 import json
+import re
 from pathlib import Path
 import shutil
 
@@ -10,9 +11,13 @@ from release_brew import formula
 from release_oci import combine, checksums
 
 
-def assemble(runtime, sdks, arm64=None, handbook=None, arm64_sdks=None):
+def assemble(runtime, sdks, arm64=None, handbook=None, arm64_sdks=None, *, sdk_revision=None):
     manifest = json.loads((runtime / 'release-manifest.json').read_text())
     sdk = json.loads((sdks / 'sdk-manifest.json').read_text())
+    if sdk_revision is not None and not re.fullmatch(r'[0-9a-f]{40}', sdk_revision):
+        raise ValueError('expected a full SDK commit')
+    if sdk.get('sdk_revision') != sdk_revision:
+        raise ValueError('SDK source revision mismatch')
     for field in ('release', 'source_revision', 'definition', 'identity'):
         if sdk[field] != manifest[field]:
             raise ValueError(f'SDK/runtime {field} mismatch')
@@ -31,6 +36,8 @@ def assemble(runtime, sdks, arm64=None, handbook=None, arm64_sdks=None):
     additional_sdk_files = {}
     if arm64_sdks is not None:
         additional_sdk = json.loads((arm64_sdks / 'sdk-manifest.json').read_text())
+        if additional_sdk.get('sdk_revision') != sdk_revision:
+            raise ValueError('ARM64 SDK source revision mismatch')
         for field in ('release', 'source_revision', 'definition', 'identity'):
             if additional_sdk[field] != manifest[field]:
                 raise ValueError(f'ARM64 SDK/runtime {field} mismatch')
@@ -96,6 +103,8 @@ def assemble(runtime, sdks, arm64=None, handbook=None, arm64_sdks=None):
     for name in sorted(handbook_files):
         shutil.copy2(handbook / name, runtime / name)
         manifest['assets'][name] = sha256(runtime / name)
+    if sdk_revision is not None:
+        manifest['sdk_revision'] = sdk_revision
     manifest['sdks'] = {item['target']: {key: item[key] for key in ('compiler', 'glibc_minimum', 'packages')}
                         for item in (sdk, additional_sdk) if item is not None}
     (runtime / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -111,5 +120,6 @@ if __name__ == '__main__':
     parser.add_argument('--arm64', required=True, type=Path)
     parser.add_argument('--handbook', required=True, type=Path)
     parser.add_argument('--arm64-sdks', required=True, type=Path)
+    parser.add_argument('--sdk-revision', help='expected transit-sdks commit for a separately built SDK release')
     args = parser.parse_args()
-    assemble(args.runtime, args.sdks, args.arm64, args.handbook, args.arm64_sdks)
+    assemble(args.runtime, args.sdks, args.arm64, args.handbook, args.arm64_sdks, sdk_revision=args.sdk_revision)

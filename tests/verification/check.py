@@ -16,7 +16,7 @@ def read(name, directory=DIRECTORY):
     return value
 
 
-def validate(suite, invariants, limits, sdk, recipes):
+def validate(suite, invariants, limits, recipes):
     assert suite["environments"].keys() == suite["lanes"].keys(), "unowned lane environment"
     for environment in suite["environments"].values():
         assert environment["shell"] and isinstance(environment["prepare"], list)
@@ -35,7 +35,12 @@ def validate(suite, invariants, limits, sdk, recipes):
             assert item[field], (item["id"], field)
         assert set(item["tasks"]) <= set(tasks), item["id"]
         for path in [item["owner"], *item["implementation"]]:
-            assert (ROOT / path).is_file(), (item["id"], path)
+            if path.startswith("transit-sdks/"):
+                # The paired SDK inventory checks its files against this same revision.
+                relative = Path(path).relative_to("transit-sdks")
+                assert ".." not in relative.parts and relative.parts[0] in {"bindings", "sdks", "tests"}, path
+            else:
+                assert (ROOT / path).is_file(), (item["id"], path)
         if item["model"] is not None:
             assert (ROOT / item["model"]).is_file(), item["id"]
     seen = set()
@@ -72,7 +77,7 @@ def validate(suite, invariants, limits, sdk, recipes):
     schema = json.loads((ROOT / 'contracts/transit-v1.schema.json').read_text())
     # Definition cutovers also change the raw SDK's canonical signing vectors.
     # Catch an edited request with a stale digest before building native callers.
-    for case in read('sdk-operations-v1.json', ROOT / 'tests/sdk')['cases']:
+    for case in read('sdk-operations-v1.json', ROOT / 'tests/fixtures/native')['cases']:
         document = json.loads(case['canonical'])
         assert document['definition'] == schema['x-transit']['definition'], case['name']
         assert json.dumps(document, separators=(',', ':')) == case['canonical'], case['name']
@@ -80,29 +85,19 @@ def validate(suite, invariants, limits, sdk, recipes):
     for name in ('Request', 'Query'):
         principal = schema['$defs'][name]['properties']['principal']
         assert principal['maximum'] == (1 << 53) - 1, principal
-    scenario_ids = set()
-    for scenario in sdk["scenarios"]:
-        assert scenario["id"] not in scenario_ids, scenario["id"]
-        scenario_ids.add(scenario["id"])
-        assert scenario["steps"] and scenario["expected"] and scenario["proofs"], scenario["id"]
-        for proof in scenario["proofs"]:
-            assert proof["task"] in tasks, proof
-            assert proof["anchor"] in (ROOT / proof["source"]).read_text(), proof
-
 
 def main():
     suite = json.loads((ROOT / "tests/runner/suite.json").read_text())
     assert suite["version"] == 1, "unsupported suite.json"
     invariants, limits = [read(name) for name in ("invariants.json", "limits.json")]
-    sdk = read("sdk.json", ROOT / "tests/sdk")
     recipes = read_recipes(ROOT)
-    validate(suite, invariants, limits, sdk, recipes)
+    validate(suite, invariants, limits, recipes)
     # Fail closed on lost ownership or silently changed implementation ceilings.
     import copy
     broken = copy.deepcopy(suite)
     broken["lanes"]["core"].append("test::missing-proof")
     try:
-        validate(broken, invariants, limits, sdk, recipes)
+        validate(broken, invariants, limits, recipes)
     except AssertionError:
         pass
     else:
@@ -110,7 +105,7 @@ def main():
     broken = copy.deepcopy(limits)
     broken["limits"][0]["expression"] = "unreviewed change"
     try:
-        validate(suite, invariants, broken, sdk, recipes)
+        validate(suite, invariants, broken, recipes)
     except AssertionError:
         pass
     else:
@@ -118,21 +113,13 @@ def main():
     broken = copy.deepcopy(limits)
     broken['collections'].pop()
     try:
-        validate(suite, invariants, broken, sdk, recipes)
+        validate(suite, invariants, broken, recipes)
     except AssertionError:
         pass
     else:
         raise AssertionError('missing current collection owner passed')
-    broken = copy.deepcopy(sdk)
-    broken["scenarios"][0]["proofs"][0]["anchor"] = "missing SDK scenario implementation"
-    try:
-        validate(suite, invariants, limits, broken, recipes)
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("missing SDK scenario passed")
     print(f"Verification catalog: {len(invariants['invariants'])} invariants, "
-          f"{len(limits['limits'])} classified bounds, {len(sdk['scenarios'])} SDK scenarios and all task owners checked.")
+          f"{len(limits['limits'])} classified bounds, and all task owners checked.")
 
 
 if __name__ == "__main__":

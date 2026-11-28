@@ -12,7 +12,7 @@ page defines the semantics shared by those interfaces.
 Status: experimental v2 Zig client and M7 state-resource API
 implemented. M9 adds the shared C ABI, generated signatures and
 exact-request export/import, with [binding evidence](../../packages/zig/transit-client/docs/bindings.md).
-[Station's adapters](../../bindings/README.md) expose the framework to M9's target languages.
+[Station's adapters](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md) expose the framework to M9's target languages.
 M11 provides qualified public SDKs over those low-level
 bindings; their manual action/turn interfaces remain the current implementation.
 General payload references and migration helpers remain
@@ -134,7 +134,7 @@ Node, Java and BEAM share the versioned
 native-runtime ABI integrations while preserving a single framework implementation.
 The cost is a child process and bounded local framing; the port has no durable
 queue or scheduling authority. C/C++, Rust, Python and .NET use the C ABI directly.
-The [binding inventory](../../bindings/README.md) records what is implemented and
+The [binding inventory](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md) records what is implemented and
 qualified; selecting a route is not evidence that its adapter is complete.
 
 Select and pin runtime/tool versions and generator dependencies during
@@ -190,7 +190,7 @@ Arrow result fixture; retain the Zig caller as the reference program.
 
 The [counter](../../examples/counter/README.md), [byte log](../../examples/byte-log/README.md)
 and [Station ledger](../../examples/station-ledger/README.md) remain Zig reference
-applications. [Binding examples](../../examples/station-sdk/README.md) qualify
+applications. [Binding examples](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/README.md) qualify
 host-language callers against the same authority. The
 [caller proof](qualification/runtime.md#independent-caller-evidence) checks that the node
 does not execute application handlers.
@@ -320,16 +320,16 @@ Language usage and ownership live beside each SDK:
 
 | Language | HTTP guide |
 | --- | --- |
-| Python | [Synchronous and asynchronous readers](../../sdks/python/transit-station/docs/http.md) |
-| TypeScript | [Async reply handlers and owned readers](../../sdks/ts/transit-station-sdk/docs/http.md) |
-| Rust | [Owned requests and borrowed readers](../../sdks/rust/transit-station-sdk/docs/HTTP.md) |
-| Ruby | [Frozen values and joined cleanup](../../sdks/ruby/transit-station/docs/HTTP.md) |
-| C | [Explicit handles and inline owned parts](../../sdks/c/transit-station/docs/HTTP.md) |
-| C++ | [Reply unions and RAII readers](../../sdks/cpp/transit-station-sdk/docs/HTTP.md) |
-| Java | [Immutable values and future ownership](../../sdks/java/transit-station-sdk/docs/HTTP.md) |
-| .NET | [Typed outcomes and cancellable task waits](../../sdks/dotnet/transit-station-sdk/docs/HTTP.md) |
-| Erlang | [Tagged records and reader tokens](../../sdks/beam/transit-station-sdk/docs/http.md) |
-| Elixir | [HTTP structs and immutable readers](../../sdks/beam/transit-station-elixir/docs/http.md) |
+| Python | [Synchronous and asynchronous readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/python/transit-station/docs/http.md) |
+| TypeScript | [Async reply handlers and owned readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/ts/transit-station-sdk/docs/http.md) |
+| Rust | [Owned requests and borrowed readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/rust/transit-station-sdk/docs/HTTP.md) |
+| Ruby | [Frozen values and joined cleanup](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/ruby/transit-station/docs/HTTP.md) |
+| C | [Explicit handles and inline owned parts](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/c/transit-station/docs/HTTP.md) |
+| C++ | [Reply unions and RAII readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/cpp/transit-station-sdk/docs/HTTP.md) |
+| Java | [Immutable values and future ownership](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/java/transit-station-sdk/docs/HTTP.md) |
+| .NET | [Typed outcomes and cancellable task waits](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/dotnet/transit-station-sdk/docs/HTTP.md) |
+| Erlang | [Tagged records and reader tokens](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/beam/transit-station-sdk/docs/http.md) |
+| Elixir | [HTTP structs and immutable readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/beam/transit-station-elixir/docs/http.md) |
 
 The [M15 proof inventory](qualification/runtime.md#m15-connector-work-in-progress)
 distinguishes installed-consumer evidence from outstanding connector lifecycle,

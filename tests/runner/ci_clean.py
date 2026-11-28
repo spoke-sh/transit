@@ -25,22 +25,23 @@ def profile(suite, selection, browser_system_deps="install"):
             [arg for arg in command if arg != "--with-deps"]
             if browser_system_deps == "preinstalled" and "playwright" in command
             else list(command) for command in environment["prepare"]]}
-    # The complete sequential inventory still needs every language and frontend.
+    # The parent shell runs Transit checks; SDK recipes enter their own pinned shell.
     # A single lane uses its hosted environment, with no unrelated preparation.
+    if selection == "sdks":
+        return {"shell": "ci-experience", "prepare": []}
     prepare = [["just", "ci::dependencies"], ["just", "transit-board::install"]]
     if selection in {"all", "complete"}:
         prepare.append(["vp", "exec", "--filter", "@transit/board-web", "playwright", "install",
                         *(["--with-deps"] if browser_system_deps == "install" else []), "chromium"])
-    return {"shell": "bindings", "prepare": prepare}
+    return {"shell": "default", "prepare": prepare}
 
 
 def check_profile(scope):
     if scope == "all":
         prepare = [["just", "transit-board::install"]]
     elif scope in ("contracts", "core"):
-        # The last contract validator type-checks generated recursive types with
-        # the client package's pinned compiler. Do not rely on prior Board builds.
-        prepare = [["vp", "install", "--frozen-lockfile", "--filter", "transit", "--filter", "@transit/client"]]
+        # Install the root tooling used by the contract checks in a fresh checkout.
+        prepare = [["vp", "install", "--frozen-lockfile", "--filter", "transit"]]
     else:
         prepare = []
     if scope != "fast":
@@ -116,6 +117,9 @@ def main():
         # must not leak from the calling shell into the isolated proof.
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("TRANSIT_") and key not in ("KUBECONFIG", "LOG_LEVEL", "LOG_FORMAT", "CI_NATIVE_BUNDLE_DIR")}
+        mirror = os.environ.get("TRANSIT_DOCS_SDK_SOURCE") or ROOT.parent / "transit-sdks"
+        if Path(mirror).is_dir():
+            env["SDK_SOURCE_MIRROR"] = str(Path(mirror).resolve())
         # Zig 0.17 keeps fetched packages separately from its compiler cache.
         # Keep this relative: the pinned Zig rejects path dependencies nested in
         # a fetched package when its package directory is absolute. Each nested

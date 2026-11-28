@@ -56,7 +56,7 @@ release manifest and `SHA256SUMS` cover the enclosing archives.
 
 `transit-sdk-zig-<version>-source.tar.gz` preserves the public SDK's relative
 shared-package dependencies and the work-items application. Build it with the
-compiler recorded in the manifest and the [Zig SDK instructions](../../../sdks/zig/README.md).
+compiler recorded in the manifest and the [Zig SDK instructions](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md).
 The release workflow builds that application outside the checkout and exercises
 installation, interrupted provisioning, current grants, retained data and
 compatible worker replacement against the installed runtime.

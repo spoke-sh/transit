@@ -22,7 +22,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "fe1b33e71d5244ee6b4c48d280ff51abe6ab2df2"
     },
     {
       "source": "tests/DotnetCatalogValues.cs",
@@ -34,7 +36,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "35c54d38381bee780dc8ae9197121d4dec7e6c5e"
     },
     {
       "source": "tests/DotnetClientSdk.cs",
@@ -45,7 +49,9 @@
         "tests/dotnet_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8f27932d8ebcdbb970cd98b71281626001acb497"
     },
     {
       "source": "tests/DotnetDirectCapture.cs",
@@ -55,7 +61,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "abcfba8dad378395def34738f0ef7bbe074ccf1b"
     },
     {
       "source": "tests/DotnetHandlerTables.cs",
@@ -66,7 +74,9 @@
         "tests/dotnet_logical_values.py",
         "tests/dotnet_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5b99b5c4a613007cfeb6664cf89aaacc9fc3b41f"
     },
     {
       "source": "tests/DotnetLogicalValues.cs",
@@ -77,7 +87,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/dotnet_logical_values.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1a9b1b65690e3a0f459fc1eac68c70e5a7da6916"
     },
     {
       "source": "tests/DotnetNativeLifetime.cs",
@@ -89,7 +101,9 @@
         "tests/dotnet_station_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1a7799da3021974fef358d312b7bb10ddfc8c613"
     },
     {
       "source": "tests/DotnetSchemaValues.cs",
@@ -101,7 +115,9 @@
         "tests/dotnet_client_sdk.py",
         "tests/dotnet_logical_values.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8eb287845dadd1627fe35b105a8b5ad3bab5d386"
     },
     {
       "source": "tests/DotnetStationSdk.cs",
@@ -112,7 +128,9 @@
         "tests/dotnet_station_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "15a4f47a631ad9f6761a7f0ea5fbf40f198d1e0f"
     },
     {
       "source": "tests/DotnetUnifiedSdk.cs",
@@ -122,7 +140,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "0b054a9877563392c5eb7e141669b3c250856463"
     },
     {
       "source": "tests/JavaCatalogSdk.java",
@@ -133,7 +153,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "b2bcd0e4d8917193db9c0dd34a629245d75ebbbb"
     },
     {
       "source": "tests/JavaCatalogValues.java",
@@ -145,7 +167,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "95dfaf781864cd730919207d0af18a13d90aaedc"
     },
     {
       "source": "tests/JavaClientSdk.java",
@@ -155,7 +179,9 @@
       "reference_consumers": [
         "tests/java_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "488a496b3773e9e3f1d23f3923c9e66fd7b7ff96"
     },
     {
       "source": "tests/JavaDirectCapture.java",
@@ -164,7 +190,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "06f3e57323734e07c071a4eab931d19b776ed5e2"
     },
     {
       "source": "tests/JavaHandlerTables.java",
@@ -174,7 +202,9 @@
       "reference_consumers": [
         "tests/java_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5998cf608d5957192cd9f406c068854d65961305"
     },
     {
       "source": "tests/JavaLogicalValues.java",
@@ -184,7 +214,9 @@
       "reference_consumers": [
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "4a8c4ed358ddfaa70ad8d30cb1da109df4f432f7"
     },
     {
       "source": "tests/JavaNativeStartup.java",
@@ -194,7 +226,9 @@
       "reference_consumers": [
         "tests/java_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "364680f94a1e250d8d618ce6d4815e1a1a120342"
     },
     {
       "source": "tests/JavaSchemaValues.java",
@@ -205,7 +239,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/java_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5acfb076968d04d9481ff70f84f66076b41736c3"
     },
     {
       "source": "tests/JavaStationSdk.java",
@@ -215,7 +251,9 @@
       "reference_consumers": [
         "tests/java_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "30534838af389eec71eddaac96f1040a36661e39"
     },
     {
       "source": "tests/JavaUnifiedSdk.java",
@@ -224,7 +262,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "216534806d5fe4b4bf26138c6cbc5668f7acc77e"
     },
     {
       "source": "tests/README.md",
@@ -406,7 +446,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "59bb17ec372f380e679ac91317cfefc85920e548"
     },
     {
       "source": "tests/beam_catalog_values.erl",
@@ -418,7 +460,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "843ffcad2d1e15c315abc53517cc878212a4666b"
     },
     {
       "source": "tests/beam_client_boundary.erl",
@@ -428,7 +472,9 @@
       "reference_consumers": [
         "tests/beam_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "0482246a4eb75bff27926613d06f5f74feecf75b"
     },
     {
       "source": "tests/beam_client_sdk.erl",
@@ -439,7 +485,9 @@
         "tests/beam_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "99bf5130dbf9557e0193b449fde7a2ef4ff1d8fc"
     },
     {
       "source": "tests/beam_client_sdk.py",
@@ -449,7 +497,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1295b288ec470a3e93b6d8776eb2adb3c541f4b0"
     },
     {
       "source": "tests/beam_direct_capture.erl",
@@ -458,7 +508,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "6f5b6ddd2c12753c14d23e101cd1312bdea91283"
     },
     {
       "source": "tests/beam_document_adapter.erl",
@@ -468,7 +520,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f35059b1fa95d09cfc8e1ffc80da6ea5e3f52144"
     },
     {
       "source": "tests/beam_document_controller.erl",
@@ -478,7 +532,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "c66b3ad4301105ec113e37aa0d012d5761fa6a59"
     },
     {
       "source": "tests/beam_exchange_controller.erl",
@@ -488,7 +544,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "b8c07595afd6e5986603d98b6c13ea435d0fc510"
     },
     {
       "source": "tests/beam_grpc_adapter.erl",
@@ -498,7 +556,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "535498766f14fd914f8978721cd5cd6ffa1133ae"
     },
     {
       "source": "tests/beam_handler_tables.erl",
@@ -509,7 +569,9 @@
         "tests/beam_logical_values.py",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "50d27278aab3d19adceb56fe8d19c30ac61e629b"
     },
     {
       "source": "tests/beam_http_adapter.erl",
@@ -519,7 +581,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "3fae0d6f09518dc57ecb8b3b337c9c1de4a74cd3"
     },
     {
       "source": "tests/beam_logical_values.erl",
@@ -530,7 +594,9 @@
         "tests/beam_logical_values.py",
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "4be22b09f44d235dc22043f7381da418d2364a6f"
     },
     {
       "source": "tests/beam_logical_values.py",
@@ -540,7 +606,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "c3f87f9d1f8b15889842c8171fe5d066586a7948"
     },
     {
       "source": "tests/beam_schema_values.erl",
@@ -552,7 +620,9 @@
         "tests/beam_logical_values.py",
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "71bf92a0c6bd481fb9465e00eea542225ae74749"
     },
     {
       "source": "tests/beam_station_adapter.erl",
@@ -562,7 +632,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "95cd1404b796d2c22407bff489f3f5a5ee77be80"
     },
     {
       "source": "tests/beam_station_controller.erl",
@@ -572,7 +644,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "0153db402345b31f7579aad2369694a600dc3f8c"
     },
     {
       "source": "tests/beam_station_reentrant.erl",
@@ -582,7 +656,9 @@
       "reference_consumers": [
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "be1ed03b77662440973907e1463c16b937d521fa"
     },
     {
       "source": "tests/beam_station_sdk.py",
@@ -592,7 +668,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "46e231e233f39560ff96b35769f57885d6db215c"
     },
     {
       "source": "tests/beam_unified_adapter.erl",
@@ -602,7 +680,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8d0281277cf9fc17847b92060d8b4f11874600c1"
     },
     {
       "source": "tests/beam_unified_controller.erl",
@@ -611,7 +691,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "41ebdedcb12c5c4ac44f24baad44e76476fe42bb"
     },
     {
       "source": "tests/benchmarks/AGENTS.md",
@@ -1089,7 +1171,9 @@
       "role": "helper",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "95306dc5c73b35a5647485e0b4219877a891b00a"
     },
     {
       "source": "tests/binding_schema_types.py",
@@ -1099,12 +1183,14 @@
       "reference_consumers": [
         "tests/runner/checks.json",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "115f49879dfed1608579b1e715043f634fa6b086"
     },
     {
       "source": "tests/bindings.py",
-      "destination": "tests/sdk/bindings.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/bindings.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1259,7 +1345,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5bdf4f7bb71e7d6607197a43315614b4da4c55bd"
     },
     {
       "source": "tests/c_catalog_values.cpp",
@@ -1270,7 +1358,9 @@
         "tests/c_catalog_values.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "0c325d575e68b92d4ce825cbf6c3b120b641153d"
     },
     {
       "source": "tests/c_catalog_values.py",
@@ -1280,7 +1370,9 @@
       "reference_consumers": [
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5af7520c49a03212fcc47700999b4158ed49dfcb"
     },
     {
       "source": "tests/c_client_sdk.c",
@@ -1291,7 +1383,9 @@
         "tests/c_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "819fc48708d267e169bd5dc545e9295593c2760e"
     },
     {
       "source": "tests/c_client_sdk.py",
@@ -1301,7 +1395,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "79de1c778fdef470831832941d3b79c40331f392"
     },
     {
       "source": "tests/c_direct_capture.c",
@@ -1311,7 +1407,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "628eb03571aac80d2db41ac4e92dcb95f380d139"
     },
     {
       "source": "tests/c_document_sdk.c",
@@ -1321,7 +1419,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "af33428b5bc306eb347e69271edd97fe785cc323"
     },
     {
       "source": "tests/c_document_sdk.cpp",
@@ -1331,7 +1431,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1d136f3884ae78c3f38641dac16b0ba41f621206"
     },
     {
       "source": "tests/c_document_sdk.h",
@@ -1343,7 +1445,9 @@
         "tests/c_document_sdk.cpp",
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "77edf003e02dbca70acab8e351814d70c8973be9"
     },
     {
       "source": "tests/c_grpc_sdk.c",
@@ -1353,7 +1457,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "08c81d405066495afbb8a590d27df4d183fe10e2"
     },
     {
       "source": "tests/c_grpc_sdk.cpp",
@@ -1363,7 +1469,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1d849f7db8e76ca1eaff651925575a0d6a07ed45"
     },
     {
       "source": "tests/c_grpc_sdk.h",
@@ -1375,7 +1483,9 @@
         "tests/c_grpc_sdk.cpp",
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f9c283f04bac5ec04bb7b627fafabe16ab26489d"
     },
     {
       "source": "tests/c_http_sdk.c",
@@ -1385,7 +1495,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "055a483fda9c894a764bc29700c7558012c2596f"
     },
     {
       "source": "tests/c_http_sdk.cpp",
@@ -1395,7 +1507,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "34a1faa8f104c6bfc30d47329d37453f75edc2af"
     },
     {
       "source": "tests/c_http_sdk.h",
@@ -1407,7 +1521,9 @@
         "tests/c_http_sdk.cpp",
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "6f2ae31fe97671a506a0cea054b2907c60d9cfce"
     },
     {
       "source": "tests/c_logical_values.c",
@@ -1416,7 +1532,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "cfe484c203e3400471b3bd4bf989016def4b5e7c"
     },
     {
       "source": "tests/c_logical_values.py",
@@ -1426,7 +1544,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "2e14e32a33164fe5f7107488367cdfdec27a870a"
     },
     {
       "source": "tests/c_native_lifetime.c",
@@ -1436,7 +1556,9 @@
       "reference_consumers": [
         "tests/c_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "364c183afc71c92b8874e02cbad9816621ba8fe0"
     },
     {
       "source": "tests/c_station_sdk.cpp",
@@ -1446,7 +1568,9 @@
       "reference_consumers": [
         "tests/c_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "e197dd8b0203a5e02054db50df2e062611e0d726"
     },
     {
       "source": "tests/c_station_sdk.py",
@@ -1456,7 +1580,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "281776122a3ea08d48c92742759d42c53a85eb11"
     },
     {
       "source": "tests/c_unified_sdk.c",
@@ -1466,7 +1592,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "898630a25c70c9600accc841e9dfa5c95aa5861f"
     },
     {
       "source": "tests/callers.py",
@@ -1557,7 +1685,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "68cef02e19956623a4a06497534b4e3e0db22f91"
     },
     {
       "source": "tests/cli_diagnostics.py",
@@ -1572,8 +1702,8 @@
     },
     {
       "source": "tests/client_abi.c",
-      "destination": "tests/sdk/client_abi.c",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_abi.c",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1582,8 +1712,8 @@
     },
     {
       "source": "tests/client_abi.py",
-      "destination": "tests/sdk/client_abi.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_abi.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1600,8 +1730,8 @@
     },
     {
       "source": "tests/client_abi_growing.py",
-      "destination": "tests/sdk/client_abi_growing.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_abi_growing.py",
+      "owner": "interfaces",
       "role": "helper",
       "reference_consumers": [
         "examples/station-document/run.py",
@@ -1621,8 +1751,8 @@
     },
     {
       "source": "tests/client_host.py",
-      "destination": "tests/sdk/client_host.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_host.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1631,8 +1761,8 @@
     },
     {
       "source": "tests/client_probe.zig",
-      "destination": "tests/sdk/client_probe.zig",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/client_probe.zig",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
@@ -1891,7 +2021,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "e900609896194537192027586a0a0540bb06f846"
     },
     {
       "source": "tests/cpp_client_sdk.cpp",
@@ -1902,7 +2034,9 @@
         "tests/c_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d7e5d55ebe442e0991676198f5c16115fb2a926c"
     },
     {
       "source": "tests/cpp_direct_capture.cpp",
@@ -1912,7 +2046,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d0531299834f08b1d3cb86eb690c220087437932"
     },
     {
       "source": "tests/cpp_logical_values.cpp",
@@ -1921,7 +2057,9 @@
       "role": "consumer",
       "reference_consumers": [
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d048ab07adf85b2b5fa4779d08529e8400844f79"
     },
     {
       "source": "tests/cpp_unified_sdk.cpp",
@@ -1931,7 +2069,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5bfbfc6e44d871c4f4fd2017c0f52505106985ec"
     },
     {
       "source": "tests/declarative_bench.zig",
@@ -2258,7 +2398,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1e09a844e4ded4314f270485085b1534f10a2c71"
     },
     {
       "source": "tests/direct_sql_conditions.zig",
@@ -2515,7 +2657,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f04afb498dff8b9129f965e0cc618b280c3b9a4d"
     },
     {
       "source": "tests/dotnet_logical_values.py",
@@ -2525,7 +2669,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "26f945db165ac0c91a662c3da87e1b1df79ef18c"
     },
     {
       "source": "tests/dotnet_station_sdk.py",
@@ -2535,7 +2681,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "758339dfaccdf94eacc52f813f3d6605d1ebd11f"
     },
     {
       "source": "tests/effect_executor.zig",
@@ -2576,7 +2724,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "99d7b66588050a59356ac0ec0a447de436e6342e"
     },
     {
       "source": "tests/elixir_client_sdk.exs",
@@ -2588,7 +2738,9 @@
         "tests/beam_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8f156fe37a421b82c62bc4a2d0d48060860705fe"
     },
     {
       "source": "tests/elixir_document_adapter.ex",
@@ -2599,7 +2751,9 @@
         "tasks/bindings.just",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "9b2d95f7b28d68da32bceaeeabf86200f3458e7e"
     },
     {
       "source": "tests/elixir_grpc_adapter.ex",
@@ -2610,7 +2764,9 @@
         "tasks/bindings.just",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "783982fa89573d3b66ebdbd3441fcdce7fb5b4bc"
     },
     {
       "source": "tests/elixir_handler_tables.exs",
@@ -2621,7 +2777,9 @@
         "tests/beam_logical_values.py",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "0b28cbbee9e879be2cd1801214c92d385070b5e0"
     },
     {
       "source": "tests/elixir_http_adapter.ex",
@@ -2632,7 +2790,9 @@
         "tasks/bindings.just",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "9edb86dd8d8788eed7d84f86d79e206ce61a3ba4"
     },
     {
       "source": "tests/elixir_logical_values.exs",
@@ -2643,7 +2803,9 @@
         "tasks/bindings.just",
         "tests/beam_logical_values.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "271bbe06224c0d607a244193f7bb4d0f3f12a509"
     },
     {
       "source": "tests/elixir_station_adapter.ex",
@@ -2654,7 +2816,9 @@
         "tasks/bindings.just",
         "tests/beam_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "e6d89db9db637bce3cbe1184ffe43cc38c8e0c95"
     },
     {
       "source": "tests/elixir_unified_adapter.ex",
@@ -2664,7 +2828,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "3c39e890d162ac4d72617a10fe7aa5681b0d99fc"
     },
     {
       "source": "tests/exchange_failure.py",
@@ -4100,7 +4266,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d800ca3c17678f19e3756b98619a8fdb21e4cbe5"
     },
     {
       "source": "tests/go_client_sdk/main.go",
@@ -4111,7 +4279,9 @@
         "tests/go_client_sdk.py",
         "tests/runner/layout.json",
         "tests/sdk_layout.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "52e116039bea90fe266eafae0a4af39b734e8322"
     },
     {
       "source": "tests/grammar_coverage.py",
@@ -4779,7 +4949,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "33d139a966bccd14e563c687bd0a687b276cf2ef"
     },
     {
       "source": "tests/java_station_sdk.py",
@@ -4789,7 +4961,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "85eacfeb64d8997cd09ca1a5138056d34b71e37b"
     },
     {
       "source": "tests/kernel.zig",
@@ -7008,7 +7182,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "a93ad362ee8ba900629efd7b8326e3716040393b"
     },
     {
       "source": "tests/node_client_sdk.mjs",
@@ -7018,7 +7194,9 @@
       "reference_consumers": [
         "tests/node_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "20eba1feaf911b296124e609bdd098cbf59e63ca"
     },
     {
       "source": "tests/node_client_sdk.py",
@@ -7029,7 +7207,9 @@
         "tasks/bindings.just",
         "tests/runner/external_profiles.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "53eefbaa17c326ac4c4d58916eb5d822e036c4bb"
     },
     {
       "source": "tests/node_concurrency.py",
@@ -7060,7 +7240,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "696eadead09b2da52edab0c0c7fb83577634a1a2"
     },
     {
       "source": "tests/node_logical_sdk.mjs",
@@ -7070,7 +7252,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_logical.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "e532146ac51be0e7a3d92ba2d082c48ffbdb9eb9"
     },
     {
       "source": "tests/node_recovery.py",
@@ -7090,7 +7274,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_relational.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d4b962361d935c6fd214711e674a30125737e992"
     },
     {
       "source": "tests/node_station_sdk.mjs",
@@ -7100,7 +7286,9 @@
       "reference_consumers": [
         "tests/node_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "25f0ba7784aeb0e276f18b5abfc2be524df578b1"
     },
     {
       "source": "tests/node_station_sdk.py",
@@ -7110,7 +7298,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1d8bd07c4c14840d6c5f64aee42ff0e66b61ac7c"
     },
     {
       "source": "tests/node_unified_sdk.mjs",
@@ -7120,7 +7310,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "eb3bd39a6b5934a01308c593cf055542d575639a"
     },
     {
       "source": "tests/observability.py",
@@ -7551,7 +7743,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f1fa743dd37ed8d260c16a109aa650ffbb3f84fb"
     },
     {
       "source": "tests/python_catalog_values.py",
@@ -7563,7 +7757,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "6ea3cbb917a21106a033da28781a83c5781e853c"
     },
     {
       "source": "tests/python_client_sdk.py",
@@ -7574,7 +7770,9 @@
         "tasks/bindings.just",
         "tests/runner/external_profiles.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "b7d5c90d4e97d6e9e380bee31b42704f3917826f"
     },
     {
       "source": "tests/python_diagnostic_errors.py",
@@ -7584,7 +7782,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "e4358734ebd5ab9d8cd7e5c2dda27e62a34691bf"
     },
     {
       "source": "tests/python_direct_capture.py",
@@ -7595,7 +7795,9 @@
         "tests/direct_captured_query.py",
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "280dd5adecbc597d149eab86b68f146a5e99b366"
     },
     {
       "source": "tests/python_handler_tables.py",
@@ -7606,7 +7808,9 @@
         "tasks/bindings.just",
         "tests/python_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1dc4c97b1e0f401015219c6d9b539b080352c214"
     },
     {
       "source": "tests/python_logical_sdk.py",
@@ -7616,7 +7820,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_logical.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "53b2fb529d54dfb82b129bc24693695e99c8dd82"
     },
     {
       "source": "tests/python_relational_sdk.py",
@@ -7626,7 +7832,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_relational.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "23c33b6a3f80ca056cca538dfbb55fba29481a3e"
     },
     {
       "source": "tests/python_relational_values.py",
@@ -7637,7 +7845,9 @@
         "tasks/bindings.just",
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d36f01ebb74fe4ed96dc72cd3b4df89441580c79"
     },
     {
       "source": "tests/python_station_sdk.py",
@@ -7647,7 +7857,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d87540d685a8eb9ab3aae089e1217096c5744db0"
     },
     {
       "source": "tests/python_unified_sdk.py",
@@ -7657,7 +7869,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "9b5bb4602a8c3728fbdeebf0bf099afa7443acd0"
     },
     {
       "source": "tests/query_draft_contract.py",
@@ -7996,7 +8210,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1314d2c7a9cc5785073a7b52212aa8141a74b942"
     },
     {
       "source": "tests/ruby_catalog_values.rb",
@@ -8008,7 +8224,9 @@
         "tests/runner/layout.json",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "184976c55d7f8861f6ac3b9f40e6fcbc4ddbe013"
     },
     {
       "source": "tests/ruby_client_sdk.py",
@@ -8018,7 +8236,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f5bbcb22151add5bd6cef950aae5563c868a8837"
     },
     {
       "source": "tests/ruby_client_sdk.rb",
@@ -8029,7 +8249,9 @@
         "tests/ruby_client_sdk.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "76f82aa4f4fcde03a04ac6c2cf218b6d5ac92883"
     },
     {
       "source": "tests/ruby_direct_capture.rb",
@@ -8040,7 +8262,9 @@
         "tests/direct_captured_query.py",
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "7254d5f41e9dde8b98bd48372d201017e35ef873"
     },
     {
       "source": "tests/ruby_handler_tables.rb",
@@ -8051,7 +8275,9 @@
         "tasks/bindings.just",
         "tests/ruby_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "84721dfe23510432517811247a1d4efe2bad742a"
     },
     {
       "source": "tests/ruby_schema_values.rb",
@@ -8062,7 +8288,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/ruby_client_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "4e01d0a1375e99728eafc2de58cce5b06be6cb07"
     },
     {
       "source": "tests/ruby_station_sdk.py",
@@ -8072,7 +8300,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "3b7bff672577048d419b65d50003802c56669512"
     },
     {
       "source": "tests/ruby_station_sdk.rb",
@@ -8082,7 +8312,9 @@
       "reference_consumers": [
         "tests/ruby_station_sdk.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "5b7c588966552ecabd795193db0bd8329557d1de"
     },
     {
       "source": "tests/ruby_unified_sdk.rb",
@@ -8092,7 +8324,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "cf8b6b03725eac0b5b66f47ab3d2b33b22d1e070"
     },
     {
       "source": "tests/runtime.zig",
@@ -8122,7 +8356,9 @@
         "tests/direct_sdk_catalog.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "ba892bd5466c0ea4408da8d631868506f715b3c9"
     },
     {
       "source": "tests/rust_client_sdk.py",
@@ -8132,7 +8368,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "b307023d2b36227be9c52687dd5edf5c641c5a75"
     },
     {
       "source": "tests/rust_client_sdk.rs",
@@ -8143,7 +8381,9 @@
         "tests/runner/layout.json",
         "tests/rust_client_sdk.py",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "1953d46f681b250301c4b7a61692a97c88c9dd76"
     },
     {
       "source": "tests/rust_direct_capture.rs",
@@ -8153,7 +8393,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8320de25b4bc765673a8a1b024a6b7ed995e7420"
     },
     {
       "source": "tests/rust_native_lifetime.rs",
@@ -8164,7 +8406,9 @@
         "tests/runner/layout.json",
         "tests/rust_client_sdk.py",
         "tests/rust_station_sdk.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "a8139e542efb546268beead36125791d0ea6e2fa"
     },
     {
       "source": "tests/rust_station_lifetime.py",
@@ -8174,7 +8418,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "db9b9249e8de08ed97237df53aba18acf47835ca"
     },
     {
       "source": "tests/rust_station_sdk.py",
@@ -8185,7 +8431,9 @@
         "tasks/bindings.just",
         "tests/runner/layout.json",
         "tests/rust_station_lifetime.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "be8c08c028894cc4a96bb44ab09787cde4e83cbd"
     },
     {
       "source": "tests/rust_station_sdk.rs",
@@ -8195,7 +8443,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/rust_station_sdk.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "7738a8f83872eb69fa255b327873d0f991c0be75"
     },
     {
       "source": "tests/rust_unified_sdk.rs",
@@ -8205,7 +8455,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "908a59a67d3d3eaa56f7faa993807f68bfc0702d"
     },
     {
       "source": "tests/scheduler_simulation.zig",
@@ -8221,13 +8473,19 @@
     },
     {
       "source": "tests/sdk_disabled.zig",
-      "destination": "tests/sdk/sdk_disabled.zig",
-      "owner": "sdk",
+      "destination": null,
+      "owner": "evidence",
       "role": "helper",
       "reference_consumers": [
         "build.zig",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/sdk_disabled.zig",
+        "sha256": "a265a31345a74e43df0de17072b34096775e86518a34efd5b2e7f2232d7d40d7"
+      }
     },
     {
       "source": "tests/sdk_document_runner.py",
@@ -8237,7 +8495,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f1a57e8ce88747e616ce54ae3f9672c7dfe4385b"
     },
     {
       "source": "tests/sdk_exchange_runner.py",
@@ -8248,7 +8508,9 @@
         "tests/runner/layout.json",
         "tests/sdk_grpc_runner.py",
         "tests/sdk_http_runner.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "00171ceadb5163d2f04513b17936ee91847fb158"
     },
     {
       "source": "tests/sdk_grpc_peer.py",
@@ -8258,7 +8520,9 @@
       "reference_consumers": [
         "tests/runner/layout.json",
         "tests/sdk_exchange_runner.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "27c938cff923b5f8590df47a98054344bbb3ed84"
     },
     {
       "source": "tests/sdk_grpc_runner.py",
@@ -8268,7 +8532,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "a8e9e7037850f82a68f6140e7ed84d35d125e04e"
     },
     {
       "source": "tests/sdk_http_runner.py",
@@ -8285,7 +8551,9 @@
         "tests/ruby_station_sdk.py",
         "tests/runner/layout.json",
         "tests/rust_station_sdk.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d50cf46394e28c0b234576660a49523bcbca4075"
     },
     {
       "source": "tests/sdk_layout.py",
@@ -8305,7 +8573,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "d79dd5ad367cf6381e505f620e8a88e84bf84504"
     },
     {
       "source": "tests/sdk_public_interop.py",
@@ -8317,7 +8587,9 @@
         "tests/README.md",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "420ee92a5607aed01de1b72f6ada27f6b7fe0bd8"
     },
     {
       "source": "tests/sdk_query_failures.py",
@@ -8327,7 +8599,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "75257e773306e4955ff4037eac55179944b11368"
     },
     {
       "source": "tests/sdk_raw_client.py",
@@ -8347,7 +8621,9 @@
         "tests/rust_client_sdk.py",
         "tests/verification/invariants.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "348aecfdb689d3cbab652e39eba62220689ca209"
     },
     {
       "source": "tests/sdk_relational.py",
@@ -8358,12 +8634,14 @@
         "tests/relational_callers_native.py",
         "tests/runner/layout.json",
         "tests/verification/invariants.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "98f1fb2d01ad051e196003c5e62f8ad8c176f1ac"
     },
     {
       "source": "tests/sdk_runtime.py",
-      "destination": "tests/sdk/sdk_runtime.py",
-      "owner": "sdk",
+      "destination": "tests/runner/runtime_boundary.py",
+      "owner": "runner",
       "role": "executable",
       "reference_consumers": [
         "tasks/bindings.just",
@@ -8385,7 +8663,9 @@
         "tests/station_growing_abi.py",
         "tests/station_query_abi.py",
         "tests/verification/README.md"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "f727fa902d72165a0210f997c0236726dba68002"
     },
     {
       "source": "tests/sdk_station_runner.py",
@@ -8406,7 +8686,9 @@
         "tests/rust_station_sdk.py",
         "tests/sdk_query_failures.py",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "26eda0abd6d0fa99d52eb10fc61082c086bca820"
     },
     {
       "source": "tests/sdk_table_work.py",
@@ -8417,7 +8699,9 @@
         "examples/station-sdk/python/README.md",
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "95a8cf21bf7450beb83bb98d4612497489c958a3"
     },
     {
       "source": "tests/sdk_unified.py",
@@ -8432,7 +8716,9 @@
         "tests/sdk_relational.py",
         "tests/unified_query.py",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "53a39d021ec59e56059715795ab4c3657ad08f08"
     },
     {
       "source": "tests/sdk_zig.py",
@@ -8442,7 +8728,9 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "20b6ae7a60117ba59d5e6a97bc9b5b4f74cf19bf"
     },
     {
       "source": "tests/server.py",
@@ -9390,8 +9678,8 @@
     },
     {
       "source": "tests/station_codec_host.py",
-      "destination": "tests/sdk/station_codec_host.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_codec_host.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "apps/transit-station-host/README.md",
@@ -9407,12 +9695,14 @@
       "reference_consumers": [
         "tasks/bindings.just",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "4cac08f2a79915246dc398f9cf92d92ecf6e8c1c"
     },
     {
       "source": "tests/station_growing_abi.py",
-      "destination": "tests/sdk/station_growing_abi.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_growing_abi.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",
@@ -9472,8 +9762,8 @@
     },
     {
       "source": "tests/station_query_abi.py",
-      "destination": "tests/sdk/station_query_abi.py",
-      "owner": "sdk",
+      "destination": "tests/interfaces/native/station_query_abi.py",
+      "owner": "interfaces",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",
@@ -10106,7 +10396,9 @@
         "tests/cpp_unified_sdk.cpp",
         "tests/runner/layout.json",
         "tests/sdk_unified.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "61d045d723b04d3ab415a90840769e0ab326f8aa"
     },
     {
       "source": "tests/unified_lifecycle.py",
@@ -18117,12 +18409,14 @@
         "tests/c_station_sdk.py",
         "tests/sdk_station_runner.py",
         "tests/sdk_table_work.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "01130d1cb737ec68005b75979aeba314822a2997"
     },
     {
       "source": "tests/verification/sdk-operations-v1.json",
-      "destination": "tests/sdk/sdk-operations-v1.json",
-      "owner": "sdk",
+      "destination": "tests/fixtures/native/sdk-operations-v1.json",
+      "owner": "fixtures",
       "role": "input",
       "reference_consumers": [
         "tests/client_abi_growing.py",
@@ -18141,7 +18435,9 @@
         "tests/c_station_sdk.py",
         "tests/sdk_station_runner.py",
         "tests/sdk_table_work.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "8f7cb553ebaa8cbdf131cb53d8107a2b2433853d"
     },
     {
       "source": "tests/verification/sdk.json",
@@ -18156,7 +18452,9 @@
         "tests/sdk_scenarios.py",
         "tests/verification/README.md",
         "tests/verification/check.py"
-      ]
+      ],
+      "disposition": "external",
+      "git_blob": "54b91e81f6b61b0473527b2071b42ba417e390e9"
     },
     {
       "source": "tests/verification/simulation.py",
@@ -18378,5 +18676,9 @@
     }
   ],
   "baseline": "docs/roadmap/development-workflow-baseline.json",
-  "qualification_audit": "docs/roadmap/development-workflow-audit.md"
+  "qualification_audit": "docs/roadmap/development-workflow-audit.md",
+  "sdk_import": {
+    "repository": "spoke-sh/transit-sdks",
+    "revision": "c2b12343781c69d5535c39cf1917ffe46cb66040"
+  }
 }

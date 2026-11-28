@@ -16,7 +16,7 @@ from server_config import wait_delivered
 sys.path.insert(0, str(ROOT / "launchers"))
 from native_client import Client, public_key
 sys.path.insert(0, str(ROOT / "tests"))
-from sdk.installed_server import InstalledServer
+from harness.installed_server import InstalledServer
 from storage.providers.cold_storage import ColdStore
 from runtime.document.document_contract import encode
 from harness.services import wait_ready

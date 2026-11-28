@@ -87,7 +87,7 @@ a reading in an application-defined integer unit. The executable example also
 stores a UTF-8 label and a list of integer tags. Declare units and validate source
 coordinates before adapting this finite Table service to real input.
 
-The [complete Python service](../../../examples/station-sdk/python/transit_sdk_examples/query.py)
+The [complete Python service](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/python/transit_sdk_examples/query.py)
 persists mutation commands in a FIFO and resumes their bounded Table steps through
 recorded self messages. It starts queries once creation and queued writes finish:
 
@@ -114,11 +114,11 @@ def handle(self, turn: Turn, incoming: Incoming[Initialize | Insert | Rows | Adv
 `TABLE` defines four stable column identities, a declared primary key, and defaults
 for `label` and `tags`. The public codecs reject malformed messages and out-of-range
 integers. Original command identities and terminal outcomes survive replacement;
-a handler field is not the durable Table. The [shared Table workflow](../../../examples/station-sdk/TABLES.md)
+a handler field is not the durable Table. The [shared Table workflow](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/TABLES.md)
 explains queue records, NotReady replies and explicit query retry. An effectively
 unlimited row count does not remove page and execution bounds.
 
-The [Python example guide](../../../examples/station-sdk/python/README.md) explains
+The [Python example guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/python/README.md) explains
 installation and explicit configuration. Its Table/query schedule checks 41 rows
 across six segments, retained reads, current access checks and owned Arrow bytes.
 For a telemetry application, add gap/correction handling and measure ingestion,
@@ -133,7 +133,7 @@ counter/requester pair isolates the call/reply boundary. Its `Start` event recor
 the call correlation; a later authenticated reply must match the peer and that
 saved correlation.
 
-From the [complete TypeScript requester](../../../examples/station-sdk/typescript/src/counter.ts):
+From the [complete TypeScript requester](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/typescript/src/counter.ts):
 
 <!-- source-excerpt: examples/station-sdk/typescript/src/counter.ts -->
 ```typescript
@@ -169,7 +169,7 @@ values use `bigint`, and the counter checks addition overflow. This requester
 deliberately accepts one start; a recurring workflow needs explicit per-job
 identity and lifecycle rather than deleting an unresolved `REQUEST`.
 
-The [installed TypeScript examples](../../../examples/station-sdk/typescript/README.md)
+The [installed TypeScript examples](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/typescript/README.md)
 exercise worker replacement as well as Table/query handling. The CLI roles require
 fresh ownership after host loss; applications choosing exact pending-operation
 recovery provide the runner's persistence hooks. Host restart, reply recovery
@@ -178,7 +178,7 @@ and retrying an uncertain native mutation are separate concerns.
 ## Consume research batches with Rust
 
 A research job can consume a captured result one Arrow segment at a time without
-retaining every row. The executable [Rust query requester](../../../examples/station-sdk/rust/src/lib.rs)
+retaining every row. The executable [Rust query requester](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/rust/src/lib.rs)
 checks the saved correlation and source before invoking its consumer:
 
 <!-- source-excerpt: examples/station-sdk/rust/src/lib.rs -->
@@ -208,7 +208,7 @@ all segments. A callback that retains every batch defeats the example's bounded
 consumption pattern. File uploads or other callback effects need their own
 idempotency policy because the handler's turn has not committed yet.
 
-The [Rust example guide](../../../examples/station-sdk/rust/README.md) covers the
+The [Rust example guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/rust/README.md) covers the
 installed crates and full runner. Its proof independently decodes the same IPC
 with PyArrow. This is an explicit durable query job, distinct from ordinary console
 session lifetime. A reproducible research application must additionally record

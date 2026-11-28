@@ -24,10 +24,10 @@ and enrichment, with source excerpts across SQL, Python, TypeScript, Rust and Zi
 | [Signed HTTP service](serving/README.md) | `transit-serving-example` | Two gateways, durable admission, scoped results and fresh worker/disk recovery |
 | [Finite Flight](flight/README.md) | `transit-flight-gateway` / `transit-query-host` | TLS Flight SQL with independent PyArrow/ADBC consumers, exact admission retry and physical recovery |
 | [Database wire](sql-wire/README.md) | `transit-sql-gateway` / `transit-query-host` | PostgreSQL/MySQL TLS, typed prepared reads/writes and fenced physical recovery |
-| [Language callers](station-sdk/README.md) | Per-language examples | Shared Station behavior/Table API across C/C++, Rust, Python, Node, Java, .NET and BEAM |
-| [Go input caller](go-client/README.md) | `transit-go-client` | Separate signed preparation, persisted exact input and seedless admission recovery |
+| [Language callers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/README.md) | Per-language examples | Shared Station behavior/Table API across C/C++, Rust, Python, Node, Java, .NET and BEAM |
+| [Go input caller](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/go-client/README.md) | `transit-go-client` | Separate signed preparation, persisted exact input and seedless admission recovery |
 
-The [public SDK examples](station-sdk/README.md) share counter/query payload
+The [public SDK examples](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/README.md) share counter/query payload
 formats and fixtures. Their owning guides and the proof ledger describe the
 implemented language profiles and installed-consumer coverage.
 
@@ -91,7 +91,7 @@ builds the higher-level programming interface on those operations.
 
 `just test::callers` launches these same binaries. Fault orchestration and protocol
 assertions live under [tests](../tests/runtime/application/callers.py), with an application-independent
-[Zig probe](../tests/sdk/client_probe.zig). The proof drops commit responses and injects
+[Zig probe](../tests/interfaces/native/client_probe.zig). The proof drops commit responses and injects
 malformed unavailable replies, checks identical retries and receipts, verifies
 atomic output delivery, rejects stale
 revisions/owners and unauthorized effects, and restarts the native disk owner and the node.

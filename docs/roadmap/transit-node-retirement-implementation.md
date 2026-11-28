@@ -63,11 +63,11 @@ direct Tables over Ursula. Retirement must preserve those supported boundaries.
 | [Application test host](../../apps/transit-cli/TestHost.zig) | Imports the node's listener-free `LocalRuntime` | Same implementation, endpoint ownership and close/join rules |
 | [Native service tests](../../tests/interfaces/native/growing_service.py), [authorization tasks](../../tasks/test.just) | Direct initialization, restricted caches, reply loss and authority restart | Server integration where applicable; component fixtures for intentional isolated schedules |
 | [Native fixture publication](../../build/native_fixtures.zig), [artifact harness](../../tests/harness/native_artifacts.py) | An `authority` bundle containing `bin/transit-node` | Separate product-server and internal-fixture inputs with exact inventories and provenance |
-| [SDK release consumers](../../tests/sdk/release.py), [SDK profile runner](../../tests/runner/external_profiles.py) | Take a node path and construct component configuration | Shared external-server setup, scoped caller credentials and retained restart |
+| [SDK release consumers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/release.py), [SDK profile runner](../../tests/runner/external_profiles.py) | Take a node path and construct component configuration | Shared external-server setup, scoped caller credentials and retained restart |
 | [Installation harness](../../tests/harness/local_installation.py), [SQL wire harness](../../tests/interfaces/sql_wire/gateway.py) | Node override paths and hard links named `transit-node` | Embedded server node; internal fixtures only for component SQL placements |
 | [SQL fault build](../../build/checks.zig) | Replaces the SQL host import in a standalone node | Test-only `transit` variant with the same fault decoration in its embedded node module |
 | [Example image builder](../../examples/exchange/compose.py), example launchers and Compose files | Build and invoke standalone node images from raw node JSON | Server configuration, retained installation volume and server readiness; explicit internal fixtures for component placement schedules |
-| [Release installation proof](../../tests/interfaces/installation/release.py), [runtime boundary proof](../../tests/sdk/sdk_runtime.py) | Still enumerate or pass sibling node paths | Bundle/image inventory and real execution with `transit-node` absent |
+| [Release installation proof](../../tests/interfaces/installation/release.py), [runtime boundary proof](../../tests/runner/runtime_boundary.py) | Still enumerate or pass sibling node paths | Bundle/image inventory and real execution with `transit-node` absent |
 
 ## Implementation sequence
 

@@ -3,7 +3,15 @@ import path from "node:path";
 import type { Config } from "@docusaurus/types";
 import type { Options, ThemeConfig } from "@docusaurus/preset-classic";
 import { pages } from "./catalog";
-import { pageContent, repository, repositoryLinks } from "./lib/content";
+import { pageContent, repositoryLinks } from "./lib/content";
+import {
+  repository,
+  logicalSource,
+  physicalSource,
+  sdkOwns,
+  sdkRevision,
+  sourceUrl,
+} from "./lib/source";
 import { specifications } from "./lib/specs";
 import { downloads } from "./lib/downloads";
 import { storySearchEntries } from "./src/stories";
@@ -56,13 +64,16 @@ const config: Config = {
     hooks: { onBrokenMarkdownLinks: "throw", onBrokenMarkdownImages: "throw" },
     parseFrontMatter: async (params) => {
       const parsed = await params.defaultParseFrontMatter(params);
-      const source = path.relative(root, params.filePath).split(path.sep).join("/");
+      const source = logicalSource(path.relative(root, params.filePath).split(path.sep).join("/"));
       const page = pages.find((entry) => entry.source === source);
       if (page)
         Object.assign(parsed.frontMatter, {
           slug: `/${page.route}`,
           title: page.label,
-          custom_edit_url: `${repository}/${revision === "main" ? "edit" : "blob"}/${revision}/${source}`,
+          custom_edit_url:
+            sdkRevision && sdkOwns(source)
+              ? sourceUrl(source, revision)
+              : `${repository}/${revision === "main" ? "edit" : "blob"}/${revision}/${source}`,
         });
       return parsed;
     },
@@ -80,7 +91,7 @@ const config: Config = {
       {
         docs: {
           path: root,
-          include: pages.map((page) => page.source),
+          include: pages.map((page) => physicalSource(page.source)),
           exclude: [],
           routeBasePath: "/",
           sidebarPath: "./sidebars.ts",

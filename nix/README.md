@@ -146,11 +146,10 @@ bundle selects Linux x86_64. Evaluation does not qualify the other platforms.
 
 ## Entering the development shell
 
-The bindings shells include Go 1.26.7 from the existing locked nixpkgs input.
-`just bindings::go-check` reports that compiler and runs the Go/cgo checks with
-`GOTOOLCHAIN=local`; the SDK has no external Go modules. This adds no flake input
-revision or lockfile change. The default runtime/tooling shell remains independent
-of Go SDK compilation. Run Go tasks in `nix develop .#bindings`.
+The `spoke-sh/transit-sdks` flake owns the bindings shell. In that checkout,
+run `nix develop --command just prepare` to stage the pinned Transit inputs.
+`nix develop --command just bindings::go-check` exercises Go and cgo with the
+same locked toolchain as the other SDK builds.
 
 For documentation-only work, `nix develop .#docs` supplies the same pinned Node,
 Vite+, pnpm, Git and `just` without Zig or provider tools. Run
@@ -445,16 +444,12 @@ the store. Exact cache hits do not upload again. Cache keys deliberately change
 for heavy toolchain/pin updates; the first new-key run pays that upload cost.
 New lane caches can fall back to the previous shared cache for their first run.
 
-The SDK lanes use `nix develop .#ci-bindings`: the native tools, PyArrow and
-foreign SDKs and pinned native MinIO, without Kubernetes/provider management tools.
-Its previously measured environment closure was 6.1 GiB before adding native MinIO.
-Those SDKs are cached only in the bindings cache group; these lanes install the Node
-binding's workspace dependencies. This keeps new language qualification from
-expanding the other lanes or serializing their checks.
+The four SDK lanes run through the pinned transit-sdks workflow. Its flake
+inherits the Transit toolchain pins and adds the language-specific tools.
 
 The [hosted workflow](../.github/workflows/ci.yml) gives core 120 minutes,
 installation-ui 120 minutes, browser 90 minutes, storage-query and
-interfaces 150 minutes each, each SDK lane 360 minutes, and launchers 90 minutes. These are
+interfaces 150 minutes each, and launchers 90 minutes. These are
 finite failure limits, not measured feedback budgets. A larger cap does not
 qualify a slower run or change any accepted operation's deadline.
 

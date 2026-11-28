@@ -7,14 +7,17 @@ _default:
 
 # Install every locked frontend workspace dependency with Vite+.
 install:
+    python3 -B tasks/handbook_sdks.py
     vp install --frozen-lockfile
 
 # Serve documentation locally with Docusaurus hot reload.
 dev:
+    python3 -B tasks/handbook_sdks.py
     cd docs/handbook && vp run start
 
 # Build static HTML, references and exact specification downloads.
 build:
+    python3 -B tasks/handbook_sdks.py
     cd docs/handbook && vp run build
 
 # Preview the existing production build on loopback.
@@ -23,6 +26,7 @@ serve:
 
 # Validate source, strict types, reference generation and production links.
 check:
+    python3 -B tasks/handbook_sdks.py
     cd docs/handbook && vp check
     cd docs/handbook && vp exec tsc --noEmit
     cd docs/handbook && vp test run

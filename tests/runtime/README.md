@@ -18,7 +18,7 @@ and [contribution instructions](AGENTS.md).
 The [test module](../../tasks/test.just) and
 [launcher modules](../../tasks/launchers.just) supply actual binaries and explicit
 provider profiles. Repository Python entry points use the shared test launcher.
-Installed SDK adapters live in [sdk/](../sdk/README.md); deterministic transition
+Installed SDK adapters live in [sdk/](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md); deterministic transition
 models and schedules live in [verification](../verification/README.md).
 
 External fault experiments have explicit [prerequisites and limits](../harness/fault-profiles.md).

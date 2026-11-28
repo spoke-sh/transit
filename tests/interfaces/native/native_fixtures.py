@@ -20,6 +20,14 @@ from interfaces.http.serving import Key, subject_proof
 FIXTURES = ROOT / 'packages/zig/transit-protocol/src/fixtures'
 
 
+def check_observations(name, observed):
+    vectors = json.loads((ROOT / 'tests/fixtures/native/client-observations-v1.json').read_text())
+    assert vectors['version'] == 1
+    expected = vectors['expected'][name]
+    assert observed == expected, (name, expected, observed)
+    print(f'Native ABI observations passed: {name}', flush=True)
+
+
 def compact(value):
     return json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode()
 
@@ -103,7 +111,7 @@ def generated():
             request=effect_request, commitment=dict(key=list(effect_key), digest=list(effect_binding)),
             request_digest=list(effect_digest), signature=key.sign(effect_digest), public_key=key.public)
 
-        sdk_path = ROOT / 'tests/sdk/sdk-operations-v1.json'
+        sdk_path = ROOT / 'tests/fixtures/native/sdk-operations-v1.json'
         sdk = json.loads(sdk_path.read_text())
         assert sdk['seed_hex'] == '07' * 32
         for case in sdk['cases']:

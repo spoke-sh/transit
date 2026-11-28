@@ -54,7 +54,9 @@ def summarize(run, jobs, log, budgets, suite=SUITE):
     ordinary_lanes = suite['tiers']['ordinary'] if suite is not None else []
     # Reusable workflows append their job name to the calling lane. Preserve
     # the original name when reading logs; inventory ownership uses the lane.
-    jobs = [dict(job, log_name=job['name'], name=job['name'].removesuffix(' / execute')) for job in jobs]
+    installed_jobs = {f"sdks / installed ({lane})": lane for lane in ordinary_lanes if lane.startswith("sdks-")}
+    jobs = [dict(job, log_name=job['name'], name=installed_jobs.get(job['name'], job['name'].removesuffix(' / execute')))
+            for job in jobs]
     names = [job['name'] for job in jobs]
     missing_lanes = sorted(name for name in ordinary_lanes if name not in names)
     duplicate_lanes = sorted(name for name in ordinary_lanes if names.count(name) > 1)

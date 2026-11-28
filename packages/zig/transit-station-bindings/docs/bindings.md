@@ -10,7 +10,7 @@ or zero result rejects the library; the v1 number alone is insufficient.
 
 The host owns its handler and supplies actions; the same Zig GenServer, Table,
 registry, supervisor, signing and query code supplies framework semantics. There
-are no host-language branches in the authority. [Language adapters](../../../../bindings/README.md)
+are no host-language branches in the authority. [Language adapters](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/bindings/README.md)
 own scheduling and handles, not durable state. The [port host](../../../../apps/transit-station-host/README.md)
 exposes this implementation to runtimes without an in-process native adapter.
 

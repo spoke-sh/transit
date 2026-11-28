@@ -230,7 +230,7 @@ and checks. See [development](DEVELOPMENT.md#package-workflow).
 | [transit-query](../../packages/zig/transit-query/README.md) / `transit_query` | Signed public Table queries, admission behaviors, verified typed pages and v2 KV/Table/Document adapters | transit-station, transit-station-document |
 | [transit-fuze](../../packages/zig/transit-fuze/README.md) / `transit_fuze` | Source/plan contracts, Table SQL compilation and bounded Zig-native Arrow execution | pinned zarrow, zarrow-compute |
 
-The [binding packages](../../bindings/README.md) expose the shared Zig client and
+The [binding packages](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md) expose the shared Zig client and
 Station through a generated C ABI and owned native-port adapters. Each target
 owns runtime scheduling and resource cleanup; protocol and framework semantics
 remain in Zig. Fuze has no Station, Ursula or Substrate dependency. It embeds

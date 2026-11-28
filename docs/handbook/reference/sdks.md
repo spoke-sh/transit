@@ -7,9 +7,9 @@ semantics stay in Zig; host packages own language types, codecs and scheduling.
 
 Choose a language below for installation and its client/framework guides.
 The handbook SDK section has its own sidebar and shares search with the other
-interfaces. Source ownership is described in the [SDK directory](../../../sdks/README.md).
+interfaces. Source ownership is described in the [SDK directory](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/README.md).
 
-The [Zig SDK](../../../sdks/zig/README.md) also exposes
+The [Zig SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) also exposes
 [`transit_data_client`](../../../packages/zig/transit-data-client/README.md),
 an independent direct Catalog caller with explicit allocator/I/O and outcome
 ownership. It shares the implementation used by existing Catalog bindings;
@@ -31,7 +31,7 @@ This caller has no Station dependency. Other language bindings do not gain these
 transaction reader APIs merely by sharing the native contract.
 
 Build and install the SDKs from this checkout on Linux x86_64. Follow each
-package's installation commands and the [SDK examples](../../../examples/station-sdk/README.md).
+package's installation commands and the [SDK examples](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/examples/station-sdk/README.md).
 Packages are not distributed through public registries.
 
 The [workload example gallery](../guides/workload-examples.md) walks through typed
@@ -40,18 +40,18 @@ in Rust, and Document/effect workflows in Zig, with complete source and run comm
 
 | Language | Raw client | Framework |
 | --- | --- | --- |
-| [Zig](../../../sdks/zig/README.md) | [transit_client](../../../sdks/zig/README.md) | [transit_station](../../../sdks/zig/README.md) |
-| [Python](../../../sdks/python/README.md) | [transit-client](../../../sdks/python/transit-client/README.md) | [transit-station](../../../sdks/python/transit-station/README.md) |
-| [TypeScript / Node.js](../../../sdks/ts/README.md) | [transit-client](../../../sdks/ts/transit-client/README.md) | [transit-station](../../../sdks/ts/transit-station-sdk/README.md) |
-| [Rust](../../../sdks/rust/README.md) | [transit-client](../../../sdks/rust/transit-client/README.md) | [transit-station](../../../sdks/rust/transit-station-sdk/README.md) |
-| [Go](../../../sdks/go/README.md) | [client](../../../sdks/go/README.md) | Not exposed |
-| [Ruby](../../../sdks/ruby/README.md) | [transit-client](../../../sdks/ruby/transit-client/README.md) | [transit-station](../../../sdks/ruby/transit-station/README.md) |
-| [C](../../../sdks/c/README.md) | [transit-client](../../../sdks/c/transit-client/README.md) | [transit-station](../../../sdks/c/transit-station/README.md) |
-| [C++](../../../sdks/cpp/README.md) | [transit-client](../../../sdks/cpp/transit-client/README.md) | [transit-station](../../../sdks/cpp/transit-station-sdk/README.md) |
-| [Java](../../../sdks/java/README.md) | [transit-client](../../../sdks/java/transit-client/README.md) | [transit-station](../../../sdks/java/transit-station-sdk/README.md) |
-| [.NET](../../../sdks/dotnet/README.md) | [transit-client](../../../sdks/dotnet/transit-client/README.md) | [transit-station](../../../sdks/dotnet/transit-station-sdk/README.md) |
-| [Erlang](../../../sdks/beam/README.md) | [transit-client](../../../sdks/beam/transit-client/README.md) | [transit-station](../../../sdks/beam/transit-station-sdk/README.md) |
-| [Elixir](../../../sdks/beam/README.md) | [transit-client](../../../sdks/beam/transit-client-elixir/README.md) | [transit-station](../../../sdks/beam/transit-station-elixir/README.md) |
+| [Zig](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) | [transit_client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) | [transit_station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) |
+| [Python](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/README.md) |
+| [TypeScript / Node.js](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/README.md) |
+| [Rust](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-station-sdk/README.md) |
+| [Go](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/README.md) | [client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/README.md) | Not exposed |
+| [Ruby](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ruby/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ruby/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ruby/transit-station/README.md) |
+| [C](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/c/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/c/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/c/transit-station/README.md) |
+| [C++](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/cpp/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/cpp/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/cpp/transit-station-sdk/README.md) |
+| [Java](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/java/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/java/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/java/transit-station-sdk/README.md) |
+| [.NET](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/transit-station-sdk/README.md) |
+| [Erlang](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-client/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-sdk/README.md) |
+| [Elixir](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/README.md) | [transit-client](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-client-elixir/README.md) | [transit-station](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-elixir/README.md) |
 
 The eleven non-Zig language targets use the shared native boundary. Go exposes
 raw input submission, capability reads and exact mutation recovery. The ten
@@ -76,16 +76,16 @@ source metadata is rejected; it does not acquire a default collation on read.
 
 | Language | Public query method |
 | --- | --- |
-| Python | [`Client.compile_sql`, `AsyncClient.compile_sql`](../../../sdks/python/transit-station/docs/unified-query.md) |
-| TypeScript | [`Client.compileSql`](../../../sdks/ts/transit-station-sdk/docs/unified-query.md) |
-| Rust | [`Client::compile_sql`](../../../sdks/rust/transit-station-sdk/docs/UNIFIED_QUERY.md) |
-| Ruby | [`Client#compile_sql`](../../../sdks/ruby/transit-station/docs/UNIFIED_QUERY.md) |
-| C | [`transit_station_unified_compile_sql`](../../../sdks/c/transit-station/docs/UNIFIED_QUERY.md) |
-| C++ | [`Client::compile_sql`](../../../sdks/cpp/transit-station-sdk/docs/UNIFIED_QUERY.md) |
-| Java | [`Client.compileSql`](../../../sdks/java/transit-station-sdk/docs/UNIFIED_QUERY.md) |
-| .NET | [`Client.CompileSqlAsync`](../../../sdks/dotnet/transit-station-sdk/docs/UNIFIED_QUERY.md) |
-| Erlang | [`transit_unified_query:compile_sql/5,6`](../../../sdks/beam/transit-station-sdk/docs/unified-query.md) |
-| Elixir | [`UnifiedQuery.compile_sql/5,6`](../../../sdks/beam/transit-station-elixir/docs/unified-query.md) |
+| Python | [`Client.compile_sql`, `AsyncClient.compile_sql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/unified-query.md) |
+| TypeScript | [`Client.compileSql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/unified-query.md) |
+| Rust | [`Client::compile_sql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-station-sdk/docs/UNIFIED_QUERY.md) |
+| Ruby | [`Client#compile_sql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ruby/transit-station/docs/UNIFIED_QUERY.md) |
+| C | [`transit_station_unified_compile_sql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/c/transit-station/docs/UNIFIED_QUERY.md) |
+| C++ | [`Client::compile_sql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/cpp/transit-station-sdk/docs/UNIFIED_QUERY.md) |
+| Java | [`Client.compileSql`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/java/transit-station-sdk/docs/UNIFIED_QUERY.md) |
+| .NET | [`Client.CompileSqlAsync`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/transit-station-sdk/docs/UNIFIED_QUERY.md) |
+| Erlang | [`transit_unified_query:compile_sql/5,6`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-sdk/docs/unified-query.md) |
+| Elixir | [`UnifiedQuery.compile_sql/5,6`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-elixir/docs/unified-query.md) |
 
 Omitted bindings select ordinary SQL; an explicit empty collection selects a
 template without placeholders. The [parameter reference](sql/parameters.md)
@@ -141,8 +141,8 @@ SDK libraries and native artifacts under the current shared v1 definition.
 
 ## Relational callers
 
-[TypeScript `relational.Client`](../../../sdks/ts/transit-station-sdk/docs/relational.md)
-and [Python `relational.Client` / `AsyncClient`](../../../sdks/python/transit-station/docs/relational.md)
+[TypeScript `relational.Client`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md)
+and [Python `relational.Client` / `AsyncClient`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/relational.md)
 expose explicit catalog routes, metadata-only explanation, interactive open,
 one-row pages and close through the shared Zig relational owner. Typed Zig and
 these SQL callers use the same prepared plans, source rights and budgets.
@@ -159,16 +159,16 @@ alone do not provide an idiomatic relational adapter.
 
 ## Catalog callers
 
-Python provides [synchronous and asynchronous catalog callers](../../../sdks/python/transit-station/docs/catalog.md);
-TypeScript provides [promise-based catalog callers](../../../sdks/ts/transit-station-sdk/docs/catalog.md);
-Rust provides [blocking callers with exclusive borrows](../../../sdks/rust/transit-station-sdk/docs/CATALOG.md);
-Ruby provides [block-scoped synchronous callers](../../../sdks/ruby/transit-station/docs/CATALOG.md);
-C provides [owned handles and inline values](../../../sdks/c/transit-station/docs/CATALOG.md);
-C++ provides [typed values and move-only owners](../../../sdks/cpp/transit-station-sdk/docs/CATALOG.md);
-Java provides [immutable values and bounded futures](../../../sdks/java/transit-station-sdk/docs/CATALOG.md);
-.NET provides [immutable values and bounded tasks](../../../sdks/dotnet/transit-station-sdk/docs/CATALOG.md);
-Erlang provides [immutable records and an owned worker](../../../sdks/beam/transit-station-sdk/docs/catalog.md);
-Elixir provides [structs over the Erlang caller](../../../sdks/beam/transit-station-elixir/docs/catalog.md).
+Python provides [synchronous and asynchronous catalog callers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/catalog.md);
+TypeScript provides [promise-based catalog callers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/catalog.md);
+Rust provides [blocking callers with exclusive borrows](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-station-sdk/docs/CATALOG.md);
+Ruby provides [block-scoped synchronous callers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ruby/transit-station/docs/CATALOG.md);
+C provides [owned handles and inline values](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/c/transit-station/docs/CATALOG.md);
+C++ provides [typed values and move-only owners](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/cpp/transit-station-sdk/docs/CATALOG.md);
+Java provides [immutable values and bounded futures](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/java/transit-station-sdk/docs/CATALOG.md);
+.NET provides [immutable values and bounded tasks](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/dotnet/transit-station-sdk/docs/CATALOG.md);
+Erlang provides [immutable records and an owned worker](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-sdk/docs/catalog.md);
+Elixir provides [structs over the Erlang caller](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/beam/transit-station-elixir/docs/catalog.md).
 These support initialization, conditional policy, named Table creation and exact
 saved recovery through the shared [native catalog boundary](../../../packages/zig/transit-station-bindings/docs/catalog.md),
 retaining full-width identities. All ten SDKs also expose exact-name lookup,

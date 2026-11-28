@@ -22,6 +22,6 @@ expectations and qualification boundaries.
 Use the owning [test recipes](../../tasks/test.just) for native binaries, pinned
 reference parsers and explicit backend choices. Python drivers use
 `python3 -B tests/runner/launch.py tests/query/AREA/DRIVER.py`. Installed language
-adapters remain in [SDK](../sdk/README.md); SQL wire/session assertions remain in
+adapters remain in [SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md); SQL wire/session assertions remain in
 [interfaces](../interfaces/README.md). Benchmark workloads and active budgets
 live in [performance](../performance/README.md).

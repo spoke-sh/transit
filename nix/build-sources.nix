@@ -48,7 +48,9 @@ in
       (root + /apps)
       (root + /packages)
       (root + /third_party)
-      (lib.fileset.difference (root + /examples) (root + /examples/station-sdk))
+      (lib.fileset.difference (root + /examples) (
+        lib.fileset.maybeMissing (root + /examples/station-sdk)
+      ))
       (root + /tasks)
       (root + /contracts)
     ]

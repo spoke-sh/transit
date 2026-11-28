@@ -8,7 +8,7 @@ with its native buffer and host scheduling boundary.
 
 The package depends on `transit-catalog` and `transit-sql-client`; the low-level `transit-client` remains
 below Catalog. The build rejects transitive Station imports. Consumer Zig
-applications import this module through the [Zig SDK](../../../sdks/zig/README.md).
+applications import this module through the [Zig SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md).
 
 `Context` composes Catalog and SQL facets over caller-owned I/O, with bounded
 handle/data/control capacity, optional deadline-bounded admission waits and joined

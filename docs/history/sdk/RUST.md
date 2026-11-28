@@ -1,12 +1,12 @@
 # Rust SDK API design
 
-Status: the independent [raw client](../../../sdks/rust/transit-client/README.md)
-and [Station SDK](../../../sdks/rust/transit-station-sdk/README.md) implement the
-contracts below. The [compiled examples](../../../examples/station-sdk/rust/README.md)
+Status: the independent [raw client](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/rust/transit-client/README.md)
+and [Station SDK](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/rust/transit-station-sdk/README.md) implement the
+contracts below. The [compiled examples](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/rust/README.md)
 own the executable counter/query applications and shared fixture codecs. Read the
 [shared design](../SDK.md) for authority, lifecycle and recovery rules and the
 [test guide](../../../tests/README.md) for qualification. The
-[existing Rust adapter](../../../sdks/rust/transit-station-sdk/README.md) retains its
+[existing Rust adapter](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/rust/transit-station-sdk/README.md) retains its
 M9 surface. Bootstrap configuration and durable recovery storage are application
 inputs.
 

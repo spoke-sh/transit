@@ -17,7 +17,7 @@ The [Rust](sdk/RUST.md) raw/Station APIs are implemented with clean crate
 consumers, borrowed turns, panic/recovery and optional Arrow ownership proofs.
 Ruby's independent raw/Station gems now have clean installation, scoped handlers,
 recovery/ownership and original query IPC proofs. Independent
-[C](../../sdks/c/transit-client/README.md)/[C++](../../sdks/cpp/transit-client/README.md)
+[C](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/c/transit-client/README.md)/[C++](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/sdks/cpp/transit-client/README.md)
 raw clients and Station handlers now have installed artifacts and shared
 recovery/ownership/Table/query proofs. Java's independent raw/Station JARs now
 qualify bounded futures, typed scoped handlers, exact recovery, retained Tables
@@ -29,7 +29,7 @@ Station APIs also pass scoped handlers, recovery and Table/query ownership proof
 The public interoperability ring qualifies every target in both roles; see the
 [test guide](qualification/verification.md#public-sdk-interoperability) for its ten pairs and limits.
 M11 owns delivery, including public interoperability. The
-[M9 adapters](../../bindings/README.md) remain executable low-level interfaces.
+[M9 adapters](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/bindings/README.md) remain executable low-level interfaces.
 
 The [caller model](CLIENT.md#idiomatic-language-sdks) owns shared guarantees.
 This document owns cross-language API decisions; the language pages own native
@@ -283,14 +283,14 @@ profile does not establish production capacity or deployment automation.
 | Abort without failure | Native and foreign scoped `discard`/stop policy preserves earlier unresolved control operations and rejects dropping pending bytes; all target cancellation/stop/join ownership paths are qualified under their documented host rules |
 | Typed operation metadata | Implemented native classification and canonical identity through C/port, with owned buffers; public typed operations must use it without decoding retry bytes |
 | Reply and input metadata | Preserve authenticated origin, frame kind and native wait validation without application-supplied provenance |
-| Application codecs | Shared [counter/query definition](../../examples/station-sdk/README.md) and [fixtures](../../tests/sdk/sdk-codecs-v1.json) defined; all target implementations and the ten-edge public language ring pass |
+| Application codecs | Shared [counter/query definition](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/station-sdk/README.md) and [fixtures](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk-codecs-v1.json) defined; all target implementations and the ten-edge public language ring pass |
 | Growing data adapters | Native page/source/cursor validation and opt-in complete-result manifests/segments implemented; Python/PyArrow, TypeScript/Arrow JavaScript and Rust/Arrow Rust readers are qualified; Ruby, C/C++, Java, .NET, Erlang and Elixir own IPC independently decoded by PyArrow |
 
 The public declarations should first compile/type-check against real packages;
 then run the same service/requester against a disk-backed authority. Cover wide
 integers, missing versus nullable values, malformed messages, duplicate `Start`,
 overflow, initialization and fresh-worker reply recovery. Extend the existing
-[shared scenario catalog](../../tests/sdk/sdk.json), reusing its admission,
+[shared scenario catalog](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/tests/sdk/sdk.json), reusing its admission,
 uncertainty, revocation, same-principal, cancellation and post-commit-allocation
 obligations rather than creating competing language catalogs.
 

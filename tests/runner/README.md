@@ -24,7 +24,7 @@ checks. Semantic oracles and runtime fixtures stay with their test domains.
 | [zig_dependencies.py](zig_dependencies.py), [test_zig_dependencies.py](test_zig_dependencies.py) | Fetch pinned packages before builds, with bounded transport retries and retained failure diagnostics; reject corrupt compiler mirrors before accepting the pinned archive |
 | [ci_select.py](ci_select.py), [test_selection.py](test_selection.py) | Reviewed dependency selection, source-bound plans and conservative fallback controls |
 | [feedback_cost.py](feedback_cost.py), [test_feedback_cost.py](test_feedback_cost.py) | Exclusive phase costs, incomplete evidence and comparable-run regression controls |
-| [build_feedback.py](build_feedback.py) | Isolated Rust clean, warm no-op, SDK-edit and shared-native-edit measurements (`just ci::benchmark`) |
+| [build_feedback.py](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/runner/build_feedback.py) | Isolated Rust clean, warm no-op, SDK-edit and shared-native-edit measurements (`just ci::benchmark`) |
 | [ci_cost.py](ci_cost.py) | Read hosted setup, execution and cache costs without treating missing lanes as success |
 | [ci_runner.py](ci_runner.py) | Selection, inventory, aggregate gate, interruption and clean-run regression controls |
 | [external_profiles.py](external_profiles.py) | Execute explicit deployment profiles and discovery campaigns with separate completion records |
@@ -52,7 +52,7 @@ SDK consumers resolve their installed packages independently.
 The fast import audit reads tracked and non-ignored Python sources without
 executing them. It checks explicit local imports, namespace modules, relative
 imports and declared exports, including imports inside fault branches. Shared
-SDK schedules use an [explicit consumer registry](../sdk/consumer_registry.py).
+SDK schedules use an [explicit consumer registry](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/consumer_registry.py).
 Computed module names require explicit registration. `imports.py --json` exposes
 the observed edges for dependency review. These are static declarations, not proof
 of runtime conditions, generated child scripts or installed package resolution;
@@ -189,7 +189,7 @@ foreign-definition rejection and the disk-backed raw-client recovery schedule.
 Changes to Go's generated ABI declarations also select `bindings::check` for
 generation drift; shared generators and authoritative contracts select full CI.
 The [task recipes](../../tasks/bindings.just), [native registration](../../build/checks.zig)
-and [consumer registry](../sdk/consumer_registry.py) are the audited callers; Go
+and [consumer registry](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/consumer_registry.py) are the audited callers; Go
 does not participate in the Station interoperability ring. Each other language keeps
 its installed suite, generated-contract checks and the shared interoperability ring.
 Python and Node also retain logical-value consumers; Python retains SQL and connector

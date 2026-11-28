@@ -3,8 +3,6 @@ const std = @import("std");
 const Runtime = @import("runtime.zig").Context;
 
 pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, context: Runtime) void {
-    const sdk_authority = b.option([]const u8, "sdk-authority", "Explicit verified node executable for installed SDK catalog checks");
-    const sdk_packages = b.option([]const u8, "sdk-packages", "Installed SDK package directory") orelse ".cache/bindings/ReleaseSafe";
     const http_server = context.http_server;
     const serving_http = context.serving_http;
     const application = context.application;
@@ -64,10 +62,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const flight_gateway = context.flight_gateway;
 
     const test_modules = @import("test_modules.zig").Set.init(b, target, optimize);
-    // SDK dependencies belong to development/example registration. A caller
-    // disabling examples can still run focused non-consumer checks.
-    const sdk_examples = b.option(bool, "sdk-examples", "Enable consumer examples through the Zig SDK") orelse true;
-    const sdk = if (sdk_examples) b.lazyDependency("transit_sdk", .{ .target = target, .optimize = optimize }) orelse return else null;
+    const sdk_examples = b.option(bool, "sdk-examples", "Register standalone consumer example targets") orelse true;
     const counter_embed = b.addSystemCommand(&.{ "python3", "-B" });
     counter_embed.addFileArg(b.path("tasks/embed_web.py"));
     const counter_assets = counter_embed.addOutputFileArg("assets.zig");
@@ -117,20 +112,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .link_libc = true,
     }) });
     b.step("mutation-latency-client", "Build the persistent public mutation caller control").dependOn(&b.addInstallArtifact(mutation_latency_client, .{}).step);
-    if (sdk) |public_sdk| {
-        const sdk_performance = b.addExecutable(.{ .name = "transit-sdk-performance", .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/sdk/consumers/zig/performance.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "transit_data_client", .module = public_sdk.module("transit_data_client") },
-                .{ .name = "transit_catalog", .module = public_sdk.module("transit_catalog") },
-                .{ .name = "transit_query_direct", .module = public_sdk.module("transit_query_direct") },
-            },
-            .link_libc = true,
-        }) });
-        b.step("sdk-performance-client", "Build the public Zig SDK performance consumer").dependOn(&b.addInstallArtifact(sdk_performance, .{}).step);
-    }
     const cli_support = b.createModule(.{
         .root_source_file = b.path("apps/transit-cli/Support.zig"),
         .target = target,
@@ -379,7 +360,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("test-serving-counter", "Check direct counter acceptance and original native progress").dependOn(&counter_test.step);
 
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = file_diagnostic_module })).step);
-    const work_items_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/WorkItems.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_app", .module = exampleModule(b, sdk, "transit_station_app", target, optimize) }, .{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) } } });
+    const work_items_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/WorkItems.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "transit_query", .module = query.module("transit_query") } } });
     const work_items_test = b.addRunArtifact(b.addTest(.{ .root_module = work_items_module }));
     const work_items = b.addExecutable(.{ .name = "transit-work-items", .root_module = b.createModule(.{ .root_source_file = b.path("examples/work-items/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "work_items", .module = work_items_module }} }) });
     const install_work_items = b.addInstallArtifact(work_items, .{});
@@ -897,13 +878,13 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     unified_codec_test.stdio = .inherit;
     b.step("test-unified-codec", "Qualify unified source and Arrow values through native and port boundaries").dependOn(&unified_codec_test.step);
     fixtures_step.dependOn(&unified_codec_test.step);
-    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-document/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_document", .module = exampleModule(b, sdk, "transit_station_document", target, optimize) }} }) });
+    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-document/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_document", .module = document.module("transit_station_document") }} }) });
     const install_document_caller = b.addInstallArtifact(document_caller, .{});
     build_test_step.dependOn(&document_caller.step);
     b.step("example-station-document", "Install the collaborative Document caller").dependOn(&install_document_caller.step);
     build_test_step.dependOn(&grpc_worker.step);
     build_test_step.dependOn(&http_worker.step);
-    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_http", .module = exampleModule(b, sdk, "transit_station_http", target, optimize) }} }) });
+    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }} }) });
     const install_http_caller = b.addInstallArtifact(http_caller, .{});
     build_test_step.dependOn(&http_caller.step);
     b.step("example-station-http", "Install the finite HTTP caller example").dependOn(&install_http_caller.step);
@@ -918,7 +899,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     grpc_codegen_test.has_side_effects = true;
     grpc_codegen_test.stdio = .inherit;
     b.step("test-grpc-codegen", "Qualify offline descriptor-generated RPC requests").dependOn(&grpc_codegen_test.step);
-    const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_grpc", .module = exampleModule(b, sdk, "transit_station_grpc", target, optimize) }} }) });
+    const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }} }) });
     const install_grpc_caller = b.addInstallArtifact(grpc_caller, .{});
     build_test_step.dependOn(&grpc_caller.step);
     b.step("example-station-grpc", "Install the finite RPC caller example").dependOn(&install_grpc_caller.step);
@@ -1287,12 +1268,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     });
     const browser_fault_server = serverWithNode(b, target, optimize, transit_cli, browser_fault_role, "transit-browser-fault-fixture");
     b.step("browser-fault-fixture", "Build browser buffered-read fault boundary").dependOn(&b.addInstallArtifact(browser_fault_server, .{ .dest_dir = .{ .override = .{ .custom = "tests" } } }).step);
-    if (sdk) |public_sdk| {
+    if (sdk_examples) {
         const browser_publisher = b.addExecutable(.{ .name = "example-browser-publish", .root_module = b.createModule(.{
             .root_source_file = b.path("examples/declarative-browser/publish.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "transit_catalog", .module = public_sdk.module("transit_catalog") }},
+            .imports = &.{.{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }},
         }) });
         b.step("example-browser-publish", "Build the example's typed declaration publisher").dependOn(&b.addInstallArtifact(browser_publisher, .{}).step);
         const browser_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -1436,7 +1417,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/state-query/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) }},
+        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
     }) });
     const install_query_example = b.addInstallArtifact(query_example, .{});
     build_test_step.dependOn(&query_example.step);
@@ -1465,10 +1446,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     if (b.option(bool, "unified-lifecycle", "Qualify current grants and cancellation during staged v1 capture") orelse false) unified_query_test.addArg("--lifecycle");
     if (b.option(bool, "unified-counts", "Qualify partial COUNT progress through disk recovery, denial and cancellation") orelse false) unified_query_test.addArg("--counts");
     if (b.option([]const u8, "unified-source", "Limit unified query proof to kv, table or document")) |kind| unified_query_test.addArg(kind);
-    if (b.option([]const u8, "unified-sdk", "Comma-separated installed SDKs for unified query recovery")) |languages| {
-        var selected = std.mem.splitScalar(u8, languages, ',');
-        while (selected.next()) |language| unified_query_test.addArgs(&.{ "--sdk", language });
-    }
     unified_query_test.has_side_effects = true;
     unified_query_test.stdio = .inherit;
     b.step("test-unified-query", "Qualify unified query daemons over native disk storage").dependOn(&unified_query_test.step);
@@ -1707,110 +1684,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_catalog_abi.has_side_effects = true;
     direct_catalog_abi.stdio = .inherit;
     b.step("test-direct-catalog-abi", "Prove direct catalog ABI and port recovery after accepted reply loss").dependOn(&direct_catalog_abi.step);
-    const direct_catalog_python = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_python.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_python.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_python.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_python.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_python.addArtifactArg(direct_table_client);
-    direct_catalog_python.addArgs(&.{ "sdk-python", b.pathJoin(&.{ sdk_packages, "wheels" }) });
-    direct_catalog_python.has_side_effects = true;
-    direct_catalog_python.stdio = .inherit;
-    b.step("test-direct-catalog-python", "Prove installed Python direct lifecycle and retained SQL recovery").dependOn(&direct_catalog_python.step);
-    const direct_catalog_node = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_node.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_node.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_node.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_node.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_node.addArtifactArg(direct_table_client);
-    direct_catalog_node.addArgs(&.{ "sdk-node", b.pathJoin(&.{ sdk_packages, "node" }) });
-    direct_catalog_node.has_side_effects = true;
-    direct_catalog_node.stdio = .inherit;
-    b.step("test-direct-catalog-node", "Prove installed Node direct lifecycle and retained SQL recovery").dependOn(&direct_catalog_node.step);
-    const direct_catalog_ruby = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_ruby.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_ruby.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_ruby.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_ruby.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_ruby.addArtifactArg(direct_table_client);
-    direct_catalog_ruby.addArgs(&.{ "sdk-ruby", b.pathJoin(&.{ sdk_packages, "ruby" }) });
-    direct_catalog_ruby.has_side_effects = true;
-    direct_catalog_ruby.stdio = .inherit;
-    b.step("test-direct-catalog-ruby", "Prove installed Ruby direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_ruby.step);
-    const direct_catalog_java = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_java.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_java.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_java.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_java.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_java.addArtifactArg(direct_table_client);
-    direct_catalog_java.addArgs(&.{ "sdk-java", b.pathJoin(&.{ sdk_packages, "java" }) });
-    direct_catalog_java.has_side_effects = true;
-    direct_catalog_java.stdio = .inherit;
-    b.step("test-direct-catalog-java", "Prove installed Java direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_java.step);
-    const direct_catalog_dotnet = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_dotnet.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_dotnet.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_dotnet.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_dotnet.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_dotnet.addArtifactArg(direct_table_client);
-    direct_catalog_dotnet.addArgs(&.{ "sdk-dotnet", b.pathJoin(&.{ sdk_packages, "dotnet" }) });
-    direct_catalog_dotnet.has_side_effects = true;
-    direct_catalog_dotnet.stdio = .inherit;
-    b.step("test-direct-catalog-dotnet", "Prove installed .NET direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_dotnet.step);
-    const direct_catalog_rust = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_rust.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_rust.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_rust.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_rust.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_rust.addArtifactArg(direct_table_client);
-    direct_catalog_rust.addArgs(&.{ "sdk-rust", b.pathJoin(&.{ sdk_packages, "rust" }) });
-    direct_catalog_rust.has_side_effects = true;
-    direct_catalog_rust.stdio = .inherit;
-    b.step("test-direct-catalog-rust", "Prove installed Rust direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_rust.step);
-    const direct_catalog_beam = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_beam.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_beam.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_beam.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_beam.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_beam.addArtifactArg(direct_table_client);
-    direct_catalog_beam.addArgs(&.{ "sdk-beam", b.pathJoin(&.{ sdk_packages, "beam" }) });
-    direct_catalog_beam.has_side_effects = true;
-    direct_catalog_beam.stdio = .inherit;
-    b.step("test-direct-catalog-beam", "Prove installed Erlang and Elixir direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_beam.step);
-    const direct_catalog_c = b.addSystemCommand(&.{ "python3", "-B" });
-    direct_catalog_c.addFileArg(b.path("tests/runner/launch.py"));
-    direct_catalog_c.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    if (sdk_authority) |node| {
-        direct_catalog_c.addFileArg(.{ .cwd_relative = node });
-    } else {
-        direct_catalog_c.addArtifactArg(authority_fixture);
-    }
-    direct_catalog_c.addArtifactArg(direct_table_client);
-    direct_catalog_c.addArgs(&.{ "sdk-c", b.pathJoin(&.{ sdk_packages, "c" }) });
-    direct_catalog_c.has_side_effects = true;
-    direct_catalog_c.stdio = .inherit;
-    b.step("test-direct-catalog-c", "Prove installed C and C++ direct lifecycle and retained metadata recovery").dependOn(&direct_catalog_c.step);
 
     const direct_board = b.addSystemCommand(&.{ "python3", "-B" });
     direct_board.addFileArg(b.path("tests/runner/launch.py"));
@@ -2085,11 +1958,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     relational_callers_native.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
     relational_callers_native.addArtifactArg(authority_fixture);
     relational_callers_native.addArtifactArg(direct_table_client);
-    const relational_sdk = b.option(enum { python, node }, "relational-sdk", "Include installed relational SDK callers");
-    relational_callers_native.addArg(if (relational_sdk) |language| switch (language) {
-        .python => "relational-python",
-        .node => "relational-node",
-    } else "relational");
+    relational_callers_native.addArg("relational");
     relational_callers_native.addArtifactArg(station_bindings.artifact("transit_station"));
     relational_callers_native.addArtifactArg(station_host);
     relational_callers_native.has_side_effects = true;
@@ -2131,12 +2000,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     combined_table_test.stdio = .inherit;
     b.step("test-table-query-writer", "Prove direct Table capture and independent native query progress").dependOn(&combined_table_test.step);
     const c_proof = b.addExecutable(.{ .name = "transit-client-c-proof", .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }) });
-    c_proof.root_module.addCSourceFile(.{ .file = b.path("tests/sdk/client_abi.c"), .flags = &.{ "-std=c11", "-Wall", "-Werror" } });
+    c_proof.root_module.addCSourceFile(.{ .file = b.path("tests/interfaces/native/client_abi.c"), .flags = &.{ "-std=c11", "-Wall", "-Werror" } });
     c_proof.root_module.addIncludePath(b.path("packages/zig/transit-client/include"));
     c_proof.root_module.linkLibrary(client.artifact("transit_client"));
     const abi_tests = b.addSystemCommand(&.{ "python3", "-B" });
     abi_tests.addFileArg(b.path("tests/runner/launch.py"));
-    abi_tests.addFileArg(b.path("tests/sdk/client_abi.py"));
+    abi_tests.addFileArg(b.path("tests/interfaces/native/client_abi.py"));
     abi_tests.addArtifactArg(client.artifact("transit_client"));
     abi_tests.addArtifactArg(authority_fixture);
     abi_tests.addArtifactArg(native_client_fixture);
@@ -2147,7 +2016,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     abi_test_step.dependOn(&abi_tests.step);
     const client_host_tests = b.addSystemCommand(&.{ "python3", "-B" });
     client_host_tests.addFileArg(b.path("tests/runner/launch.py"));
-    client_host_tests.addFileArg(b.path("tests/sdk/client_host.py"));
+    client_host_tests.addFileArg(b.path("tests/interfaces/native/client_host.py"));
     client_host_tests.addArtifactArg(client_host);
     client_host_tests.addArtifactArg(authority_fixture);
     client_host_tests.addArtifactArg(native_client_fixture);
@@ -2156,7 +2025,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     abi_test_step.dependOn(&client_host_tests.step);
     const binding_tests = b.addSystemCommand(&.{ "python3", "-B" });
     binding_tests.addFileArg(b.path("tests/runner/launch.py"));
-    binding_tests.addFileArg(b.path("tests/sdk/bindings.py"));
+    binding_tests.addFileArg(b.path("tests/interfaces/native/bindings.py"));
     binding_tests.addArtifactArg(authority_fixture);
     binding_tests.addArtifactArg(native_client_fixture);
     binding_tests.addArtifactArg(station_bindings.artifact("transit_station"));
@@ -2184,7 +2053,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/station-ledger/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = exampleModule(b, sdk, "transit_query", target, optimize) }},
+        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
     }) });
     const install_ledger = b.addInstallArtifact(station_ledger, .{});
     b.step("example-station-ledger", "Install the Station ledger example").dependOn(&install_ledger.step);
@@ -2215,7 +2084,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
             .root_source_file = b.path("examples/" ++ name ++ "/main.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "transit_client", .module = exampleModule(b, sdk, "transit_client", target, optimize) }},
+            .imports = &.{.{ .name = "transit_client", .module = client.module("transit_client") }},
         }) });
         example_artifacts[index] = example;
         const install = b.addInstallArtifact(example, .{});
@@ -2330,7 +2199,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     callers.addArtifactArg(native_client_fixture);
     for (example_artifacts) |example| callers.addArtifactArg(example);
     const client_probe = b.addExecutable(.{ .name = "client-probe", .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/sdk/client_probe.zig"),
+        .root_source_file = b.path("tests/interfaces/native/client_probe.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "transit_client", .module = client.module("transit_client") }},
@@ -2385,13 +2254,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") },
         .{ .name = "work_items", .module = work_items_module },
     });
-}
-
-fn exampleModule(b: *std.Build, sdk: ?*std.Build.Dependency, name: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    if (sdk) |dependency| return dependency.module(name);
-    // A runtime-only build must not silently compile consumers against an
-    // alternate package surface. This module fails only if an example is built.
-    return b.createModule(.{ .root_source_file = b.path("tests/sdk/sdk_disabled.zig"), .target = target, .optimize = optimize });
 }
 
 fn requireIndependentTransactionClient(b: *std.Build, root: *std.Build.Module) void {

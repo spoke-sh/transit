@@ -71,15 +71,13 @@ exercise both root and prefixed hosting.
 
 `apps/` contains runtime entry points; `packages/` contains the shared libraries
 needed to build Transit. Board and its TypeScript browser libraries stay there.
-`sdks/<language>/` contains consumer APIs, language packaging and installation
+The sibling `spoke-sh/transit-sdks` repository contains consumer APIs, language packaging and installation
 guides. SDKs may depend on shared packages; runtime apps and packages must not
 depend on SDKs. Documentation catalogs can reference SDK Markdown sources.
 
 The shared Zig client, Station and native binding bridge remain in `packages/zig/`.
-The [Zig SDK](../../../sdks/zig/README.md) exports their existing modules to consumers.
-Examples exercise SDK entry points. The root build composes both examples and
-runtime targets; packaged runtime builds explicitly disable SDK examples and
-exclude SDK source. The [SDK tooling guide](../../../sdks/README.md) names the boundary
+The [Zig SDK](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md) exports their existing modules to consumers.
+The SDK build exercises consumer examples against those public entry points. Transit builds runtime examples against the shared implementation. The [SDK tooling guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/README.md) names the boundary
 and isolated-consumer checks.
 
 ## Package workflow

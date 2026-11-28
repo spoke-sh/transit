@@ -13,7 +13,7 @@
 | Offered load and scale | [Load driver](load/growing_load.py), [scale matrix](scale/scale.json), [matrix runner](scale/scale.py) |
 | Published nightly containers | [Single/three-node workloads, provenance and limits](load/containers.md), [runner](load/container_suite.py); separate daily schedule |
 | Console, startup and mutation latency | [Console runner](console/console_latency.py), [startup workload](console/startup.py), [latency gate](console/gate.py), [active budgets](console/budgets.json), [mutation runner](mutations/mutation_latency.py), [transport probe](../harness/http_probe.py) |
-| Installed SDK costs | [Catalog/Query workload, packaging and report guide](sdk/README.md) |
+| Installed SDK costs | [Catalog/Query workload, packaging and report guide](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/performance/sdk/README.md) |
 | Managed computations and connection pressure | [Installed experiment guide](load/installed.md), [runner](load/installed.py), [reporter](load/report.py) |
 | Console, Dataflow and webhook effect journeys | [Scenarios and latency gates](load/scenarios.md), [runner](load/scenarios.py), [active ceilings](load/scenario_budgets.json) |
 | Result codec allocations and paired costs | [Method and budgets](results/README.md), [comparison runner](results/codecs.py) |

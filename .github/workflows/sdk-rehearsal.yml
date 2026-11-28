@@ -1,0 +1,99 @@
+name: Paired SDK release rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_run:
+        description: Successful Transit release workflow run ID for the candidate
+        required: true
+        type: string
+      sdk_revision:
+        description: Full transit-sdks commit to build and qualify
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.identity.outputs.revision }}
+      version: ${{ steps.identity.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.runtime_run }}
+      SDK_REVISION: ${{ inputs.sdk_revision }}
+    steps:
+      - name: Check the selected run and freeze its release identity
+        id: identity
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$SDK_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.status == "completed" and .conclusion == "success" and .path == ".github/workflows/release.yml"' run.json
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-identity --dir identity
+          jq -e --arg revision "$(jq -r '.head_sha' run.json)" '.source_revision == $revision' identity/release-identity.json
+          jq -r '"revision=\(.source_revision)\nversion=\(.release)"' identity/release-identity.json >> "$GITHUB_OUTPUT"
+  packages:
+    needs: select
+    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@c2b12343781c69d5535c39cf1917ffe46cb66040
+    with:
+      sdk_revision: ${{ inputs.sdk_revision }}
+      transit_revision: ${{ needs.select.outputs.revision }}
+      version: ${{ needs.select.outputs.version }}
+      runtime_run: ${{ inputs.runtime_run }}
+  installed:
+    needs: select
+    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@c2b12343781c69d5535c39cf1917ffe46cb66040
+    with:
+      sdk_revision: ${{ inputs.sdk_revision }}
+      transit_revision: ${{ needs.select.outputs.revision }}
+  handbook:
+    needs: select
+    runs-on: ubuntu-24.04
+    env:
+      TRANSIT_DOCS_SDK_REVISION: ${{ inputs.sdk_revision }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7
+      - name: Exercise the handbook with the selected SDK sources
+        run: |
+          nix develop .#docs --command just transit-docs::install transit-docs::check transit-docs::browser-install
+          TRANSIT_DOCS_BASE_URL=/ nix develop .#docs --command just transit-docs::browser
+          TRANSIT_DOCS_BASE_URL=/handbook/ nix develop .#docs --command just transit-docs::browser
+  assemble:
+    needs: [select, packages, installed, handbook]
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.runtime_run }}
+      SDK_REVISION: ${{ inputs.sdk_revision }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Restore the original runtime, images, and handbook
+        run: |
+          gh run download "$RUN_ID" --name release-artifacts --dir dist/release
+          gh run download "$RUN_ID" --name release-arm64-artifacts --dir dist/arm64
+          gh run download "$RUN_ID" --name handbook-release-artifacts --dir dist/handbook
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: external-sdk-release-artifacts-x86_64
+          path: dist/sdks
+      - uses: ./.github/actions/download-artifact
+        with:
+          name: external-sdk-release-artifacts-aarch64
+          path: dist/arm64-sdks
+      - name: Verify both architectures and assemble the candidate
+        run: python3 -B tasks/assemble_release.py dist/release dist/sdks --arm64 dist/arm64 --arm64-sdks dist/arm64-sdks --handbook dist/handbook --sdk-revision "$SDK_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: paired-release-record
+          path: |
+            dist/release/release-manifest.json
+            dist/release/SHA256SUMS
+          if-no-files-found: error

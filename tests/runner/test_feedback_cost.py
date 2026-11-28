@@ -2,11 +2,6 @@
 import io
 import json
 import unittest
-import os
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import zipfile
 
 from ci_cost import archive_report, evaluate
@@ -45,51 +40,6 @@ class FeedbackCost(unittest.TestCase):
             self.assertFalse(result['regressions'])
         small = evaluate(current | dict(feedback_seconds=125), budgets, history)
         self.assertFalse(small['regressions'])
-
-    def test_real_benchmark_runner_isolates_edits_and_retains_failed_prefix(self):
-        owner = Path(__file__).resolve().parent
-        for fail in (False, True):
-            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                source = root / 'source'
-                (source / 'tests/runner').mkdir(parents=True)
-                for name in ('build_feedback.py', 'capture.py'):
-                    (source / 'tests/runner' / name).write_bytes((owner / name).read_bytes())
-                for name in ('sdks/rust/transit-client/src/lib.rs', 'packages/zig/transit-client/src/root.zig'):
-                    path = source / name
-                    path.parent.mkdir(parents=True)
-                    path.write_text('// original\n')
-                (source / '.gitignore').write_text('.cache/\n')
-                subprocess.run(['git', 'init', '-q', source], check=True)
-                subprocess.run(['git', 'add', '.'], cwd=source, check=True)
-                subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                                'commit', '-qm', 'test(ci): fixture'], cwd=source, check=True)
-                fake = root / 'nix'
-                fake.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
-                    'assert "ZIG_LOCAL_PKG_DIR=zig-pkg" in sys.argv\n'
-                    'if "ci::dependencies" in sys.argv: sys.exit(0)\n'
-                    'marker=Path(".cache/count"); marker.parent.mkdir(exist_ok=True)\n'
-                    'count=int(marker.read_text())+1 if marker.exists() else 1\n'
-                    'marker.write_text(str(count))\n'
-                    'sdk="mutation" in Path("sdks/rust/transit-client/src/lib.rs").read_text()\n'
-                    'native="mutation" in Path("packages/zig/transit-client/src/root.zig").read_text()\n'
-                    'assert (sdk,native) == {1:(False,False),2:(False,False),3:(True,False),4:(False,True)}[count]\n'
-                    f'sys.exit(23 if {fail!r} and count == 2 else 0)\n')
-                fake.chmod(0o700)
-                result = subprocess.run([sys.executable, '-B', source / 'tests/runner/build_feedback.py',
-                                         '--work-root', root], cwd=source, capture_output=True,
-                                        env=os.environ | {'PATH':str(root)+os.pathsep+os.environ['PATH']})
-                reports = list((source / '.cache/build-feedback').glob('*/report.json'))
-                self.assertEqual(len(reports), 1, result.stderr)
-                report = json.loads(reports[0].read_text())
-                self.assertEqual(report['completed'], not fail)
-                self.assertEqual(result.returncode == 0, not fail, result.stderr)
-                self.assertEqual(len(report['cases']), 2 if fail else 4)
-                self.assertEqual(Path(report['work_directory']).exists(), fail)
-                if fail:
-                    self.assertEqual(report['cases'][-1]['exit_code'], 23)
-                    self.assertFalse(report['cases'][-1]['warm_target_met'])
-                self.assertEqual(subprocess.check_output(['git','status','--porcelain'],cwd=source), b'')
 
     def test_only_bounded_single_json_artifacts_are_read(self):
         def archive(contents):
