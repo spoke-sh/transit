@@ -172,6 +172,7 @@ fn literal(arena: std.mem.Allocator, reader: *std.Io.Reader) !@import("transit_s
     return switch (value) {
         .text => |bytes| .{ .text = try arena.dupe(u8, bytes) },
         .binary => |bytes| .{ .binary = try arena.dupe(u8, bytes) },
+        .json => |bytes| .{ .json = try arena.dupe(u8, bytes) },
         else => value,
     };
 }

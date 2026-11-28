@@ -280,14 +280,14 @@ fn read(self: *Self, id: u64) !Node {
     for (0..@as(usize, self.key_count) + self.sort_count) |i| {
         const value = if (i < self.key_count) &node.group.key.values[i] else &node.group.key.sort_values[i - self.key_count];
         var slot: std.Io.Reader = .fixed(try reader.take(values.fixed_bytes));
-        if (slot.buffer[0] == 2 or slot.buffer[0] == 11) {
-            const tag = try slot.takeByte();
+        if (values.emptyPayload(slot.buffer[0])) |empty| {
+            _ = try slot.takeByte();
             const offset = try slot.takeInt(u32, .little);
             const length = try slot.takeInt(u32, .little);
             if (offset != text_at or length > node.text.length - text_at) return error.InvalidRelationalSpill;
             spans[i] = .{ .offset = offset, .length = length };
             text_at += length;
-            value.* = if (tag == 2) .{ .text = "" } else .{ .binary = "" };
+            value.* = empty;
         } else value.* = try values.read(&slot);
         if (!std.mem.allEqual(u8, try slot.take(slot.bufferedLen()), 0)) return error.InvalidRelationalSpill;
     }
@@ -305,10 +305,9 @@ fn read(self: *Self, id: u64) !Node {
         if (!std.mem.eql(u8, &digest, &node.text.digest)) return error.InvalidRelationalSpill;
         for (0..@as(usize, self.key_count) + self.sort_count) |i| {
             const value = if (i < self.key_count) &node.group.key.values[i] else &node.group.key.sort_values[i - self.key_count];
-            if (value.* != null and (value.*.? == .text or value.*.? == .binary)) {
-                const span = bytes[spans[i].offset..][0..spans[i].length];
-                value.* = if (value.*.? == .text) .{ .text = span } else .{ .binary = span };
-            }
+            if (value.*) |*present| if (values.payload(present.*) != null) {
+                values.setPayload(present, bytes[spans[i].offset..][0..spans[i].length]);
+            };
         }
     }
     try self.checkKey(node.group.key);
@@ -336,10 +335,9 @@ fn write(self: *Self, id: u64, node: Node) !void {
         const value = if (i < self.key_count) node.group.key.values[i] else node.group.key.sort_values[i - self.key_count];
         var slot_bytes: [values.fixed_bytes]u8 = @splat(0);
         var slot: std.Io.Writer = .fixed(&slot_bytes);
-        if (value != null and (value.? == .text or value.? == .binary)) {
-            const text = if (value.? == .text) value.?.text else value.?.binary;
+        if (if (value) |present| values.payload(present) else null) |text| {
             if (text.len > node.text.length - text_at) return error.InvalidRelationalSpill;
-            try slot.writeByte(if (value.? == .text) 2 else 11);
+            try slot.writeByte(@backingInt(value.?));
             try slot.writeInt(u32, text_at, .little);
             try slot.writeInt(u32, @intCast(text.len), .little);
             text_at += @intCast(text.len);

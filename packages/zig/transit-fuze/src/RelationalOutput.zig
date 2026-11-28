@@ -83,11 +83,10 @@ pub fn writeTo(self: Self, bound: r.Bound, writer: *std.Io.Writer) !void {
     var text_bytes: usize = 0;
     for (self.row.cells[0..self.row.len], schema.structure) |cell, field| {
         const value = try values.fromCell(cell, .{ .id = 1, .name = field.name, .type = field.type, .nullable = field.nullable });
-        if (cell == .value and cell.value.atom == .bytes) {
-            const bytes = cell.value.atom.bytes;
+        if (value) |present| if (values.payload(present)) |bytes| {
             if (bytes.len > values.max_text_bytes - text_bytes) return error.InvalidRelationalOutput;
             text_bytes += bytes.len;
-        }
+        };
         try values.write(writer, value);
     }
 }

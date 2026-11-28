@@ -688,3 +688,73 @@ fn expectNumbers(expected: []const ?i64, actual: []const @import("transit_sql_fr
     try t.expectEqual(expected.len, actual.len);
     for (expected, actual) |a, b| try t.expectEqual(a, number(b));
 }
+
+test "sorted projection retains JSON and interval when only the independent key is comparable" {
+    const frontend = @import("transit_sql_frontend");
+    const cols = [_]table.Column{
+        .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
+        .{ .id = 2, .name = "doc", .type = .json, .nullable = true },
+        .{ .id = 3, .name = "span", .type = .interval },
+    };
+    var source = sources[0];
+    source.schema.columns = &cols;
+    source.schema.next_column = 4;
+    var query = try frontend.RelationalSql.parse(t.allocator, "SELECT id,doc,span FROM items l WHERE id > 0 ORDER BY id LIMIT 2", null);
+    defer query.deinit();
+    var plan = try query.bind(&.{source}, .captured, base().budgets, null);
+    plan.budgets.resident_bytes = 8 * 1024 * 1024;
+    var basis = try cuts();
+    basis[0].schema = try source.schema.fingerprint();
+    const bound: r.Bound = .{ .plan = plan, .cuts = basis[0..1] };
+    const Rows = struct {
+        projection: e.Projection,
+        pub fn validate(_: *@This(), value: r.Bound) !void {
+            try value.validate();
+        }
+        pub fn next(self: *@This(), _: u8, after: ?r.RowIdentity) !?e.Row {
+            const i: usize = if (after) |id| @intCast(id.operation) else 0;
+            const ids = [_]i64{ 3, 1, 2 };
+            if (i == ids.len) return null;
+            const cells = [_]frontend.Types.Values.Cell{
+                .{ .value = .{ .atom = .{ .signed = ids[i] } } },
+                if (i == 1) .null else .{ .value = .{ .json = "{\"wide\":9007199254740993}" } },
+                .{ .value = .{ .atom = .{ .interval = .{ .months = -1, .days = @intCast(i), .nanos = std.math.minInt(i64) } } } },
+            };
+            return try self.projection.row(t.allocator, .{ .origin = 1, .operation = i + 1, .ordinal = 0 }, 0, &cols, &cells);
+        }
+    };
+    var input: Rows = .{ .projection = try e.Projection.init(plan) };
+    var groups: ImmutableGroups = .{ .tree = try Index.init(t.allocator, bound, null) };
+    defer groups.deinit();
+    const Engine = e.Execution(*Rows, *ImmutableGroups);
+    var run = try Engine.init(t.allocator, bound, &input, &groups);
+    defer run.deinit();
+    var seen: usize = 0;
+    while (true) {
+        const saved = try run.checkpoint(groups.tree.root);
+        const encoded = try saved.encodeAlloc(t.allocator, bound);
+        defer t.allocator.free(encoded);
+        var decoded = try Checkpoint.decode(t.allocator, bound, encoded);
+        defer decoded.deinit();
+        run.deinit();
+        run = try Engine.restore(t.allocator, bound, &input, &groups, decoded);
+        switch (try run.step()) {
+            .progress => {},
+            .complete => break,
+            .row => |owned| {
+                var row = owned;
+                defer row.deinit();
+                seen += 1;
+                try t.expectEqual(seen, row.cells[0].value.atom.signed);
+                if (seen == 1) try t.expect(row.cells[1] == .null) else try t.expectEqualStrings("{\"wide\":9007199254740993}", row.cells[1].value.json);
+                try t.expectEqualDeep(frontend.Types.Semantics.Interval{ .months = -1, .days = @intCast(seen), .nanos = std.math.minInt(i64) }, row.cells[2].value.atom.interval);
+            },
+        }
+    }
+    try t.expectEqual(@as(usize, 2), seen);
+    for ([_][]const u8{ "SELECT id FROM items l ORDER BY doc", "SELECT span FROM items l GROUP BY span" }) |invalid| {
+        var bad = try frontend.RelationalSql.parse(t.allocator, invalid, null);
+        defer bad.deinit();
+        try t.expectError(error.UnsupportedRelationalType, bad.bind(&.{source}, .captured, base().budgets, null));
+    }
+}
