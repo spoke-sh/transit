@@ -5,8 +5,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from performance.load.installed import Recorder, admission_refusal, integers, settle
+from performance.load.installed import DRIVERS, Recorder, admission_refusal, integers, settle
 from performance.load.report import OWNER_COUNTERS, UNAVAILABLE, compare, inventory, summarize
+from runner.paths import ROOT
 
 
 def campaign():
@@ -28,6 +29,11 @@ def campaign():
 
 
 class InstalledReportTest(unittest.TestCase):
+    def test_driver_provenance_uses_existing_runtime_sources(self):
+        for name in DRIVERS:
+            with self.subTest(driver=name):
+                self.assertTrue((ROOT / 'tests' / name).is_file())
+
     def attributed(self):
         records = campaign()
         records[1]['attribution'] = True
