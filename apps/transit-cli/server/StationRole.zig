@@ -13,11 +13,12 @@ pub const Mode = enum {
     observe,
     lifecycle,
     http_exchange,
+    http_outbox,
     pub fn controller(self: @This()) !Controller.Mode {
         return switch (self) {
             .observe => .observe,
             .lifecycle => .lifecycle,
-            .http_exchange => error.InvalidController,
+            .http_exchange, .http_outbox => error.InvalidController,
         };
     }
 };
@@ -28,6 +29,7 @@ pub const Config = struct {
     seed_file: []const u8,
     mode: Mode,
     http_exchange: ?Http.Binding = null,
+    http_outbox: ?Http.OutboxBinding = null,
     watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
@@ -76,7 +78,8 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if (args.len != 2) return error.ExpectedConfig;
     const config = try Files.read(Config, init.io, init.arena.allocator(), args[1]);
     if (config.interval_ms == 0 or config.interval_ms > 60000 or config.request_timeout_ms == 0 or config.request_timeout_ms > 60000 or
-        config.lease_ms == 0 or (config.mode == .http_exchange) != (config.http_exchange != null))
+        config.lease_ms == 0 or (config.mode == .http_exchange) != (config.http_exchange != null) or
+        (config.mode == .http_outbox) != (config.http_outbox != null))
         return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
@@ -89,13 +92,16 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     data_client.observer = diagnostics;
     data_client.timeout_ms = config.request_timeout_ms;
 
-    if (config.http_exchange) |binding| {
+    if (config.http_outbox != null and config.request_timeout_ms <= @min(config.interval_ms, 1000)) return error.InvalidConfiguration;
+    if (config.http_exchange != null or config.http_outbox != null) {
+        const connection = if (config.http_exchange) |binding| binding.connection else config.http_outbox.?.actor.connection;
         if (config.watches.len != 0 or config.transactional.len != 0 or config.local_stop != null or
-            binding.connection.principal != config.principal or binding.connection.scope.realm != config.realm) return error.InvalidController;
+            connection.principal != config.principal or connection.scope.realm != config.realm) return error.InvalidController;
         var key = try q.wire.readKey(init.gpa, init.io, config.seed_file);
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        const data: tx_station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &client, .service = &data_client, .connection = binding.connection, .key = key };
-        return runHttp(init, config, binding, data);
+        const data: tx_station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &client, .service = &data_client, .connection = connection, .key = key };
+        if (config.http_outbox) |outbox| return runOutbox(init, config, outbox, data);
+        return runHttp(init, config, config.http_exchange.?, data);
     }
     if ((config.watches.len > 0) == (config.transactional.len > 0)) return error.InvalidController;
     var gate: Gate = .{ .init = init, .config = config, .scratch = .init(init.gpa) };
@@ -181,6 +187,58 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         }
         if (!progress and !pure_timer_wait) try init.io.sleep(.fromMilliseconds(config.interval_ms), .awake);
     }
+}
+
+fn runOutbox(init: std.process.Init, config: Config, registration: Http.OutboxBinding, client: tx_station.catalog.DirectTableClient) !void {
+    try registration.validate();
+    const outbox = try Http.Capture.Outbox.init(init.gpa, registration.actor);
+    var scratch: std.heap.ArenaAllocator = .init(init.gpa);
+    defer scratch.deinit();
+    var status: Status = .{ .boot = config.boot, .ready = false, .completed_passes = 0 };
+    try Files.json(init.io, init.gpa, config.status_file, status);
+    errdefer {
+        status.ready = false;
+        Files.json(init.io, init.gpa, config.status_file, status) catch {};
+    }
+    var checked: ?std.Io.Timestamp = null;
+    var published_passes: ?u64 = null;
+    while (true) {
+        _ = scratch.reset(.retain_capacity);
+        const now = std.Io.Clock.awake.now(init.io);
+        if (checked == null or checked.?.durationTo(now).toMilliseconds() >= 1000 or published_passes != status.completed_passes) {
+            try outbox.check(&scratch, client);
+            status.ready = true;
+            status.error_name = null;
+            status.observed_ms = @intCast(now.toMilliseconds());
+            try Files.json(init.io, init.gpa, config.status_file, status);
+            published_passes = status.completed_passes;
+            checked = now;
+        }
+        const progressed = outboxStep(init, &scratch, outbox, client, registration, @min(config.interval_ms, 1000)) catch |err| {
+            status.error_name = @errorName(err);
+            status.ready = false;
+            status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
+            try Files.json(init.io, init.gpa, config.status_file, status);
+            // Every retry reads the same durable round. No transport error
+            // grants a new send or allows the cursor to skip an uncertain ACK.
+            if ((!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) and
+                err != error.ActorProgressUnresolved and err != error.TransactionConflict) return err;
+            checked = null;
+            try init.io.sleep(.fromMilliseconds(@min(config.interval_ms, 1000)), .awake);
+            continue;
+        };
+        if (progressed) status.completed_passes += 1;
+    }
+}
+
+fn outboxStep(init: std.process.Init, scratch: *std.heap.ArenaAllocator, outbox: Http.Capture.Outbox, client: tx_station.catalog.DirectTableClient, registration: Http.OutboxBinding, milliseconds: u32) !bool {
+    const activation = (try outbox.next(scratch, client, milliseconds)) orelse return false;
+    const binding = registration.binding(activation.source);
+    _ = try Http.checked(scratch, init.io, client, binding);
+    try outbox.acknowledge(scratch, client, activation);
+    _ = try Http.advance(init.gpa, init.io, client, binding);
+    try outbox.finish(scratch, client, activation);
+    return true;
 }
 
 fn runHttp(init: std.process.Init, config: Config, binding: Http.Binding, client: tx_station.catalog.DirectTableClient) !void {

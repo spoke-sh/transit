@@ -129,6 +129,12 @@ interfaces retain their Publication-backed capture contract.
 [Transactional Exchange](../../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
 · [HTTP worker profile](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
+An installed `http_outbox` service can discover the request directly from one
+declared actor's Queue. It waits for that PID and saves the selected source in
+the actor's control KV before releasing the claim's payload. On restart the
+service can recover the original effect using its actor and route registration.
+[Outbox registration and limits](../../../apps/transit-station-http-worker/README.md#actor-outbox-activation)
+
 The private gRPC worker uses the same committed Queue binding for unary,
 client-streaming, server-streaming and bidirectional finite calls. Readers can
 reopen the captured messages, status and trailers after the credentials and peer

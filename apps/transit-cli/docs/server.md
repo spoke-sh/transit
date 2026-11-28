@@ -748,6 +748,15 @@ access. A restarted service settles an existing attempt through its original
 directory entry. The service publishes its first completed pass after durable
 settlement and notification. [Transactional HTTP worker](../../transit-station-http-worker/README.md#transactional-http-worker)
 
+A private `http_outbox` registration supplies an actor declaration and one HTTP
+route. The installed service waits on the declared outbox for that actor's PID.
+The actor's control KV records the selected source before the service ACKs the
+Queue lease or releases its payload. After restart the worker can recover the
+original effect and notify the actor using just the registration. Each service
+handles one selection at a time. Set its request timeout above its Queue wait,
+which is the smaller of the service interval and 1,000 ms.
+[Recovery and current limits](../../transit-station-http-worker/README.md#actor-outbox-activation)
+
 For
 native `watches`, observers require exactly inspect/send permissions (20), each
 watched resource needs an explicit inspect/read grant (3) with its writer

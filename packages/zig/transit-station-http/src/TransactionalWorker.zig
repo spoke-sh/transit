@@ -19,10 +19,23 @@ pub const Binding = struct {
         try self.directory.outbox.validate();
         try self.connection.object(self.directory.control.object);
         try self.connection.object(self.directory.outbox.interpretation.object);
-        try self.endpoint.validate();
-        if (self.endpoint_revision == 0 or self.scope.target.len == 0 or self.scope.target[0] != '/' or self.scope.headers.len > http.Request.maximum_headers or
-            self.endpoint.request_bytes > http.RequestRecord.maximum_body_bytes or self.endpoint.tls != (self.endpoint.ca_file != null))
-            return error.InvalidHttpEndpoint;
+        const route: Route = .{ .endpoint = self.endpoint, .revision = self.endpoint_revision, .scope = self.scope };
+        try route.validate();
+    }
+};
+/// Actor-scoped service registration. The native Queue selection supplies the
+/// source for each finite activation.
+pub const OutboxBinding = struct {
+    actor: @FieldType(Capture.Outbox, "actor"),
+    route: Route,
+
+    pub fn binding(self: OutboxBinding, source: [32]u8) Binding {
+        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .endpoint_revision = self.route.revision, .endpoint = self.route.endpoint, .scope = self.route.scope };
+    }
+
+    pub fn validate(self: OutboxBinding) !void {
+        try self.actor.validate();
+        try self.route.validate();
     }
 };
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
@@ -90,6 +103,13 @@ pub const Route = struct {
     endpoint: http.Transport.Endpoint,
     revision: u64,
     scope: http.Service.Scope,
+
+    pub fn validate(self: Route) !void {
+        try self.endpoint.validate();
+        if (self.revision == 0 or self.scope.target.len == 0 or self.scope.target[0] != '/' or self.scope.headers.len > http.Request.maximum_headers or
+            self.endpoint.request_bytes > http.RequestRecord.maximum_body_bytes or self.endpoint.tls != (self.endpoint.ca_file != null))
+            return error.InvalidHttpEndpoint;
+    }
 };
 
 fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {

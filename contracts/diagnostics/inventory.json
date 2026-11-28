@@ -2218,19 +2218,22 @@
     },
     "apps/transit-cli/server/StationRole.zig": {
       "errors": {
-        "AuthorityTransportDenied": 1,
+        "ActorProgressUnresolved": 1,
+        "AuthorityTransportDenied": 2,
         "AuthorityUnavailable": 1,
         "ExpectedConfig": 1,
         "FileNotFound": 1,
         "InvalidClock": 1,
-        "InvalidConfiguration": 1,
-        "InvalidController": 3
+        "InvalidConfiguration": 2,
+        "InvalidController": 3,
+        "TransactionConflict": 1
       },
       "outcomes": {
         "Mode": [
           "observe",
           "lifecycle",
-          "http_exchange"
+          "http_exchange",
+          "http_outbox"
         ]
       },
       "error_sets": {},
@@ -2239,13 +2242,15 @@
         "Mode.controller()": "<inferred>",
         "advance()": "<inferred>",
         "main()": "<inferred>",
+        "outboxStep()": "<inferred>",
         "run()": "<inferred>",
-        "runHttp()": "<inferred>"
+        "runHttp()": "<inferred>",
+        "runOutbox()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 21,
-        "catch": 6
+        "try": 33,
+        "catch": 8
       },
       "imports": [
         "Files.zig",
@@ -2259,8 +2264,8 @@
       "errors": {
         "DuplicateStationService": 1,
         "FileNotFound": 2,
-        "InvalidController": 6,
-        "InvalidStationManifest": 3,
+        "InvalidController": 7,
+        "InvalidStationManifest": 4,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
         "ServerStopped": 1,
@@ -2285,7 +2290,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 50,
+        "try": 53,
         "catch": 2
       },
       "imports": [
@@ -15281,7 +15286,7 @@
         "ActorProgressUnresolved": 3,
         "CatalogDenied": 2,
         "ExchangeDependencyReleased": 2,
-        "ExchangeMemberConflict": 7,
+        "ExchangeMemberConflict": 8,
         "ExchangeMemberPending": 1,
         "ExchangeStillHeld": 2,
         "ExchangeStillOpen": 3,
@@ -15290,8 +15295,8 @@
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 14,
         "InvalidExchangeCursor": 2,
-        "InvalidExchangePhase": 10,
-        "InvalidExchangeRecord": 22,
+        "InvalidExchangePhase": 11,
+        "InvalidExchangeRecord": 25,
         "InvalidExchangeStream": 1,
         "MissingExchange": 7,
         "MissingExchangeEffect": 1,
@@ -15368,6 +15373,7 @@
         "retire()": "<inferred>",
         "save()": "<inferred>",
         "seal()": "<inferred>",
+        "selectedIntent()": "<inferred>",
         "settle()": "<inferred>",
         "stage()": "<inferred>",
         "streamReceipt()": "<inferred>",
@@ -15375,13 +15381,47 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 209,
+        "try": 214,
         "catch": 0
       },
       "imports": [
+        "TransactionalOutbox.zig",
         "station_transaction_internal",
         "std",
         "transit_exchange"
+      ]
+    },
+    "packages/zig/transit-exchange/src/TransactionalOutbox.zig": {
+      "errors": {
+        "ActorProgressConflict": 2,
+        "ActorProgressUnresolved": 4,
+        "EffectSourceConflict": 1,
+        "ExchangeStillOpen": 1,
+        "InvalidEffectSource": 7,
+        "MissingExchange": 1,
+        "QueueLeaseExpired": 1,
+        "QueueLeaseFenced": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "acknowledge()": "<inferred>",
+        "check()": "<inferred>",
+        "finish()": "<inferred>",
+        "init()": "<inferred>",
+        "load()": "<inferred>",
+        "next()": "<inferred>",
+        "save()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 42,
+        "catch": 0
+      },
+      "imports": [
+        "TransactionalCapture.zig",
+        "station_transaction_internal",
+        "std"
       ]
     },
     "packages/zig/transit-exchange/src/Worker.zig": {
@@ -42460,6 +42500,8 @@
         "Exchange.append()": "<inferred>",
         "Exchange.check()": "<inferred>",
         "Exchange.record()": "<inferred>",
+        "OutboxBinding.validate()": "<inferred>",
+        "Route.validate()": "<inferred>",
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "digestWithTrust()": "<inferred>",
@@ -42473,7 +42515,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 59,
         "catch": 2
       },
       "imports": [

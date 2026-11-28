@@ -164,3 +164,21 @@ dispatch reservation exists, settlement works with the CA file offline. The
 worker never sends a second HTTP request for that attempt.
 [Server registration](../transit-cli/docs/server.md#station-services)
 · [Exchange storage and holds](../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
+
+### Actor outbox activation
+
+The installed server's private `http_outbox` service accepts an actor
+declaration and a single route. It waits for a committed request from that
+actor and publishes a completed pass after settlement and caller notification.
+An idle wait returns after at most one second. Repeating the wait after a lost
+reply resolves its original selection. A persisted cursor in the actor's
+control KV keeps the selected source available after scheduling ACK and
+claim-read release. A replacement can finish an admitted request with the
+same registration. A stale lease resolves through the Queue's original
+settlement outcome. A redelivery keeps the original native effect identity.
+
+Use this registration for an actor whose outbox carries Exchange requests for
+the declared HTTP route. An incompatible intent or route leaves the original
+available for inspection. The service processes one request at a time. Private
+gRPC, Flight, SOURCE and retained query workers have their own activation
+profiles. [Server registration](../transit-cli/docs/server.md#station-services)
