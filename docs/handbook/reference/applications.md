@@ -113,6 +113,24 @@ Every runtime branch is checked. A domain annotation does not prove that a sende
 is authorized or a referenced row exists; use a lookup and REQUIRE or `CHECK GUARD`
 for existence. Ordinary SQL still receives scalar columns and values.
 
+A Queue program can inspect a Table field before converting it. Capture the
+field explicitly when a missing value, a type error or a conflict requires
+different handling from SQL NULL.
+
+```sql
+LET found = SELECT CELLS (note) FROM items WHERE id = request.id;
+REQUIRE found IS NOT NULL ELSE 'NoItem';
+IF CELL_STATE(found.note) = 'value' THEN
+  LET text = CELL_VALUE(found.note);
+END IF;
+```
+
+`CELL_STATE` returns `value`, `null`, `missing`, `type_error` or `conflict`.
+Calling `CELL_VALUE` on a captured NULL refuses with `NullNotAllowed`. Use
+`CELL_NULLABLE` when the caller accepts SQL NULL. Both conversions refuse
+missing, erroneous and conflicting cells. Use `CELL_FIELD(payload, 'name')`
+to inspect a member of a present structure.
+
 Native public Queue programs can process a bounded Table batch in one atomic
 transaction:
 

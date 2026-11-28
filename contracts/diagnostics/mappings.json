@@ -192,6 +192,42 @@
               "name": "application public host admits data programs before input and rejects protected input schemas"
             }
           ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "UnknownField",
+          "disposition": "control_flow",
+          "reason": "The retained-program JSON decoder rejects ambiguous projection members before binding a program. Its decoding caller owns the refusal.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "UnexpectedToken",
+          "disposition": "control_flow",
+          "reason": "The retained-program JSON decoder rejects a non-object projection before binding a program. Its decoding caller owns the refusal.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
+        },
+        {
+          "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+          "cause": "WriteFailed",
+          "disposition": "internal_invariant",
+          "reason": "Serializing a captured projection without columns fails. Structural validation rules out this tree before canonical program encoding.",
+          "tests": [
+            {
+              "source": "packages/zig/transit-sql-frontend/src/ApplicationProgram.zig",
+              "name": "retained projection requires exactly one strict or captured column list"
+            }
+          ]
         }
       ],
       "codes": {
@@ -2322,6 +2358,20 @@
             {
               "source": "packages/zig/transit-query/src/RelationalWorkspace.zig",
               "name": "relational workspace fences concurrent hosts and preserves interrupted original ownership"
+            }
+          ]
+        },
+        {
+          "source": "packages/zig/transit-query-direct/src/RelationalBridge.zig",
+          "cause": "UnsupportedRelationalType",
+          "disposition": "mapped_boundary",
+          "reason": "A projected JSON or INTERVAL cell is transported losslessly. A group identity cannot contain either descriptor. SQL classifies this refusal at operator binding.",
+          "projection": "packages/zig/transit-fuze/src/SqlCodes.zig",
+          "code": "sql.unsupported_relational_type",
+          "tests": [
+            {
+              "source": "packages/zig/transit-query-direct/src/RelationalBridge.zig",
+              "name": "group identities reject projection-only scalars"
             }
           ]
         }

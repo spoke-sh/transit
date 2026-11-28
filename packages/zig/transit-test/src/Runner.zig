@@ -33,7 +33,8 @@ fn execute(self: *Self, sql: []const u8, expectation: t.Expectation, buffer: []u
     defer session.end();
     const prepared = try session.prepare(sql);
     defer session.destroy(prepared);
-    if (prepared.* != .native and prepared.* != .managed) return error.TestUnexpectedStatementOwner;
+    const durable = prepared.* == .managed or prepared.* == .catalog_view;
+    if (prepared.* != .native and !durable) return error.TestUnexpectedStatementOwner;
     if (prepared.fields().len != 0) {
         if (expectation != .complete and expectation != .rows) return error.TestInvalidExpectation;
         const expected = if (expectation == .rows) expectation.rows else null;
@@ -78,7 +79,7 @@ fn execute(self: *Self, sql: []const u8, expectation: t.Expectation, buffer: []u
         };
         return null;
     }
-    const completion = (if (prepared.* == .managed) self.managed(sql, prepared) else session.write(prepared, &.{})) catch |err| {
+    const completion = (if (durable) self.durableCommand(sql, prepared) else session.write(prepared, &.{})) catch |err| {
         if (err != error.GatewayMutationRejected or expectation != .refusal) return err;
         const terminal = session.terminal orelse return error.TestMissingTerminal;
         try terminal.validate();
@@ -98,7 +99,7 @@ fn execute(self: *Self, sql: []const u8, expectation: t.Expectation, buffer: []u
         return null;
     };
     try completion.validate();
-    if (prepared.* != .managed) try session.validateWireCompletion(prepared, completion);
+    if (!durable) try session.validateWireCompletion(prepared, completion);
     return switch (expectation) {
         .complete => null,
         .refusal => |expected_refusal| blk: {
@@ -123,16 +124,19 @@ fn execute(self: *Self, sql: []const u8, expectation: t.Expectation, buffer: []u
     };
 }
 
-fn managed(self: *Self, sql: []const u8, prepared: *g.Session.Prepared) !g.results.CommandCompletion {
+fn durableCommand(self: *Self, sql: []const u8, prepared: *g.Session.Prepared) !g.results.CommandCompletion {
     const session = self.session;
     var token: g.session_protocol.Token = undefined;
     try session.io.randomSecure(&token);
     var fingerprint: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(sql, &fingerprint, .{});
     var acceptance_possible = false;
-    const admitted = try g.StatementOperations.admit(session, prepared, &.{}, token, fingerprint, &acceptance_possible);
+    const admitted = if (prepared.* == .catalog_view)
+        try g.ViewOperations.admit(session, &prepared.catalog_view, token, fingerprint)
+    else
+        try g.StatementOperations.admit(session, prepared, &.{}, token, fingerprint, &acceptance_possible);
     session.operation = admitted.identity.id;
-    const reference: g.SessionOperations.Reference = .{ .id = admitted.identity.id, .kind = .dataflow, .nonce = token };
+    const reference: g.SessionOperations.Reference = .{ .id = admitted.identity.id, .kind = if (prepared.* == .catalog_view) .catalog_view else .dataflow, .nonce = token };
     // Submit once. Settlement advances only the retained operation, exactly as
     // the native SQL service does; an uncertain admission fails this case.
     var interval_ms: u32 = 10;

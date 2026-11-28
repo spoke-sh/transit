@@ -142,6 +142,8 @@ pub fn complete(self: *Self, kind: Completion, count: u64) ![]const u8 {
     errdefer self.bytes.clearRetainingCapacity();
     var buffer: [64]u8 = undefined;
     const value = switch (kind) {
+        .create_view => "CREATE VIEW",
+        .drop_view => "DROP VIEW",
         .create_dataflow => "CREATE DATAFLOW",
         .control_dataflow => "CONTROL DATAFLOW",
         .create_connection => "CREATE CONNECTION",

@@ -26,7 +26,8 @@ several batches does not make that query continuous.
 | Refresh a displayed query | Int64 Table watch invalidation and finite snapshot refresh | No `SUBSCRIBE` or continuous `SELECT` |
 | Dispatch external work | Recorded intent, authorized attempt and captured outcome | `CREATE SINK` is grammar only; no query-to-sink binding |
 
-`CREATE VIEW`, `CREATE MATERIALIZED VIEW`, `SUBSCRIBE`, streaming windows and
+Ordinary `CREATE VIEW` binds a finite single-Table projection and filter.
+`CREATE MATERIALIZED VIEW`, `SUBSCRIBE`, streaming windows and
 event-time watermark declarations are absent from the grammar and runtime.
 The existing [historical-read fragment](as-of.md) does not enable time travel or
 stream resumption.

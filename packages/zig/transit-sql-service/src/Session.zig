@@ -96,6 +96,7 @@ pub const Prepared = union(enum) {
     captured: g.CapturedOperations.Prepared,
     managed: g.ManagedOperations.Prepared,
     connector: g.SourceOperations.Prepared,
+    catalog_view: g.ViewOperations.Prepared,
     workload: g.database.WorkloadRead.Prepared,
     /// Exhaustive owner inventory: new SQL owners must decide their migration
     /// semantics here. The migration planner uses ordinary preparation for
@@ -109,14 +110,14 @@ pub const Prepared = union(enum) {
             .managed => |value| if (value.statement == .program) .unsupported else .operation,
             .inspection, .source, .captured, .workload => .read,
             .probe, .settings => if (self.readOnly()) .read else .unsupported,
-            .transaction, .connector => .unsupported,
+            .transaction, .connector, .catalog_view => .unsupported,
         };
     }
     pub fn parameters(self: *const Prepared) []const f.Types.Type {
         return switch (self.*) {
             .native => |*value| value.parameters(),
             .source => |*value| value.template.parameterTypes(),
-            .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector => &.{},
+            .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector, .catalog_view => &.{},
         };
     }
     pub fn fields(self: *const Prepared) []const f.Types.Field {
@@ -125,7 +126,7 @@ pub const Prepared = union(enum) {
             .source => |*value| value.output.type.structure,
             .captured => |*value| value.output.type.structure,
             .workload => |*value| value.output.type.structure,
-            .transaction, .managed, .connector => &.{},
+            .transaction, .managed, .connector, .catalog_view => &.{},
             .probe => |value| value.fields(),
             .inspection => |value| value.output,
             .settings => |value| if (value.output) |output| output.type.structure else &.{},
@@ -133,7 +134,7 @@ pub const Prepared = union(enum) {
     }
     pub fn mutation(self: *const Prepared) bool {
         return switch (self.*) {
-            .transaction, .managed, .connector => true,
+            .transaction, .managed, .connector, .catalog_view => true,
             .native => |*value| value.kind() != .select and value.kind() != .get,
             .probe => |value| value.kind == .set,
             .inspection, .source, .captured, .workload => false,
@@ -720,6 +721,15 @@ fn prepareInner(self: *Self, sql: []const u8) !*Prepared {
         self.fresh_prepared = result;
         return result;
     }
+    if (self.native_profile and self.dialect == .transit) {
+        if (try c.DirectPreparedView.prepare(self.allocator, self.table, self.namespace, sql)) |view| {
+            result.* = .{ .catalog_view = view };
+            errdefer result.catalog_view.deinit();
+            try g.ViewOperations.validate(self, &result.catalog_view);
+            self.fresh_prepared = result;
+            return result;
+        }
+    }
     if (try g.database.SourceSql.parse(self.allocator, sql, self.dialect)) |parsed| {
         if (parsed.statement != .inspect and parsed.statement != .explain and parsed.statement != .explain_sink) {
             result.* = .{ .connector = parsed };
@@ -759,6 +769,7 @@ fn prepareInner(self: *Self, sql: []const u8) !*Prepared {
 pub fn destroy(self: *Self, prepared: *Prepared) void {
     if (self.fresh_prepared == prepared) self.fresh_prepared = null;
     if (prepared.* == .managed) prepared.managed.deinit();
+    if (prepared.* == .catalog_view) prepared.catalog_view.deinit();
     if (prepared.* == .connector) prepared.connector.deinit();
     if (prepared.* == .native) prepared.native.deinit();
     if (prepared.* == .source) prepared.source.deinit();
@@ -789,6 +800,7 @@ pub fn validate(self: *Self, prepared: *Prepared) !void {
             if (statement.plan == .dml and statement.kind() != .insert) statement.plan.dml.metadata.position.next_lsn = 0;
         },
         .source => |*statement| try self.fresh(g.SourceSession.validate, .{ self.source orelse return error.UnknownSqlSource, statement }),
+        .catalog_view => |*view| try g.ViewOperations.validate(self, view),
         .connector => |*connector| try g.SourceOperations.validate(self, connector),
         .managed => |*managed| try g.ManagedOperations.validate(self, managed),
         .captured => |*captured| try g.CapturedOperations.validateResult(self, captured),
@@ -809,7 +821,7 @@ pub fn bind(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.At
             var bound = try self.source.?.bind(statement, values);
             bound.deinit();
         },
-        .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector => if (values.len != 0) return error.WireParameterCountMismatch,
+        .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector, .catalog_view => if (values.len != 0) return error.WireParameterCountMismatch,
     }
 }
 pub fn openRead(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !*Read {
@@ -905,7 +917,7 @@ fn acquireRead(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values
     read.transaction = self.transaction.handle;
     read.transaction_context = self.table.transaction;
     switch (prepared.*) {
-        .transaction, .managed, .connector => return error.ExpectedGatewayRead,
+        .transaction, .managed, .connector, .catalog_view => return error.ExpectedGatewayRead,
         .probe => |probe| read.value = .{ .probe = probe },
         .inspection => |*inspection| read.value = .{ .inspection = .{ .host = self, .prepared = inspection } },
         .captured => |*captured| try self.openCapturedRead(read, captured),
@@ -1074,6 +1086,7 @@ pub fn write(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.A
         return .{ .kind = .set, .outcome = .applied, .counts = null, .operation = null, .pending_restart = false, .diagnostic = null };
     }
     if (prepared.* == .managed) return error.ManagedTableRequiresNativeSession;
+    if (prepared.* == .catalog_view) return error.SqlDurableStatementRequired;
     if (prepared.* == .connector) return error.SourceRequiresCohostedService;
     const result = try self.runtime.executePrepared(self.allocator, &self.observer, &self.table, &prepared.native, values, self.deadline, &self.operation, is_fresh, true);
     self.terminal = result.terminal;

@@ -71,7 +71,7 @@ def run(cli, output):
     fixture.config['applications'] = {'port': fixture.reserve_port()}
     fixture.path.write_text(json.dumps(fixture.config))
     interfaces = ('console','postgres','mysql')
-    expected_cases = [f'{creator}.{stage}' for creator in interfaces for stage in ('empty','insert','update','delete','batch','scalars','restart')]+['negative','native-projection','aggregate-aliases','join-wildcards','join-wildcards-restart','table-aliases','table-aliases-restart']
+    expected_cases = [f'{creator}.{stage}' for creator in interfaces for stage in ('empty','insert','update','delete','batch','scalars','restart')]+['negative','native-projection','aggregate-aliases','join-wildcards','join-wildcards-restart','table-aliases','table-aliases-restart','view-declaration','view-restart-drop']
     with open(fixture.cli,'rb') as binary:
         digest = hashlib.file_digest(binary,'sha256').hexdigest()
     report = dict(profile='sql-scalar-interfaces', source=provenance(ROOT), binary_sha256=digest,
@@ -197,11 +197,25 @@ def run(cli, output):
             assert clients.execute(protocol,'SELECT id FROM native_wide',('int32',)) == [(7,)]
             clients.execute(protocol,'SELECT * FROM native_wide',reject='opaque')
         record('native-projection')
+        fixture.console("CREATE TABLE view_items (id BIGINT PRIMARY KEY, note TEXT);")
+        fixture.console("INSERT INTO view_items VALUES (2, 'visible'), (1, NULL);")
+        fixture.console("CREATE VIEW selected_items AS SELECT id AS item, note FROM view_items WHERE id > 1;")
+        view_query = "SELECT item, note FROM selected_items;"
+        assert clients.execute('console', view_query.rstrip(';'), ('int64', 'utf8')) == [(2, 'visible')]
+        fixture.console('DROP TABLE view_items RESTRICT;', expected=1)
+        fixture.console('CREATE VIEW nested_items AS SELECT item FROM selected_items;', expected=1)
+        assert clients.execute('console', view_query.rstrip(';'), ('int64', 'utf8')) == [(2, 'visible')]
+        record('view-declaration')
         fixture.stop(); fixture.start(); fixture.ready()
         joined_rows()
         record('join-wildcards-restart')
         table_aliases()
         record('table-aliases-restart')
+        assert clients.execute('console', view_query.rstrip(';'), ('int64', 'utf8')) == [(2, 'visible')]
+        fixture.console('DROP VIEW selected_items RESTRICT;')
+        fixture.console(view_query, expected=1)
+        fixture.console('DROP TABLE view_items;')
+        record('view-restart-drop')
         for creator in interfaces:
             all_rows(f'SELECT * FROM employees_{creator}',('int32','utf8','decimal'),[(i,None,Decimal(f'{i}.01')) for i in range(65)])
             all_rows(f'SELECT * FROM scalars_{creator}',[case.kind for case in CASES],[tuple(case.value for case in CASES)])

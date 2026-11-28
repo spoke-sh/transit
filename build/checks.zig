@@ -1244,6 +1244,14 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         application_program_test.addFileArg(b.path("tests/fixtures/application-programs/" ++ file));
     application_program_test.has_side_effects = true;
     b.step("test-application-programs", "Verify exact consumer migration framing and program compilation").dependOn(&application_program_test.step);
+    const cell_source = b.addRunArtifact(application_program);
+    cell_source.addArg("--captured-cells");
+    cell_source.addPassthruArgs();
+    b.step("test-application-cell-source", "Execute ordinary program SQL over five logical cell states").dependOn(&cell_source.step);
+    const native_cells = b.addRunArtifact(application_program);
+    native_cells.addArg("--captured-cells");
+    native_cells.addFileArg(b.path("tests/fixtures/application-programs/captured-states.sql"));
+    application_program_test.step.dependOn(&native_cells.step);
     migrate_lifecycle_test.step.dependOn(&application_program_test.step);
     migrate_lifecycle_test.addFileArg(b.path("tests/runner/launch.py"));
     migrate_lifecycle_test.addFileArg(b.path("tests/interfaces/cli/migrate_lifecycle.py"));

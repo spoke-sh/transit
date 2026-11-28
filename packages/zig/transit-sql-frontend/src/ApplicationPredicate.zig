@@ -36,6 +36,8 @@ fn literal(expression: *const a.Expression, expected: f.Types.Type) !?f.Types.Se
         .text => |value| .{ .bytes = value },
         .bytes => |value| if (expected == .binary) .{ .bytes = value.bytes } else error.ProgramTypeMismatch,
         .uuid => |value| if (expected == .uuid) .{ .uuid = value } else error.ProgramTypeMismatch,
+        .decimal => |d| if (expected == .decimal and d.precision == expected.decimal.precision and d.scale == expected.decimal.scale) .{ .decimal = d.coefficient } else error.ProgramTypeMismatch,
+        .date => |days| if (expected == .date) .{ .date = days } else error.ProgramTypeMismatch,
         .timestamp => |value| if (expected == .timestamp and expected.timestamp == .utc) .{ .timestamp = value } else error.ProgramTypeMismatch,
         .integer => |value| try integer(value, expected),
         .unary => |value| if (value.operator == .negate and value.operand.value == .integer)
@@ -144,8 +146,10 @@ const Analysis = struct {
                 .text => .utf8,
                 .binary => .binary,
                 .uuid => .uuid,
+                .date => .date,
+                .decimal => .{ .decimal = entry.value.decimal orelse return error.ProgramTypeMismatch },
                 .timestamp => .{ .timestamp = .utc },
-                .duration => .interval,
+                .duration, .interval => .interval,
                 .json => .json,
                 else => error.ProgramTypeMismatch,
             };

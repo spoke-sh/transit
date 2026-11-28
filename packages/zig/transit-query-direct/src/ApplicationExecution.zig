@@ -148,7 +148,7 @@ pub const Transaction = struct {
 };
 pub const Failure = struct {
     refusal: ?a.Id,
-    reason: enum { none, authorization, budget, source_changed, row_assertion, lease_expired, lease_fenced, original_lost, request_lost, request_expired, effect_unknown, execution },
+    reason: enum { none, authorization, budget, source_changed, row_assertion, lease_expired, lease_fenced, original_lost, request_lost, request_expired, effect_unknown, execution, captured_missing, captured_null, captured_type_error, captured_conflict },
     evidence: ?struct {
         transaction: T.Key,
         statement: ?c.DirectTransactionWorkspace.StatementCompletion,
@@ -188,6 +188,10 @@ pub const Failure = struct {
             .request_expired => "ApplicationReservationExpired",
             .effect_unknown => "ApplicationEffectUnknown",
             .execution => "ProgramExecutionFailed",
+            .captured_missing => "MissingRequiredField",
+            .captured_null => "NullNotAllowed",
+            .captured_type_error => "QueryTypeError",
+            .captured_conflict => "QueryConflict",
         };
     }
 };
@@ -1016,12 +1020,18 @@ fn refuse(self: Self, value: M.Declaration, progress: T.Progress, original: I.Wo
     // Transport errors and unavailable observations leave the original phase
     // intact. They cannot prove that its accepted native work was rejected.
     const reason: @FieldType(Failure, "reason") = switch (err) {
+        error.CapturedFieldMissing => .captured_missing,
+        error.CapturedFieldNull => .captured_null,
+        error.CapturedFieldTypeError => .captured_type_error,
+        error.CapturedFieldConflict => .captured_conflict,
         error.AccessDenied => .authorization,
         error.DataflowLeaseFenced => .lease_fenced,
         error.QueueLeaseExpired => .lease_expired,
         error.TableDefinitionChanged, error.DataflowSourceChanged => .source_changed,
         error.ProgramRowAssertionFailed => .row_assertion,
         error.ProgramCardinalityMismatch,
+        error.DecimalOverflow,
+        error.InexactDecimalRounding,
         error.Overflow,
         error.ProgramTypeMismatch,
         error.ProgramArgumentMismatch,

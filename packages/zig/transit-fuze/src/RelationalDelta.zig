@@ -39,6 +39,10 @@ pub fn sameValues(a: e.Output, b: e.Output) bool {
     for (a.cells[0..a.len], b.cells[0..b.len]) |left, right| {
         if (std.meta.activeTag(left) != std.meta.activeTag(right)) return false;
         if (left == .null) continue;
+        if (left == .value and left.value == .json and right.value == .json) {
+            if (!std.mem.eql(u8, left.value.json, right.value.json)) return false;
+            continue;
+        }
         if (left != .value or left.value != .atom or right.value != .atom) return false;
         const la = left.value.atom;
         const ra = right.value.atom;

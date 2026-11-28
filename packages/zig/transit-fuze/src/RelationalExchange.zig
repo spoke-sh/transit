@@ -64,7 +64,7 @@ pub fn validateRow(plan: r.Plan, source: u8, row: e.Row) !void {
     for (row.values[columns.len..128]) |value| if (value != null) return error.InvalidRelationalSourceRow;
     const count = if (source == 0) plan.scalars.instructions.len else 0;
     const kernel = @import("RelationalKernel.zig").bind(plan);
-    const selected = source != 0 or (kernel.filters[0].matches(row, null) and kernel.predicate.matches(row, null));
+    const selected = source != 0 or (try kernel.filters[0].matches(row, null) and try kernel.predicate.matches(row, null));
     var inputs: [table.max_columns]@import("transit_sql_frontend").Types.Field = undefined;
     var fields: [r.ScalarProgram.max_instructions]@import("transit_sql_frontend").Types.Field = undefined;
     if (count != 0) _ = try plan.scalars.validate((try plan.sources[0].schema.rowType(&inputs)).structure, &fields);

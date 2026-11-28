@@ -54,6 +54,14 @@ fn nextIsString(self: Self) bool {
     }
     return false;
 }
+fn followsWithParen(self: Self) bool {
+    var lookahead = self.scan;
+    while (lookahead.next() catch return false) |token| {
+        if (token.kind == .space or token.kind == .comment) continue;
+        return token.kind == .symbol and lookahead.text[token.start] == '(';
+    }
+    return false;
+}
 fn takeWord(self: *Self, expected: []const u8) !bool {
     if (!self.word(expected)) return false;
     try self.advance();
@@ -153,6 +161,22 @@ fn binary(self: *Self, minimum: u8) anyerror!*a.Expression {
     }
     return left;
 }
+fn component(self: *Self, comptime T: type) !T {
+    const negative = @typeInfo(T).int.signedness == .signed and try self.take('-');
+    if (self.token == null or self.token.?.kind != .number) return error.InvalidSqlSyntax;
+    const n = std.fmt.parseInt(u128, self.raw(), 10) catch return error.LiteralOutOfRange;
+    try self.advance();
+    const value: i256 = if (negative) -@as(i256, n) else n;
+    return std.math.cast(T, value) orelse error.LiteralOutOfRange;
+}
+fn decimalType(self: *Self) !@import("Types.zig").Type {
+    const precision = try self.component(u8);
+    try self.require(',');
+    const scale = try self.component(u8);
+    const result: @import("Types.zig").Type = .{ .decimal = .{ .precision = precision, .scale = scale } };
+    try result.validate(.{});
+    return result;
+}
 fn primary(self: *Self) anyerror!*a.Expression {
     const start = self.offset();
     var result: *a.Expression = undefined;
@@ -187,6 +211,48 @@ fn primary(self: *Self) anyerror!*a.Expression {
         result = try self.node(start, .{ .text_cast = value });
     } else if (try self.takeWord("ROW")) {
         result = try self.node(start, .{ .row = try self.arguments() });
+    } else if (self.word("NUMERIC") and self.followsWithParen()) {
+        try self.advance();
+        try self.require('(');
+        const typ = try self.decimalType();
+        try self.require(')');
+        const value = try @import("Types.zig").Semantics.bind(try self.quoted(.string), typ);
+        result = try self.node(start, .{ .decimal = .{ .precision = typ.decimal.precision, .scale = typ.decimal.scale, .coefficient = value.decimal } });
+    } else if ((self.word("DECIMAL_ADD") or self.word("DECIMAL_RESCALE")) and self.followsWithParen()) {
+        const add = self.word("DECIMAL_ADD");
+        try self.advance();
+        try self.require('(');
+        const left = try self.expression();
+        try self.require(',');
+        const right = if (add) blk: {
+            const rhs = try self.expression();
+            try self.require(',');
+            break :blk rhs;
+        } else null;
+        const descriptor = try self.decimalType();
+        try self.require(',');
+        const mode = std.meta.stringToEnum(a.Arithmetic.RoundingMode, try self.name()) orelse return error.InvalidSqlSyntax;
+        try self.require(')');
+        result = try self.node(start, .{ .decimal_op = .{ .left = left, .right = right, .result = descriptor.decimal, .rounding = mode } });
+    } else if (self.word("INTERVAL") and self.followsWithParen()) {
+        try self.advance();
+        try self.require('(');
+        const months = try self.component(i32);
+        try self.require(',');
+        const days = try self.component(i32);
+        try self.require(',');
+        const nanos = try self.component(i64);
+        try self.require(')');
+        result = try self.node(start, .{ .interval = .{ .months = months, .days = days, .nanos = nanos } });
+    } else if (self.nextIsString() and self.word("JSON")) {
+        try self.advance();
+        const text = try self.quoted(.string);
+        try @import("BoundedJson.zig").validate(text);
+        result = try self.node(start, .{ .json = text });
+    } else if (self.nextIsString() and self.word("DATE")) {
+        try self.advance();
+        const value = try @import("Types.zig").Semantics.bind(try self.quoted(.string), .date);
+        result = try self.node(start, .{ .date = value.date });
     } else if (self.nextIsString() and (self.word("UUID") or self.word("TIMESTAMP") or self.word("TIMESTAMPTZ") or self.word("X"))) {
         const is_uuid = self.word("UUID");
         const is_hex = self.word("X");
@@ -267,7 +333,15 @@ fn fields(self: *Self) ![]const a.Field {
 fn select(self: *Self) !a.Select {
     try self.requireWord("SELECT");
     var columns: ?[]const []const u8 = null;
-    if (!try self.take('*')) {
+    var lookahead = self.*;
+    const cells = self.word("CELLS") and blk: {
+        try lookahead.advance();
+        break :blk lookahead.symbol('(');
+    };
+    if (cells) {
+        try self.advance();
+        columns = try self.names();
+    } else if (!try self.take('*')) {
         var values: std.ArrayList([]const u8) = .empty;
         while (true) {
             if (values.items.len == a.max_arguments) return error.ProgramTooComplex;
@@ -279,7 +353,7 @@ fn select(self: *Self) !a.Select {
     try self.requireWord("FROM");
     const target = try self.qualifiedName();
     const predicate = if (try self.takeWord("WHERE")) try self.expression() else null;
-    return .{ .schema = target.schema, .target = target.name, .columns = columns, .predicate = predicate };
+    return .{ .schema = target.schema, .target = target.name, .columns = columns, .predicate = predicate, .cells = cells };
 }
 fn effect(self: *Self) !a.Effect {
     if (self.atomic_depth != 0) return error.EffectInsideAtomic;

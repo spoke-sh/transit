@@ -214,6 +214,64 @@ scope. Failure inside `ON FAILURE` terminates that handler without recursively
 entering it again. These local checks do not replace durable fencing,
 transaction recovery or dispatch authorization.
 
+## Exact scalar expressions in ordered programs
+
+`DATE '2024-02-29'` binds to a signed Gregorian day count. Dates compare
+with other dates. `INTERVAL(1,-2,3)` retains signed months, days and
+nanoseconds independently in i32, i32 and i64 fields. Timestamp arithmetic
+accepts the existing microsecond duration produced by `SECONDS`. An interval
+has no implicit conversion to that duration or program comparison operation.
+
+`NUMERIC(23,3) '9007199254740993.125'` retains the signed coefficient,
+precision and scale. Use `DECIMAL_ADD(left,right,p,s,mode)` or
+`DECIMAL_RESCALE(value,p,s,mode)` to declare a result type. `REJECT` refuses
+loss of significant digits, `HALF_EVEN` rounds ties to even, and
+`TOWARD_ZERO` truncates toward zero. Overflow or inexact
+`REJECT` rescaling refuses the transaction. A comparison or assignment
+between NUMERIC values requires matching precision and scale.
+
+`JSON 'null'` is a present JSON document. SQL NULL is a nullable value.
+JSON literals use the logical JSON byte, depth and token limits. Wide number
+tokens remain exact, and duplicate member names after unescaping refuse even
+in an unselected CASE arm. JSON exposes the existing extraction functions.
+Its projection supplies no comparison or ordering operation.
+
+## Explicit cell capture in ordered reads
+
+`SELECT CELLS (column, ...) FROM table` captures the named public fields. The
+predicate can inspect those fields with `CELL_STATE`. Other fields in the same
+scan use their usual strict conversion. An ordinary column named `cells` remains
+usable in a projection. ONE and OPTIONAL refer to the presence of the outer row.
+MANY counts matching rows, including those containing a captured NULL.
+
+```sql
+LET found = SELECT CELLS (note) FROM items WHERE id = request.id;
+REQUIRE found IS NOT NULL ELSE 'MissingItem';
+IF CELL_STATE(found.note) = 'value' THEN
+  LET note = CELL_VALUE(found.note);
+END IF;
+```
+
+| Input state | CELL_STATE | CELL_VALUE | CELL_NULLABLE |
+| --- | --- | --- | --- |
+| Present value | `value` | Strictly decoded payload | Strictly decoded payload |
+| SQL NULL | `null` | `NullNotAllowed` | SQL NULL |
+| Missing | `missing` | `MissingRequiredField` | `MissingRequiredField` |
+| Observed type error | `type_error` | `QueryTypeError` | `QueryTypeError` |
+| Concurrent alternatives | `conflict` | `QueryConflict` | `QueryConflict` |
+
+`CELL_FIELD(parent, 'name')` requires a present structured value and returns
+the child's captured cell. Inspecting a child's state preserves its descriptor,
+observed type and all conflict alternatives. Converting the entire structure
+strictly converts each child. Captured cells require an explicit conversion
+before comparison or writing to an ordinary field.
+
+The retained value encodes the native FVL1 descriptor and payload as lowercase
+hex. Restoration validates the envelope, public descriptor, state and the
+expected field identity. Stored Tables reject nested type errors and conflicts during row validation. The native logical-cell API can supply those states directly. Descriptor identity includes optionality, nullability
+and the character bound. The 1 MiB continuation limit and the bounded query’s
+result-byte budget include captured values.
+
 ## Bounded many-row reads and iteration
 
 The installed public-data profile accepts a complete, bounded Table read inside
@@ -234,7 +292,7 @@ END;
 complete matching result; it is never truncation. An empty result is a non-null
 empty collection. Each element is a present record with the projection's exact
 names, types and nullable fields. SQL NULL remains a field value. Missing,
-type-error and conflict cells retain the existing native conversion refusals.
+type-error and conflict cells in an ordinary projection retain the native conversion refusals.
 Collections cannot be resource fields, scalar function arguments, ROW members or
 conditional values. A bare immutable alias is permitted within the same scope.
 

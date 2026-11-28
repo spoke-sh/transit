@@ -140,6 +140,7 @@ fn compositeReads(self: *Self) !void {
 }
 pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: anytype, role: u64) !void {
     var self: Self = .{ .allocator = allocator, .client = client };
+    try self.logicalOperands(admin, role);
     try self.ddl(create, 92000, 902);
     const before = try client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
     defer before.deinit();
@@ -217,4 +218,47 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     try t.expectError(error.TableDefinitionChanged, self.read(&select, .{ .signed = 1 }, null, 0));
     try t.expectError(error.TableDefinitionChanged, self.bind(&insert, 92009, &.{ .{ .signed = 2 }, null, null }));
     try self.compositeReads();
+}
+
+fn logicalOperands(self: *Self, admin: anytype, role: u64) !void {
+    const table = "prepared_native_values";
+    const sql = "INSERT INTO prepared_native_values VALUES ($1, $2, $3, $4, $5)";
+    try self.ddl("CREATE TABLE prepared_native_values (id BIGINT PRIMARY KEY, day DATE, amount NUMERIC(38,2), data JSON, span INTERVAL)", 95110, 9951);
+    const client = self.client;
+    var insert = try c.DirectTablePreparedDml.prepare(self.allocator, client, 1, sql, .transit, null);
+    defer insert.deinit();
+    var doc = "{ \"wide\" : 9007199254740993 }".*;
+    const args = [_]?f.Types.Values.Value{
+        .{ .atom = .{ .signed = 1 } },
+        .{ .atom = .{ .date = 19782 } },
+        .{ .atom = .{ .decimal = 900719925474099312 } },
+        .{ .json = &doc },
+        .{ .atom = .{ .interval = .{ .months = 1, .days = -2, .nanos = 3 } } },
+    };
+    var intent = try insert.bindValues(self.allocator, client, 95111, &args, .point, null);
+    defer intent.deinit();
+    doc[0] = '!';
+    try self.execute(&intent);
+    const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = table } });
+    defer lookup.deinit();
+    const metadata = lookup.value.result.lookup.?;
+    const object = metadata.interpretation.interpretation.object;
+    const grant = c.TableAuthority.reference(metadata.authorization);
+    _ = try admin.change(.{ .transfer_object = .{ .object = grant, .owner = 0 } });
+    try t.expectError(error.AccessDenied, insert.bindValues(self.allocator, client, 95112, &args, .point, null));
+    _ = try admin.change(.{ .transfer_object = .{ .object = grant, .owner = role } });
+    const held = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 95113 }, .expected = metadata.position } });
+    defer held.deinit();
+    const snapshot: c.DirectTableProtocol.Snapshot = .{ .object = object, .handle = held.value.result.pin };
+    defer (client.call(.{ .release = snapshot }) catch unreachable).deinit();
+    var query = try q.direct.DirectTableQuery.openRetained(self.allocator, client, snapshot, table, "SELECT day, amount, data, span FROM prepared_native_values", .{ .requests = 16, .rows = 8, .result_bytes = 8192 }, null, null, .{});
+    defer query.deinit();
+    var batch = try query.nextBatch(8);
+    defer batch.deinit();
+    try t.expect(batch.complete and batch.len == 1);
+    const cells = batch.rows[0].?.cells;
+    try t.expectEqual(@as(i32, 19782), cells[0].value.atom.date);
+    try t.expectEqual(@as(i128, 900719925474099312), cells[1].value.atom.decimal);
+    try t.expectEqualStrings("{ \"wide\" : 9007199254740993 }", cells[2].value.json);
+    try t.expectEqualDeep(args[4].?.atom.interval, cells[3].value.atom.interval);
 }

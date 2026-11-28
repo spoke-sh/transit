@@ -215,6 +215,8 @@ extensionStatement
     | createSource
     | createSink
     | createTable
+    | createView
+    | dropView
     | alterTable
     | dropTable
     | createLog
@@ -286,6 +288,9 @@ secretRef
 
 // General typed schemas; constraints, aliases and parameter values are checked
 // by the shared compiler. Storage/operator/transport admission remains separate.
+createView: CREATE VIEW qualifiedName AS SELECT viewColumn (COMMA viewColumn)* FROM qualifiedName sourceAlias? whereClause?;
+viewColumn: columnReference outputAlias?;
+dropView: DROP VIEW qualifiedName RESTRICT?;
 createTable
     : CREATE TABLE (IF NOT EXISTS)? qualifiedName LPAREN tableElement (COMMA tableElement)* RPAREN nativeBindingClause?
     ;
@@ -421,7 +426,7 @@ explainStatement
     ;
 
 identifier: columnIdentifier | CONSTRAINT | CHECK | FOREIGN | REFERENCES;
-columnIdentifier: settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE;
+columnIdentifier: VIEW | settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE;
 settingIdentifier: legacyIdentifier | JOIN | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | NATURAL | GROUP | BY | HAVING | ORDER;
 legacyIdentifier
     : IDENTIFIER | QUOTED_IDENTIFIER | MISSING | TYPE_ERROR | VALUE | CONFLICT | UINT64 | FLOAT64 | EXPLAIN
@@ -645,6 +650,7 @@ SOURCE: 'SOURCE';
 SOURCES: 'SOURCES';
 SINK: 'SINK';
 SINKS: 'SINKS';
+VIEW: 'VIEW';
 TABLE: 'TABLE';
 TABLES: 'TABLES';
 DOCUMENT: 'DOCUMENT';

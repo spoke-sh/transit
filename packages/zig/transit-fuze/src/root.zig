@@ -64,6 +64,7 @@ pub const TableDml = @import("transit_sql_frontend").TableDml;
 pub const TableDmlPrepared = @import("transit_sql_frontend").TableDmlPrepared;
 pub const TableSchemaJson = @import("transit_sql_frontend").TableSchemaJson;
 pub const TableIntegrityJson = @import("transit_sql_frontend").TableIntegrityJson;
+pub const ViewDdl = @import("transit_sql_frontend").ViewDdl;
 pub const TableSelect = @import("transit_sql_frontend").TableSelect;
 pub const QueuePredicate = @import("transit_sql_frontend").QueuePredicate;
 pub const WorkloadProjection = @import("transit_sql_frontend").WorkloadProjection;

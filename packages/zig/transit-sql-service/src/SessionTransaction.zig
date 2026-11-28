@@ -84,7 +84,7 @@ pub fn require(host: *g.Session, prepared: *const g.Session.Prepared) !void {
             .log_settlement => if (statement.kind() != .ack) return error.UnsupportedTransactionStatement,
             else => return error.UnsupportedTransactionStatement,
         },
-        .source, .captured, .workload, .managed, .connector => return error.UnsupportedTransactionStatement,
+        .source, .captured, .workload, .managed, .connector, .catalog_view => return error.UnsupportedTransactionStatement,
         .settings => |settings| if (settings.plan.statement == .reload or settings.plan.statement == .set or settings.plan.statement == .reset) return error.UnsupportedTransactionStatement,
         .probe => |probe| if (probe.kind == .set) return error.UnsupportedTransactionStatement,
         .inspection => {},

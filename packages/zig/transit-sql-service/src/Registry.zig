@@ -660,6 +660,10 @@ fn execute(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: @Field
         slot.acceptance_possible = true;
         return .{ .operation = try g.ConfigurationOperations.admit(host, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
     }
+    if (prepared.* == .catalog_view) {
+        slot.acceptance_possible = true;
+        return .{ .operation = try g.ViewOperations.admit(host, &prepared.catalog_view, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
+    }
     if (prepared.* == .connector) {
         slot.acceptance_possible = true;
         return .{ .operation = try g.SourceOperations.admit(host, &prepared.connector, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
@@ -834,6 +838,7 @@ fn control(self: *Self, allocator: std.mem.Allocator, working: std.mem.Allocator
         .dataflow => return error.ManagedControlCancellationUnsupported,
         .configuration => return error.ConfigurationCancellationUnsupported,
         .captured => return self.response(allocator, .{ .operation = try g.CapturedOperations.cancel(host, reference.id) }),
+        .catalog_view => return self.response(allocator, .{ .operation = try g.ViewOperations.cancel(host, reference.id) }),
         .connector => return self.response(allocator, .{ .operation = try g.SourceOperations.cancel(host, reference.id) }),
         .table, .transaction, .workload => {
             _ = try operationStatus(host, reference);
