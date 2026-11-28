@@ -5370,6 +5370,7 @@
         "descriptorReason()": "<inferred>",
         "descriptorRecord()": "<inferred>",
         "directRecord()": "<inferred>",
+        "documentRequirements()": "<inferred>",
         "documentSourceClose()": "<inferred>",
         "documentSourceInspect()": "<inferred>",
         "documentSourceList()": "<inferred>",
@@ -5634,7 +5635,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3112,
+        "try": 3116,
         "catch": 39
       },
       "imports": [
@@ -10727,7 +10728,7 @@
     },
     "packages/zig/transit-catalog/src/DocumentAuthority.zig": {
       "errors": {
-        "InvalidCatalogIdentity": 3
+        "InvalidCatalogIdentity": 2
       },
       "outcomes": {
         "Access": [
@@ -10746,7 +10747,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 6,
+        "try": 3,
         "catch": 0
       },
       "imports": [
@@ -11784,7 +11785,8 @@
           "kv",
           "connection",
           "source",
-          "sink"
+          "sink",
+          "document"
         ]
       },
       "error_sets": {},
@@ -22271,7 +22273,7 @@
           "deadline"
         ],
         "Definition": [
-          "dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0"
+          "b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f"
         ],
         "Effect.phase": [
           "pending",

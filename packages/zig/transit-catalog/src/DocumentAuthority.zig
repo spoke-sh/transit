@@ -41,17 +41,7 @@ pub fn requirements(
 }
 
 pub fn binding(scope: c.Model.Scope, id: u64) ![32]u8 {
-    try scope.validate();
-    if (id == 0) return error.InvalidCatalogIdentity;
-    var bytes: [32]u8 = undefined;
-    var writer: std.Io.Writer = .fixed(&bytes);
-    try c.TableMetadata.scopeWrite(&writer, scope);
-    try writer.writeInt(u64, id, .little);
-    var hash = std.crypto.hash.sha2.Sha256.init(.{});
-    hash.update("transit.catalog.document.authorization.binding.v1\x00");
-    hash.update(&c.TableMetadata.definition());
-    hash.update(writer.buffered());
-    return hash.finalResult();
+    return a.binding(scope, .document, id);
 }
 
 test "document privileges distinguish inspection read mutation checkpoint and administration" {
@@ -66,6 +56,7 @@ test "document privileges distinguish inspection read mutation checkpoint and ad
         .connection_domain = 34,
         .source_domain = 35,
         .sink_domain = 36,
+        .document_domain = 37,
         .database = 4,
         .initial_schema = 1,
         .initial_schema_authority = 5,
@@ -98,6 +89,11 @@ test "document privileges distinguish inspection read mutation checkpoint and ad
     try t.expect(create.requirements[2] == null);
     try t.expectEqual(.ownership, (try requirements(profile, subject, schema, object, .administer)).requirements[2].?.access);
 
+    try t.expectEqual(profile.document_domain, profile.domain(.document));
+    try t.expectEqual(all_privileges, a.actions(.document));
+    var collision = profile;
+    collision.document_domain = collision.table_domain;
+    try t.expectError(error.InvalidCatalogConfiguration, collision.validate());
     const doc_binding = try binding(schema.scope, 42);
     const stream_binding = try a.binding(schema.scope, .stream, 42);
     try t.expect(!std.mem.eql(u8, &doc_binding, &stream_binding));

@@ -49,6 +49,7 @@ const profile: a.Profile = .{
     .connection_domain = 34,
     .source_domain = 35,
     .sink_domain = 36,
+    .document_domain = 37,
     .database = 4,
     .initial_schema = 1,
     .initial_schema_authority = 5,
@@ -120,7 +121,7 @@ const Access = struct {
             .database => profile.database,
             .schema => if (id == 1) profile.initial_schema_authority else 20000 + id,
             .table, .stream, .queue => 100 + id,
-            .kv, .connection, .source, .sink => return null,
+            .kv, .connection, .source, .sink, .document => return null,
         };
         return .{
             .reference = a.reference(native),
@@ -133,7 +134,7 @@ const Access = struct {
                 .database => null,
                 .schema => a.reference(profile.database),
                 .table, .stream, .queue => a.reference(profile.initial_schema_authority),
-                .kv, .connection, .source, .sink => return null,
+                .kv, .connection, .source, .sink, .document => return null,
             },
             .revision = 1,
         };

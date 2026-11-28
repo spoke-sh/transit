@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// SHA-256 of transit.v1.bounded-many-atomic-iteration.2026-11-23.
+/// SHA-256 of transit.v1.declarative-streams-queues-direct-documents.2026-11-28.
 pub const Definition = enum {
-    dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0,
+    b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;

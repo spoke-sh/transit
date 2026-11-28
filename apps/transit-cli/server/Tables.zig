@@ -8,7 +8,8 @@ pub const Node = struct {
     registrar: struct { principal: u64, seed_file: []const u8 },
 };
 pub fn configured(installation: *Installation) bool {
-    return installation.record.authorization_steps[12] != null and installation.record.table_registrar_receipt != null;
+    for (installation.record.authorization_steps) |step| if (step == null) return false;
+    return installation.record.table_registrar_receipt != null;
 }
 pub fn node(installation: *Installation) !?Node {
     if (!configured(installation)) return null;

@@ -47,8 +47,8 @@ pub fn provision(self: Self, caller_key: p.Ed25519.KeyPair, registrar_key: p.Ed2
     _ = try self.authorize(.{ .grant = .{ .object = .{ .kind = .realm, .id = 0 }, .grantee = role, .privileges = p.permission(.inspect) | p.permission(.send) } });
     _ = try self.submit(.{ .grant_resource = .{ .resource = resource, .subject = caller, .permissions = p.State.permission(.inspect) | p.State.permission(.read) } });
     const scope: c.Model.Scope = .{ .realm = realm, .resource = resource, .catalog = 1 };
-    var domains: [9]u64 = undefined;
-    inline for (.{ .database, .schema, .table, .stream, .queue, .kv, .connection, .source, .sink }, 0..) |kind, i| {
+    var domains: [10]u64 = undefined;
+    inline for (.{ .database, .schema, .table, .stream, .queue, .kv, .connection, .source, .sink, .document }, 0..) |kind, i| {
         domains[i] = try self.authorize(.{ .register_domain = .{ .registrar = registrar, .lifetime_resource = resource, .actions = c.TableAuthority.actions(kind) } });
     }
     const database = try self.authorize(.{ .register_object = .{ .domain = domains[0], .owner = role, .binding = try c.TableAuthority.binding(scope, .database, 0) } });
@@ -58,7 +58,7 @@ pub fn provision(self: Self, caller_key: p.Ed25519.KeyPair, registrar_key: p.Ed2
         .branch = 1,
         .partition = 1,
         .audience = owner,
-        .authority = .{ .database_domain = domains[0], .schema_domain = domains[1], .table_domain = domains[2], .stream_domain = domains[3], .queue_domain = domains[4], .kv_domain = domains[5], .connection_domain = domains[6], .source_domain = domains[7], .sink_domain = domains[8], .database = database, .initial_schema = 1, .initial_schema_authority = schema },
+        .authority = .{ .database_domain = domains[0], .schema_domain = domains[1], .table_domain = domains[2], .stream_domain = domains[3], .queue_domain = domains[4], .kv_domain = domains[5], .connection_domain = domains[6], .source_domain = domains[7], .sink_domain = domains[8], .document_domain = domains[9], .database = database, .initial_schema = 1, .initial_schema_authority = schema },
         .database_name = try .init("transit"),
         .initial_schema_name = try .init("public"),
     } };

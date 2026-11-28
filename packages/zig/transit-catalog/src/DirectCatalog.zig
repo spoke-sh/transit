@@ -1092,11 +1092,21 @@ pub fn logAuthorization(self: *Self, scratch: std.mem.Allocator, kind: p.StreamQ
     return .{ .definition = definition, .guard = current, .requirements = required };
 }
 
+fn documentRequirements(self: *Self, policy: Policy, namespace: a.Schema, target: ?a.Table, access: c.DocumentAuthority.Access) !p.Authorization.Guard {
+    _ = try self.requirements(policy, namespace, null, .schema);
+    if (target) |value| try self.verifiedObject(policy, .document, value.id, value.authorization, a.reference(namespace.authorization));
+    var required = try c.DocumentAuthority.requirements(self.config().authority, policy.subject, namespace, target, access);
+    if (access == .create) if (target) |value| {
+        required.requirements[2] = .{ .object = a.reference(value.authorization), .access = .ownership };
+    };
+    return required;
+}
+
 fn resourceRequirements(self: *Self, policy: Policy, binding: Resource.Binding, value: ?Resource.Definition, write: bool) !p.Authorization.Guard {
     const namespace = try self.authorizationSchema(if (value) |known| known.namespace else if (binding.action == .create) binding.action.create.namespace else return error.CatalogDenied);
     const target: ?a.Table = if (value) |known| .{ .id = known.object.object, .schema = known.namespace, .authorization = known.authorization } else null;
-    const access: a.Access = if (binding.action == .create and (write or value == null)) .create_table else if (write) .alter else .inspect;
-    var required = try self.requirements(policy, namespace, target, access);
+    const access: c.DocumentAuthority.Access = if (binding.action == .create and (write or value == null)) .create else if (write) .administer else .inspect;
+    var required = try self.documentRequirements(policy, namespace, target, access);
     if (binding.action == .create and (write or value == null)) required.selectable = binding.action.create.owner;
     return required;
 }
@@ -1256,8 +1266,8 @@ pub fn attachResource(self: *Self, binding: Resource.Binding, resource: u64, pol
     defer arena.deinit();
     const proposed = binding.action.create;
     const namespace = try self.schema(proposed.namespace);
-    const registration_value = try policy.registered(policy.context, .table, binding.object.object) orelse return error.CatalogRegistrationRequired;
-    try a.validateObject(self.config().authority, self.config().scope, .table, binding.object.object, a.reference(namespace.authorization), registration_value);
+    const registration_value = try policy.registered(policy.context, .document, binding.object.object) orelse return error.CatalogRegistrationRequired;
+    try a.validateObject(self.config().authority, self.config().scope, .document, binding.object.object, a.reference(namespace.authorization), registration_value);
     if (registration_value.owner != proposed.owner) return error.CatalogIdentityConflict;
     const result: Resource.Definition = .{ .object = binding.object, .revision = 1, .namespace = proposed.namespace, .name = proposed.name, .authorization = registration_value.reference.id, .resource = resource, .allocating_principal = binding.connection.principal, .allocation = observed.operation.allocation.?, .creation = proposed };
     var required = try self.resourceRequirements(policy, binding, result, true);
@@ -1281,11 +1291,11 @@ pub fn resourceRegistration(self: *Self, binding: Resource.Binding, policy: Poli
     const required = try self.resourceRequirements(policy, binding, null, true);
     const current = try policy.make_guard(policy.context, arena.allocator(), required, null);
     const namespace = try self.schema(binding.action.create.namespace);
-    const registered_value = try policy.registered(policy.context, .table, binding.object.object);
+    const registered_value = try policy.registered(policy.context, .document, binding.object.object);
     const fence = try current.acquire(current.context);
     defer current.release(current.context);
     if (registered_value != null) return null;
-    return .{ .action = .{ .domain = self.config().authority.table_domain, .owner = binding.action.create.owner, .schema = a.reference(namespace.authorization), .binding = try a.binding(self.config().scope, .table, binding.object.object) }, .authorization_revision = fence.policy_epoch - 1 };
+    return .{ .action = .{ .domain = self.config().authority.document_domain, .owner = binding.action.create.owner, .schema = a.reference(namespace.authorization), .binding = try a.binding(self.config().scope, .document, binding.object.object) }, .authorization_revision = fence.policy_epoch - 1 };
 }
 
 /// Rechecked before the service accepts the frozen signed native request. The
@@ -1302,8 +1312,8 @@ pub fn resourceAllocation(self: *Self, binding: Resource.Binding, policy: Policy
 
 fn resourceAllocationRequirements(self: *Self, binding: Resource.Binding, policy: Policy) !p.Authorization.Guard {
     const namespace = try self.schema(binding.action.create.namespace);
-    const registered_value = try policy.registered(policy.context, .table, binding.object.object) orelse return error.CatalogRegistrationRequired;
-    try a.validateObject(self.config().authority, self.config().scope, .table, binding.object.object, a.reference(namespace.authorization), registered_value);
+    const registered_value = try policy.registered(policy.context, .document, binding.object.object) orelse return error.CatalogRegistrationRequired;
+    try a.validateObject(self.config().authority, self.config().scope, .document, binding.object.object, a.reference(namespace.authorization), registered_value);
     if (registered_value.owner != binding.action.create.owner) return error.CatalogIdentityConflict;
     var required = try self.resourceRequirements(policy, binding, null, true);
     var native_required: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = @splat(null) };
@@ -1358,8 +1368,10 @@ pub fn resolveResource(self: *Self, namespace_id: u64, name: a.Name, policy: Pol
         try check(initial);
         return null;
     }
-    try check(try self.guard(arena.allocator(), policy, namespace, .{ .id = value.object.object, .schema = namespace_id, .authorization = value.authorization }, .inspect));
-    return .{ .definition = value, .interpretation = try value.interpretation(self.allocator), .position = known.position };
+    const required = try self.documentRequirements(policy, namespace, .{ .id = value.object.object, .schema = namespace_id, .authorization = value.authorization }, .inspect);
+    const interpretation = try value.interpretation(self.allocator);
+    try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
+    return .{ .definition = value, .interpretation = interpretation, .position = known.position };
 }
 
 pub const ResourcePage = struct { entries: [pages.page_entries]?ResourceView = @splat(null), next: ?pages.Key, position: d.Position };
@@ -1386,7 +1398,7 @@ pub fn listResources(self: *Self, namespace_id: u64, after: ?pages.Key, policy: 
         if (known.phase != .complete or known.retired) continue;
         const value = known.resulting.?;
         if (value.namespace != namespace_id) continue;
-        const required = try self.requirements(policy, namespace, .{ .id = target.object, .schema = namespace_id, .authorization = value.authorization }, .inspect);
+        const required = try self.documentRequirements(policy, namespace, .{ .id = target.object, .schema = namespace_id, .authorization = value.authorization }, .inspect);
         check(try policy.make_guard(policy.context, arena.allocator(), required, null)) catch |err| {
             if (err == error.CatalogDenied or err == error.Forbidden) continue;
             return err;
@@ -6855,7 +6867,7 @@ fn dependentRequirements(self: *Self, policy: Policy, object: d.Object, write: b
         };
         const known = try self.namedRecord(object.object) orelse return error.CatalogDenied;
         const value = known.resulting orelse return error.CatalogDenied;
-        return self.requirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, if (write) .alter else .inspect);
+        return self.documentRequirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, if (write) .administer else .inspect);
     }
     var result = try self.requirements(policy, null, null, .database);
     result.requirements[1] = .{ .object = .{ .kind = .resource, .id = object.scope.resource }, .privileges = if (write) 4 else 1 };
@@ -6943,7 +6955,7 @@ fn dependencySource(self: *Self, object: d.Object, policy: Policy, privileges: u
         // INSPECT/READ for named Document data; row mutation masks are not
         // meaningful for these source kinds and must not be reinterpreted.
         if (privileges != 0 and privileges != a.select) return error.InvalidCatalogDependency;
-        var required = try self.requirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, .inspect);
+        var required = try self.documentRequirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, if (privileges == 0) .inspect else .read);
         if (privileges != 0) {
             var native: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = @splat(null) };
             native.requirements[0] = .{ .object = .{ .kind = .resource, .id = value.resource }, .privileges = p.State.permission(.inspect) | p.State.permission(.read) };

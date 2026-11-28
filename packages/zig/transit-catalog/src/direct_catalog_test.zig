@@ -7,7 +7,7 @@ const a = c.TableAuthority;
 const D = c.DirectCatalog;
 const P = s.TablePartition;
 const scope: p.DataLifecycle.Scope = .{ .realm = 1, .resource = 3, .catalog = 1 };
-const profile: a.Profile = .{ .database_domain = 1, .schema_domain = 2, .table_domain = 3, .stream_domain = 31, .queue_domain = 32, .kv_domain = 33, .connection_domain = 34, .source_domain = 35, .sink_domain = 36, .database = 4, .initial_schema = 1, .initial_schema_authority = 5 };
+const profile: a.Profile = .{ .database_domain = 1, .schema_domain = 2, .table_domain = 3, .stream_domain = 31, .queue_domain = 32, .kv_domain = 33, .connection_domain = 34, .source_domain = 35, .sink_domain = 36, .document_domain = 37, .database = 4, .initial_schema = 1, .initial_schema_authority = 5 };
 const Source = c.DirectDocumentSource;
 
 fn sourceAuthority(access: *Access, admission: *Source.Admission) Source.Authority {
@@ -322,6 +322,7 @@ const Access = struct {
     mismatch: bool = false,
     missing_table: bool = false,
     missing_schema: bool = false,
+    missing_document: bool = false,
     denied_resource: ?u64 = null,
     denied_metadata: ?u64 = null,
     denied_metadata_error: anyerror = error.CatalogDenied,
@@ -376,16 +377,17 @@ const Access = struct {
     }
     fn registered(context: *anyopaque, kind: a.Kind, id: u64) !?p.Authorization.Object {
         if ((kind == .table or kind == .stream or kind == .queue or kind == .kv) and erased(context).missing_table) return null;
+        if (kind == .document and erased(context).missing_document) return null;
         if (kind == .schema and id != 1 and erased(context).missing_schema) return null;
         const native: u64 = switch (kind) {
             .database => profile.database,
             .schema => if (id == 1) profile.initial_schema_authority else 20000 + id,
-            .table, .stream, .queue, .kv, .connection, .source, .sink => 100 + id,
+            .table, .stream, .queue, .kv, .connection, .source, .sink, .document => 100 + id,
         };
         return .{ .reference = a.reference(native), .owner = 0, .registrar = 1, .actions = a.actions(kind), .domain = profile.domain(kind), .binding = if (erased(context).mismatch) @splat(9) else try a.binding(scope, kind, id), .parent = switch (kind) {
             .database => null,
             .schema => a.reference(profile.database),
-            .table, .stream, .queue, .kv, .connection, .source, .sink => a.reference(profile.initial_schema_authority),
+            .table, .stream, .queue, .kv, .connection, .source, .sink, .document => a.reference(profile.initial_schema_authority),
         }, .revision = 1 };
     }
     fn policy(self: *Access) D.Policy {
@@ -3239,6 +3241,12 @@ test "named resource catalog reserves shared names and requires actual initializ
     try t.expectEqual(.name_conflict, (try catalog.admit(table, access.policy())).reason);
     const same_object = try creation(101, 203, "other");
     try t.expectEqual(.object_conflict, (try catalog.admit(same_object, access.policy())).reason);
+    access.missing_document = true;
+    const registration = (try catalog.resourceRegistration(create, access.policy())).?;
+    try t.expectEqual(profile.document_domain, registration.action.domain);
+    try t.expectEqual(try c.DocumentAuthority.binding(scope, 101), registration.action.binding.?);
+    try t.expectError(error.CatalogRegistrationRequired, catalog.prepareResourceAllocation(create, access.policy()));
+    access.missing_document = false;
     const absent = try nameAssertion(204, "objects", null);
     try t.expectEqual(.rejected, (try catalog.assertName(absent, .accept, access.policy())).outcome.state);
     const prepared_allocation = (try catalog.prepareResourceAllocation(create, access.policy())).operation.allocation.?;
