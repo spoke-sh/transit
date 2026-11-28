@@ -21,6 +21,7 @@ pub const Value = union(enum) {
     json: []const u8,
     record: []const Field,
     rows: []const Value,
+    cell: @import("ApplicationCell.zig"),
     secret: struct { reference: Reference, revision: []const u8 },
     protected_json: Reference,
     capability: Reference,
@@ -114,6 +115,10 @@ pub const Value = union(enum) {
         }
         if (self.kind() != expected.kind or self.protected() != expected.protected) return error.ProgramTypeMismatch;
         switch (self) {
+            .cell => |cell| {
+                if (expected.descriptor == null or !std.mem.eql(u8, &cell.descriptor(), &expected.descriptor.?)) return error.ProgramTypeMismatch;
+                bytes.* = try std.math.add(usize, bytes.*, cell.retainedBytes());
+            },
             .rows => |rows| {
                 if (expected.bound == 0 or expected.bound > a.max_collection_rows or rows.len > expected.bound or expected.nullable) return error.InvalidProgramCollection;
                 for (rows) |row| {

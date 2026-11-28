@@ -246,7 +246,7 @@ before comparison or writing to an ordinary field.
 
 The retained value encodes the native FVL1 descriptor and payload as lowercase
 hex. Restoration validates the envelope, public descriptor, state and the
-expected field identity. Descriptor identity includes optionality, nullability
+expected field identity. Stored Tables reject nested type errors and conflicts during row validation. The native logical-cell API can supply those states directly. Descriptor identity includes optionality, nullability
 and the character bound. The 1 MiB continuation limit and the bounded query’s
 result-byte budget include captured values.
 

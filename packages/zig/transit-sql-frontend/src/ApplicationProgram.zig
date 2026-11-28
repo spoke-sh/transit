@@ -20,6 +20,10 @@ pub const Span = struct { start: u32, end: u32 };
 pub const Id = u16;
 
 pub const Function = enum {
+    cell_state,
+    cell_value,
+    cell_nullable,
+    cell_field,
     secret,
     random_token,
     random_secret,
@@ -81,6 +85,14 @@ pub const Select = struct {
     columns: ?[]const []const u8,
     predicate: ?*Expression,
     many: ?struct { bound: u8, order: []const u8 } = null,
+    cells: bool = false,
+
+    // Preserve previously accepted trees and their definition identities.
+    pub fn jsonStringify(self: Select, out: *std.json.Stringify) std.Io.Writer.Error!void {
+        const json = @import("transit_protocol").Json;
+        if (self.cells) return json.write(.{ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many, .cells = true }, out);
+        return json.write(.{ .schema = self.schema, .target = self.target, .columns = self.columns, .predicate = self.predicate, .many = self.many }, out);
+    }
 };
 pub const Effect = struct {
     sink_schema: ?[]const u8 = null,

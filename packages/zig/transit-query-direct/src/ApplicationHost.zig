@@ -59,6 +59,12 @@ pub fn secureEqual(left: []const u8, right: []const u8) bool {
 }
 fn function(self: *Self, name: a.Function, args: []const V) !V {
     switch (name) {
+        .cell_state, .cell_nullable, .cell_value, .cell_field => {
+            if (args.len != @as(usize, if (name == .cell_field) 2 else 1) or args[0] != .cell) return error.ProgramArgumentMismatch;
+            if (name == .cell_state) return .{ .text = @tagName(args[0].cell.state()) };
+            if (name == .cell_field and args[1] != .text) return error.ProgramArgumentMismatch;
+            return q.ApplicationData.extractCell(self.scratch, args[0].cell, name == .cell_nullable, if (name == .cell_field) args[1].text else null);
+        },
         .json_object => return a.Json.object(self.scratch, args),
         .json_value, .json_integer => {
             if (args.len != 2 or args[1] != .text) return error.ProgramArgumentMismatch;
