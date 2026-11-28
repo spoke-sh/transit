@@ -6,8 +6,9 @@ An application can now commit its state and a prepared HTTP intent in one
 transaction. The private Exchange records the intent's original native effect,
 bounded capture and caller hold. After the peer receives the request, a
 replacement can resolve that effect and return the evidenced outcome to the
-actor. The finite worker requires an explicit admitted row binding. Automatic
-discovery and activation across pending work belong to E6. The same admitted
+actor. The finite worker accepts an explicit admitted row binding. A private server
+service can also discover one actor’s HTTP requests through bounded Queue
+waits and recover its selected effect from the actor’s control KV. The same admitted
 binding now supports finite RPCs and Flight replay. SOURCE can acquire its own
 hold on an observed HTTP poll and recover publication and release after restart.
 [Exchange storage and recovery](../../contracts/STATION_EXCHANGE_V1.md#private-transactional-admission-directory)
@@ -61,6 +62,18 @@ source traversal and automatic multi-job activation remain open. The public capt
 existing owner through the planned cutover.
 [Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
 · [Replacement and revocation proof](../../tests/query/execution/retained_table_input.zig)
+
+### HTTP Queue activation checkpoint
+
+The installed service accepts an actor and route before the actor commits its
+request. The disk fixture interrupts the service after the owner's claim,
+native admission and claim-read release, hides each reply, and restarts the
+authority. A replacement finishes the original call. The peer receives one
+POST and the actor reads the retained 8,193-byte response. A further restart
+returns to an idle Queue wait. Multi-actor fairness, isolation under saturation,
+activation of the other consumers and the courier-disabled profile remain E6
+exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
+· [Installed replacement fixture](../../tests/runtime/station/transactional.py)
 
 ## First implementation unit — transactional Exchange capture
 

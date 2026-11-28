@@ -28,19 +28,21 @@ HTTP_FAULTS = {
     "http_sealed": ("observe", "before"),
     "http_observed": ("observe", "after"),
 }
-HTTP_CASES = ("http_success", "http_unknown", *HTTP_FAULTS)
+HTTP_CASES = ("http_success", "http_unknown", "http_outbox", *HTTP_FAULTS)
 ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture") + HTTP_CASES
 
 
 class CapacityProxy:
     """Forwards HTTP calls to the authority, or returns 503 HttpCapacity on demand."""
 
-    def __init__(self, target_url, stop_at=None):
+    def __init__(self, target_url, stop_at=None, queue_fault=None):
         parsed = urlparse(target_url)
         self.host = parsed.hostname
         self.port = parsed.port
         self.refuse = False
         self.refusals = 0
+        self.queue_fault = queue_fault
+        self.idle_wait = threading.Event()
         self.stop_at = stop_at
         self.stopped = threading.Event()
         self.resume = threading.Event()
@@ -54,6 +56,13 @@ class CapacityProxy:
 
             def log_message(self, *_):
                 pass
+
+            def handle(self):
+                try:
+                    super().handle()
+                except (BrokenPipeError, ConnectionResetError):
+                    # A killed role can reset an idle persistent connection.
+                    self.close_connection = True
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", "0"))
@@ -84,6 +93,21 @@ class CapacityProxy:
                     conn.request("POST", self.path, body, headers)
                     resp = conn.getresponse()
                     data = resp.read()
+                    if owner.queue_fault and self.path == "/table/v1" and resp.status == 200:
+                        action = json.loads(body)["action"]
+                        queue = action.get("queue") if isinstance(action, dict) else None
+                        if queue:
+                            answer = json.loads(data)["result"]["queue"]
+                            if "wait" in queue and "timed_out" in answer:
+                                owner.idle_wait.set()
+                            operation = answer.get("operation") or {}
+                            if ("admit_effect" in queue and "effect_admission" in answer and owner.queue_fault == "admission" or
+                                    "release" in operation and owner.queue_fault == "release" or
+                                    "wait" in queue and "claim" in operation and owner.queue_fault == "selection"):
+                                owner.stopped.set()
+                                owner.resume.wait(timeout=60)
+                                self.close_connection = True
+                                return
                     if owner.stop_at and owner.stop_at[0] in command and owner.stop_at[1] == "after":
                         assert resp.status == 200
                         owner.stopped.set()
@@ -275,6 +299,49 @@ def exercise_server_services(caller, transit_bin, root, profile, url, restart):
         life_log.close()
 
 
+def exercise_outbox(caller, transit, base, profile, url, restart, requests, expected_request):
+    def phase(name):
+        subprocess.run([caller, url, f"station-transaction-{name}-http_outbox", str(profile)], check=True, timeout=180)
+
+    phase("setup")
+    phase("stage")
+    registration = json.loads(Path(base + ".service").read_text())
+    status = Path(base + ".status")
+    role_config = Path(base + ".role")
+    assert set(registration) == {"actor", "route"}
+    for boot_id, fault in enumerate(("selection", "admission", "release", "complete", "idle"), 1):
+        with CapacityProxy(url, queue_fault=fault) as proxy:
+            boot = [boot_id] * 16
+            role_config.write_text(json.dumps(dict(url=proxy.url, realm=42, principal=101, seed_file=base + ".seed",
+                                                   mode="http_outbox", http_outbox=registration, interval_ms=250,
+                                                   request_timeout_ms=30000, status_file=str(status), boot=boot)))
+            child = subprocess.Popen([transit, "__transit_role_v1", "station", str(role_config)])
+            try:
+                if fault == "selection":
+                    assert proxy.idle_wait.wait(timeout=30), "expected a bounded idle Queue wait before committing the turn"
+                    assert not requests
+                    phase("freeze")
+                if fault in ("selection", "admission", "release"):
+                    assert proxy.stopped.wait(timeout=60), f"missing committed {fault} reply"
+                    assert not requests
+                    child.kill()
+                    assert child.wait(timeout=15) == -signal.SIGKILL
+                else:
+                    passes = int(fault == "complete")
+                    wait_status(status, child, lambda s: s["boot"] == boot and s["ready"] and s["completed_passes"] == passes, timeout=60)
+                    assert proxy.idle_wait.wait(timeout=45), "the service did not return to the Queue"
+                    assert requests == [("/committed", expected_request)], f"{fault}: {len(requests)} peer requests"
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=15)
+        restart()
+    phase("httpverify")
+    assert requests == [("/committed", expected_request)]
+    return dict(case="http_outbox", original_selection_reply_lost=True, native_admission_reply_lost=True,
+                claim_release_reply_lost=True, peer_requests=1, owner_sigkill_restarts=5, passed=True)
+
+
 def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
     expected_request = bytes([255]) * 1024
     response_body = bytes((n * 7 + 11) % 256 for n in range(8193))
@@ -321,6 +388,8 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
     seed.write_text(bytes([29] * 32).hex())
     child = None
     try:
+        if case == "http_outbox":
+            return exercise_outbox(caller, transit_bin, base, profile, url, restart, requests, expected_request)
         for phase in ("setup", "stage", "freeze", "attach"):
             subprocess.run([caller, url, f"station-transaction-{phase}-{case}", str(profile)], check=True, timeout=180)
         restart()

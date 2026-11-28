@@ -15,10 +15,10 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox };
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox => true,
         else => false,
     };
 }
@@ -118,6 +118,10 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
             capture.limits = .{ .segment_bytes = 8192, .capture_bytes = 262144, .segments = 256 };
         } else if (case != .capture) {
             const endpoint = try peerEndpoint(init, path, case);
+            if (case == .http_outbox) {
+                const registration: HttpWorker.OutboxBinding = .{ .actor = actor, .route = .{ .endpoint = endpoint, .revision = 1, .scope = httpScope(case) } };
+                try save(init, try std.fmt.allocPrint(allocator, "{s}.service", .{path}), registration);
+            }
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
             capture.policy = try HttpWorker.policyDigest(httpScope(case));
         }
@@ -2060,7 +2064,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
     }
     if (std.mem.eql(u8, phase, "httpverify")) {
-        const ok = saved.case == .http_success or saved.case == .http_sealed or saved.case == .http_observed;
+        const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
         const effect = try directory.resolve(&arena, client, original);
