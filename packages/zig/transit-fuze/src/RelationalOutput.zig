@@ -86,7 +86,7 @@ pub fn writeTo(self: Self, bound: r.Bound, writer: *std.Io.Writer) !void {
             const n = try values.Special.length(cell, field);
             if (n > values.max_text_bytes - text_bytes) return error.InvalidRelationalOutput;
             text_bytes += n;
-            try writer.writeByte(@intFromEnum(std.meta.Tag(values.Literal).exceptional));
+            try writer.writeByte(@backingInt(std.meta.Tag(values.Literal).exceptional));
             try writer.writeInt(u32, @intCast(n), .little);
             try @import("transit_sql_frontend").Types.Codec.writeBound(cell, field, writer);
             continue;
