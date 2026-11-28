@@ -625,6 +625,14 @@ identity. The [local SQL guide](../apps/transit-cli/docs/sql.md) owns configurat
 client commands, bounds and recovery usage; the [gateway contract](SQL_GATEWAY_V1.md)
 owns wire semantics and retained operation evidence.
 
+An external installation selects `external.delivery` at initialization.
+The default `native_courier` composition provisions the native delivery grant
+and supervises its courier. The `actor_outboxes` composition omits that key,
+grant, process and health probe. It accepts transactional Station service
+declarations and rejects native watches. Both compositions retain native
+authority, maintenance, installation identity and the service readiness gates.
+A change of delivery profile conflicts with the retained installation identity.
+
 The external-worker profile may read an explicit `external.root_seed_file` on
 first creation and retains a private copy. Every later supplied key must match
 that retained root public identity. It never adopts a component-era data path.

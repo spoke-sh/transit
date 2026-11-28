@@ -1436,7 +1436,12 @@
         "InvalidSettingType": 1,
         "SettingOutOfRange": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "External.delivery": [
+          "native_courier",
+          "actor_outboxes"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "capture()": "<inferred>",
@@ -2265,7 +2270,7 @@
         "DuplicateStationService": 1,
         "FileNotFound": 2,
         "InvalidController": 7,
-        "InvalidStationManifest": 4,
+        "InvalidStationManifest": 5,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
         "ServerStopped": 1,

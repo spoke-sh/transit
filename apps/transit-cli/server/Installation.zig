@@ -335,6 +335,7 @@ pub fn provisionBoard(self: *Self) !void {
 pub fn provisionExternal(self: *Self) !void {
     try self.flush();
     for ([_]u8{ 10, 11 }) |index| {
+        if (index == 10 and self.config.external.?.delivery == .actor_outboxes) continue;
         if (self.record.provision[index] != null) continue;
         var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path(if (index == 10) "courier.seed" else "maintenance.seed"));
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
@@ -405,6 +406,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
     }
     var root_public: [32]u8 = undefined;
     for ([_][]const u8{ "root", "caller", "courier", "maintenance", "installer", "board", "table-registrar" }) |name| {
+        if (config.external) |external| if (external.delivery == .actor_outboxes and std.mem.eql(u8, name, "courier")) continue;
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);
         try init.io.randomSecure(&seed);

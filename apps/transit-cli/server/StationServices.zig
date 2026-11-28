@@ -98,6 +98,7 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
     if (manifest.version != 1 or manifest.definition != g.current_definition or manifest.realm != installation.config.realm) return error.InvalidStationManifest;
     try validate(manifest.services, installation.config.station.max_services);
     for (manifest.services) |service| {
+        if (installation.config.external.?.delivery == .actor_outboxes and service.watches.len != 0) return error.InvalidStationManifest;
         if (service.http_outbox) |binding| if (binding.actor.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.http_exchange) |binding| if (binding.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.transactional.len > 0 and service.transactional[0].connection.scope.realm != manifest.realm)

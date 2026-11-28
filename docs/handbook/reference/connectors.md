@@ -133,6 +133,8 @@ An installed `http_outbox` service can discover the request directly from one
 declared actor's Queue. It waits for that PID and saves the selected source in
 the actor's control KV before releasing the claim's payload. On restart the
 service can recover the original effect using its actor and route registration.
+A provider-placed installation can select `external.delivery = actor_outboxes`
+at creation to supervise this worker without a global native courier.
 [Outbox registration and limits](../../../apps/transit-station-http-worker/README.md#actor-outbox-activation)
 
 The private gRPC worker uses the same committed Queue binding for unary,

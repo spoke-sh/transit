@@ -56,6 +56,7 @@ pub const descriptors = [_]D{
     executable("executables.board", "board"),
     executable("executables.sql_gateway", "sql"),
     .{ .name = "external", .default_json = "null", .description = "Native server composition for externally placed applications", .owner = "server", .kind = .object, .change = .initialization, .nullable = true },
+    .{ .name = "external.delivery", .default_json = "\"native_courier\"", .description = "External installation delivery profile", .owner = "server", .kind = .enumeration, .change = .initialization, .values = &.{ "native_courier", "actor_outboxes" } },
     .{ .name = "external.allow_history_trim", .default_json = "false", .description = "Explicit native history trimming opt-in retained with genesis", .owner = "node", .kind = .boolean, .change = .initialization },
     .{ .name = "external.request_timeout_ms", .default_json = "2000", .description = "Native request budget for externally placed workers", .owner = "node", .kind = .duration, .change = .restart, .minimum = 1, .maximum = 60000 },
     .{ .name = "external.maintenance.interval_ms", .default_json = "1000", .description = "Delay between bounded server-owned native maintenance steps", .owner = "node", .kind = .duration, .change = .restart, .minimum = 1, .maximum = 60000 },

@@ -843,6 +843,25 @@
       "items_schema": null
     },
     {
+      "name": "external.delivery",
+      "description": "External installation delivery profile",
+      "owner": "server",
+      "kind": "enumeration",
+      "scope": "component",
+      "change": "initialization",
+      "default_json": "\"native_courier\"",
+      "session_mutable": false,
+      "nullable": false,
+      "sensitive": false,
+      "minimum": 0,
+      "maximum": 18446744073709551615,
+      "values": [
+        "native_courier",
+        "actor_outboxes"
+      ],
+      "items_schema": null
+    },
+    {
       "name": "external.allow_history_trim",
       "description": "Explicit native history trimming opt-in retained with genesis",
       "owner": "node",
@@ -2741,6 +2760,17 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "native_courier",
+              "actor_outboxes"
+            ],
+            "description": "External installation delivery profile",
+            "x-transit-owner": "server",
+            "x-transit-change": "initialization",
+            "default": "native_courier"
+          },
           "allow_history_trim": {
             "type": "boolean",
             "description": "Explicit native history trimming opt-in retained with genesis",

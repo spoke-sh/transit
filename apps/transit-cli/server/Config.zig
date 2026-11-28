@@ -35,6 +35,7 @@ pub const Station = struct { file: ?[]const u8 = null, max_services: u16 = 32 };
 /// still owns authority, maintenance, delivery and optional Board lifecycle.
 pub const External = struct {
     listen: []const u8 = "127.0.0.1",
+    delivery: enum { native_courier, actor_outboxes } = .native_courier,
     root_seed_file: ?[]const u8 = null,
     allow_history_trim: bool = false,
     request_timeout_ms: u32 = 2000,
@@ -233,6 +234,13 @@ pub fn identities(self: Self, init: std.process.Init, executable: []const u8, di
         const placement = try std.json.Stringify.valueAlloc(init.gpa, .{ result.config, external.listen, external.allow_history_trim }, .{});
         defer init.gpa.free(placement);
         std.crypto.hash.sha2.Sha256.hash(placement, &result.config, .{});
+        if (external.delivery == .actor_outboxes) {
+            // A restart cannot withdraw delivery from an existing native installation.
+            var hash = std.crypto.hash.sha2.Sha256.init(.{});
+            hash.update("transit.external.actor-outboxes.v1");
+            hash.update(&result.config);
+            result.config = hash.finalResult();
+        }
     }
     diagnostic.field = "transit executable";
     result.cli = try checkedDigest(init, executable, diagnostic);

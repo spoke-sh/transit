@@ -757,6 +757,14 @@ handles one selection at a time. Set its request timeout above its Queue wait,
 which is the smaller of the service interval and 1,000 ms.
 [Recovery and current limits](../../transit-station-http-worker/README.md#actor-outbox-activation)
 
+To run only transactional delivery in a provider-placed installation, set
+`external.delivery` to `actor_outboxes` on first startup. This profile
+provisions the node and maintenance and starts the declared Station services.
+It omits the native courier process and its grant. Provision the actor and its
+Queue, then restart with the service manifest. Native watches require the
+`native_courier` profile, which is the default. The installation identity
+freezes this choice across restarts and runtime replacement.
+
 For
 native `watches`, observers require exactly inspect/send permissions (20), each
 watched resource needs an explicit inspect/read grant (3) with its writer
