@@ -2239,6 +2239,10 @@
           "lifecycle",
           "http_exchange",
           "http_outbox"
+        ],
+        "runOutbox().Task": [
+          "work",
+          "control"
         ]
       },
       "error_sets": {},
@@ -2247,15 +2251,17 @@
         "Mode.controller()": "<inferred>",
         "advance()": "<inferred>",
         "main()": "<inferred>",
+        "outboxControl()": "<inferred>",
         "outboxStep()": "<inferred>",
+        "outboxWork()": "<inferred>",
         "run()": "<inferred>",
         "runHttp()": "<inferred>",
         "runOutbox()": "<inferred>"
       },
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 4,
       "propagation": {
-        "try": 33,
-        "catch": 8
+        "try": 36,
+        "catch": 10
       },
       "imports": [
         "Files.zig",
@@ -45951,7 +45957,7 @@
     },
     "packages/zig/transit-storage/src/KVPartition.zig": {
       "errors": {
-        "InvalidKVKey": 2,
+        "InvalidKVKey": 3,
         "InvalidKVOperation": 4,
         "KVBuildBudget": 2,
         "KVValueTooLarge": 1,
@@ -45976,11 +45982,12 @@
         "pin()": "<inferred>",
         "readSnapshot()": "<inferred>",
         "recover()": "<inferred>",
-        "releaseSnapshot()": "<inferred>"
+        "releaseSnapshot()": "<inferred>",
+        "scanPrefix()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 19,
         "catch": 2
       },
       "imports": [
