@@ -44,6 +44,26 @@ test will give the first basis for estimating migration effort across transports
 | **G · Table writes**, independent | Prove account-wide token routing before combining token, mutation and outcome in one eligible partition WAL decision. Implement the frozen empty successor for `TRUNCATE`. | Race token reuse across partitions and operation kinds. Crash after commit, insert another row, then retry the original truncate. Its count and historical cuts survive and the new row remains. Prove native SQL, console, PostgreSQL and MySQL, then measure the inherited ≤19 ms INSERT and 10–20 ms warm SELECT with synchronous durability. [Table contract and cost gates](#g-finish-single-wal-table-commit-composition-truncate-and-latency) |
 | **H · Qualification**, after F and G | Freeze a runtime commit, definition and compatible SDK revision. Map every R0–R10 exit to the source, command, workload, independent observations and raw artifacts. | Pass the clean lanes, local/Compose/Substrate and pinned MinIO recovery profiles, 12-profile log baseline and isolated Station/SQL comparisons. Keep each failed or incomplete run in the record. [Full closure matrix](#h-qualify-one-final-revision-and-close-milestone-6) |
 
+### Account-wide Table write routing checkpoint
+
+The proposed single-WAL path needs one arbitration point for each
+account/token across Table partitions and Catalog DDL. Hold its reservation
+from the absence check until the accepted original is visible to other
+submitters. Append the original binding, fingerprint, mutation and
+authoritative counts in the eligible Table's fenced frame. Rebuild the
+secondary mapping under a replacement writer epoch before serving an unbound
+lookup. An implementation needs a durable inventory of every eligible owner,
+including retired partitions that still contain accepted originals, and paged
+recovery progress. Apply the same exclusion to Catalog-owned operations.
+
+The routing model covers same-partition, cross-partition and Catalog choices.
+It produces counterexamples for admitting a rival before index publication,
+opening admission before all routes are covered, and committing a pre-crash
+writer ticket after replacement. The concrete Catalog fixture runs both winner
+orders for a Table INSERT and a conditional KV DROP across lost replies and
+reopen. G.1 still needs the combined storage frame, bounded reconstruction,
+and physical restart proofs. [Routing model and scope](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
+
 ## First implementation unit — transactional Exchange capture
 
 The first review can exercise E2 entirely against the disk-backed service with

@@ -838,6 +838,8 @@
           "tests/verification/models/WriteLifecycle.cfg",
           "tests/verification/models/WriteTokens.tla",
           "tests/verification/models/WriteTokens.cfg",
+          "tests/verification/models/WriteTokenRouting.tla",
+          "tests/verification/models/WriteTokenRouting.cfg",
           "tests/verification/models/write_lifecycle_model.py",
           "tests/verification/models/write_lifecycle_state.zig"
         ],

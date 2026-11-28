@@ -471,6 +471,23 @@ account/token operation and frozen object. They abstract Catalog storage and
 bound requests, not production cardinality. Separating the token and row models
 controls exploration size; their composition is an unproved obligation.
 
+[WriteTokenRouting.tla](WriteTokenRouting.tla) explores the proposed combined
+commit for two conflicting writes sharing one account/token. The second write
+can target the same Table partition, a different one, or Catalog DDL. A
+reservation spans admission through publication of the in-memory token index.
+Each WAL commit checks the writer epoch. On replacement, the owner scans every
+registered route before admitting another unseen token. Removing each of these
+three conditions produces a counterexample. The model assumes the full route
+set is known and a successful WAL append is durable. A production implementation
+also needs bounded reconstruction and a fence shared by all admission paths.
+
+The Zig trace fixture runs both winner orders for a real Table INSERT racing a
+conditional KV DROP through the current Catalog token owner. It loses the
+winning reply, reopens the memory-backed WAL, rejects the rival and compares
+the entire recovered receipt including its original position. The proposed
+single-frame Table publication still needs a storage implementation and disk
+recovery proof.
+
 Fifteen controls remove original-operation, frozen-basis, atomic-publication,
 count, epoch, execution-right, disclosure, terminal-stability, retention,
 durability, token-scope, fingerprint, frozen-object, token-recovery and account
