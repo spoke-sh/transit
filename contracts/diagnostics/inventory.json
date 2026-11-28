@@ -15339,6 +15339,7 @@
         "decodeHead()": "<inferred>",
         "digest()": "<inferred>",
         "discover()": "<inferred>",
+        "dispatchReserved()": "<inferred>",
         "encode()": "<inferred>",
         "fail()": "<inferred>",
         "freezeRequest()": "<inferred>",
@@ -15367,7 +15368,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 202,
+        "try": 204,
         "catch": 0
       },
       "imports": [
@@ -42124,10 +42125,11 @@
       "errors": {
         "CertificateAuthorityBundleTooBig": 1,
         "EmptyCertificateAuthorityBundle": 1,
-        "HttpEndpointChanged": 2,
+        "HttpEndpointChanged": 3,
         "HttpExplicitTrustRequired": 1,
         "HttpRequestTooLarge": 1,
         "IncompatibleDefinition": 1,
+        "InvalidExchangeAttempt": 1,
         "InvalidHttpCredential": 1,
         "InvalidHttpEndpoint": 2,
         "InvalidHttpFraming": 5,
@@ -42154,7 +42156,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 55,
+        "try": 59,
         "catch": 2
       },
       "imports": [

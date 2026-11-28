@@ -192,10 +192,12 @@ pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTabl
     if (!std.meta.eql(client.connection, binding.connection)) return error.InvalidHttpEndpoint;
     const capture = try Capture.discover(arena, client, binding.directory, binding.source);
     if (capture.writer != client.connection.principal or capture.protocol != http.protocol_format or
-        !std.meta.eql(try policyDigest(binding.scope), capture.policy) or
+        !std.meta.eql(try policyDigest(binding.scope), capture.policy)) return error.HttpEndpointChanged;
+    try capture.checkExecutor(arena, client);
+    const progress = try capture.inspect(arena, client);
+    if (progress.phase == .ready and !try capture.dispatchReserved(arena, client) and
         !std.meta.eql(try endpointDigest(arena.allocator(), io, binding.endpoint, binding.endpoint_revision), capture.endpoint))
         return error.HttpEndpointChanged;
-    try capture.checkExecutor(arena, client);
     return capture;
 }
 
@@ -211,7 +213,9 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
         return settled;
     }
     if (status.pending) try capture.publishMember(&arena, client);
-    if (status.phase == .ready) {
+    if (status.phase == .ready and try capture.dispatchReserved(&arena, client)) {
+        if (try capture.authorize(&arena, client) != null) return error.InvalidExchangeAttempt;
+    } else if (status.phase == .ready) {
         const req = try readRequest(arena.allocator(), capture, client, binding);
         var trust = try loadTrust(gpa, io, binding.endpoint);
         defer trust.deinit(gpa);

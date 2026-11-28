@@ -159,7 +159,8 @@ Queue notification and releases its caller hold with the application result.
 
 The installed server service child also accepts this finite binding. After a
 worker disappears, the replacement resolves the stored native command. A
-previously authorized attempt with incomplete framing closes unknown. The
+previously authorized attempt with incomplete framing closes unknown. Once the
+dispatch reservation exists, settlement works with the CA file offline. The
 worker never sends a second HTTP request for that attempt.
 [Server registration](../transit-cli/docs/server.md#station-services)
 · [Exchange storage and holds](../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
