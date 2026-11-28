@@ -237,9 +237,14 @@ const Value = struct {
         const value = try parser.literal(expected);
         return .{ .span = value.span, .literal = value };
     }
-    fn bind(self: Value, allocator: std.mem.Allocator, column: s.Column, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom) !s.Assignment {
+    fn bind(self: Value, allocator: std.mem.Allocator, column: s.Column, location: ?*sql.Location, parameters: []const ?t.Values.Value) !s.Assignment {
         var failure: ?Parser.Literal.Span = null;
-        const cell: @FieldType(s.Assignment, "value") = if (self.parameter) |site| .{ .cell = if (try SqlPredicate.parameterValue(site, parameters, column.type, location)) |atom| .{ .value = .{ .atom = try t.Values.cloneAtom(allocator, atom) } } else .null } else if (self.literal) |literal| .{ .cell = literal.bind(allocator, column.type, &failure) catch |err| {
+        const cell: @FieldType(s.Assignment, "value") = if (self.parameter) |site| blk: {
+            if (location) |at| at.* = .{ .offset = site.offset };
+            if (site.index == 0) return error.InvalidParameterIndex;
+            if (site.index > parameters.len) return error.ParameterCountMismatch;
+            break :blk .{ .cell = if (parameters[site.index - 1]) |value| .{ .value = value } else .null };
+        } else if (self.literal) |literal| .{ .cell = literal.bind(allocator, column.type, &failure) catch |err| {
             if (location) |at| at.* = .{ .offset = (failure orelse self.span).start };
             return err;
         } } else .default;
@@ -250,7 +255,7 @@ const Value = struct {
             if (location) |at| at.* = .{ .offset = self.span.start };
             return err;
         };
-        return .{ .column = column.id, .value = cell };
+        return .{ .column = column.id, .value = if (self.parameter != null) .{ .cell = try t.Values.cloneValidated(allocator, cell.cell) } else cell };
     }
 };
 const Row = struct { span: Parser.Literal.Span, values: []const Value };
@@ -264,6 +269,23 @@ pub const Syntax = struct {
         return self.bindParameters(allocator, name, schema, location, null);
     }
     pub fn bindParameters(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom) !Plan {
+        const supplied = parameters orelse &.{};
+        const values = try allocator.alloc(?t.Values.Value, supplied.len);
+        for (supplied, values) |v, *out| out.* = if (v) |atom| .{ .atom = atom } else null;
+        return self.bindValues(allocator, name, schema, location, values);
+    }
+
+    pub fn bindValues(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, values: []const ?t.Values.Value) !Plan {
+        return (try self.lower(false, allocator, name, schema, location, values)).?;
+    }
+
+    /// Validate known literals, column coverage, predicates and defaults at
+    /// preparation. Unknown assignments are checked by their declared type;
+    /// no partial row or parameter-dependent check reaches an execution plan.
+    pub fn checkParameters(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, descriptors: []const t.Type) !void {
+        _ = try self.lower(true, allocator, name, schema, location, descriptors);
+    }
+    fn lower(self: Syntax, comptime checking: bool, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location, parameters: if (checking) []const t.Type else []const ?t.Values.Value) !?Plan {
         try schema.validate();
         if (!std.mem.eql(u8, self.subject.name, name)) {
             if (location) |at| at.* = .{ .offset = self.subject_span.start };
@@ -288,9 +310,34 @@ pub const Syntax = struct {
                     if (location) |at| at.* = .{ .offset = row.span.start };
                     if (row.values.len != count) return error.InvalidRowWidth;
                     var assignments: [s.max_columns]s.Assignment = undefined;
-                    for (row.values, columns[0..count], 0..) |value, index, i| assignments[i] = try value.bind(allocator, schema.columns[index], location, parameters);
+                    var known: usize = 0;
+                    var unknown: std.StaticBitSet(s.max_columns) = .empty;
+                    for (row.values, columns[0..count]) |value, index| {
+                        if (checking and value.parameter != null) {
+                            try checkSite(value.parameter.?, parameters, schema.columns[index].type);
+                            unknown.set(index);
+                        } else {
+                            assignments[known] = try value.bind(allocator, schema.columns[index], location, if (checking) &.{} else parameters);
+                            known += 1;
+                        }
+                    }
                     const cells = try allocator.alloc(Cell, schema.columns.len);
-                    _ = try schema.insert(assignments[0..count], cells);
+                    if (checking and unknown.count() != 0) {
+                        for (schema.columns, cells) |column, *cell| cell.* = column.initial();
+                        for (assignments[0..known]) |assignment| {
+                            const index = try schema.index(assignment.column);
+                            cells[index] = switch (assignment.value) {
+                                .default => schema.columns[index].initial(),
+                                .cell => |cell| cell,
+                            };
+                        }
+                        for (schema.columns, cells, 0..) |column, cell, i| if (!unknown.isSet(i)) try column.validateCell(cell);
+                        for (schema.integrity.checks) |check| {
+                            for (schema.columns, 0..) |column, i| {
+                                if (unknown.isSet(i) and check.referencesColumn(column.id)) break;
+                            } else try @import("TableConstraints.zig").evaluateCheckRow(schema, check, cells, null);
+                        }
+                    } else _ = try schema.insert(assignments[0..known], cells);
                     output.* = cells;
                 }
                 break :blk .{ .insert = rows };
@@ -306,7 +353,9 @@ pub const Syntax = struct {
                         return error.DuplicateAssignment;
                     }
                     seen[index] = true;
-                    output.* = try assignment.value.bind(allocator, schema.columns[index], location, parameters);
+                    if (checking and assignment.value.parameter != null) {
+                        try checkSite(assignment.value.parameter.?, parameters, schema.columns[index].type);
+                    } else output.* = try assignment.value.bind(allocator, schema.columns[index], location, if (checking) &.{} else parameters);
                 }
                 break :blk .{ .update = assignments };
             },
@@ -314,12 +363,24 @@ pub const Syntax = struct {
         };
         if (self.predicate) |predicate| {
             var fields: [s.max_columns]t.Field = undefined;
-            plan.predicate = try predicate.bindParameters(allocator, try schema.rowType(&fields), name, location, parameters);
+            const row_type = try schema.rowType(&fields);
+            if (checking) {
+                try predicate.checkParameters(allocator, row_type, name, location, parameters, .fromTable(schema));
+            } else {
+                const atoms = try allocator.alloc(?t.Values.Atom, parameters.len);
+                for (parameters, atoms) |value, *out| out.* = if (value != null and value.? == .atom) value.?.atom else null;
+                plan.predicate = try predicate.bindParameters(allocator, row_type, name, location, atoms);
+            }
         }
+        if (checking) return null;
         try plan.validate();
         return plan;
     }
 };
+fn checkSite(site: sql.Parameter, descriptors: []const t.Type, expected: t.Type) !void {
+    if (site.index == 0 or site.index > descriptors.len) return error.InvalidParameterIndex;
+    if (!try descriptors[site.index - 1].eql(expected)) return error.ParameterTypeConflict;
+}
 /// Parse production DML without inventing a schema. Optional metadata affects
 /// cursor suggestions only; all admission and identity binding happens in bind.
 pub fn syntax(parser: *Parser, hints: ?s.Schema) !Syntax {

@@ -45,10 +45,19 @@ fn adoptOwned(allocator: std.mem.Allocator, arena: *std.heap.ArenaAllocator, nam
     try result.infer(location);
     for (extra) |parameter| try result.register(parameter.site, try parameter.type.cloneInto(a), location);
     for (result.sites[0..result.count]) |site| if (site == null) return error.ParameterGap;
-    var witnesses: [max_parameters]?t.Values.Atom = undefined;
-    for (result.parameterTypes(), witnesses[0..result.count]) |kind, *value| value.* = try f.LogicalPrepared.witness(kind);
-    const plan = try syntax.bindParameters(a, result.name, owned_schema.schema, location, witnesses[0..result.count]);
-    _ = try plan.fingerprint(allocator);
+    if (result.count == 0) {
+        const plan = try syntax.bind(a, result.name, owned_schema.schema, location);
+        _ = try plan.fingerprint(allocator);
+    } else {
+        for (result.parameterTypes()) |kind| {
+            try kind.requireDisclosable();
+            switch (kind) {
+                .int8, .int16, .int32, .int64, .int128, .uint8, .uint16, .uint32, .uint64, .uint128, .float32, .float64, .decimal, .boolean, .utf8, .binary, .date, .time, .timestamp, .uuid, .json, .interval => {},
+                else => return error.UnsupportedComparison,
+            }
+        }
+        try syntax.checkParameters(a, result.name, owned_schema.schema, location, result.parameterTypes());
+    }
     result.arena = arena.*;
     arena.* = .init(arena.child_allocator);
     return result;
@@ -103,15 +112,30 @@ fn infer(self: *Self, location: ?*sql.Location) !void {
 /// New execution only. The caller separately checks catalog metadata/current
 /// rights before turning the bound plan into an immutable TableIntent.
 pub fn bind(self: *const Self, allocator: std.mem.Allocator, name: []const u8, schema: f.TableSchema.Schema, values: []const ?t.Values.Atom, location: ?*sql.Location) !dml.Owned {
+    var parameters: [max_parameters]?t.Values.Value = undefined;
+    if (values.len > parameters.len) return error.ParameterCountMismatch;
+    for (values, parameters[0..values.len]) |value, *out| out.* = if (value) |atom| .{ .atom = atom } else null;
+    return self.bindValues(allocator, name, schema, parameters[0..values.len], location);
+}
+/// JSON payloads have a distinct logical representation. SQL NULL remains
+/// an absent operand and cannot be mistaken for the present JSON text "null".
+pub fn bindValues(self: *const Self, allocator: std.mem.Allocator, name: []const u8, schema: f.TableSchema.Schema, values: []const ?t.Values.Value, location: ?*sql.Location) !dml.Owned {
     if (!std.mem.eql(u8, name, self.name) or !std.mem.eql(u8, &try schema.fingerprint(), &try self.schema.schema.fingerprint())) return error.TableSchemaChanged;
     if (values.len != self.count) return error.ParameterCountMismatch;
     for (values, self.parameterTypes(), self.sites[0..self.count]) |value, kind, site| {
         if (location) |at| at.* = .{ .offset = site.?.offset };
-        if (value) |atom| try f.LogicalPrepared.validate(atom, kind);
+        if (value) |v| switch (v) {
+            .atom => |atom| try f.LogicalPrepared.validate(atom, kind),
+            .json => {
+                if (v.json.len > t.Query.max_cell_bytes) return error.CellTooLarge;
+                try (t.Values.Cell{ .value = v }).validate(.{ .name = "parameter", .type = kind }, .{});
+            },
+            else => return error.TypeMismatch,
+        };
     }
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
-    const plan = try self.syntax.bindParameters(arena.allocator(), self.name, self.schema.schema, location, values);
+    const plan = try self.syntax.bindValues(arena.allocator(), self.name, self.schema.schema, location, values);
     // Encoding is bounded by the existing typed intent limit. Decoding into a
     // distinct owner prevents either the template or borrowed parameters escaping.
     const bytes = try allocator.alloc(u8, f.TableDmlCodec.max_bytes);
