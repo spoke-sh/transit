@@ -284,3 +284,25 @@ test "application program rejects unsafe boundaries and incomplete effects" {
         try t.expect(location.offset > 0);
     }
 }
+
+test "retained projection requires exactly one strict or captured column list" {
+    const t = std.testing;
+    const json = @import("transit_protocol").Json;
+    const before = "{\"schema\":null,\"target\":\"items\",\"columns\":[\"id\"],\"predicate\":null,\"many\":null}";
+    const previous = try std.json.parseFromSlice(Select, t.allocator, before, .{});
+    defer previous.deinit();
+    try t.expect(!previous.value.cells);
+    const unchanged = try json.valueAlloc(t.allocator, previous.value);
+    defer t.allocator.free(unchanged);
+    try t.expectEqualStrings(before, unchanged);
+    var captured = previous.value;
+    captured.cells = true;
+    const encoded = try json.valueAlloc(t.allocator, captured);
+    defer t.allocator.free(encoded);
+    const Older = Select.Wire(false);
+    try t.expectError(error.UnknownField, std.json.parseFromSlice(Older, t.allocator, encoded, .{}));
+    try t.expectError(error.UnexpectedToken, std.json.parseFromSlice(Select, t.allocator, "[]", .{}));
+    try t.expectError(error.UnknownField, std.json.parseFromSlice(Select, t.allocator, "{\"captured_columns\":[],\"columns\":null}", .{}));
+    captured.columns = null;
+    try t.expectError(error.WriteFailed, json.valueAllocBounded(t.allocator, captured, 256));
+}
