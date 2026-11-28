@@ -279,3 +279,28 @@ replace this contract's Publication-backed capture layout, finite HTTP/RPC
 workers, caller holds or native-turn `commitIntent` API. Those existing consumers
 continue to use the same-turn contract above until their capture and completion
 owners migrate together. Admission alone does not qualify connector migration.
+
+### Private transactional admission directory
+
+A transactional consumer first records the signed admission, its original Queue
+selection and the exact lease ACK in a declared binary KV object restricted to
+its recovery workers. The directory is bound to the immutable KV and Queue
+definitions. Current grants on the recovery object govern its reads and writes.
+Admission and inspection of the native effect still require their respective
+Queue and native permissions.
+
+The first registration atomically appends the committed-row key to a directory
+page and creates its original record. Each page contains at most eight keys.
+Concurrent appends compare the prior page revision. Discovery resumes by page
+number, including after worker replacement. An existing row key with a different
+source commitment conflicts. Re-enrollment of a matching source preserves the
+first signed command and settlement identity. A page records registration order
+and can include already admitted effects.
+
+A worker resolves the original mapping through native inspection or submits
+the saved admission under its current authority. It persists the matching
+effect ID before submitting the saved lease ACK. Lease loss or ACK reply loss
+leaves the directory entry available. A recovered mapping can establish the
+original effect even after the scheduling lease ends. The claim's payload-read
+dependency remains with the capture owner until explicit release. Directory
+reads, registration and admission perform no external dispatch.
