@@ -36,6 +36,12 @@ work inline without changing these guarantees.
 same paged engine, with an explicit persisted KV kind. It supports binary keys
 up to 1,024 bytes and text/binary values up to 1,047,552 bytes, bounded batches,
 original receipts, current-policy publication guards and retained read cuts.
+At the storage boundary, `KVPartition.scanPrefix` pages a retained cut in
+unsigned binary key order. A page owns its rows and binds its continuation to
+the cut and prefix. The row and byte limits apply independently. Every return,
+including an empty terminal page, rechecks the supplied disclosure guard.
+The page's `total_rows` describes the whole retained partition. The signed
+direct KV service currently exposes point reads on these cuts.
 Its disk checks cover reply loss, large values, cardinality beyond the page
 cache, sealing, archive/trim and restart. Table opens reject KV storage,
 including recovery from checkpoints. Shared workspaces and preparation barriers

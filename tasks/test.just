@@ -200,6 +200,7 @@ direct-named-resources:
     just test::direct-table-service resource-growth
 
 direct-kv:
+    cd packages/zig/transit-storage && zig build test -Doptimize=ReleaseSafe -Dtest-filter="retained KV prefix" --summary all
     zig build test-direct-kv -Doptimize=ReleaseSafe
 
 # Table/KV private writes and one decision across lost replies and replacement.

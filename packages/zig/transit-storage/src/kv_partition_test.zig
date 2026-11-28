@@ -471,3 +471,69 @@ test "direct KV rename and retirement preserve original batch and retained read 
     defer retained.deinit();
     try t.expectEqualStrings("payload", retained.cell().value.atom.bytes);
 }
+
+test "retained KV prefix pages recover their binary interval and recheck disclosure" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const keys = [_][]const u8{ "\xff\xff", "a\x00\xff\xff", "b", "a\x01", "a\x00\xff", "\xff", "a\x00\xff\x00", "a\x00\xfe" };
+    var access: Access = .{};
+    var pin: K.SnapshotHandle = undefined;
+    var cursor: s.TablePartition.KeyRange.Cursor = undefined;
+    const prefix = "a\x00\xff";
+    for (0..2) |boot| {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{ .segment_bytes = 4096 });
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var kv = try open(&wal, &objects);
+        defer kv.deinit();
+        if (boot == 0) {
+            _ = try kv.create(binding(&kv, 1), access.guard());
+            var changes: [keys.len]K.Change = undefined;
+            for (&changes, keys) |*change, key| change.* = .{ .put = .{ .key = key, .value = bytes(key) } };
+            const accepted = try kv.apply(binding(&kv, 2), &changes, access.guard());
+            pin = try kv.pin(binding(&kv, 7).identity, accepted.position, access.guard());
+            var first = try kv.scanPrefix(t.allocator, pin, prefix, null, .{ .rows = 1 }, access.guard());
+            defer first.deinit();
+            cursor = first.next.?;
+            try t.expectEqual(@as(u8, 1), first.count);
+            try t.expectEqualStrings(prefix, first.rows[0].?.row().cells[0].value.atom.bytes);
+            _ = try kv.apply(binding(&kv, 3), &.{ .{ .remove = "a\x00\xff\x00" }, .{ .put = .{ .key = "a\x00\xff\x01", .value = bytes("later") } } }, access.guard());
+        } else {
+            var last = try kv.scanPrefix(t.allocator, pin, prefix, cursor, .{}, access.guard());
+            defer last.deinit();
+            try t.expectEqual(@as(u8, 2), last.count);
+            try t.expectEqualStrings("a\x00\xff\x00", last.rows[0].?.row().cells[1].value.atom.bytes);
+            try t.expectEqualStrings("a\x00\xff\xff", last.rows[1].?.row().cells[1].value.atom.bytes);
+            try t.expect(last.next == null);
+            try t.expectError(error.InvalidTableSnapshotCursor, kv.scanPrefix(t.allocator, pin, "a", cursor, .{}, access.guard()));
+            var tail = try kv.scanPrefix(t.allocator, pin, "\xff", null, .{}, access.guard());
+            defer tail.deinit();
+            try t.expectEqual(@as(u8, 2), tail.count);
+            try t.expectEqualStrings("\xff", tail.rows[0].?.row().cells[0].value.atom.bytes);
+            try t.expectEqualStrings("\xff\xff", tail.rows[1].?.row().cells[0].value.atom.bytes);
+            try t.expect(tail.next == null);
+            var all = try kv.scanPrefix(t.allocator, pin, "", null, .{}, access.guard());
+            defer all.deinit();
+            try t.expectEqual(@as(u8, keys.len), all.count);
+            try t.expect(all.next == null);
+            try t.expectError(error.TableReadBudgetTooSmall, kv.scanPrefix(t.allocator, pin, prefix, null, .{ .encoded_bytes = 1 }, access.guard()));
+            const overlong: [K.max_key_bytes + 1]u8 = @splat(0xff);
+            try t.expectError(error.InvalidKVKey, kv.scanPrefix(t.allocator, pin, &overlong, null, .{}, access.guard()));
+            for ([_][]const u8{ prefix, "missing" }) |selected| {
+                // Measure the final disclosure check for this read shape, then
+                // revoke after the same snapshot and page have been inspected.
+                const before = access.calls;
+                var allowed = try kv.scanPrefix(t.allocator, pin, selected, null, .{}, access.guard());
+                allowed.deinit();
+                const guards = access.calls - before;
+                try t.expect(guards >= 2);
+                access.deny_at = access.calls + guards;
+                try t.expectError(error.PermissionDenied, kv.scanPrefix(t.allocator, pin, selected, null, .{}, access.guard()));
+                access.deny_at = std.math.maxInt(usize);
+            }
+            try kv.releaseSnapshot(pin, access.guard());
+            try t.expectError(error.TableSnapshotReleased, kv.scanPrefix(t.allocator, pin, prefix, cursor, .{}, access.guard()));
+        }
+    }
+}
