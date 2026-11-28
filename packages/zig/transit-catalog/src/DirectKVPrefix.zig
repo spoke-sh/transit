@@ -8,6 +8,21 @@ const P = c.storage.TablePartition;
 const KV = c.storage.KVPartition;
 const Spec = c.storage.KVDeclaration.Spec;
 
+/// Only canonical, bounded binary prefixes have a delegation commitment.
+pub fn commitment(bytes: []const u8) ![32]u8 {
+    if (bytes.len > KV.max_key_bytes) return error.InvalidKVKey;
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
+    hash.update("transit.kv.prefix.v1\x00");
+    hash.update(bytes);
+    return hash.finalResult();
+}
+
+pub fn signedPrefix(wire: w.Binary) ![32]u8 {
+    var scratch: [KV.max_key_bytes]u8 = undefined;
+    var bounded = std.heap.FixedBufferAllocator.init(&scratch);
+    return commitment(try wire.decode(bounded.allocator(), scratch.len));
+}
+
 pub const Request = struct {
     object: d.Object,
     source: P.SnapshotHandle,

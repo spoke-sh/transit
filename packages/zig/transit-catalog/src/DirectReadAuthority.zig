@@ -16,11 +16,14 @@ pub fn validate(self: Self) !void {
 /// Execution proofs retain their original credential epoch; current result reads
 /// have their own disclosure proof. Neither is inferred from these object IDs.
 pub fn guard(self: Self, subject: a.Subject) !a.Guard {
+    return self.readGuard(subject, .table);
+}
+pub fn readGuard(self: Self, subject: a.Subject, kind: enum { table, kv }) !a.Guard {
     try self.validate();
     var result: a.Guard = .{ .subject = subject, .requirements = @splat(null) };
     result.requirements[0] = .{ .object = c.TableAuthority.reference(self.database), .privileges = c.TableAuthority.connect };
     result.requirements[1] = .{ .object = c.TableAuthority.reference(self.schema), .privileges = c.TableAuthority.usage };
-    result.requirements[2] = .{ .object = c.TableAuthority.reference(self.table), .privileges = c.TableAuthority.select };
+    result.requirements[2] = .{ .object = c.TableAuthority.reference(self.table), .privileges = if (kind == .table) c.TableAuthority.select else c.KVAuthority.read };
     try result.validate();
     return result;
 }

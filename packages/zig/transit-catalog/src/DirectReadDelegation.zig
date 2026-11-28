@@ -26,6 +26,23 @@ pub const Binding = struct {
     /// first acceptance; the independently owned copy survives source release.
     copied_from: ?c.storage.TablePartition.SnapshotHandle = null,
     projection: ?d.Definition = null,
+    /// Binds a KV read to one binary prefix, original pin and exact source.
+    kv_prefix: ?[32]u8 = null,
+
+    pub fn jsonStringify(self: Binding, out: *std.json.Stringify) !void {
+        try out.beginObject();
+        inline for (@typeInfo(Binding).@"struct".field_names) |name| {
+            if (!comptime std.mem.eql(u8, name, "kv_prefix")) {
+                try out.objectField(name);
+                try p.Json.write(@field(self, name), out);
+            }
+        }
+        if (self.kv_prefix) |prefix| {
+            try out.objectField("kv_prefix");
+            try p.Json.write(prefix, out);
+        }
+        try out.endObject();
+    }
 
     pub fn validate(self: Binding) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
@@ -36,6 +53,7 @@ pub const Binding = struct {
         try self.connection.owner(self.owner);
         if (self.executor > p.max_counter or self.expected.next_lsn == 0 or std.mem.allEqual(u8, &self.purpose, 0)) return error.InvalidTableDelegation;
         if (self.selection == .current and self.retention != .snapshot) return error.InvalidTableDelegation;
+        if (self.kv_prefix != null and (self.selection != .exact or self.retention != .snapshot or self.copied_from != null or self.projection != null)) return error.InvalidTableDelegation;
         if (self.projection) |target| {
             try target.validate();
             if (self.copied_from == null or !std.meta.eql(target.object, self.interpretation.object) or target.revision < self.interpretation.revision) return error.InvalidTableDelegation;
@@ -95,6 +113,10 @@ pub const Closure = struct {
         // uncertain original request. No schema or row disclosure is allowed.
         switch (action) {
             .pin, .retain_history, .pin_status, .release => {},
+            .kv => |request| switch (request) {
+                .pin, .hold, .release => {},
+                else => return error.TableDelegationDenied,
+            },
             else => return error.TableDelegationDenied,
         }
     }
@@ -142,13 +164,16 @@ pub fn encode(self: Self, allocator: std.mem.Allocator) ![encoded_bytes]u8 {
     try writer.writeInt(u64, self.proof.claim.credential_epoch, .little);
     try writer.writeAll(&self.proof.claim.context);
     try writer.writeAll(&self.proof.signature);
-    try writer.writeByte(@intFromBool(self.binding.copied_from != null));
+    try writer.writeByte(if (self.binding.kv_prefix != null) 2 else @intFromBool(self.binding.copied_from != null));
     if (self.binding.copied_from) |source| {
         inline for (.{ "realm", "resource", "catalog" }) |field| try writer.writeInt(u64, @field(source.owner.scope, field), .little);
         try writer.writeInt(u64, source.owner.principal, .little);
         try writer.writeInt(u64, source.owner.operation, .little);
         try writer.writeInt(u64, source.content.bytes, .little);
         try writer.writeAll(&source.content.sha256);
+    } else if (self.binding.kv_prefix) |digest| {
+        try writer.writeAll(&digest);
+        try writer.splatByteAll(0, 48);
     } else try writer.splatByteAll(0, 80);
     try writer.writeByte(@intFromBool(self.binding.projection != null));
     if (self.binding.projection) |target| {
@@ -200,6 +225,9 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) !Self {
             .owner = .{ .scope = .{ .realm = try reader.takeInt(u64, .little), .resource = try reader.takeInt(u64, .little), .catalog = try reader.takeInt(u64, .little) }, .principal = try reader.takeInt(u64, .little), .operation = try reader.takeInt(u64, .little) },
             .content = .{ .bytes = try reader.takeInt(u64, .little), .sha256 = (try reader.takeArray(32)).* },
         };
+    } else if (copied == 2) {
+        result.binding.kv_prefix = (try reader.takeArray(32)).*;
+        if (!std.mem.allEqual(u8, try reader.take(48), 0)) return error.InvalidTableDelegation;
     } else return error.InvalidTableDelegation;
     const projected = try reader.takeByte();
     if (projected == 0) {
@@ -247,6 +275,23 @@ pub fn requireHistory(self: Self, interpretation: d.Definition, position: d.Posi
 /// No name lookup, general metadata discovery, new target, mutation, policy
 /// operation or delegation chain. The owner checks the retained root itself.
 pub fn allow(self: Self, action: w.Action) !void {
+    if (self.binding.kv_prefix) |digest| {
+        if (action != .kv) return error.TableDelegationDenied;
+        const request = action.kv;
+        try self.requirePin(request.target(), request.identity() orelse return error.TableDelegationDenied);
+        switch (request) {
+            .prefix => |input| {
+                if (!std.meta.eql(try c.DirectKV.Prefix.signedPrefix(input.prefix), digest)) return error.TableDelegationDenied;
+            },
+            .pin => |input| {
+                if (!std.meta.eql(input.expected, self.binding.expected)) return error.TableDelegationDenied;
+            },
+            .hold => |input| try self.requireSource(input.interpretation, input.expected),
+            .retained, .release => {},
+            else => return error.TableDelegationDenied,
+        }
+        return;
+    }
     switch (action) {
         inline .pin, .retain_history => |value, tag| {
             if ((tag == .retain_history) != (self.binding.retention == .history)) return error.TableDelegationDenied;
@@ -325,6 +370,31 @@ test "direct read delegation binds one caller role, executor, definition, pin an
     encoded = try original.encode(t.allocator);
     encoded[110] ^= 1;
     try t.expectError(error.InvalidTableDelegation, decode(t.allocator, &encoded));
+    var limited = original;
+    limited.binding.kv_prefix = try c.DirectKV.Prefix.commitment(&.{ 0, 255 });
+    limited.proof.claim.context = try limited.binding.context(t.allocator);
+    limited.proof = try p.Authorization.Proof.sign(limited.proof.claim, key);
+    const kv_bytes = try limited.encode(t.allocator);
+    try t.expectEqualDeep(limited, try decode(t.allocator, &kv_bytes));
+    const handle: c.storage.TablePartition.SnapshotHandle = .{ .owner = binding.owner, .content = .{ .bytes = 1, .sha256 = @splat(31) } };
+    const prefix_action: w.Action = .{ .kv = .{ .prefix = .{ .object = binding.interpretation.object, .source = handle, .prefix = .{ .base64 = "AP8=" }, .after = null, .limits = .{} } } };
+    try limited.allow(prefix_action);
+    try t.expectError(error.TableDelegationDenied, original.allow(prefix_action));
+    try t.expectError(error.TableDelegationDenied, Closure.allow(prefix_action));
+    var other_prefix = prefix_action;
+    other_prefix.kv.prefix.prefix.base64 = "";
+    try t.expectError(error.TableDelegationDenied, limited.allow(other_prefix));
+    var other_owner = prefix_action;
+    other_owner.kv.prefix.source.owner.operation += 1;
+    try t.expectError(error.TableDelegationDenied, limited.allow(other_owner));
+    try t.expectError(error.TableDelegationDenied, limited.allow(.{ .kv = .{ .get = .{ .object = binding.interpretation.object, .key = .{ .base64 = "AP8=" }, .source = handle } } }));
+    try t.expectError(error.TableDelegationDenied, limited.allow(.{ .snapshot = .{ .object = binding.interpretation.object, .handle = handle } }));
+    const hold: w.Action = .{ .kv = .{ .hold = .{ .object = binding.interpretation.object, .owner = binding.owner, .interpretation = binding.interpretation, .expected = binding.expected } } };
+    try limited.allow(hold);
+    try Closure.allow(hold);
+    var foreign = hold;
+    foreign.kv.hold.expected.next_lsn += 1;
+    try t.expectError(error.TableDelegationDenied, limited.allow(foreign));
     var copy = original;
     copy.binding.copied_from = .{ .owner = .{ .scope = binding.connection.scope, .principal = 20, .operation = 21 }, .content = .{ .bytes = 200, .sha256 = @splat(22) } };
     copy.binding.projection = binding.interpretation;

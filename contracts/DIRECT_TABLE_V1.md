@@ -1539,9 +1539,9 @@ revision and 32-byte digest, partition and accepted frontier, pin operation, ret
 in that order. All integers are unsigned 64-bit little-endian except the
 one-byte role flag, retention tag (`snapshot = 0`, `history = 1`) and selection
 tag (`exact = 1`, `current = 2`).
-The signature is followed by a copy-present byte, 80 source-handle bytes,
+The signature is followed by a source-scope tag, 80 source-scope bytes,
 a projection-present byte, and 40 target-definition bytes. An absent optional
-value has a zero tag and zero-filled payload. A source handle contains its
+value has a zero tag and zero-filled payload. Tag 1 carries a Table copy source. Its handle contains its
 realm/resource/catalog, principal, operation and content length as little-endian
 u64s followed by its 32-byte digest. The projection contains a u64 revision and
 32-byte digest; its object must equal the original source object. A copy grant
@@ -1550,6 +1550,19 @@ catalog scope. The source definition and accepted frontier are checked before
 copy acceptance; retries verify the accepted copy even after source release.
 A projection grant authorizes only preparation of that exact source/target pair
 and projected scans of the query-owned copy. Discovery remains denied.
+
+Tag 2 binds a KV prefix. Its payload starts with the SHA-256 of
+`transit.kv.prefix.v1`, one zero byte and the exact binary prefix, followed by
+48 zero bytes. The canonical JSON binding includes that digest in `kv_prefix`
+only for this scope. It requires an exact snapshot and an absent projection.
+The executor may acquire, inspect and release this one KV pin, read its retained
+schema and traverse this prefix in binary key order. The service verifies
+the prefix digest before reading and checks the original definition, frontier
+and native KV READ privilege for retained data. `kv.hold` checks the original
+object, owner, interpretation and frontier. It returns a held handle or a
+permanent release when recorded. Otherwise it distinguishes a still-acquirable
+cut, an unreached frontier and an unavailable cut. Closure authorizes only
+`kv.hold`, exact-original `kv.pin` and `kv.release` for this scope.
 
 An absent role has flag/value zero. Object and pin scope,
 pin principal and repeated claim fields must match the connection; decoding

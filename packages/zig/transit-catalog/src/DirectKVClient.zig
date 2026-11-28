@@ -17,7 +17,9 @@ pub const Action = union(enum) {
     operation: d.Binding,
     get: struct { object: d.Object, key: []const u8, source: ?c.storage.TablePartition.SnapshotHandle = null },
     pin: @FieldType(K.Request, "pin"),
+    retained: @FieldType(K.Request, "retained"),
     pin_status: @FieldType(K.Request, "pin_status"),
+    hold: @FieldType(K.Request, "hold"),
     release: @FieldType(K.Request, "release"),
     pub fn encode(self: Action, scratch: std.mem.Allocator) !w.Action {
         return switch (self) {
@@ -107,8 +109,10 @@ pub const Result = union(enum) {
     operation: ?c.storage.TablePartition.Evidence,
     value: Read,
     prefix: K.Prefix.Batch,
+    retained: w.Source,
     pin: c.storage.TablePartition.SnapshotHandle,
     pin_status: c.storage.TablePartition.PinState,
+    hold: K.Hold,
     released,
 };
 
@@ -221,6 +225,11 @@ pub fn applyObserved(output: *std.heap.ArenaAllocator, client: c.DirectTableClie
         .kv_list => |value| .{ .list = value },
         .kv => |result| switch (result) {
             .prefix => |page| .{ .prefix = try page.decode(output.allocator(), encoded_action.kv.prefix) },
+            .retained => |source| blk: {
+                var owned = source;
+                owned.schema.base64 = try output.allocator().dupe(u8, source.schema.base64);
+                break :blk .{ .retained = owned };
+            },
             .definition => |value| .{ .definition = try value.cloneInto(output.allocator()) },
             .value => |value| .{ .value = .{ .interpretation = value.interpretation, .position = value.position, .changed_lsn = value.changed_lsn, .spec = try value.spec.cloneInto(output.allocator()), .source = value.source, .workspace = value.workspace, .revision = value.revision, .value = if (value.encoded) |encoded| try types.Codec.decodeBoundInto(output.allocator(), .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable }, try encoded.decode(scratch.allocator(), types.Codec.max_bytes)) else null } },
             inline else => |value, tag| @unionInit(Result, @tagName(tag), value),
