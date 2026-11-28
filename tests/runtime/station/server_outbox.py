@@ -1,0 +1,130 @@
+"""An installed server owns a transactional HTTP service without a native courier."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+
+from harness.local_installation import ExternalInstallation
+from harness.processes import children, command
+from runtime.station.transactional import wait_status
+
+
+def run(transit, caller):
+    caller = str(Path(caller).resolve())
+    host = ExternalInstallation(transit)
+    host.config["realm"] = 42
+    seed = host.root / "registrar.seed"
+    seed.touch(mode=0o600)
+    seed.write_text("11" * 32)
+    host.config["external"].update(root_seed_file=str(seed), delivery="actor_outboxes", request_timeout_ms=30000)
+    profile = host.root / "profile.json"
+    base = Path(str(profile) + ".station-http_outbox")
+    status = host.installation / "station" / "exchange" / "status.json"
+    requests = []
+
+    class Peer(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            body = bytes((i * 7 + 11) % 256 for i in range(8193))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    peer = ThreadingHTTPServer(("127.0.0.1", 0), Peer)
+    thread = threading.Thread(target=peer.serve_forever)
+    thread.start()
+
+    def start():
+        host.path.write_text(json.dumps(host.config))
+        host.start()
+        host.ready()
+        assert not (host.installation / "courier.seed").exists()
+        assert not (host.installation / "courier.json").exists()
+        record = host.record()
+        # Slots 10 and 11 record the courier and maintenance grants.
+        assert record["provision"][10] is None and record["provision"][11] is not None
+        assert all("courier.json" not in command(pid) for pid in children(host.process.pid))
+
+    def call(action):
+        subprocess.run([caller, host.url, action, str(profile)], check=True, timeout=180)
+
+    passed = False
+    try:
+        start()
+        call("provision")
+        host.stop()
+        tables = host.root / "table.json"
+        tables.write_text(json.dumps(dict(catalog=json.loads(profile.read_text())["catalog"],
+                                         registrar=dict(principal=0, seed_file=str(seed)))))
+        host.config["external"]["table_file"] = str(tables)
+        start()
+        Path(str(base) + ".endpoint").write_text(str(peer.server_port))
+        call("station-transaction-setup-http_outbox")
+        call("station-transaction-stage-http_outbox")
+        host.stop()
+        worker_seed = host.root / "exchange.seed"
+        worker_seed.touch(mode=0o600)
+        worker_seed.write_text("1d" * 32)
+        manifest = host.root / "station.json"
+        registration = json.loads(Path(str(base) + ".service").read_text())
+
+        def register(**options):
+            service = dict(name="exchange", principal=101, seed_file=str(worker_seed),
+                           interval_ms=250, request_timeout_ms=30000, **options)
+            manifest.write_text(json.dumps(dict(version=1, definition=registration["actor"]["definition"],
+                                                realm=42, services=[service])))
+
+        host.config["station"] = {"file": str(manifest)}
+        register(mode="observe", watches=[dict(pid=registration["actor"]["pid"], resource=1)])
+        host.path.write_text(json.dumps(host.config))
+        host.start()
+        assert host.process.wait(timeout=30) != 0
+        assert "InvalidStationManifest" in Path(host.logs[-1].name).read_text()
+        host.stop()
+        assert host.record()["station_manifest"] is None
+        register(mode="http_outbox", http_outbox=registration)
+        start()
+        boot = json.loads(status.read_text())["boot"]
+        call("station-transaction-freeze-http_outbox")
+        wait_status(status, host.process,
+                    lambda view: view["ready"] and view["boot"] == boot and view["completed_passes"] == 1,
+                    timeout=120)
+        assert requests == [("/committed", bytes([255]) * 1024)]
+        host.stop(kill=True)
+        start()
+        replacement = json.loads(status.read_text())
+        assert replacement["ready"] and replacement["boot"] != boot
+        call("station-transaction-httpverify-http_outbox")
+        assert requests == [("/committed", bytes([255]) * 1024)]
+        host.stop()
+        host.config["external"]["delivery"] = "native_courier"
+        host.path.write_text(json.dumps(host.config))
+        host.start()
+        assert host.process.wait(timeout=30) != 0
+        assert "InstallationIdentityMismatch" in Path(host.logs[-1].name).read_text()
+        assert not (host.installation / "courier.seed").exists()
+        passed = True
+        print("Installed actor outbox served one POST, survived replacement and rejected a delivery-profile switch.")
+    finally:
+        peer.shutdown()
+        peer.server_close()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        host.cleanup()
+        if passed:
+            shutil.rmtree(host.root)
+        else:
+            print(f"Retained failed installed outbox at {host.root}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    run(*sys.argv[1:])

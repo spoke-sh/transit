@@ -40,6 +40,10 @@ log-runtime-baseline *args:
     set -euo pipefail
     zig build test-log-runtime-baseline -Doptimize=ReleaseSafe -- "$@"
 
+# Installed external delivery with a supervised HTTP service and no native courier.
+server-transactional-outbox:
+    zig build test-server-transactional-outbox -Doptimize=ReleaseSafe
+
 # Private detached behavior over native-guarded standard transactions.
 station-transaction:
     zig build test-station-transaction -Doptimize=ReleaseSafe

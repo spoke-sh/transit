@@ -1579,6 +1579,14 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     }) });
     direct_table_client.root_module.addImport("fixture_direct_client_admin", test_modules.get(.direct_client_admin));
     direct_table_client.root_module.addImport("fixture_transactional_station", test_modules.get(.transactional_station));
+    const server_outbox = b.addSystemCommand(&.{ "python3", "-B" });
+    server_outbox.addFileArg(b.path("tests/runner/launch.py"));
+    server_outbox.addFileArg(b.path("tests/runtime/station/server_outbox.py"));
+    server_outbox.addArtifactArg(transit_cli);
+    server_outbox.addArtifactArg(direct_table_client);
+    server_outbox.has_side_effects = true;
+    server_outbox.stdio = .inherit;
+    b.step("test-server-transactional-outbox", "Prove installed actor outbox delivery without a native courier").dependOn(&server_outbox.step);
     const transactional_station = b.addSystemCommand(&.{ "python3", "-B" });
     transactional_station.addFileArg(b.path("tests/runner/launch.py"));
     transactional_station.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));

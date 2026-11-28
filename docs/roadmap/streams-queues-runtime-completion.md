@@ -70,10 +70,14 @@ request. The disk fixture interrupts the service after the owner's claim,
 native admission and claim-read release, hides each reply, and restarts the
 authority. A replacement finishes the original call. The peer receives one
 POST and the actor reads the retained 8,193-byte response. A further restart
-returns to an idle Queue wait. Multi-actor fairness, isolation under saturation,
-activation of the other consumers and the courier-disabled profile remain E6
+returns to an idle Queue wait. The external installation fixture provisions
+actor outbox delivery, checks that the native courier has no key or grant, and
+restarts the entire server after delivery. It also rejects a native watch and a
+subsequent change of delivery profile. Multi-actor fairness,
+isolation under saturation and activation of the other consumers remain E6
 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
 · [Installed replacement fixture](../../tests/runtime/station/transactional.py)
+· [External server fixture](../../tests/runtime/station/server_outbox.py)
 
 ### Account-wide Table write routing checkpoint
 

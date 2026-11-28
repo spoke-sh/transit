@@ -94,6 +94,7 @@
       "test::server-sql-types",
       "test::server-scenarios",
       "test::server-direct-tables",
+      "test::server-transactional-outbox",
       "test::managed-tables",
       "test::migrate-lifecycle",
       "test::application-test-host",
