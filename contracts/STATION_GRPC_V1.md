@@ -239,3 +239,19 @@ The service publishes the accepted route as `not_dispatched` before any intent;
 it cannot recast that work as an input rejection. The private failure input and
 retained witness survive receipt loss and replacement. Current-authorized SDK
 capture-failure reads expose that evidence after retirement as well.
+
+## Transactional Exchange worker
+
+A finite transactional invocation binds the committed Queue source to one
+Exchange, method, descriptor digest and RPC shape. Its request consists of
+canonical request metadata, a GRB1 batch in bounded consecutive members and
+the prepared RPC policy. The policy commits to the exact credential references,
+permitted response fields, endpoint revision, budgets and TLS trust anchors.
+Only the freshly authorized executor resolves credential files. It checks its
+authority again immediately before sending request headers.
+
+The worker records the same ordered RPC metadata, message boundaries, bodies,
+half-close, trailers, timing, omission and completion records as the finite
+RPC capture adapter. The terminal code is the validated gRPC status plus one.
+Recovery resolves the original native disposition and its Queue notification.
+Retained replay verifies the transcript without a channel or credential resolver.

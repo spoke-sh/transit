@@ -197,6 +197,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     apps_step.dependOn(&install_document_worker.step);
     b.step("transit-station-document-worker", "Install the growing Document writer").dependOn(&install_document_worker.step);
     const grpc_worker = b.addExecutable(.{ .name = "transit-station-grpc-worker", .root_module = b.createModule(.{ .root_source_file = b.path("apps/transit-station-grpc-worker/main.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }, .{ .name = "telemetry", .module = telemetry.module("telemetry") } } }) });
+    grpc_worker.root_module.addImport("transactional_grpc_internal", station_grpc.module("transactional_grpc_internal"));
     const install_grpc_worker = b.addInstallArtifact(grpc_worker, .{});
     apps_step.dependOn(&install_grpc_worker.step);
     b.step("transit-station-grpc-worker", "Install the finite growing RPC worker").dependOn(&install_grpc_worker.step);
