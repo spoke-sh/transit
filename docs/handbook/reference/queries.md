@@ -239,6 +239,18 @@ client. Those failures leave the attempt retryable without advancing the query.
 These working-set limits are independent of Table value
 and encoded-result limits.
 
+### Private retained Table execution
+
+An explicitly configured query host can run a finite single-Table SELECT
+from a sealed request in a named KV. Its worker owns a separate control KV
+for the original Table pin, ordered logical Arrow pages, terminal counts and
+closure. The requester's delegation binds the job, source ordinal, upload
+location, statement and limits. Reopening a result checks the requester's
+current read rights on the original source, including after pin release or
+Table name reuse. The public KV and Document adapters continue through the
+existing captured-query service. [Query host](../../../apps/transit-query-host/README.md#retained-table-worker)
+· [Direct query component](../../../packages/zig/transit-query-direct/README.md)
+
 ## Finite draft evaluation
 
 A Table workspace can explicitly open a draft generation with one to eight

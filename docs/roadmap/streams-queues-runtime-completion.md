@@ -55,8 +55,9 @@ and reopen complete Arrow results after pin release and credential rotation.
 A concurrent cancellation preserves the original job disposition and closes
 the acquisition. The disk fixture loses four accepted replies, replaces the
 source name, restarts the authority and withdraws SELECT while a publication
-or disclosure is buffered. Direct KV source traversal and installed query-host
-activation remain open. The public captured-query interface retains its
+or disclosure is buffered. The installed query host also recovers a two-row
+job with the original admission removed from its configuration. Direct KV
+source traversal and automatic multi-job activation remain open. The public captured-query interface retains its
 existing owner through the planned cutover.
 [Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
 · [Replacement and revocation proof](../../tests/query/execution/retained_table_input.zig)

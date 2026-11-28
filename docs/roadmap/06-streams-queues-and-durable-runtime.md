@@ -29,7 +29,9 @@ can recover one admitted effect after peer receipt without sending again. E4 add
 a finite [gRPC worker](../../contracts/STATION_GRPC_V1.md#transactional-exchange-worker),
 [Flight replay](../../packages/zig/transit-station-flight/README.md) and a
 [protected SOURCE handoff](../../contracts/SOURCE_V1.md#private-transactional-http-handoff).
-Retained queries and automatic server activation follow in E5 and E6. The public Station,
+E5 can run and recover an explicitly bound retained Table SELECT through the
+[query host](../../apps/transit-query-host/README.md#retained-table-worker).
+Direct KV capture and automatic server activation remain open in E5 and E6. The public Station,
 ABI, SDK and Board cutover (F) joins M7's direct Document and consumer gates.
 Consumer SDKs and their installed proofs now live in `spoke-sh/transit-sdks`.
 Single-WAL Table commit, `TRUNCATE` and latency work (G) can proceed

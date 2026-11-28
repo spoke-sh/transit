@@ -1637,6 +1637,16 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     log_runtime.has_side_effects = true;
     log_runtime.stdio = .inherit;
     b.step("test-log-runtime-baseline", "Measure installed signed Stream and Queue calls with restart readback").dependOn(&log_runtime.step);
+    const retained_table_host = b.addSystemCommand(&.{ "python3", "-B" });
+    retained_table_host.addFileArg(b.path("tests/runner/launch.py"));
+    retained_table_host.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
+    retained_table_host.addArtifactArg(authority_fixture);
+    retained_table_host.addArtifactArg(direct_table_client);
+    retained_table_host.addArg("retained-host");
+    retained_table_host.addArtifactArg(query_host);
+    retained_table_host.has_side_effects = true;
+    retained_table_host.stdio = .inherit;
+    b.step("test-retained-table-input", "Recover the original upload, Table cut and Arrow result through the installed query host").dependOn(&retained_table_host.step);
     const direct_table_service = b.addSystemCommand(&.{ "python3", "-B" });
     direct_table_service.addFileArg(b.path("tests/runner/launch.py"));
     direct_table_service.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));

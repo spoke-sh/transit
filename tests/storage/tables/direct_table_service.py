@@ -218,6 +218,13 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
+    retained_host = mode == "retained-host"
+    if retained_host:
+        if len(artifacts) != 1:
+            raise ValueError("Retained query host proof requires the query-host executable")
+        query_host = str(Path(artifacts[0]).resolve())
+        artifacts = ()
+        mode = "retained-input"
     if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
@@ -601,6 +608,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 state_transaction_faults.add(identity["operation"])
+                        if retained_host and fault.get("terminal_host") and (("get" in kv and kv["get"]["object"]["object"] == 91703) or "pin" in envelope["action"]):
+                            fault["terminal_reread"] = True
                         if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and "get" in kv:
                             value = json.loads(data)["result"]["kv"]["value"]["encoded"]
                             if value and b'{"page":{"index":0,' in base64.b64decode(value["base64"], validate=True):
@@ -616,7 +625,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 fault["upload_reply"] = True
-                            if mutation["binding"]["target"]["object"] == 91701 and len(mutation["changes"]) == 3 and not fault.get("result_reply"):
+                            if mutation["binding"]["target"]["object"] == 91701 and len(mutation["changes"]) == 3 and (not fault.get("result_reply") or fault.get("host_armed")):
                                 parsed = json.loads(data)
                                 receipt = parsed["result"]["kv"]["operation"]
                                 prerequisite = mutation["binding"]["prerequisite"]
@@ -624,7 +633,11 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 assert receipt["binding"] == mutation["binding"] and receipt["outcome"]["affected"] == 3
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
-                                fault["result_reply"] = True
+                                if fault.get("host_armed"):
+                                    fault["host_armed"] = False
+                                    fault["host_reply"] = True
+                                else:
+                                    fault["result_reply"] = True
                         if mode == "kv" and response.status == 200:
                             identity = (kv.get("mutate", {}).get("binding", {}).get("identity")
                                         or kv.get("pin", {}).get("owner"))
@@ -1350,6 +1363,31 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                         authority.wait(timeout=15)
                         authority = start()
                 assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
+                if retained_host:
+                    subprocess.run([caller, endpoint, "retained-input-host-setup", str(profile)], check=True, timeout=180)
+                    original = json.loads(Path(str(profile) + ".host").read_bytes())
+                    key = root / "query-worker.seed"
+                    key.write_text(bytes([31] * 32).hex())
+                    key.chmod(0o600)
+                    configuration = root / "retained-host.json"
+                    original.update(url=endpoint, seed_file=str(key))
+                    configuration.write_text(json.dumps(original))
+                    command = [query_host, "--retained-table", str(configuration)]
+                    fault["host_armed"] = True
+                    lost = subprocess.run(command, capture_output=True, timeout=180)
+                    assert lost.returncode != 0 and fault.get("host_reply"), lost.stderr[-2048:]
+                    authority.kill()
+                    authority.wait(timeout=15)
+                    authority = start()
+                    del original["admission"]
+                    configuration.write_text(json.dumps(original))
+                    subprocess.run(command, check=True, timeout=180)
+                    fault["terminal_host"] = True
+                    subprocess.run(command, check=True, timeout=180)
+                    assert not fault.get("terminal_reread")
+                    fault["terminal_host"] = False
+                    subprocess.run([caller, endpoint, "retained-input-host-verify", str(profile)], check=True, timeout=180)
+                    print("Installed query host recovered its original result after publication reply loss and completed pin cleanup.", flush=True)
                 assert fault["buffer_revoked"] and not fault["buffer_armed"]
                 print("Retained SELECT resumed the original three-page upload, reconciled four lost replies, "
                       "and reopened five exact Arrow rows after name reuse, pin release and key rotation. "

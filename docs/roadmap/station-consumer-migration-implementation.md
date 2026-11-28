@@ -185,8 +185,10 @@ requester's upload, the worker's input and result pages. An independent reader
 can recover the original outcome with current credentials. The acceptance
 fixture covers incomplete prefixes, cancelled and empty results, and Table
 rights withdrawn before publication or after a result page is buffered.
-The direct KV source and the installed query host still need their own
-migration and proofs. [Component profile](../../packages/zig/transit-query-direct/README.md)
+The installed query host can activate one explicit sealed upload and finish
+its original pin cleanup on replacement. Direct KV source migration and
+automatic discovery remain open. [Component profile](../../packages/zig/transit-query-direct/README.md)
+· [Installed worker](../../apps/transit-query-host/README.md#retained-table-worker)
 
 
 Move job definitions, original uploads, source-acquisition records, cancellation,
