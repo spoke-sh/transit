@@ -305,6 +305,13 @@ original effect even after the scheduling lease ends. The claim's payload-read
 dependency remains with the capture owner until explicit release. Directory
 reads, registration and admission perform no external dispatch.
 
+After redelivery the worker verifies the same committed row against the new
+Queue selection and stores the new exact ACK under the directory revision.
+Only a later lease epoch can replace this scheduling record. Recovery submits
+the saved ACK for that selection. The original admission, first settlement
+and native effect ID remain inspectable. The Queue owner fences stale leases
+and distinguishes a terminal refusal from a missing settlement receipt.
+
 ### Transactional capture members and replay holds
 
 The private capture binds a nonzero exchange ID, writer principal, actor PID
