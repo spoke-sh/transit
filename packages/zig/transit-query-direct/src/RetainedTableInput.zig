@@ -142,6 +142,7 @@ pub fn acquire(self: Input, arena: *std.heap.ArenaAllocator) !c.DirectTableReade
 /// and exact source. This check also fences a cursor buffered before closure.
 pub fn pinned(self: Input, arena: *std.heap.ArenaAllocator) !struct { client: c.DirectTableClient, basis: c.DirectTableReader.Basis } {
     const loaded = try self.require(arena);
+    if (loaded.state.phase == .acquiring) return error.IncompleteSource;
     if (loaded.state.phase != .pinned) return error.QueryClosed;
     return .{
         .client = try self.requireWorker(loaded.state.grant),
@@ -149,14 +150,60 @@ pub fn pinned(self: Input, arena: *std.heap.ArenaAllocator) !struct { client: c.
     };
 }
 
-pub fn beginClose(self: Input, arena: *std.heap.ArenaAllocator) !Phase {
+pub const Receipt = struct {
+    grant: Grant,
+    retained: Remote.Retained,
+    phase: Phase,
+    key: [32]u8,
+    row: KV.BinaryRow,
+
+    /// The result write repeats this exact revision alongside its own changes.
+    /// A concurrent closure must win or lose the same KV partition decision.
+    pub fn keepActive(self: *const Receipt) !c.storage.KVPartition.Change {
+        if (self.phase != .pinned) return error.QueryClosed;
+        return self.row.put(&self.key, self.row.bytes orelse return error.InvalidQueryRecord);
+    }
+
+    pub fn executionGuard(self: Receipt) !q.protocol.Authorization.Guard {
+        return self.retained.authority.guard(.{ .signed = self.grant.proof });
+    }
+};
+
+pub fn receipt(self: Input, arena: *std.heap.ArenaAllocator) !Receipt {
+    const loaded = try self.require(arena);
+    return .{ .grant = loaded.state.grant, .retained = loaded.state.retained orelse return error.IncompleteSource, .phase = loaded.state.phase, .key = try self.slot.key(), .row = loaded.row };
+}
+
+pub const Closing = struct {
+    grant: Grant,
+    retained: ?Remote.Retained,
+    phase: Phase,
+    change: ?c.storage.KVPartition.Change = null,
+};
+
+/// Freeze the closing revision for a combined cancellation and job decision.
+/// Keys and bytes in the mutation belong to the caller's arena.
+pub fn prepareClose(self: Input, arena: *std.heap.ArenaAllocator) !Closing {
     const prior = try self.require(arena);
     var state = prior.state;
+    var result: Closing = .{ .grant = state.grant, .retained = state.retained, .phase = state.phase };
     if (state.phase != .closed and state.phase != .closing) {
         state.phase = .closing;
-        try self.save(arena, prior, state);
+        try state.validate(arena.allocator(), self.slot);
+        const key = try arena.allocator().create([32]u8);
+        key.* = try self.slot.key();
+        result.change = prior.row.put(key, try q.protocol.Json.valueAllocBounded(arena.allocator(), state, max_record_bytes));
     }
-    return state.phase;
+    return result;
+}
+
+pub fn beginClose(self: Input, arena: *std.heap.ArenaAllocator) !Phase {
+    const closing = try self.prepareClose(arena);
+    if (closing.change) |change| {
+        try KV.commitBinaryRows(arena, self.worker, self.slot.store, "transit.query.retained-table.write.v1", &.{change});
+        return .closing;
+    }
+    return closing.phase;
 }
 
 /// After credential rotation a fresh closure proof can settle only this original.

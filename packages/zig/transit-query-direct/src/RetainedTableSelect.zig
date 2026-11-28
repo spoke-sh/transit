@@ -55,6 +55,7 @@ query: Query,
 scratch: std.heap.ArenaAllocator,
 buffer: ?Query.Batch = null,
 rows: u64 = 0,
+sequence: u64 = 0,
 disclosed: bool = false,
 
 pub fn open(input: Input, request: Request, compute: Query.Compute) !Self {
@@ -76,6 +77,7 @@ pub fn fill(self: *Self, maximum: u8) !void {
         if (batch.complete) return;
         batch.deinit();
         self.buffer = null;
+        self.sequence += 1;
     }
     self.disclosed = false;
     self.buffer = try self.query.nextBatch(maximum);

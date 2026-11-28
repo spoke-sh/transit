@@ -75,6 +75,10 @@ pub fn readBinaryRow(output: *std.heap.ArenaAllocator, client: c.DirectTableClie
 /// Commit one revision-conditional batch and verify its original receipt. The
 /// domain is fixed by the private record owner and binds the operation ID.
 pub fn commitBinaryRows(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, store: d.Definition, comptime domain: []const u8, changes: []const c.storage.KVPartition.Change) !void {
+    return commitGuardedBinaryRows(arena, client, store, domain, changes, null);
+}
+
+pub fn commitGuardedBinaryRows(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, store: d.Definition, comptime domain: []const u8, changes: []const c.storage.KVPartition.Change, prerequisite: ?c.protocol.Authorization.Guard) !void {
     const binding: d.Binding = .{
         .definition = c.protocol.Growth.current_definition,
         .identity = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 1 },
@@ -82,10 +86,11 @@ pub fn commitBinaryRows(arena: *std.heap.ArenaAllocator, client: c.DirectTableCl
         .action = .insert,
         .expected_definition = store,
         .expected_data = null,
+        .prerequisite = prerequisite,
         .intent = undefined,
     };
     var mutation = try prepareMutation(arena, binding, .{ .value_type = .binary, .nullable = false }, changes);
-    const digest = try c.protocol.Json.hashBounded(domain, .{ store, mutation.binding.intent }, 8192);
+    const digest = if (prerequisite) |required| try c.protocol.Json.hashBounded(domain, .{ store, mutation.binding.intent, required }, 8192) else try c.protocol.Json.hashBounded(domain, .{ store, mutation.binding.intent }, 8192);
     mutation.binding.identity.operation = std.mem.readInt(u64, digest[0..8], .big) | 1;
     const result = try apply(arena, client, .{ .mutate = mutation });
     if (result != .operation or result.operation == null or !std.meta.eql(result.operation.?.binding, mutation.binding) or

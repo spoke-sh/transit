@@ -7139,6 +7139,7 @@
         "apply()": "<inferred>",
         "applyObserved()": "<inferred>",
         "commitBinaryRows()": "<inferred>",
+        "commitGuardedBinaryRows()": "<inferred>",
         "load()": "<inferred>",
         "localRowCloneSchedule()": "<inferred>",
         "prepareDeclaration()": "<inferred>",
@@ -7150,7 +7151,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 38,
+        "try": 39,
         "catch": 0
       },
       "imports": [
@@ -25257,10 +25258,11 @@
     "packages/zig/transit-query-direct/src/RetainedTableInput.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidQueryRecord": 3,
+        "IncompleteSource": 2,
+        "InvalidQueryRecord": 4,
         "InvalidTableResponse": 1,
         "QueryActive": 2,
-        "QueryClosed": 2,
+        "QueryClosed": 3,
         "QueryDenied": 1,
         "QueryIdentityMismatch": 2,
         "QueryNamespaceInUse": 3,
@@ -25277,6 +25279,8 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Receipt.executionGuard()": "<inferred>",
+        "Receipt.keepActive()": "<inferred>",
         "Slot.key()": "<inferred>",
         "Slot.purpose()": "<inferred>",
         "State.validate()": "<inferred>",
@@ -25288,6 +25292,8 @@
         "ownerKey()": "<inferred>",
         "pinned()": "<inferred>",
         "prepare()": "<inferred>",
+        "prepareClose()": "<inferred>",
+        "receipt()": "<inferred>",
         "require()": "<inferred>",
         "requireWorker()": "<inferred>",
         "save()": "<inferred>",
@@ -25295,8 +25301,55 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 49,
+        "try": 56,
         "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedTableResult.zig": {
+      "errors": {
+        "AuthorityUnavailable": 1,
+        "Conflict": 1,
+        "IncompleteQueryResult": 8,
+        "InvalidQueryBudget": 1,
+        "InvalidQueryRecord": 3,
+        "InvalidTableResponse": 1,
+        "QueryBatchUnavailable": 1,
+        "QueryCancelled": 4,
+        "QueryClosed": 1,
+        "QueryDenied": 1,
+        "QueryIdentityMismatch": 3,
+        "QueryPageBudget": 1,
+        "SourceChanged": 3
+      },
+      "outcomes": {
+        "Phase": [
+          "running",
+          "complete",
+          "cancelled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Page.digest()": "<inferred>",
+        "Reader.init()": "<inferred>",
+        "Reader.next()": "<inferred>",
+        "Writer.commit()": "<inferred>",
+        "Writer.open()": "<inferred>",
+        "Writer.prepare()": "<inferred>",
+        "caller()": "<inferred>",
+        "cancel()": "<inferred>",
+        "headOf()": "<inferred>",
+        "key()": "<inferred>",
+        "load()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 65,
+        "catch": 4
       },
       "imports": [
         "root.zig",
@@ -25422,6 +25475,7 @@
         "RelationalSpill.zig",
         "RetainedSelectUpload.zig",
         "RetainedTableInput.zig",
+        "RetainedTableResult.zig",
         "RetainedTableSelect.zig",
         "TableChangeReader.zig",
         "transit_catalog",
