@@ -1994,6 +1994,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expect(complete and rows == 41 and batches == 6);
         return;
     }
+    if (std.mem.eql(u8, phase, "rpcunknown")) {
+        const progress = try capture.inspect(&arena, client);
+        try t.expectEqual(Capture.Disposition.closed_unknown, progress.disposition.?);
+        try t.expectError(error.InvalidGrpcCapture, RpcWorker.Replay.open(&arena, capture, client, .captured));
+        return;
+    }
     if (std.mem.eql(u8, phase, "rpcverify")) {
         var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
         const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);

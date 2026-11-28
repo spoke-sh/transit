@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import secrets
+import signal
 import struct
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import sys
 import grpc
 
 from runner.paths import ROOT
+from runtime.station.transactional import CapacityProxy
 from storage.tables.direct_table_service import run
 
 
@@ -22,7 +24,7 @@ METHODS = (
 )
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False):
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -79,14 +81,31 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                 phase(name)
             assert not seen
             restart()
-            subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
-            assert seen == [tx]
+            if interrupt:
+                with CapacityProxy(url, ("dispatch", "before")) as proxy:
+                    config = json.loads(file("worker").read_text())
+                    file("proxy").write_text(json.dumps(config | {"url": proxy.url}))
+                    with subprocess.Popen([worker, "--transactional", str(file("proxy"))]) as child:
+                        try:
+                            assert proxy.stopped.wait(timeout=60)
+                        finally:
+                            child.kill()
+                            assert child.wait(timeout=15) == -signal.SIGKILL
+                assert not seen
+            else:
+                subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
+                assert seen == [tx]
         finally:
             server.stop(0).wait(timeout=10)
     file("credential").unlink()
     file("pem").unlink()
     restart()
     subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=60)
+    if interrupt:
+        phase("rpcunknown")
+        assert not seen
+        print("Transactional RPC reserved before first send settled closed_unknown without peer or credentials.", flush=True)
+        return
     phase("rpcverify")
     assert seen == [tx]
     print(f"Transactional RPC {shape} ({status.name}): one authenticated call, exact messages and trailers, offline retained replay passed.", flush=True)
@@ -156,4 +175,6 @@ if __name__ == "__main__":
             station_case=lambda *args: qualify(worker, method, shape, handler, *args))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(
         worker, *METHODS[1], *args, status=grpc.StatusCode.PERMISSION_DENIED))
+    run(node, caller, "station-transaction", station_case=lambda *args: qualify(
+        worker, *METHODS[0], *args, interrupt=True))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify_flight(worker, *args))

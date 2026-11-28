@@ -230,7 +230,9 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
         return settled;
     }
     if (progress.pending) try capture.publishMember(&arena, client);
-    if (progress.phase == .ready) {
+    if (progress.phase == .ready and try capture.dispatchReserved(&arena, client)) {
+        if (try capture.authorize(&arena, client) != null) return error.InvalidExchangeAttempt;
+    } else if (progress.phase == .ready) {
         const route = binding.route;
         var anchors = try route.trust(gpa, io);
         defer anchors.deinit(gpa);

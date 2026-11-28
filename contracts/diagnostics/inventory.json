@@ -41915,6 +41915,7 @@
         "GrpcReplayFailed": 1,
         "GrpcRequestChanged": 3,
         "IncompatibleDefinition": 1,
+        "InvalidExchangeAttempt": 1,
         "InvalidGrpcCapture": 10,
         "InvalidGrpcCredential": 2,
         "InvalidGrpcPolicy": 1,
@@ -41948,7 +41949,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 59,
+        "try": 61,
         "catch": 1
       },
       "imports": [
