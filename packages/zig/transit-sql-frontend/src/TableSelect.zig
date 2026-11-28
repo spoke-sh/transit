@@ -184,6 +184,15 @@ pub const Syntax = struct {
         return self.bindParametersDiagnostic(allocator, name, schema, basis, location, parameters, null);
     }
     pub fn bindParametersDiagnostic(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: t.Type, basis: [32]u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom, diagnostic: ?*sql.Binding) !logical.Plan {
+        return self.lower(allocator, name, schema, basis, location, parameters, diagnostic, null);
+    }
+    /// Validate a parameterized template in statement order and derive only its
+    /// output descriptor. Never expose this projection as an executable query.
+    pub fn describe(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: t.Type, basis: [32]u8, location: ?*sql.Location, descriptors: []const t.Type, diagnostic: ?*sql.Binding, fields: *[max_columns]t.Field) !t.Type {
+        const shape = try self.lower(allocator, name, schema, basis, location, null, diagnostic, descriptors);
+        return shape.outputSchema(fields);
+    }
+    fn lower(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: t.Type, basis: [32]u8, location: ?*sql.Location, parameters: ?[]const ?t.Values.Atom, diagnostic: ?*sql.Binding, descriptors: ?[]const t.Type) !logical.Plan {
         if (schema != .structure or schema.structure.len == 0 or schema.structure.len > max_columns) return error.InvalidQuerySchema;
         if (!std.mem.eql(u8, self.subject.name, name)) {
             if (location) |at| at.* = .{ .offset = self.subject.span.start };
@@ -191,17 +200,23 @@ pub const Syntax = struct {
         }
         var plan = try self.selection.lower(allocator, schema, self.qualifier, basis, location, self.semantics);
         if (self.predicate) |expression| {
-            const program = try expression.bindParametersDiagnostic(allocator, schema, self.qualifier, location, parameters, diagnostic);
-            // Parentheses around one atom do not introduce a distinct plan or
-            // signed request identity. Preserve every real Boolean instruction.
-            plan.predicate = if (program.instructions.len == 1) switch (program.instructions[0].atom) {
-                inline else => |value, tag| @unionInit(@FieldType(logical.Plan, "predicate"), @tagName(tag), value),
-            } else .{ .program = program };
+            if (descriptors) |types| {
+                try expression.checkParametersDiagnostic(allocator, schema, self.qualifier, location, types, .{}, diagnostic);
+            } else {
+                const program = try expression.bindParametersDiagnostic(allocator, schema, self.qualifier, location, parameters, diagnostic);
+                // Parentheses around one atom do not introduce a distinct plan or
+                // signed request identity. Preserve every real Boolean instruction.
+                plan.predicate = if (program.instructions.len == 1) switch (program.instructions[0].atom) {
+                    inline else => |value, tag| @unionInit(@FieldType(logical.Plan, "predicate"), @tagName(tag), value),
+                } else .{ .program = program };
+            }
         }
         plan.limit = self.limit;
         if (self.limit_parameter) |site| {
             if (self.limit != null) return error.InvalidParameterSite;
-            plan.limit = @intCast((try predicate.parameterValue(site, parameters, .uint64, location) orelse return error.NullLimitParameter).unsigned);
+            if (descriptors) |types| {
+                if (site.index == 0 or site.index > types.len or types[site.index - 1] != .uint64) return error.InvalidParameterSite;
+            } else plan.limit = @intCast((try predicate.parameterValue(site, parameters, .uint64, location) orelse return error.NullLimitParameter).unsigned);
         }
         if (self.outer) |outer| {
             var fields: [max_columns]t.Field = undefined;
