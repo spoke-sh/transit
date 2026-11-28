@@ -2360,6 +2360,20 @@
               "name": "relational workspace fences concurrent hosts and preserves interrupted original ownership"
             }
           ]
+        },
+        {
+          "source": "packages/zig/transit-query-direct/src/RelationalBridge.zig",
+          "cause": "UnsupportedRelationalType",
+          "disposition": "mapped_boundary",
+          "reason": "A projected JSON or INTERVAL cell is transported losslessly. A group identity cannot contain either descriptor. SQL classifies this refusal at operator binding.",
+          "projection": "packages/zig/transit-fuze/src/SqlCodes.zig",
+          "code": "sql.unsupported_relational_type",
+          "tests": [
+            {
+              "source": "packages/zig/transit-query-direct/src/RelationalBridge.zig",
+              "name": "group identities reject projection-only scalars"
+            }
+          ]
         }
       ],
       "tests": [
