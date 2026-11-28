@@ -218,7 +218,7 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
         assert len(artifacts) <= 2
@@ -673,7 +673,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                             data = json.dumps(parsed).encode()
                             fault["assertion_changed"] = True
                         pin = envelope["action"].get("pin")
-                        if mode not in ("maintenance", "growth", "prepared", "count-ranges", "collations", "projection", "authorization", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") and pin and envelope["delegation"] is None and pin["owner"]["operation"] != 90 and not fault["pin_changed"]:
+                        if mode not in ("retained-input", "maintenance", "growth", "prepared", "count-ranges", "collations", "projection", "authorization", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") and pin and envelope["delegation"] is None and pin["owner"]["operation"] != 90 and not fault["pin_changed"]:
                             assert response.status == 200, data
                             parsed = json.loads(data)
                             assert "pin" in parsed["result"]
@@ -1307,6 +1307,17 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=60)
                 subprocess.run([caller, endpoint, "authorization-lifetime", str(profile)], check=True, timeout=180)
                 print("Direct Table authorization: explicit set-only role, no native resource/process access, SQL-issued future-only defaults, filtered metadata, SELECT-only write/DDL denial and retained-cut recovery after revocation/restoration passed.", flush=True)
+                return
+            if mode == "retained-input":
+                for stage in ("setup", "retire", "recover", "settle"):
+                    subprocess.run([caller, endpoint, "retained-input-" + stage, str(profile)], check=True, timeout=180)
+                    if stage in ("setup", "recover"):
+                        assert fault["delegated_pin" if stage == "setup" else "delegated_release"]
+                        authority.kill()
+                        authority.wait(timeout=15)
+                        authority = start()
+                assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
+                print("Retained query input preserved five exact Table rows across lost pin and release replies, name reuse and two owner restarts.")
                 return
             if mode == "prepared":
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=180)

@@ -64,6 +64,7 @@
       "test::local-payload-service",
       "test::local-catalog",
       "test::direct-table-service",
+      "test::retained-table-input",
       "test::direct-kv",
       "test::direct-state-transaction",
       "test::direct-mixed-transaction",

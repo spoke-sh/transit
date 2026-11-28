@@ -1,0 +1,112 @@
+//! Separate signed workers re-open the original Table input through the direct database.
+const std = @import("std");
+const q = @import("transit_query");
+const c = q.catalog;
+const p = q.protocol;
+const w = c.DirectTableProtocol;
+const Input = q.direct.RetainedTableInput;
+const KV = c.DirectKVClient;
+const d = p.DataLifecycle;
+const t = std.testing;
+
+fn op(client: c.DirectTableClient, id: u64) d.Operation {
+    return .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = id };
+}
+const Saved = struct { slot: Input.Slot, grant: c.DirectReadDelegation };
+
+pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8, comptime createTable: anytype) !void {
+    const allocator = init.arena.allocator();
+    const dir = std.Io.Dir.cwd();
+    const path = try std.fmt.allocPrint(allocator, "{s}.retained-input", .{profile});
+    var arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer arena.deinit();
+    var worker = client;
+    worker.connection.principal = 102;
+    worker.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
+    if (std.mem.eql(u8, stage, "setup")) {
+        (try client.call(.initialize)).deinit();
+        try createTable(allocator, client, role, 91700, "samples", 91800, 5);
+        const found = try client.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
+        defer found.deinit();
+        const source = found.value.result.lookup.?;
+        const declaration = try KV.prepareDeclaration(allocator, .{ .binding = .{ .definition = p.Growth.current_definition, .identity = op(client, 91810), .target = .{ .scope = client.connection.scope, .branch = 1, .object = 91701 }, .action = .create, .expected_definition = null, .expected_data = null, .intent = undefined }, .namespace = 1, .name = try .init("query_inputs"), .action = .{ .create = .{ .owner = role, .spec = .{ .value_type = .binary, .nullable = false } } } });
+        _ = try KV.apply(&arena, client, .{ .declaration = .{ .declaration = declaration, .command = .admit, .steps = 1 } });
+        try t.expect((try KV.apply(&arena, client, .{ .declaration = .{ .declaration = declaration, .command = .execute, .steps = 64 } })).declaration.operation == .committed);
+        const store = (try KV.apply(&arena, client, .{ .observe = declaration.binding.target })).definition;
+        const settings = try client.call(.describe);
+        defer settings.deinit();
+        const policy = settings.value.result.description.authority;
+        const worker_role = (try admin.client.query(.{ .realm = 42, .principal = 102, .kind = .{ .authorization = .{ .kind = .identity } } }, worker.key)).body.authorization.body.identity.login_role;
+        for ([_]u64{ policy.database, policy.initial_schema_authority }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage }) |id, privileges| {
+            _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(id), .grantee = worker_role, .privileges = privileges } });
+        }
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
+        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = c.storage.LogBatch.content("SELECT id FROM samples") };
+        const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = slot.definition, .connection = client.connection, .executor = worker.connection.principal, .interpretation = source.interpretation.interpretation, .expected = source.position, .selection = .current, .owner = op(client, 91812), .retention = .snapshot, .purpose = try slot.purpose() });
+        try t.expectError(error.AccessDenied, worker.call(.{ .pin = .{ .object = source.interpretation.interpretation.object, .owner = op(worker, 91850), .expected = source.position } }));
+        const input: Input = .{ .slot = slot, .worker = worker };
+        const saved: Saved = .{ .slot = slot, .grant = grant };
+        try dir.writeFile(init.io, .{ .sub_path = path, .data = try p.Json.valueAlloc(allocator, saved) });
+        try t.expectEqual(.acquiring, try input.prepare(&arena, grant));
+        try t.expectEqual(.acquiring, try input.prepare(&arena, grant));
+        var conflicting = input;
+        conflicting.slot.job.operation += 10;
+        var binding = grant.binding;
+        binding.purpose = try conflicting.slot.purpose();
+        try t.expectError(error.QueryNamespaceInUse, conflicting.prepare(&arena, try c.DirectReadDelegation.prepare(client, binding)));
+        try t.expectError(error.InvalidTableResponse, input.acquire(&arena));
+        return;
+    }
+    const saved = (try p.Json.parseFromSliceOwned(Saved, allocator, try dir.readFileAlloc(init.io, path, allocator, .limited(8193)))).value;
+    const input: Input = .{ .slot = saved.slot, .worker = worker };
+    const delegated = try q.direct.DirectTableRetention.delegatedClient(worker, saved.grant);
+    if (std.mem.eql(u8, stage, "retire")) {
+        const statement: w.Ddl = blk: {
+            var ddl: w.Ddl = .{ .binding = .{ .definition = saved.slot.definition, .identity = op(client, 91815), .target = saved.grant.binding.interpretation.object, .action = .drop, .expected_definition = saved.grant.binding.interpretation, .expected_data = null, .intent = undefined }, .namespace = 1, .name = "samples", .action = .drop };
+            ddl.binding.intent = try ddl.digest(allocator);
+            break :blk ddl;
+        };
+        (try client.call(.{ .admit_ddl = statement })).deinit();
+        const dropped = try client.call(.{ .operation = .{ .binding = statement.binding, .command = .execute, .steps = 32 } });
+        defer dropped.deinit();
+        try t.expect(dropped.value.result.ddl.committed.resulting.retired);
+        try createTable(allocator, client, role, 91702, "samples", 91820, 2);
+    } else if (std.mem.eql(u8, stage, "recover")) {
+        const basis = try input.acquire(&arena);
+        try t.expectEqualDeep(saved.grant.binding.interpretation, basis.interpretation.interpretation);
+        try t.expectEqual(@as(u64, 5), basis.row_count);
+        var reader = try c.DirectTableReader.open(init.gpa, delegated, basis.snapshot);
+        defer reader.deinit();
+        var n: usize = 0;
+        while (try reader.next(delegated, .{ .rows = 2, .encoded_bytes = 65536 })) |batch| {
+            var owned = batch;
+            defer owned.deinit();
+            for (owned.rows[0..owned.count]) |item| {
+                try t.expectEqual(@as(i128, n), item.?.row().cells[0].value.atom.signed);
+                n += 1;
+            }
+        }
+        try t.expectEqual(@as(usize, 5), n);
+        try t.expectEqual(.closing, try input.beginClose(&arena));
+        try t.expectError(error.QueryClosed, input.acquire(&arena));
+        try t.expectError(error.InvalidTableResponse, input.settle(&arena));
+    } else if (std.mem.eql(u8, stage, "settle")) {
+        var fresh = client;
+        fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
+        _ = try admin.change(.{ .rotate_credential = .{ .principal = 101, .expected_epoch = saved.grant.proof.claim.credential_epoch, .public_key = fresh.key.public_key.toBytes() } });
+        if (input.settle(&arena)) return error.StaleClosureAccepted else |_| {
+            try t.expectEqual(p.ErrorCode.StaleAuthorizationCredential, worker.service.last_rejection.?);
+        }
+        try t.expectEqual(.closing, try input.beginClose(&arena));
+        const cleanup = try c.DirectReadDelegation.Closure.prepare(fresh, saved.grant);
+        try input.authorizeCleanup(&arena, cleanup);
+        try input.authorizeCleanup(&arena, cleanup);
+        try input.settle(&arena);
+        try input.settle(&arena);
+        try t.expectEqual(.closed, try input.beginClose(&arena));
+        try t.expectError(error.QueryClosed, input.acquire(&arena));
+        const original = try fresh.call(.{ .pin_status = .{ .object = saved.grant.binding.interpretation.object, .owner = saved.grant.binding.owner } });
+        defer original.deinit();
+        try t.expect(original.value.result.pin_state.released);
+    } else return error.UnexpectedStage;
+}

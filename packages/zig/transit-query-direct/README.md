@@ -4,6 +4,18 @@ Finite SQL query execution over authorized direct Tables, exported as
 `transit_query_direct`. The package depends on Catalog, Fuze and the public
 protocol. Its compiled dependency graph excludes Station.
 
+A private retained query host can record one Table input in a declared,
+worker-owned, non-null binary KV. `RetainedTableInput` commits a signed
+acquisition and a permanent pin-owner claim together. The purpose binds the
+job, source ordinal, frozen request and exact KV definition. Each acquisition
+uses the original caller grant through `DirectTableRetention`. A replacement
+can recover the accepted schema, frontier and pin after an ambiguous reply.
+The host records closing before trying to release that pin. A freshly
+authorized closure can settle the same original after credential rotation.
+These operations supply input retention for an explicitly configured host.
+The [public captured job](../transit-query/docs/captured-retention.md) owns
+its submission, result authorization and lifecycle.
+
 `ApplicationData` connects Fuze's ordered-program operands to native typed
 values, KV point reads and exact revision-guarded mutations, retained single-row
 SELECTs, Table row assertions and Stream/Queue append preparation. SELECT keeps
