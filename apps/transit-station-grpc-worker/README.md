@@ -68,3 +68,15 @@ publication. A retired caller's route is permanent; a new PID cannot receive it.
 The exact schedules and timings are in the [test guide](../../tests/README.md).
 `just test::grpc-control` runs the finite work-cutoff and blocked-peer closure
 portion in its own disposable disk installation.
+
+## Transactional RPC delivery
+
+The finite transactional worker opens a saved binding with `--transactional`.
+An installed Station service can also register an actor with `mode = rpc_outbox`.
+The matching `rpc_outbox` field holds the actor declaration, frozen RPC route and
+private credential file references. A committed outbox row selects the original
+capture. Before acknowledging that row, the service checks the actor's execution
+authority, the selected protocol, policy and fresh route. A replacement resumes
+a reserved attempt from its recorded progress. Captured messages, trailers and
+Flight batches can be replayed with the peer, trust file and credentials offline.
+[Service configuration](../transit-cli/docs/server.md)

@@ -12,7 +12,7 @@ import sys
 import grpc
 
 from runner.paths import ROOT
-from runtime.station.transactional import CapacityProxy
+from runtime.station.transactional import CapacityProxy, wait_status
 from storage.tables.direct_table_service import run
 
 
@@ -24,7 +24,37 @@ METHODS = (
 )
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False):
+def run_outbox(transit, base, url, phase, *, replacement=False):
+    """Register only an actor and route. The role must discover the committed row."""
+    def file(suffix):
+        return Path(f"{base}.{suffix}")
+
+    actor = json.loads(base.read_text())["actor"]
+    binding = dict(actor=actor, route=json.loads(file("route").read_text()),
+                   files=[dict(binding="peer", version=1, path=str(file("credential")))])
+    boot = list(secrets.token_bytes(16))
+    with CapacityProxy(url, queue_fault="idle") as proxy:
+        config = dict(url=proxy.url, realm=42, principal=101, seed_file=str(file("seed")),
+                      mode="rpc_outbox", rpc_outbox=binding, interval_ms=250,
+                      request_timeout_ms=30000, status_file=str(file("role-status")), boot=boot)
+        file("role").write_text(json.dumps(config))
+        child = subprocess.Popen([transit, "__transit_role_v1", "station", str(file("role"))])
+        try:
+            wait_status(file("role-status"), child, lambda s: s["boot"] == boot and s["ready"], timeout=60)
+            assert proxy.idle_wait.wait(timeout=45), "the registered actor did not enter Queue.wait"
+            if not replacement:
+                phase("freeze")
+                wait_status(file("role-status"), child, lambda s: s["boot"] == boot and s["ready"]
+                            and s["completed_passes"] == 1, timeout=180)
+            else:
+                assert json.loads(file("role-status").read_text())["completed_passes"] == 0
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=15)
+
+
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None):
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -77,11 +107,14 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                     ca_file=str(file("pem")), timeout_ms=60000), revision=1,
                 scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization"]),
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
-            for name in ("setup", "stage", "freeze", "attach"):
+            for name in (("setup", "stage") if outbox else ("setup", "stage", "freeze", "attach")):
                 phase(name)
             assert not seen
             restart()
-            if interrupt:
+            if outbox:
+                run_outbox(outbox, base, url, phase)
+                assert seen == [tx]
+            elif interrupt:
                 with CapacityProxy(url, ("dispatch", "before")) as proxy:
                     config = json.loads(file("worker").read_text())
                     file("proxy").write_text(json.dumps(config | {"url": proxy.url}))
@@ -100,7 +133,10 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     file("credential").unlink()
     file("pem").unlink()
     restart()
-    subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=60)
+    if outbox:
+        run_outbox(outbox, base, url, phase, replacement=True)
+    else:
+        subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=60)
     if interrupt:
         phase("rpcunknown")
         assert not seen
@@ -111,7 +147,7 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     print(f"Transactional RPC {shape} ({status.name}): one authenticated call, exact messages and trailers, offline retained replay passed.", flush=True)
 
 
-def qualify_flight(worker, caller, profile, url, restart):
+def qualify_flight(worker, caller, profile, url, restart, *, outbox=None):
     import pyarrow as pa
     import pyarrow.flight as flight
 
@@ -152,24 +188,29 @@ def qualify_flight(worker, caller, profile, url, restart):
             scope=dict(method="/arrow.flight.protocol.FlightService/DoGet", shape="server_streaming",
                        descriptor_digest=list(digest), metadata=["authorization"]),
             credentials=[dict(binding="peer", version=1, metadata="authorization")])))
-        for name in ("setup", "stage", "freeze", "attach"):
+        for name in (("setup", "stage") if outbox else ("setup", "stage", "freeze", "attach")):
             phase(name)
         assert not calls
         restart()
-        subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
+        if outbox:
+            run_outbox(outbox, base, url, phase)
+        else:
+            subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
         assert calls == [b"finite-int64"]
     finally:
         peer.shutdown()
     file("credential").unlink()
     file("pem").unlink()
     restart()
+    if outbox:
+        run_outbox(outbox, base, url, phase, replacement=True)
     phase("flightverify")
     assert calls == [b"finite-int64"]
     print("Transactional Flight DoGet: 41 exact nullable int64 rows, six batches and verified completion after removing peer and credentials.", flush=True)
 
 
 if __name__ == "__main__":
-    node, caller, worker = sys.argv[1:]
+    node, caller, worker, transit = sys.argv[1:]
     for method, shape, handler in METHODS:
         run(node, caller, "station-transaction",
             station_case=lambda *args: qualify(worker, method, shape, handler, *args))
@@ -178,3 +219,6 @@ if __name__ == "__main__":
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(
         worker, *METHODS[0], *args, interrupt=True))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify_flight(worker, *args))
+    run(node, caller, "station-transaction", station_case=lambda *args: qualify(
+        worker, *METHODS[3], *args, outbox=transit))
+    run(node, caller, "station-transaction", station_case=lambda *args: qualify_flight(worker, *args, outbox=transit))

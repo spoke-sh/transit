@@ -2238,29 +2238,42 @@
           "observe",
           "lifecycle",
           "http_exchange",
-          "http_outbox"
+          "http_outbox",
+          "rpc_outbox"
+        ],
+        "OutboxRegistration": [
+          "http",
+          "rpc"
+        ],
+        "runOutbox().Task": [
+          "work",
+          "control"
         ]
       },
       "error_sets": {},
       "error_returns": {
         "Gate.stopped()": "anyerror",
         "Mode.controller()": "<inferred>",
+        "OutboxRegistration.validate()": "<inferred>",
         "advance()": "<inferred>",
         "main()": "<inferred>",
+        "outboxControl()": "<inferred>",
         "outboxStep()": "<inferred>",
+        "outboxWork()": "<inferred>",
         "run()": "<inferred>",
         "runHttp()": "<inferred>",
         "runOutbox()": "<inferred>"
       },
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 4,
       "propagation": {
-        "try": 33,
-        "catch": 8
+        "try": 39,
+        "catch": 10
       },
       "imports": [
         "Files.zig",
         "station_transaction_internal",
         "std",
+        "transactional_grpc_internal",
         "transactional_http_internal",
         "transit_query"
       ]
@@ -2307,6 +2320,7 @@
         "StationRole.zig",
         "station_transaction_internal",
         "std",
+        "transactional_grpc_internal",
         "transactional_http_internal",
         "transit_query"
       ]
@@ -42199,9 +42213,9 @@
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
         "InvalidGrpcCapture": 10,
-        "InvalidGrpcCredential": 2,
-        "InvalidGrpcPolicy": 1,
-        "MissingGrpcTrust": 1
+        "InvalidGrpcCredential": 3,
+        "InvalidGrpcPolicy": 3,
+        "MissingGrpcTrust": 2
       },
       "outcomes": {
         "Replay.Part": [
@@ -42217,6 +42231,7 @@
         "Executor.resolve()": "<inferred>",
         "Executor.saveMember()": "<inferred>",
         "Input.read()": "<inferred>",
+        "OutboxBinding.validate()": "<inferred>",
         "Replay.next()": "<inferred>",
         "Replay.open()": "<inferred>",
         "Route.endpointDigest()": "<inferred>",
@@ -42225,13 +42240,15 @@
         "Route.requireCapture()": "<inferred>",
         "Route.trust()": "<inferred>",
         "advance()": "<inferred>",
+        "checked()": "<inferred>",
+        "discover()": "<inferred>",
         "prepareMember()": "<inferred>",
         "run()": "<inferred>",
         "validateFiles()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 61,
+        "try": 71,
         "catch": 1
       },
       "imports": [
@@ -45951,7 +45968,7 @@
     },
     "packages/zig/transit-storage/src/KVPartition.zig": {
       "errors": {
-        "InvalidKVKey": 2,
+        "InvalidKVKey": 3,
         "InvalidKVOperation": 4,
         "KVBuildBudget": 2,
         "KVValueTooLarge": 1,
@@ -45976,11 +45993,12 @@
         "pin()": "<inferred>",
         "readSnapshot()": "<inferred>",
         "recover()": "<inferred>",
-        "releaseSnapshot()": "<inferred>"
+        "releaseSnapshot()": "<inferred>",
+        "scanPrefix()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 19,
         "catch": 2
       },
       "imports": [
