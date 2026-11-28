@@ -63,7 +63,7 @@ def validate(ledger):
         assert case['id'] not in cases, case['id']
         cases.add(case['id'])
         feature = features[case['feature']]
-        assert case['entrypoint'] in {'table_ddl', 'table_ddl_catalog', 'relational_sql', 'inspection'}, case['id']
+        assert case['entrypoint'] in {'table_ddl', 'table_ddl_catalog', 'view_ddl', 'relational_sql', 'inspection'}, case['id']
         assert isinstance(case['accept'], bool) and case['sql'], case['id']
         if case['accept']:
             assert feature['states']['parse'] == 'implemented', case['id']

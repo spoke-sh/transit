@@ -18496,6 +18496,7 @@
         "CompilerCase.entrypoint": [
           "table_ddl",
           "table_ddl_catalog",
+          "view_ddl",
           "relational_sql",
           "inspection"
         ],
@@ -49112,15 +49113,15 @@
       "error_sets": {},
       "error_returns": {
         "Bag.init()": "<inferred>",
+        "durableCommand()": "<inferred>",
         "execute()": "<inferred>",
-        "managed()": "<inferred>",
         "observeWorkflow()": "<inferred>",
         "run()": "<inferred>",
         "workflow()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 48,
+        "try": 49,
         "catch": 5
       },
       "imports": [

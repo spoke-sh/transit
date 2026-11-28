@@ -126,7 +126,8 @@ other administrative SQL families retain their own stated support boundaries.
 | `SHOW SINKS`, singular SHOW/DESCRIBE | **Implemented — native cohosted metadata** | Bounded current-policy Catalog inspection; no dispatch |
 | Further expressions and reusable queries | **Planned — syntax undecided** | Selected SQL expressions with explicit type, five-state conversion and error-order rules; no general evaluator exists today |
 | `ORDER BY`, further expressions, aggregates and query composition | **Planned — syntax undecided** | Broader selected relational operations with explicit error/order semantics and bounded state; individual variants still need contracts |
-| `CREATE VIEW`, `CREATE MATERIALIZED VIEW`, `SUBSCRIBE` | **Planned — syntax undecided** | Named definitions, complete changes, resumable backfill, snapshot/change handoff and current disclosure |
+| `CREATE VIEW`, `DROP VIEW ... RESTRICT` | **Implemented — native SQL** | Named columns and optional filter on one Table, immutable base definition and invoker access checks |
+| `CREATE MATERIALIZED VIEW`, `SUBSCRIBE` | **Planned — syntax undecided** | Named definitions, complete changes, resumable backfill, snapshot/change handoff and current disclosure |
 | Event-time windows and watermarks | **Planned — syntax undecided** | Time domains, lateness, corrections and finality; resource revisions are not event time |
 | Query-to-sink bindings and triggers | **Planned — syntax undecided** | Explicit activation, stable recorded intent, atomic input progress plus intent, authorized attempt and captured outcome |
 | Broader object ALTER/DROP, `TRUNCATE` | **Planned — syntax undecided** | Lifecycle for other object families and TRUNCATE; selected Table ALTER/DROP is implemented above |

@@ -190,6 +190,18 @@ test "standards ledger unsupported declarations match the production compiler" {
 
 fn compilerAccepts(case: StandardsLedger.CompilerCase) !bool {
     switch (case.entrypoint) {
+        .view_ddl => {
+            var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+            defer memory.deinit();
+            const arena = memory.allocator();
+            const view = (try f.ViewDdl.parse(arena, case.sql)) orelse return false;
+            const source: f.TableSchema.Schema = .{ .object = 1, .revision = 1, .next_column = 2, .columns = &.{.{ .id = 1, .name = "id", .type = .int64 }} };
+            _ = view.create.bind(arena, source, try source.fingerprint()) catch |err| {
+                if (err == error.OutOfMemory) return err;
+                return false;
+            };
+            return true;
+        },
         .table_ddl_catalog => {
             const Parent = struct {
                 fn lookup(_: *anyopaque, arena: std.mem.Allocator, name: []const u8) !f.TableDdl.ForeignKey.Resolver.Parent {
