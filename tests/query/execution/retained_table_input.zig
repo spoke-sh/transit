@@ -7,6 +7,7 @@ const w = c.DirectTableProtocol;
 const Input = q.direct.RetainedTableInput;
 const Select = q.direct.RetainedTableSelect;
 const Upload = q.direct.RetainedSelectUpload;
+const Result = q.direct.RetainedTableResult;
 const f = q.fuze;
 const padded_sql = blk: {
     const statement = "SELECT id FROM samples";
@@ -110,6 +111,19 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         defer dropped.deinit();
         try t.expect(dropped.value.result.ddl.committed.resulting.retired);
         try createTable(allocator, client, role, 91702, "samples", 91820, 2);
+    } else if (std.mem.eql(u8, stage, "resultcut")) {
+        const basis = try input.acquire(&arena);
+        upload.client = worker;
+        var writer = try Result.Writer.open(input, try upload.request(&arena), 2);
+        defer writer.deinit();
+        try writer.prepare();
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
+        try t.expectError(error.AccessDenied, writer.commit());
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
+        try t.expectError(error.InvalidTableResponse, writer.commit());
+        var reader = try Result.Reader.init(input);
+        defer reader.deinit();
+        try t.expectError(error.IncompleteQueryResult, reader.next(client, allocator));
     } else if (std.mem.eql(u8, stage, "recover")) {
         const basis = try input.acquire(&arena);
         try t.expectEqualDeep(saved.grant.binding.interpretation, basis.interpretation.interpretation);
@@ -130,6 +144,18 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         changed.limits.rows = 101;
         try t.expectError(error.QueryIdentityMismatch, Select.open(input, changed, .{}));
         upload.client = worker;
+        {
+            const recovered = try upload.request(&arena);
+            try t.expectError(error.QueryPageBudget, Result.Writer.open(input, recovered, 1));
+            var writer = try Result.Writer.open(input, recovered, 8);
+            try t.expectEqual(@as(u8, 2), writer.page_rows);
+            defer writer.deinit();
+            while (true) {
+                try writer.prepare();
+                if (try writer.commit()) break;
+            }
+            try t.expectEqual(.complete, try Result.cancel(input, client, &arena));
+        }
         var query = try Select.open(input, try upload.request(&arena), .{});
         defer query.deinit();
         var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
@@ -163,6 +189,9 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expectError(error.QueryClosed, input.acquire(&arena));
         try t.expectError(error.QueryClosed, query.disclose(client, &fields));
         try t.expectError(error.InvalidTableResponse, input.settle(&arena));
+    } else if (std.mem.eql(u8, stage, "revoke-result")) {
+        const auth = (try input.receipt(&arena)).retained.authority;
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
     } else if (std.mem.eql(u8, stage, "settle")) {
         var fresh = client;
         fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
@@ -181,15 +210,50 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         const original = try fresh.call(.{ .pin_status = .{ .object = saved.grant.binding.interpretation.object, .owner = saved.grant.binding.owner } });
         defer original.deinit();
         try t.expect(original.value.result.pin_state.released);
-        try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role);
+        var result = try Result.Reader.init(input);
+        defer result.deinit();
+        const auth = (try input.receipt(&arena)).retained.authority;
+        // The proxy revokes the original Table after it receives the stored
+        // first page, before the service client can perform its final check.
+        try t.expectError(error.AccessDenied, result.next(fresh, allocator));
+        try t.expect(result.index == 0 and result.rows == 0 and !result.done);
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
+        var n: u64 = 0;
+        while (true) {
+            const page = try result.next(fresh, allocator);
+            var inferred = try f.LogicalInspect.infer(allocator, page.arrow, result.workspace);
+            defer inferred.deinit();
+            var decoded = try f.LogicalInspect.decode(allocator, inferred.descriptor.type, page.arrow, page.rows, result.workspace);
+            defer decoded.deinit();
+            for (decoded.rows) |item| {
+                try t.expectEqual(@as(i128, n), item.cells[0].value.atom.signed);
+                n += 1;
+            }
+            if (page.total) |total| {
+                try t.expectEqual(@as(u64, 5), total);
+                break;
+            }
+        }
+        try t.expectEqual(@as(u64, 5), n);
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
+        try t.expectError(error.AccessDenied, result.next(fresh, allocator));
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
+        const repeated = try result.next(fresh, allocator);
+        try t.expectEqual(@as(?u64, 5), repeated.total);
+        try t.expectEqual(@as(usize, 0), repeated.arrow.len);
+        try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .complete);
+        try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_pending);
+        try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_prepared);
     } else return error.UnexpectedStage;
 }
 
-fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.DirectReadDelegation.Binding, caller: c.DirectTableClient, admin: anytype, role: u64) !void {
+const EmptyCase = enum(u8) { complete, cancel_pending, cancel_prepared };
+
+fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.DirectReadDelegation.Binding, caller: c.DirectTableClient, admin: anytype, role: u64, selected: EmptyCase) !void {
     var empty_request = request;
     empty_request.sql = "SELECT id FROM samples LIMIT 0";
     var input = original;
-    input.slot.job.operation += 50;
+    input.slot.job.operation += 50 + @as(u64, @backingInt(selected));
     input.slot.request = try empty_request.commitment(arena.allocator());
     const found = try caller.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
     defer found.deinit();
@@ -197,10 +261,19 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     var binding = initial;
     binding.interpretation = current.interpretation.interpretation;
     binding.expected = current.position;
-    binding.owner.operation += 50;
+    binding.owner.operation += 50 + @as(u64, @backingInt(selected));
     binding.purpose = try input.slot.purpose();
     const grant = try c.DirectReadDelegation.prepare(caller, binding);
     _ = try input.prepare(arena, grant);
+    if (selected == .cancel_pending) {
+        try t.expectEqual(.cancelled, try Result.cancel(input, caller, arena));
+        try t.expectError(error.QueryClosed, input.acquire(arena));
+        try input.settle(arena);
+        const status = try caller.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
+        defer status.deinit();
+        try t.expect(status.value.result.pin_state.released);
+        return;
+    }
     const basis = try input.acquire(arena);
     try t.expectEqual(@as(u64, 2), basis.row_count);
     var query = try Select.open(input, empty_request, .{});
@@ -216,6 +289,29 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     try t.expectError(error.AccessDenied, query.disclose(caller, &fields));
     try t.expectEqualStrings("undisclosed", fields[0].name);
     _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
+    var writer = try Result.Writer.open(input, empty_request, 2);
+    defer writer.deinit();
+    try writer.prepare();
+    if (selected == .complete) {
+        try t.expect(try writer.commit());
+        _ = try input.beginClose(arena);
+        try input.settle(arena);
+        var completed = try Result.Reader.init(input);
+        defer completed.deinit();
+        const empty = try completed.next(caller, arena.allocator());
+        try t.expect(empty.arrow.len > 0 and empty.rows == 0 and empty.total.? == 0);
+        const end = try completed.next(caller, arena.allocator());
+        try t.expect(end.arrow.len == 0 and end.rows == 0 and end.total.? == 0);
+        return;
+    }
+    _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
+    try t.expectEqual(.cancelled, try Result.cancel(input, caller, arena));
+    _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
+    try t.expectError(error.QueryCancelled, writer.commit());
+    try t.expectEqual(.cancelled, try Result.cancel(input, caller, arena));
+    var reader = try Result.Reader.init(input);
+    defer reader.deinit();
+    try t.expectError(error.QueryCancelled, reader.next(caller, arena.allocator()));
     _ = try input.beginClose(arena);
     try input.settle(arena);
 }

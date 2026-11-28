@@ -26,6 +26,17 @@ statement, source name and execution limits before opening the retained cut.
 original signed delegation and fresh requester access before handing back
 schema, rows or a terminal count. A replacement can execute against the same
 cut from the beginning. Its cursor and previously delivered prefix are local.
+A host can persist this traversal with `RetainedTableResult.Writer`. Each
+decision writes a canonical logical Arrow page, advances the verified prefix
+and fences the input revision under the original requester's Table rights. A
+replacement traverses the same cut, verifies committed pages and resumes at
+the first missing page. It adopts the recorded page size when its budget
+permits. Cancellation competes with the next page on the same head revision.
+`Reader` opens complete results with a fresh requester identity, checks source
+rights around each read, and verifies page order, schema, counts and content.
+This works after original pin release and requester credential rotation.
+The worker owns a private results KV and the requester owns the upload KV.
+
 The [public captured job](../transit-query/docs/captured-retention.md) owns
 its submission, result authorization and lifecycle.
 
