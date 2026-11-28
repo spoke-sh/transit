@@ -150,7 +150,7 @@ fn load(init: std.process.Init, path: []const u8) !Saved {
 fn committed(case: Case) bool {
     return case == .measured or case == .small or case == .large or case == .decision or case == .cleared;
 }
-fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, index: usize, path: []const u8) !void {
+fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, index: usize, admission_only: bool) !void {
     const count: usize = if (saved.case == .measured) 23 else 1;
     const turn = index + 1;
     var enqueue = saved.enqueue.operation;
@@ -220,26 +220,35 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
         try t.expectEqual(@as(usize, 1), output_rows.rows.len);
         try t.expectEqualSlices(u8, if (saved.case == .large) &large_value else &sequenceValue(index), output_rows.rows[0].value.cells[1].value.atom.bytes);
         try t.expectEqualDeep(Actor.operation(saved.actor.connection, digest, turn, "statement", if (saved.case == .large) 8 else 3), output_rows.rows[0].operation);
+        const ack: p.StreamQueue.Settlement = .{ .operation = Actor.operation(outbox_client.connection, digest, turn, "outbox-oracle-ack", 0), .lease = output_rows.rows[0].lease.original, .action = .ack };
         if (saved.case == .large) {
             var declaring = saved.actor;
             declaring.connection = outbox_client.connection;
             const original = try s.Effect.prepare(declaring, output_rows, 0, 2, 1, outbox_client.key);
-            const encoded = try original.encode(init.gpa);
-            defer init.gpa.free(encoded);
-            const original_path = try std.fmt.allocPrint(output.allocator(), "{s}.effect", .{path});
-            try save(init, original_path, original);
-            const stored = try std.Io.Dir.cwd().readFileAlloc(init.io, original_path, output.allocator(), .limited(c.DirectTableProtocol.max_request_bytes));
-            var loaded = try s.Effect.Saved.load(init.gpa, stored);
-            defer loaded.deinit();
-            try t.expectEqualSlices(u8, encoded, stored);
-            const admitted_effect = (try loaded.value.admit(&output, outbox_client)).effect_admission.effect;
-            try t.expectEqual(.pending, admitted_effect.phase);
-            const recovered_effect = (try loaded.value.inspect(client.authority, outbox_client.connection.principal, outbox_client.key)).?;
-            try t.expectEqualDeep(admitted_effect, recovered_effect);
+            const directory: s.EffectDirectory = .{ .control = saved.actor.control, .outbox = saved.actor.outbox };
+            if (admission_only) {
+                const key = try directory.register(&output, outbox_client, .{ .saved = original, .ack = ack });
+                try t.expect((try directory.lookup(&output, outbox_client, key)).?.effect == null);
+                // Lose the native reply. The harness now kills the disk owner.
+                _ = try original.admit(&output, outbox_client);
+                return;
+            }
+            const page = try directory.pageAt(&output, outbox_client, 0);
+            const key = page.keys[0] orelse return error.MissingEffectOriginal;
+            try t.expect(page.keys[1] == null and try page.next() == null);
+            const loaded = (try directory.lookup(&output, outbox_client, key)).?;
+            try t.expectEqualDeep(original, loaded.original.saved);
+            try t.expectEqualDeep(ack, loaded.original.ack);
+            const admitted = try directory.resolve(&output, outbox_client, key);
+            try t.expectEqual(.pending, admitted.phase);
+            try t.expectEqual(admitted.id, (try directory.lookup(&output, outbox_client, key)).?.effect.?);
+            _ = try directory.acknowledge(&output, outbox_client, key);
+            try t.expectEqualDeep(admitted, try directory.resolve(&output, outbox_client, key));
             try t.expectEqualDeep(original.admission.signed.request.command.admit_effect.source.execution.transaction, recorded.transaction);
             try t.expectEqual(0, (try client.authority.query(.{ .realm = 42, .principal = outbox_client.connection.principal, .kind = .{ .process = saved.actor.pid } }, outbox_client.key)).body.process.process.admitted);
+        } else {
+            _ = try Queue.apply(&output, outbox_client, .{ .mutate = .{ .work = .{ .settle = ack } } });
         }
-        _ = try Queue.apply(&output, outbox_client, .{ .mutate = .{ .work = .{ .settle = .{ .operation = Actor.operation(outbox_client.connection, digest, turn, "outbox-oracle-ack", 0), .lease = output_rows.rows[0].lease.original, .action = .ack } } } });
     }
 
     try t.expectEqual(@as(u64, if (expected) count else 0), (try Stream.apply(&output, client, .{ .observe = saved.actor.journal })).cut.next);
@@ -1770,8 +1779,9 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.station-{s}", .{ profile, @tagName(case) });
     if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
     var saved = try load(init, path);
-    if (std.mem.eql(u8, phase, "verify")) {
-        for (0..@as(usize, if (case == .measured) 23 else 1)) |index| try verify(init, client, saved, index, path);
+    const admission_only = case == .large and std.mem.eql(u8, phase, "admit");
+    if (admission_only or std.mem.eql(u8, phase, "verify")) {
+        for (0..@as(usize, if (case == .measured) 23 else 1)) |index| try verify(init, client, saved, index, admission_only);
         return;
     }
     if (std.mem.eql(u8, phase, "measure")) return measure(init, client, saved);

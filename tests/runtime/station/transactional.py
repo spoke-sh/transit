@@ -294,12 +294,15 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None):
             subprocess.run(command("execute"), check=True, timeout=180)
         restart()
         subprocess.run(command("recover"), check=True, timeout=180)
+        if case == "large":
+            subprocess.run(command("admit"), check=True, timeout=180)
+            restart()
         subprocess.run(command("verify"), check=True, timeout=180)
         restart()
         subprocess.run(command("verify"), check=True, timeout=180)
         assert saved.read_bytes() == original
         outcomes.append(dict(case=case, worker_sigkill=case in FAULTS,
-                             owner_sigkill_restarts=2, replacement_principal=1000 + CASES.index(case),
+                             owner_sigkill_restarts=3 if case == "large" else 2, replacement_principal=1000 + CASES.index(case),
                              original_binding_unchanged=True, passed=True))
     binaries = [identity(Path(path)) for path in (node, caller)]
     if transit_bin is not None:

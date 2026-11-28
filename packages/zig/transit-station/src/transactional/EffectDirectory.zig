@@ -1,0 +1,173 @@
+//! Recover committed outbox admissions through a declared binary KV. Scheduling
+//! and native effect authority keep their original independent decisions.
+const std = @import("std");
+const c = @import("transit_catalog");
+const p = c.protocol;
+const d = p.DataLifecycle;
+const KV = @import("ControlKV.zig");
+const Effect = @import("Effect.zig");
+const Self = @This();
+
+control: d.Definition,
+outbox: p.StreamQueue.Partition,
+
+const Key = [32]u8;
+const capacity = 8;
+const max_record_bytes = 64 * 1024;
+const Row = KV.Row;
+
+pub const Page = struct {
+    number: u64,
+    keys: [capacity]?Key,
+    pub fn next(self: Page) !?u64 {
+        return if (self.keys[capacity - 1] != null) try std.math.add(u64, self.number, 1) else null;
+    }
+};
+pub const Original = struct {
+    saved: Effect.Saved,
+    ack: p.StreamQueue.Settlement,
+
+    fn source(self: *const Original) p.EffectAdmission.Source {
+        return self.saved.admission.signed.request.command.admit_effect.source;
+    }
+    fn validate(self: *const Original, store: Self) !void {
+        try self.saved.validate();
+        try self.ack.validate();
+        const selection = self.saved.admission.cursor.receipt;
+        const src = self.source();
+        try store.outbox.requireSame(src.record.target);
+        try store.outbox.requireSame(self.ack.lease.target);
+        if (self.ack.action != .ack or self.ack.operation.principal != self.saved.connection.principal or
+            !std.meta.eql(self.ack.lease.claim, selection.claim.operation) or
+            self.ack.lease.offset != src.offset or self.ack.lease.expires_ms != selection.expires_ms)
+            return error.InvalidEffectSource;
+    }
+};
+pub const Entry = struct {
+    original: Original,
+    effect: ?u64,
+};
+const Stored = struct {
+    definition: p.Growth.Definition,
+    directory: Self,
+    value: union(enum) { count: u64, page: Page, entry: Entry },
+};
+
+fn rowKey(key: Key) [36]u8 {
+    return "EXO1".* ++ key;
+}
+fn pageKey(number: u64) [12]u8 {
+    var key: [12]u8 = undefined;
+    key[0..4].* = "EXPg".*;
+    std.mem.writeInt(u64, key[4..12], number, .big);
+    return key;
+}
+
+fn decode(self: Self, allocator: std.mem.Allocator, row: Row, comptime field: std.meta.Tag(@FieldType(Stored, "value"))) !?@FieldType(@FieldType(Stored, "value"), @tagName(field)) {
+    const bytes = row.bytes orelse return null;
+    if (bytes.len > max_record_bytes) return error.InvalidEffectSource;
+    const record = (try p.Json.parseFromSliceOwned(Stored, allocator, bytes)).value;
+    if (record.definition != p.Growth.current_definition or !std.meta.eql(record.directory, self) or record.value != field)
+        return error.InvalidEffectSource;
+    return @field(record.value, @tagName(field));
+}
+
+fn put(self: Self, allocator: std.mem.Allocator, key: []const u8, row: Row, value: @FieldType(Stored, "value")) !c.storage.KVPartition.Change {
+    const bytes = try p.Json.valueAllocBounded(allocator, Stored{ .definition = p.Growth.current_definition, .directory = self, .value = value }, max_record_bytes);
+    return KV.put(key, row, bytes);
+}
+
+fn readEntry(self: Self, allocator: std.mem.Allocator, row: Row, key: Key) !?Entry {
+    const entry = (try self.decode(allocator, row, .entry)) orelse return null;
+    try entry.original.validate(self);
+    const binding = try entry.original.source().commitment();
+    if (!std.meta.eql(key, binding.key) or entry.effect == 0) return error.InvalidEffectSource;
+    return entry;
+}
+
+pub fn lookup(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, key: Key) !?Entry {
+    return self.readEntry(arena.allocator(), try KV.read(self.control, arena, client, &rowKey(key)), key);
+}
+
+fn readPage(self: Self, allocator: std.mem.Allocator, row: Row, number: u64) !Page {
+    const page = (try self.decode(allocator, row, .page)) orelse return .{ .number = number, .keys = @splat(null) };
+    if (page.number != number) return error.InvalidEffectSource;
+    var end = false;
+    for (page.keys) |slot| {
+        if (slot == null) end = true else if (end) return error.InvalidEffectSource;
+    }
+    return page;
+}
+
+pub fn pageAt(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, number: u64) !Page {
+    return self.readPage(arena.allocator(), try KV.read(self.control, arena, client, &pageKey(number)), number);
+}
+
+/// Atomically publish the original, its index slot and the new registration
+/// count. On a conditional conflict the caller can retry the same original.
+pub fn register(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, original: Original) !Key {
+    try original.validate(self);
+    if (!std.meta.eql(client.connection, original.saved.connection)) return error.InvalidEffectSource;
+    const binding = try original.source().commitment();
+    if (try self.lookup(arena, client, binding.key)) |prior| {
+        if (!std.meta.eql(binding, try prior.original.source().commitment())) return error.EffectSourceConflict;
+        return binding.key;
+    }
+    const count_key = "EXN1";
+    const count_row = try KV.read(self.control, arena, client, count_key);
+    const count = (try self.decode(arena.allocator(), count_row, .count)) orelse 0;
+    const slot = count % capacity;
+    const number = count / capacity;
+    const page_key = pageKey(number);
+    const page_row = try KV.read(self.control, arena, client, &page_key);
+    var page = try self.readPage(arena.allocator(), page_row, number);
+    if (page.keys[slot] != null or (slot > 0 and page.keys[slot - 1] == null)) return error.TransactionConflict;
+    page.keys[slot] = binding.key;
+    const key = rowKey(binding.key);
+    try KV.write(self.control, arena, client, &.{
+        try self.put(arena.allocator(), count_key, count_row, .{ .count = try std.math.add(u64, count, 1) }),
+        try self.put(arena.allocator(), &page_key, page_row, .{ .page = page }),
+        try self.put(arena.allocator(), &key, .{ .bytes = null, .revision = null }, .{ .entry = .{ .original = original, .effect = null } }),
+    });
+    return binding.key;
+}
+
+/// Recover native authority separately from the scheduling decision. A null
+/// observation permits only the persisted admission to be submitted.
+pub fn resolve(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, key: Key) !p.Growth.Effect {
+    const path = rowKey(key);
+    const row = try KV.read(self.control, arena, client, &path);
+    var entry = (try self.readEntry(arena.allocator(), row, key)) orelse return error.InvalidEffectSource;
+    const saved = entry.original.saved;
+    const effect = (try saved.inspect(client.authority, client.connection.principal, client.key)) orelse blk: {
+        if (entry.effect != null) return error.EffectSourceConflict;
+        const result = try saved.admit(arena, client);
+        if (result == .recovering) return error.ActorProgressUnresolved;
+        if (result != .effect_admission) return error.InvalidEffectSource;
+        break :blk result.effect_admission.effect;
+    };
+    if (effect.source == null or effect.id == 0 or effect.pid != entry.original.source().execution.pid or
+        !std.meta.eql(effect.source.?, try entry.original.source().commitment())) return error.EffectSourceConflict;
+    if (entry.effect) |id| {
+        if (id != effect.id) return error.EffectSourceConflict;
+    } else {
+        entry.effect = effect.id;
+        try KV.write(self.control, arena, client, &.{try self.put(arena.allocator(), &path, row, .{ .entry = entry })});
+        const current = (try saved.inspect(client.authority, client.connection.principal, client.key)) orelse return error.EffectSourceConflict;
+        if (current.id != effect.id) return error.EffectSourceConflict;
+        return current;
+    }
+    return effect;
+}
+
+/// An ACK can be submitted only after the native mapping is discoverable.
+pub fn acknowledge(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, key: Key) !p.StreamQueue.SettlementReceipt {
+    _ = try self.resolve(arena, client, key);
+    const entry = (try self.lookup(arena, client, key)) orelse return error.InvalidEffectSource;
+    const ack = entry.original.ack;
+    const result = try c.DirectQueueClient.apply(arena, client, .{ .mutate = .{ .work = .{ .settle = ack } } });
+    if (result != .operation or result.operation == null or result.operation.? != .settle) return error.ActorProgressUnresolved;
+    const receipt = result.operation.?.settle;
+    try receipt.requireSettlement(ack);
+    return receipt;
+}
