@@ -295,7 +295,8 @@ fn operationTransition(self: *Self, before: r.Root, record: r.Record) !void {
     if (!std.meta.eql(before.client_tokens, record.root.client_tokens) or before.client_token_count != record.root.client_token_count or !std.meta.eql(before.client_operations, record.root.client_operations) or !std.meta.eql(before.client_pending, record.root.client_pending) or !std.meta.eql(before.client_accounts, record.root.client_accounts)) return error.InvalidDirectCatalogTransition;
     if (record.action != .resource and !std.meta.eql(before.native_allocations, record.root.native_allocations)) return error.InvalidDirectCatalogTransition;
     if (record.action == .dependency) return self.dependencyTransition(before, record);
-    if (record.action == .log) return self.logTransition(before, record);
+    if (record.action == .log) return self.partitionTransition(c.DirectLog, before, record);
+    if (record.action == .document) return self.partitionTransition(c.DirectDocumentTree, before, record);
     if (record.action != .operation and (!std.meta.eql(before.dependents, record.root.dependents) or !std.meta.eql(before.dependencies, record.root.dependencies))) return error.InvalidDirectCatalogTransition;
     if (record.action == .resource) return self.resourceTransition(before, record);
     if (record.action == .namespace) return self.namespaceTransition(before, record);
@@ -347,7 +348,7 @@ fn operationTransition(self: *Self, before: r.Root, record: r.Record) !void {
         const value = try self.tree().get(record.root.objects, object_key) orelse return error.InvalidDirectCatalogTransition;
         const target = try r.fromValue(r.Entry, self.allocator, value);
         try target.validate(before.configuration);
-        if (target.resource != null or target.log != null or target.descriptor != null or target.connector != null) return error.InvalidDirectCatalogTransition;
+        if (target.resource != null or target.log != null or target.document != null or target.descriptor != null or target.connector != null) return error.InvalidDirectCatalogTransition;
         if (next.binding.action == .create) {
             if ((next.phase == .ready) != (target.seed != null)) return error.InvalidDirectCatalogTransition;
             if (next.phase == .ready and previous.?.phase != .ready) {
@@ -747,51 +748,60 @@ pub fn namespaceOperation(self: *Self, binding: c.DirectNamespace.Binding) !?c.D
 }
 
 pub fn logRecord(self: *Self, at: u64) !c.DirectLog.Operation {
-    try self.ready();
-    return self.logRecordAt(self.root, at);
+    return self.partitionRecord(c.DirectLog, at);
 }
-fn logRecordAt(self: *Self, basis: r.Root, at: u64) !c.DirectLog.Operation {
-    if (at == 0 or at >= basis.next_lsn) return error.InvalidLogCatalogOperation;
-    for (self.recent_logs) |slot| if (slot) |cached| {
-        if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.log;
-    };
+pub fn partitionRecord(self: *Self, comptime Domain: type, at: u64) !Domain.Operation {
+    try self.ready();
+    return self.partitionRecordAt(Domain, self.root, at);
+}
+fn partitionRecordAt(self: *Self, comptime Domain: type, basis: r.Root, at: u64) !Domain.Operation {
+    if (at == 0 or at >= basis.next_lsn) return Domain.Operation.invalid_operation;
+    if (Domain == c.DirectLog) {
+        for (self.recent_logs) |slot| if (slot) |cached| {
+            if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.log;
+        };
+    }
     var batch = try self.log.read(self.allocator, basis.configuration.partition, at, 1);
     defer batch.deinit();
     if (batch.frames.len != 1) return error.CatalogHistoryMissing;
     const record = try decodeFrame(self.allocator, batch.frames[0], basis.configuration.partition, at);
-    if (record.action != .log) return error.DataIdentityConflict;
+    if (record.action != @field(std.meta.Tag(@TypeOf(record.action)), Domain.record_field)) return error.DataIdentityConflict;
     if (!std.meta.eql(record.root.configuration, basis.configuration)) return error.InvalidDirectCatalogOperation;
-    self.cacheLog(basis.configuration.partition, at, record.action.log);
-    return record.action.log;
+    const outcome = @field(record.action, Domain.record_field);
+    if (Domain == c.DirectLog) self.cacheLog(basis.configuration.partition, at, outcome);
+    return outcome;
 }
 pub fn logOperation(self: *Self, binding: p.DataLifecycle.Binding) !?c.DirectLog.Operation {
-    try self.ready();
-    return self.logAt(self.root, binding);
+    return self.partitionOperation(c.DirectLog, binding);
 }
-fn logAt(self: *Self, basis: r.Root, binding: p.DataLifecycle.Binding) !?c.DirectLog.Operation {
+pub fn partitionOperation(self: *Self, comptime Domain: type, binding: p.DataLifecycle.Binding) !?Domain.Operation {
+    try self.ready();
+    return self.partitionAt(Domain, self.root, binding);
+}
+fn partitionAt(self: *Self, comptime Domain: type, basis: r.Root, binding: p.DataLifecycle.Binding) !?Domain.Operation {
     try binding.validate();
     if (!std.meta.eql(binding.identity.scope, basis.configuration.scope)) return error.DataIdentityConflict;
     const value = try self.tree().get(basis.operations, try r.operationKey(binding.identity)) orelse return null;
-    if (value.len != 8) return error.InvalidLogCatalogOperation;
-    const result = try self.logRecordAt(basis, std.mem.readInt(u64, value.data[0..8], .little));
+    if (value.len != 8) return Domain.Operation.invalid_operation;
+    const result = try self.partitionRecordAt(Domain, basis, std.mem.readInt(u64, value.data[0..8], .little));
     try result.binding.requireSame(binding);
     return result;
 }
-fn logTransition(self: *Self, before: r.Root, record: r.Record) !void {
-    const next = record.action.log;
-    const edge = if (next.phase == .complete) try next.resulting.?.deadLetterEdge() else null;
+fn partitionTransition(self: *Self, comptime Domain: type, before: r.Root, record: r.Record) !void {
+    const next = @field(record.action, Domain.record_field);
+    const edge: ?c.DirectDependency.Edge = if (Domain == c.DirectLog and next.phase == .complete) try next.resulting.?.deadLetterEdge() else null;
     if (edge) |dependency_edge| {
         const expected = try r.pageValue(dependency_edge);
         if (!std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.dependents, try dependency_edge.forwardKey())) or
             !std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.dependencies, try dependency_edge.reverseKey()))) return error.InvalidDirectCatalogTransition;
     } else if (!std.meta.eql(before.dependents, record.root.dependents) or !std.meta.eql(before.dependencies, record.root.dependencies)) return error.InvalidDirectCatalogTransition;
-    const previous = try self.logAt(before, next.binding);
+    const previous = try self.partitionAt(Domain, before, next.binding);
     if (previous) |known| {
         if (!known.pending() or next.phase == .admitted or !std.meta.eql(known.intent, next.intent) or
             known.kind != next.kind or known.namespace != next.namespace or !std.meta.eql(known.name, next.name) or
             known.owner != next.owner or known.first_partition != next.first_partition or known.partition_count != next.partition_count or
             next.initialized < known.initialized or next.initialized - known.initialized > 1) return error.InvalidDirectCatalogTransition;
-        if (known.resulting) |result| if (!std.meta.eql(@as(?c.DirectLog.Definition, result), next.resulting)) return error.InvalidDirectCatalogTransition;
+        if (known.resulting) |result| if (!std.meta.eql(@as(?Domain.Definition, result), next.resulting)) return error.InvalidDirectCatalogTransition;
     } else if (next.phase != .admitted and next.phase != .rejected) return error.InvalidDirectCatalogTransition;
     const allocating = previous == null and next.phase == .admitted and next.binding.action == .create;
     if (record.root.next_partition != (if (allocating) try std.math.add(u64, before.next_partition, next.partition_count) else before.next_partition)) return error.InvalidDirectCatalogTransition;
@@ -820,7 +830,7 @@ fn logTransition(self: *Self, before: r.Root, record: r.Record) !void {
     const updates_object = if (next.binding.action == .create) next.phase == .admitted or previous != null else next.phase == .complete;
     if (updates_object) {
         const target = try r.fromValue(r.Entry, self.allocator, try self.tree().get(record.root.objects, id) orelse return error.InvalidDirectCatalogTransition);
-        const expected: r.Entry = .{ .object = next.binding.target.object, .partition = next.first_partition, .seed = null, .resource = null, .log = before.next_lsn, .descriptor = null, .connector = null };
+        const expected = r.Entry.partitioned(Domain.record_field, next.binding.target.object, next.first_partition, before.next_lsn);
         if (!std.meta.eql(expected, target)) return error.InvalidDirectCatalogTransition;
         if (allocating and try self.tree().get(before.objects, id) != null) return error.InvalidDirectCatalogTransition;
     } else if (!std.meta.eql(before.objects, record.root.objects)) return error.InvalidDirectCatalogTransition;

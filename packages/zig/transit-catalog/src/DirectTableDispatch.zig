@@ -26,6 +26,7 @@ pub const Execution = struct {
     resource: ?*const fn (*anyopaque, *D, c.DirectResource.Binding, D.Policy, c.DirectResource.Command, u16, ?c.DirectResource.SignedAllocation) anyerror!c.DirectResource.Observation = null,
     source: ?*const fn (*anyopaque, *D, c.DirectSource.Request, D.Policy, u16) anyerror!c.DirectSource.Observation = null,
     descriptor: ?*const fn (*anyopaque, *D, c.DirectDefinition.Request, D.Policy, u16) anyerror!c.DirectDefinition.Observation = null,
+    document_tree: ?*const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!c.DirectDocumentTree.Observation = null,
     log: ?*const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!c.DirectLog.Observation = null,
     stream: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectStream.Request) anyerror!c.DirectStream.Result = null,
     queue: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectQueue.Request) anyerror!c.DirectQueue.Result = null,
@@ -309,52 +310,64 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             const binding = @field(action.*, @tagName(action_tag));
             return .{ .resource_preview = try catalog.previewResource(binding, policy) };
         },
-        .log_preview => {
+        .log_preview, .document_tree_preview => {
+            const Domain = if (action_tag == .log_preview) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_preview" else "document_tree_preview";
             const value = @field(action.*, @tagName(action_tag));
-            return .{ .log_preview = try catalog.previewLog(try value.request(allocator), policy) };
+            return @unionInit(w.Result, result_field, try catalog.previewPartition(Domain, try value.request(allocator), policy));
         },
-        .log_admit => {
+        .log_admit, .document_tree_admit => {
+            const Domain = if (action_tag == .log_admit) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_admitted" else "document_tree_admitted";
             const value = @field(action.*, @tagName(action_tag));
-            return .{ .log_admitted = try catalog.admitLog(try value.request(allocator), policy) };
+            return @unionInit(w.Result, result_field, try catalog.admitPartition(Domain, try value.request(allocator), policy));
         },
-        .log_operation => {
+        .log_operation, .document_tree_operation => {
+            const Domain = if (action_tag == .log_operation) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_operation" else "document_tree_operation";
             const value = @field(action.*, @tagName(action_tag));
 
             if (value.command == .execute) {
-                const run = execution.log orelse return error.LogCatalogExecutionUnavailable;
-                return .{ .log_operation = try run(execution.context, catalog, value.binding, policy, value.steps) };
+                const run = (if (Domain == c.DirectLog) execution.log else execution.document_tree) orelse return error.CatalogExecutionUnavailable;
+                return @unionInit(w.Result, result_field, try run(execution.context, catalog, value.binding, policy, value.steps));
             }
-            return .{ .log_operation = try catalog.logOperation(value.binding, if (value.command == .inspect) .inspect else .cancel, policy) };
+            return @unionInit(w.Result, result_field, try catalog.partitionOperation(Domain, value.binding, if (value.command == .inspect) .inspect else .cancel, policy));
         },
-        .log_lookup => {
+        .log_lookup, .document_tree_lookup => {
+            const Domain = if (action_tag == .log_lookup) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_lookup" else "document_tree_lookup";
             const value = @field(action.*, @tagName(action_tag));
 
-            const found = try catalog.resolveLog(value.namespace, try .init(value.name), policy) orelse return .{ .log_lookup = null };
-            var declaration = try catalog.logDefinition(catalog.allocator, found, policy);
+            const found = try catalog.resolvePartition(Domain, value.namespace, try .init(value.name), policy) orelse return @unionInit(w.Result, result_field, null);
+            var declaration = try catalog.partitionDefinition(Domain, catalog.allocator, found, policy);
             defer declaration.deinit();
-            return .{ .log_lookup = .{ .declaration = found, .schema = try schema(allocator, catalog.allocator, declaration.definition.schema) } };
+            return @unionInit(w.Result, result_field, .{ .declaration = found, .schema = try schema(allocator, catalog.allocator, declaration.definition.schema) });
         },
-        .log_list => {
+        .log_list, .document_tree_list => {
+            const Domain = if (action_tag == .log_list) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_list" else "document_tree_list";
             const value = @field(action.*, @tagName(action_tag));
 
             const after = if (value.after) |id| try @import("DirectCatalogRecords.zig").idKey(id) else null;
-            const page = try catalog.listLogs(value.namespace, after, policy);
+            const page = try catalog.listPartitions(Domain, value.namespace, after, policy);
             const next = if (page.next) |cursor| blk: {
                 if (cursor.len != 8) return error.InvalidCatalogCursor;
                 break :blk std.mem.readInt(u64, cursor.data[0..8], .big);
             } else null;
-            return .{ .log_list = .{ .entries = page.entries, .next = next, .position = page.position } };
+            return @unionInit(w.Result, result_field, .{ .entries = page.entries, .next = next, .position = page.position });
         },
-        .log_pending => {
+        .log_pending, .document_tree_pending => {
+            const Domain = if (action_tag == .log_pending) c.DirectLog else c.DirectDocumentTree;
+            const result_field = if (Domain == c.DirectLog) "log_pending" else "document_tree_pending";
             const value = @field(action.*, @tagName(action_tag));
 
             const after = if (value.after) |id| try @import("DirectCatalogRecords.zig").idKey(id) else null;
-            const page = try catalog.pendingLogs(value.namespace, after, policy);
+            const page = try catalog.pendingPartitions(Domain, value.namespace, after, policy);
             const next = if (page.next) |cursor| blk: {
                 if (cursor.len != 8) return error.InvalidCatalogCursor;
                 break :blk std.mem.readInt(u64, cursor.data[0..8], .big);
             } else null;
-            return .{ .log_pending = .{ .entries = page.entries, .next = next, .position = page.position } };
+            return @unionInit(w.Result, result_field, .{ .entries = page.entries, .next = next, .position = page.position });
         },
         .resource_operation => {
             const value = @field(action.*, @tagName(action_tag));

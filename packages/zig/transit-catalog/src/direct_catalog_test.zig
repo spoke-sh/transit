@@ -6390,6 +6390,71 @@ test "transaction log source cuts preserve accepted snapshots and fence changed 
     }
 }
 
+test "catalog Document tree publishes only verified partition genesis and resumes an uncertain original from disk" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    var access: Access = .{ .missing_document = true, .exclusive = true };
+    var policy = access.policy();
+    policy.native_resource = null;
+    try catalog.initialize(policy);
+    const original = try creation(17, 100, "manuscripts");
+    var schema = original.intent.action.create.schema;
+    schema.primary_key = &.{};
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = original.intent.name, .action = .{ .create = .{
+        .owner = 0,
+        .schema = schema,
+        .configuration = .{ .partitioning = .{ .count = 3, .key_column = null, .hash = .sha256_64 }, .profile = .causal_crdt, .shredding = .{ .frequent_path_threshold = 4, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
+        .limits = .{ .change_bytes = 65536, .operations_per_change = 64, .path_depth = 32, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
+    } } };
+    var request: c.DirectDocumentTree.Request = .{ .binding = original.binding, .intent = intent };
+    request.binding.intent = try intent.digest(t.allocator);
+    const first = catalog.store.root.next_partition;
+    const before = catalog.store.root;
+    try t.expectEqual(.none, (try catalog.previewDocumentTree(request, policy)).reason);
+    try t.expectEqualDeep(before, catalog.store.root);
+    const admitted = try catalog.admitDocumentTree(request, policy);
+    try t.expectEqual(first, admitted.first_partition);
+    try t.expectEqual(first + 3, catalog.store.root.next_partition);
+    try t.expectEqual(profile.document_domain, (try catalog.documentTreeRegistration(request.binding, policy)).?.action.domain);
+    try t.expectError(error.CatalogRegistrationRequired, catalog.documentTreeOperation(request.binding, .execute, policy));
+    try t.expectEqual(.name_conflict, (try catalog.preview(try creation(18, 101, "manuscripts"), policy)).reason);
+    access.missing_document = false;
+    catalog.store.lose_reply = true;
+    try t.expectError(error.LostAcknowledgement, catalog.documentTreeOperation(request.binding, .execute, policy));
+    catalog.deinit();
+    wal.deinit();
+    wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    catalog = try owner(&wal, &objects);
+    const resumed = (try catalog.documentTreeOperation(request.binding, .inspect, policy)).operation;
+    try t.expectEqual(1, resumed.initialized);
+    try t.expectEqualDeep(resumed, (try catalog.pendingDocumentTrees(1, null, policy)).entries[0].?);
+    try t.expectEqualDeep(resumed, try catalog.admitDocumentTree(request, policy));
+    try t.expectError(error.DocumentInitializationRequiresSettlement, catalog.documentTreeOperation(request.binding, .cancel, policy));
+    try t.expect(try catalog.resolveDocumentTree(1, intent.name, policy) == null);
+    try t.expectEqual(.initializing, (try catalog.documentTreeOperation(request.binding, .execute, policy)).operation.phase);
+    const finished = (try catalog.documentTreeOperation(request.binding, .execute, policy)).operation;
+    try t.expectEqual(.complete, finished.phase);
+    const definition = (try catalog.resolveDocumentTree(1, intent.name, policy)).?;
+    try t.expectEqualDeep(definition, (try catalog.listDocumentTrees(1, null, policy)).entries[0].?);
+    for (0..3) |ordinal| {
+        const genesis = try definition.genesis(@intCast(ordinal));
+        const evidence = try s.DocumentInitialization.readStored(t.allocator, wal.log(), objects.objectStore(), genesis);
+        try t.expectEqual(first + ordinal, evidence.accepted.partition);
+        try t.expectEqualDeep(request.binding.identity, evidence.request.operation);
+        try t.expectEqual(1, try wal.log().tail(genesis.partition));
+    }
+    try t.expectEqualDeep(finished, (try catalog.documentTreeOperation(request.binding, .execute, policy)).operation);
+    access.denied_privileges = .{ .id = definition.properties.authorization, .mask = c.DocumentAuthority.inspect };
+    try t.expectError(error.CatalogDenied, catalog.resolveDocumentTree(1, intent.name, policy));
+    try t.expectError(error.CatalogDenied, catalog.documentTreeOperation(request.binding, .inspect, policy));
+}
+
 test "catalog log publication resumes private partitions and retains identity across policy rename and drop" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();

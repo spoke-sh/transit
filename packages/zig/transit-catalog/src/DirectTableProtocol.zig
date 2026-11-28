@@ -369,11 +369,17 @@ pub const Action = union(enum) {
     resource_lookup: struct { namespace: u64, name: []const u8 },
     resource_list: struct { namespace: u64, after: ?u64 },
     log_preview: c.DirectLogProtocol.Ddl,
+    document_tree_preview: c.DirectDocumentTreeProtocol.Ddl,
     log_admit: c.DirectLogProtocol.Ddl,
+    document_tree_admit: c.DirectDocumentTreeProtocol.Ddl,
     log_operation: c.DirectLogProtocol.Operation,
+    document_tree_operation: c.DirectDocumentTreeProtocol.Operation,
     log_lookup: struct { namespace: u64, name: []const u8 },
+    document_tree_lookup: struct { namespace: u64, name: []const u8 },
     log_list: struct { namespace: u64, after: ?u64 },
+    document_tree_list: struct { namespace: u64, after: ?u64 },
     log_pending: struct { namespace: u64, after: ?u64 },
+    document_tree_pending: struct { namespace: u64, after: ?u64 },
     check: D.AccessRequest,
     /// All requirements are checked together before disclosing the response.
     check_set: []const ReadCheck,
@@ -494,11 +500,11 @@ pub const Request = struct {
             .namespace_operation => |value| value.command != .inspect,
             .dependency_operation => |value| value.command != .inspect,
             .resource_operation => |value| value.command != .inspect,
-            .log_admit => true,
-            .log_operation => |value| value.command != .inspect,
+            .log_admit, .document_tree_admit => true,
+            inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
             else => false,
         };
-        const control = (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .resource_operation and (self.action.resource_operation.command == .inspect or self.action.resource_operation.command == .cancel)) or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
+        const control = (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .document_tree_operation and self.action.document_tree_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .resource_operation and (self.action.resource_operation.command == .inspect or self.action.resource_operation.command == .cancel)) or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
         return .{ .operation = @tagName(self.action), .mutation = mutation and self.transaction == null, .control = if (control) "table" else null, .wait = if (self.action == .stream and self.action.stream == .wait) .{ .after = 0, .milliseconds = self.action.stream.wait.milliseconds } else if (self.action == .queue and self.action.queue == .wait) .{ .after = 0, .milliseconds = self.action.queue.wait.milliseconds } else null };
     }
     pub fn validate(self: *const Request, allocator: std.mem.Allocator) !void {
@@ -569,8 +575,8 @@ pub const Request = struct {
                 }
                 if (!std.meta.eql(original, connection)) return error.CatalogIdentityConflict;
             },
-            inline .log_preview, .log_admit => |value| try value.validate(allocator, connection),
-            .log_operation => |value| {
+            inline .log_preview, .log_admit, .document_tree_preview, .document_tree_admit => |value| try value.validate(allocator, connection),
+            inline .log_operation, .document_tree_operation => |value| {
                 try connection.binding(value.binding);
                 if (value.steps == 0 or value.steps > 256) return error.InvalidCatalogStepBudget;
             },
@@ -663,11 +669,11 @@ pub const Request = struct {
                     },
                 };
             },
-            inline .list, .resource_list, .log_list, .log_pending => |value| {
+            inline .list, .resource_list, .log_list, .log_pending, .document_tree_list, .document_tree_pending => |value| {
                 try c.Model.nativeId(value.namespace);
                 if (value.after) |after| if (after == 0) return error.InvalidCatalogCursor;
             },
-            inline .lookup, .resource_lookup, .log_lookup => |value| {
+            inline .lookup, .resource_lookup, .log_lookup, .document_tree_lookup => |value| {
                 try c.Model.nativeId(value.namespace);
                 _ = try c.TableAuthority.Name.init(value.name);
             },
@@ -947,11 +953,17 @@ pub const Result = union(enum) {
     resource_lookup: ?D.ResourceView,
     resource_list: struct { entries: [8]?D.ResourceView, next: ?u64, position: d.Position },
     log_preview: c.DirectLog.Preview,
+    document_tree_preview: c.DirectDocumentTree.Preview,
     log_admitted: c.DirectLog.Operation,
+    document_tree_admitted: c.DirectDocumentTree.Operation,
     log_operation: c.DirectLog.Observation,
+    document_tree_operation: c.DirectDocumentTree.Observation,
     log_lookup: ?c.DirectLogProtocol.Definition,
+    document_tree_lookup: ?c.DirectDocumentTreeProtocol.Definition,
     log_list: c.DirectLogProtocol.Page,
+    document_tree_list: c.DirectDocumentTreeProtocol.Page,
     log_pending: c.DirectLogProtocol.PendingPage,
+    document_tree_pending: c.DirectDocumentTreeProtocol.PendingPage,
     checked,
     staged: c.DirectTableIntent.Reference,
     list: StateList,

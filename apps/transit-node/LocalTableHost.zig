@@ -107,8 +107,8 @@ fn exclusive(action: w.Action) bool {
         .document_declaration => |value| value.mutation(),
         .client_token => |value| value == .bind,
         .client_progress => |value| value.mutation(),
-        .initialize, .admit_ddl, .log_admit, .check_set, .name_assertion, .name_preview => true,
-        .log_operation => |value| value.command != .inspect,
+        .initialize, .admit_ddl, .log_admit, .document_tree_admit, .check_set, .name_assertion, .name_preview => true,
+        inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
         .namespace_operation => |value| value.command != .inspect,
         .dependency_operation => |value| value.command != .inspect,
         .resource_operation => |value| value.command != .inspect,
@@ -146,7 +146,7 @@ fn target(action: w.Action) ?u64 {
         .preview => |value| value.binding.target.object,
         inline .preview_rows, .preview_statement, .admit_rows, .admit_statement => |value| value.binding.target.object,
         .operation => |value| value.binding.target.object,
-        inline .log_preview, .log_admit, .log_operation => |value| value.binding.target.object,
+        inline .log_preview, .log_admit, .log_operation, .document_tree_preview, .document_tree_admit, .document_tree_operation => |value| value.binding.target.object,
         inline .pin, .retain_history, .pin_status => |value| value.object.object,
         inline .scan, .column_scan, .filter_scan, .read_key, .key_range, .history, .projection_definitions, .projection_locations => |value| value.snapshot.object.object,
         inline .snapshot, .history_start, .history_source, .release => |value| value.object.object,
@@ -169,7 +169,7 @@ fn stripe(action: w.Action) ?usize {
         // already tolerates concurrent row acceptance; this lock serializes
         // only its disposable hint. Catalog changes still require directory's
         // exclusive side, and DirectCatalog verifies identity and current rights.
-        inline .lookup, .kv_lookup, .document_lookup, .log_lookup => |value| @intCast(std.hash.Wyhash.hash(value.namespace, value.name) % stripe_count),
+        inline .lookup, .kv_lookup, .document_lookup, .log_lookup, .document_tree_lookup => |value| @intCast(std.hash.Wyhash.hash(value.namespace, value.name) % stripe_count),
         else => null,
     };
 }

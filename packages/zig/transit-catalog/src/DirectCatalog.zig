@@ -15,6 +15,7 @@ const N = c.DirectNamespace;
 const Dependency = c.DirectDependency;
 const Resource = c.DirectResource;
 const L = c.DirectLog;
+const DocumentTree = c.DirectDocumentTree;
 const P = s.TablePartition;
 const pages = s.TreeStore.pages;
 const Self = @This();
@@ -508,7 +509,7 @@ pub fn maintenanceNext(self: *Self, cursor: *MaintenanceCursor, guard_value: P.G
 
 fn validateEntry(self: *Self, value: r.Entry, key: pages.Key) !void {
     try value.validate(self.config());
-    if (!std.meta.eql(key, try r.idKey(value.object)) or value.partition >= self.store.root.next_partition or (value.resource orelse 0) >= self.store.root.next_lsn or (value.log orelse 0) >= self.store.root.next_lsn or (value.descriptor orelse 0) >= self.store.root.next_lsn or (if (value.connector) |connector| connector.at else 0) >= self.store.root.next_lsn) return error.InvalidDirectCatalogEntry;
+    if (!std.meta.eql(key, try r.idKey(value.object)) or value.partition >= self.store.root.next_partition or (value.resource orelse 0) >= self.store.root.next_lsn or (value.log orelse 0) >= self.store.root.next_lsn or (value.document orelse 0) >= self.store.root.next_lsn or (value.descriptor orelse 0) >= self.store.root.next_lsn or (if (value.connector) |connector| connector.at else 0) >= self.store.root.next_lsn) return error.InvalidDirectCatalogEntry;
 }
 
 /// The caller takes the selected Table's lock after directory discovery and
@@ -540,8 +541,11 @@ fn namedRecord(self: *Self, object: u64) !?Resource.Operation {
 }
 
 fn logRecord(self: *Self, object: u64) !?L.Operation {
+    return self.partitionRecord(L, object);
+}
+fn partitionRecord(self: *Self, comptime Domain: type, object: u64) !?Domain.Operation {
     const target = try self.entry(object) orelse return null;
-    const value = try self.store.logRecord(target.log orelse return null);
+    const value = try self.store.partitionRecord(Domain, @field(target, Domain.record_field) orelse return null);
     if (value.binding.target.object != object or value.first_partition != target.partition) return error.InvalidDirectCatalogEntry;
     return value;
 }
@@ -621,8 +625,11 @@ pub fn logMaintenanceDefinition(self: *Self, kind: p.StreamQueueDeclaration.Kind
 }
 
 fn logGuard(self: *Self, allocator: std.mem.Allocator, request: L.Request, policy: Policy, write: bool, acceptance: bool) !P.Guard {
+    return self.partitionGuard(L, allocator, request, policy, write, acceptance);
+}
+fn partitionGuard(self: *Self, comptime Domain: type, allocator: std.mem.Allocator, request: Domain.Request, policy: Policy, write: bool, acceptance: bool) !P.Guard {
     if (request.binding.identity.principal != policy.subject.principal()) return error.CatalogDenied;
-    const known = try self.logRecord(request.binding.target.object);
+    const known = try self.partitionRecord(Domain, request.binding.target.object);
     if (known) |value| if (value.kind != request.intent.kind) return error.CatalogKindMismatch;
     const definition = if (known) |value| value.resulting else null;
     const namespace = try self.authorizationSchema(if (definition) |value| value.properties.namespace else request.intent.namespace);
@@ -632,18 +639,18 @@ fn logGuard(self: *Self, allocator: std.mem.Allocator, request: L.Request, polic
     var target: ?a.Table = null;
     if (definition) |value| {
         target = value.properties.target(request.binding.target.object);
-    } else if (try policy.registered(policy.context, L.authorityKind(request.intent.kind), request.binding.target.object)) |native| {
-        try a.validateObject(self.config().authority, self.config().scope, L.authorityKind(request.intent.kind), request.binding.target.object, a.reference(namespace.authorization), native);
+    } else if (try policy.registered(policy.context, Domain.authorityKind(request.intent.kind), request.binding.target.object)) |native| {
+        try a.validateObject(self.config().authority, self.config().scope, Domain.authorityKind(request.intent.kind), request.binding.target.object, a.reference(namespace.authorization), native);
         target = .{ .id = request.binding.target.object, .schema = namespace.id, .authorization = native.reference.id };
     }
-    if (target) |value| try self.verifiedObject(policy, L.authorityKind(request.intent.kind), value.id, value.authorization, a.reference(namespace.authorization));
-    const access: c.LogAuthority.Access = if (request.binding.action == .create and (write or definition == null)) .create else if (write) .administer else .inspect;
-    var required = try c.LogAuthority.requirements(self.config().authority, policy.subject, namespace, target, access);
+    if (target) |value| try self.verifiedObject(policy, Domain.authorityKind(request.intent.kind), value.id, value.authorization, a.reference(namespace.authorization));
+    const access: Domain.Authority.Access = if (request.binding.action == .create and (write or definition == null)) .create else if (write) .administer else .inspect;
+    var required = try Domain.Authority.requirements(self.config().authority, policy.subject, namespace, target, access);
     if (access == .create) {
         required.selectable = request.intent.action.create.owner;
         if (target) |value| required.requirements[2] = .{ .object = a.reference(value.authorization), .access = .ownership };
     }
-    if (acceptance and (request.intent.action == .create or request.intent.action == .alter)) {
+    if (Domain == L and acceptance and (request.intent.action == .create or request.intent.action == .alter)) {
         const configuration = if (request.intent.action == .create) request.intent.action.create.configuration else request.intent.action.alter.configuration;
         if (configuration.policy == .queue) if (configuration.policy.queue.dead_letter) |destination| {
             const found = try self.dependencySource(destination.object, policy, c.LogAuthority.inspect | c.LogAuthority.append);
@@ -653,7 +660,7 @@ fn logGuard(self: *Self, allocator: std.mem.Allocator, request: L.Request, polic
     return policy.make_guard(policy.context, allocator, required, if (acceptance) request.binding.prerequisite else null);
 }
 
-fn logReason(self: *Self, request: L.Request, current: P.Guard) !L.Reason {
+fn partitionReason(self: *Self, comptime Domain: type, request: Domain.Request, current: P.Guard) !Domain.Reason {
     const binding = request.binding;
     const intent = request.intent;
     if (try self.namespacePending(intent.namespace) != null) return .object_conflict;
@@ -663,7 +670,7 @@ fn logReason(self: *Self, request: L.Request, current: P.Guard) !L.Reason {
         if (!try self.available(intent.namespace, intent.name, binding.target.object, current)) return .name_conflict;
         return .none;
     }
-    const known = try self.logRecord(binding.target.object) orelse return .object_conflict;
+    const known = try self.partitionRecord(Domain, binding.target.object) orelse return .object_conflict;
     if (known.phase != .complete or known.resulting.?.stored.retired or try self.pending(binding.target.object, current)) return .object_conflict;
     const value = known.resulting.?;
     if (!std.meta.eql(value.stored.declaration.interpretation, binding.expected_definition.?) or value.properties.namespace != intent.namespace or !std.meta.eql(value.properties.name, intent.name)) return .stale_definition;
@@ -675,12 +682,12 @@ fn logReason(self: *Self, request: L.Request, current: P.Guard) !L.Reason {
 
 /// Validate typed policies against the exact schema before any identity or
 /// partition reservation. DLQ publication joins the dependency/transaction owner.
-fn validateLogRequest(self: *Self, request: L.Request) !void {
+fn validatePartitionRequest(self: *Self, comptime Domain: type, request: Domain.Request) !void {
     try request.validate(self.allocator, self.config());
     if (request.intent.action == .alter) {
-        const current = try self.logRecord(request.binding.target.object) orelse return error.CatalogKindMismatch;
+        const current = try self.partitionRecord(Domain, request.binding.target.object) orelse return error.CatalogKindMismatch;
         if (current.resulting) |value| {
-            var stored = try s.LogDeclaration.load(self.allocator, self.data_objects, value.stored);
+            var stored = try Domain.Declaration.load(self.allocator, self.data_objects, value.stored);
             defer stored.deinit();
             var next = stored.definition;
             next.configuration = request.intent.action.alter.configuration;
@@ -689,22 +696,23 @@ fn validateLogRequest(self: *Self, request: L.Request) !void {
             try stored.definition.configuration.requireEvolution(next.configuration);
         }
     }
+    if (Domain != L) return;
     const configuration = switch (request.intent.action) {
         .create => |value| value.configuration,
         .alter => |value| value.configuration,
         else => return,
     };
     if (configuration.policy == .queue) if (configuration.policy.queue.dead_letter) |destination| {
-        const target = try self.logRecord(destination.object.object) orelse return error.InvalidQueueDestination;
+        const target = try self.partitionRecord(Domain, destination.object.object) orelse return error.InvalidQueueDestination;
         if (target.phase != .complete or target.kind != .queue or target.resulting.?.stored.retired or
             !std.meta.eql(target.resulting.?.stored.declaration.interpretation, destination)) return error.QueueDestinationChanged;
-        var destination_schema = try s.LogDeclaration.load(self.allocator, self.data_objects, target.resulting.?.stored);
+        var destination_schema = try Domain.Declaration.load(self.allocator, self.data_objects, target.resulting.?.stored);
         defer destination_schema.deinit();
-        var source_schema: ?s.LogDeclaration.Owned = null;
+        var source_schema: ?Domain.Declaration.Owned = null;
         defer if (source_schema) |*value| value.deinit();
         const expected = if (request.intent.action == .create) request.intent.action.create.schema else blk: {
-            const source = (try self.logRecord(request.binding.target.object)).?.resulting.?;
-            source_schema = try s.LogDeclaration.load(self.allocator, self.data_objects, source.stored);
+            const source = (try self.partitionRecord(Domain, request.binding.target.object)).?.resulting.?;
+            source_schema = try Domain.Declaration.load(self.allocator, self.data_objects, source.stored);
             break :blk source_schema.?.definition.schema;
         };
         var actual = destination_schema.definition.schema;
@@ -715,21 +723,27 @@ fn validateLogRequest(self: *Self, request: L.Request) !void {
 }
 
 pub fn previewLog(self: *Self, request: L.Request, policy: Policy) !L.Preview {
+    return self.previewPartition(L, request, policy);
+}
+pub fn previewDocumentTree(self: *Self, request: DocumentTree.Request, policy: Policy) !DocumentTree.Preview {
+    return self.previewPartition(DocumentTree, request, policy);
+}
+pub fn previewPartition(self: *Self, comptime Domain: type, request: Domain.Request, policy: Policy) !Domain.Preview {
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     try request.validate(arena.allocator(), self.config());
-    const current = try self.logGuard(arena.allocator(), request, policy, true, true);
+    const current = try self.partitionGuard(Domain, arena.allocator(), request, policy, true, true);
     try check(current);
-    try self.validateLogRequest(request);
+    try self.validatePartitionRequest(Domain, request);
     if (try c.OperationBinding.lookup(self.allocator, self.store.objects, request.binding.identity)) |known| try known.requireSame(request.binding);
-    const known = try self.logRecord(request.binding.target.object);
-    const result: L.Preview = .{ .binding = request.binding, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .current = if (known) |value| value.resulting else null, .reason = try self.logReason(request, current) };
+    const known = try self.partitionRecord(Domain, request.binding.target.object);
+    const result: Domain.Preview = .{ .binding = request.binding, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .current = if (known) |value| value.resulting else null, .reason = try self.partitionReason(Domain, request, current) };
     try check(current);
     return result;
 }
 
-fn recordLog(self: *Self, input: L.Operation, previous: ?L.Operation, current: P.Guard) !L.Operation {
+fn recordPartition(self: *Self, comptime Domain: type, input: Domain.Operation, previous: ?Domain.Operation, current: P.Guard) !Domain.Operation {
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();
@@ -740,7 +754,7 @@ fn recordLog(self: *Self, input: L.Operation, previous: ?L.Operation, current: P
     try operation.validate();
     const id = try r.idKey(operation.binding.target.object);
     if (operation.phase == .admitted and operation.binding.action == .create) {
-        if (operation.first_partition != next.next_partition) return error.InvalidLogCatalogOperation;
+        if (operation.first_partition != next.next_partition) return Domain.Operation.invalid_operation;
         next.next_partition = try std.math.add(u64, next.next_partition, operation.partition_count);
         var namespace = try self.schema(operation.namespace);
         namespace.revision = try std.math.add(u64, namespace.revision, 1);
@@ -748,7 +762,7 @@ fn recordLog(self: *Self, input: L.Operation, previous: ?L.Operation, current: P
     }
     const updates_object = if (operation.binding.action == .create) operation.phase == .admitted or previous != null else operation.phase == .complete;
     if (updates_object) {
-        const target: r.Entry = .{ .object = operation.binding.target.object, .partition = operation.first_partition, .seed = null, .resource = null, .log = self.store.root.next_lsn, .descriptor = null, .connector = null };
+        const target = r.Entry.partitioned(Domain.record_field, operation.binding.target.object, operation.first_partition, self.store.root.next_lsn);
         next.objects = try self.store.tree().put(next.objects, id, try r.pageValue(target));
     }
     if (operation.phase == .admitted and (operation.binding.action == .create or operation.binding.action == .rename)) {
@@ -758,88 +772,100 @@ fn recordLog(self: *Self, input: L.Operation, previous: ?L.Operation, current: P
     if (operation.pending()) {
         next.pending = try self.store.tree().put(next.pending, id, try r.pageValue(operation.binding.identity));
     } else if (previous != null) next.pending = try self.store.tree().remove(next.pending, id);
-    if (operation.phase == .complete) if (try operation.resulting.?.deadLetterEdge()) |edge| {
+    if (Domain == L and operation.phase == .complete) if (try operation.resulting.?.deadLetterEdge()) |edge| {
         const value = try r.pageValue(edge);
         next.dependents = try self.store.tree().put(next.dependents, try edge.forwardKey(), value);
         next.dependencies = try self.store.tree().put(next.dependencies, try edge.reverseKey(), value);
     };
     try self.store.receiptIdentity(&next, operation.binding.identity);
-    try self.store.publish(next, .{ .log = operation }, current);
+    try self.store.publish(next, @unionInit(@FieldType(r.Record, "action"), Domain.record_field, operation), current);
     return operation;
 }
 
 pub fn admitLog(self: *Self, request: L.Request, policy: Policy) !L.Operation {
+    return self.admitPartition(L, request, policy);
+}
+pub fn admitDocumentTree(self: *Self, request: DocumentTree.Request, policy: Policy) !DocumentTree.Operation {
+    return self.admitPartition(DocumentTree, request, policy);
+}
+pub fn admitPartition(self: *Self, comptime Domain: type, request: Domain.Request, policy: Policy) !Domain.Operation {
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     try request.validate(arena.allocator(), self.config());
-    const current = try self.logGuard(arena.allocator(), request, policy, true, true);
+    const current = try self.partitionGuard(Domain, arena.allocator(), request, policy, true, true);
     try check(current);
     if (try c.OperationBinding.lookup(self.allocator, self.store.objects, request.binding.identity)) |known| try known.requireSame(request.binding);
-    if (try self.store.logOperation(request.binding)) |previous| {
+    if (try self.store.partitionOperation(Domain, request.binding)) |previous| {
         try check(current);
         return previous;
     }
-    try self.validateLogRequest(request);
-    const reason = try self.logReason(request, current);
-    var operation: L.Operation = .{ .binding = request.binding, .intent = try L.IntentStore.stage(self.allocator, self.store.objects, self.config(), request), .kind = request.intent.kind, .namespace = request.intent.namespace, .name = if (request.intent.action == .rename) request.intent.action.rename else request.intent.name, .owner = if (request.intent.action == .create) request.intent.action.create.owner else null, .position = .{ .partition = self.config().partition, .next_lsn = 1 }, .phase = if (reason == .none) .admitted else .rejected, .reason = reason, .first_partition = 0, .partition_count = 0, .initialized = 0, .resulting = null };
+    try self.validatePartitionRequest(Domain, request);
+    const reason = try self.partitionReason(Domain, request, current);
+    var operation: Domain.Operation = .{ .binding = request.binding, .intent = try Domain.IntentStore.stage(self.allocator, self.store.objects, self.config(), request), .kind = request.intent.kind, .namespace = request.intent.namespace, .name = if (request.intent.action == .rename) request.intent.action.rename else request.intent.name, .owner = if (request.intent.action == .create) request.intent.action.create.owner else null, .position = .{ .partition = self.config().partition, .next_lsn = 1 }, .phase = if (reason == .none) .admitted else .rejected, .reason = reason, .first_partition = 0, .partition_count = 0, .initialized = 0, .resulting = null };
     if (reason == .none) {
         if (request.intent.action == .create) {
             operation.first_partition = self.store.root.next_partition;
             operation.partition_count = request.intent.action.create.configuration.partitioning.count;
         } else {
-            const known = (try self.logRecord(request.binding.target.object)).?.resulting.?;
+            const known = (try self.partitionRecord(Domain, request.binding.target.object)).?.resulting.?;
             operation.first_partition = known.first_partition;
             operation.partition_count = known.count();
         }
     }
     try operation.validate();
     try c.OperationBinding.claim(self.allocator, self.store.objects, request.binding);
-    return self.recordLog(operation, null, current);
+    return self.recordPartition(Domain, operation, null, current);
 }
 
-fn logRequest(self: *Self, binding: d.Binding) !?L.IntentStore.Owned {
+fn partitionRequest(self: *Self, comptime Domain: type, binding: d.Binding) !?Domain.IntentStore.Owned {
     if (try c.OperationBinding.lookup(self.allocator, self.store.objects, binding.identity)) |known| try known.requireSame(binding);
-    const operation = try self.store.logOperation(binding) orelse return null;
-    var request = try L.IntentStore.load(self.allocator, self.store.objects, self.config(), operation.intent);
+    const operation = try self.store.partitionOperation(Domain, binding) orelse return null;
+    var request = try Domain.IntentStore.load(self.allocator, self.store.objects, self.config(), operation.intent);
     errdefer request.deinit();
     try request.value.binding.requireSame(binding);
     return request;
 }
 
 pub fn logRegistration(self: *Self, binding: d.Binding, policy: Policy) !?Registration {
-    const status_value = try self.logOperation(binding, .inspect, policy);
+    return self.partitionRegistration(L, binding, policy);
+}
+pub fn documentTreeRegistration(self: *Self, binding: d.Binding, policy: Policy) !?Registration {
+    return self.partitionRegistration(DocumentTree, binding, policy);
+}
+pub fn partitionRegistration(self: *Self, comptime Domain: type, binding: d.Binding, policy: Policy) !?Registration {
+    const status_value = try self.partitionOperation(Domain, binding, .inspect, policy);
     if (status_value != .operation or !status_value.operation.pending() or binding.action != .create) return null;
     const operation = status_value.operation;
-    var request = (try self.logRequest(binding)).?;
+    var request = (try self.partitionRequest(Domain, binding)).?;
     defer request.deinit();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
-    const guard_value = try self.logGuard(arena.allocator(), request.value, policy, true, true);
+    const guard_value = try self.partitionGuard(Domain, arena.allocator(), request.value, policy, true, true);
     const fence = try guard_value.acquire(guard_value.context);
     defer guard_value.release(guard_value.context);
-    if (try policy.registered(policy.context, L.authorityKind(operation.kind), binding.target.object) != null) return null;
+    if (try policy.registered(policy.context, Domain.authorityKind(operation.kind), binding.target.object) != null) return null;
     const namespace = try self.schema(operation.namespace);
-    return .{ .action = .{ .domain = self.config().authority.domain(L.authorityKind(operation.kind)), .owner = operation.owner.?, .schema = a.reference(namespace.authorization), .binding = try a.binding(self.config().scope, L.authorityKind(operation.kind), binding.target.object) }, .authorization_revision = fence.policy_epoch - 1 };
+    return .{ .action = .{ .domain = self.config().authority.domain(Domain.authorityKind(operation.kind)), .owner = operation.owner.?, .schema = a.reference(namespace.authorization), .binding = try a.binding(self.config().scope, Domain.authorityKind(operation.kind), binding.target.object) }, .authorization_revision = fence.policy_epoch - 1 };
 }
 
-fn prepareLogDefinition(self: *Self, request: L.Request, operation: L.Operation, policy: Policy) !L.Definition {
+fn preparePartitionDefinition(self: *Self, comptime Domain: type, request: Domain.Request, operation: Domain.Operation, policy: Policy) !Domain.Definition {
     if (request.intent.action == .create) {
         const namespace = try self.schema(operation.namespace);
-        const native = try policy.registered(policy.context, L.authorityKind(operation.kind), request.binding.target.object) orelse return error.CatalogRegistrationRequired;
-        try a.validateObject(self.config().authority, self.config().scope, L.authorityKind(operation.kind), request.binding.target.object, a.reference(namespace.authorization), native);
+        const native = try policy.registered(policy.context, Domain.authorityKind(operation.kind), request.binding.target.object) orelse return error.CatalogRegistrationRequired;
+        try a.validateObject(self.config().authority, self.config().scope, Domain.authorityKind(operation.kind), request.binding.target.object, a.reference(namespace.authorization), native);
         if (native.owner != operation.owner.?) return error.CatalogIdentityConflict;
         const properties: Properties = .{ .namespace = operation.namespace, .authorization = native.reference.id, .name = operation.name };
-        var bytes: [s.LogDeclaration.max_properties_bytes]u8 = undefined;
+        var bytes: [Domain.Declaration.max_properties_bytes]u8 = undefined;
         const proposed = request.intent.action.create;
-        var candidate_value = try s.LogDeclaration.prepare(self.allocator, .{ .object = request.binding.target, .revision = 1, .schema = proposed.schema, .configuration = proposed.configuration, .limits = proposed.limits, .properties = try properties.encode(&bytes) });
+        var candidate_value = try Domain.Declaration.prepare(self.allocator, .{ .object = request.binding.target, .revision = 1, .schema = proposed.schema, .configuration = proposed.configuration, .limits = proposed.limits, .properties = try properties.encode(&bytes) });
         defer candidate_value.deinit();
-        const stored = try s.LogDeclaration.stage(self.data_objects, &candidate_value);
+        const stored = try Domain.Declaration.stage(self.data_objects, &candidate_value);
         return .{ .stored = stored, .seed = stored, .properties = properties, .initialization = request.binding.identity, .first_partition = operation.first_partition };
     }
-    const known = (try self.logRecord(request.binding.target.object) orelse return error.InvalidLogCatalogOperation).resulting.?;
+    const known = (try self.partitionRecord(Domain, request.binding.target.object) orelse return Domain.Operation.invalid_operation).resulting.?;
     if (!std.meta.eql(known.stored.declaration.interpretation, request.binding.expected_definition.?)) return error.DataIdentityConflict;
-    var previous_declaration = try s.LogDeclaration.load(self.allocator, self.data_objects, known.stored);
+    var previous_declaration = try Domain.Declaration.load(self.allocator, self.data_objects, known.stored);
     defer previous_declaration.deinit();
     var result = known;
     var next = previous_declaration.definition;
@@ -854,11 +880,11 @@ fn prepareLogDefinition(self: *Self, request: L.Request, operation: L.Operation,
             next.limits = value.limits;
         },
     }
-    var bytes: [s.LogDeclaration.max_properties_bytes]u8 = undefined;
+    var bytes: [Domain.Declaration.max_properties_bytes]u8 = undefined;
     next.properties = try result.properties.encode(&bytes);
-    var candidate_value = try s.LogDeclaration.prepare(self.allocator, next);
+    var candidate_value = try Domain.Declaration.prepare(self.allocator, next);
     defer candidate_value.deinit();
-    result.stored = try s.LogDeclaration.stage(self.data_objects, &candidate_value);
+    result.stored = try Domain.Declaration.stage(self.data_objects, &candidate_value);
     try known.stored.declaration.requireSuccessor(result.stored.declaration);
     return result;
 }
@@ -866,7 +892,13 @@ fn prepareLogDefinition(self: *Self, request: L.Request, operation: L.Operation,
 /// One execute initializes at most one partition, with verified readback before
 /// recording progress. Lost replies recover the same allocation and genesis.
 pub fn logOperation(self: *Self, binding: d.Binding, command: L.Command, policy: Policy) !L.Observation {
-    if (command == .admit) return error.LogCatalogRequestRequired;
+    return self.partitionOperation(L, binding, command, policy);
+}
+pub fn documentTreeOperation(self: *Self, binding: d.Binding, command: DocumentTree.Command, policy: Policy) !DocumentTree.Observation {
+    return self.partitionOperation(DocumentTree, binding, command, policy);
+}
+pub fn partitionOperation(self: *Self, comptime Domain: type, binding: d.Binding, command: Domain.Command, policy: Policy) !Domain.Observation {
+    if (command == .admit) return Domain.request_required;
     try self.requireInitialized();
     try binding.validate();
     if (binding.identity.principal != policy.subject.principal()) return error.CatalogDenied;
@@ -874,13 +906,13 @@ pub fn logOperation(self: *Self, binding: d.Binding, command: L.Command, policy:
     defer arena.deinit();
     const initial = try self.guard(arena.allocator(), policy, null, null, .database);
     try check(initial);
-    var request = (try self.logRequest(binding)) orelse {
+    var request = (try self.partitionRequest(Domain, binding)) orelse {
         try check(initial);
         return .not_observed;
     };
     defer request.deinit();
-    const previous = (try self.store.logOperation(binding)).?;
-    const current = try self.logGuard(arena.allocator(), request.value, policy, command != .inspect and previous.pending(), command == .execute and previous.pending());
+    const previous = (try self.store.partitionOperation(Domain, binding)).?;
+    const current = try self.partitionGuard(Domain, arena.allocator(), request.value, policy, command != .inspect and previous.pending(), command == .execute and previous.pending());
     try check(current);
     if (!previous.pending() or command == .inspect) {
         try check(current);
@@ -888,52 +920,64 @@ pub fn logOperation(self: *Self, binding: d.Binding, command: L.Command, policy:
     }
     var next = previous;
     if (command == .cancel) {
+        if (Domain == DocumentTree and binding.action == .create) {
+            if (next.initialized != 0 or try self.data_log.tail(next.first_partition) != 0) return error.DocumentInitializationRequiresSettlement;
+        }
         next.phase = .cancelled;
     } else {
-        try self.validateLogRequest(request.value);
+        try self.validatePartitionRequest(Domain, request.value);
         if (binding.action == .drop and try self.hasDependents(binding.target.object)) {
             next.phase = .rejected;
             next.reason = .dependency;
         } else {
-            if (next.resulting == null) next.resulting = try self.prepareLogDefinition(request.value, next, policy);
+            if (next.resulting == null) next.resulting = try self.preparePartitionDefinition(Domain, request.value, next, policy);
             if (binding.action == .create) {
-                _ = try s.LogInitialization.initialize(self.allocator, self.data_log, self.data_objects, try next.resulting.?.genesis(next.initialized), current);
+                _ = try Domain.Initialization.initialize(self.allocator, self.data_log, self.data_objects, try next.resulting.?.genesis(next.initialized), current);
                 next.initialized += 1;
                 next.phase = if (next.initialized == next.partition_count) .complete else .initializing;
             } else next.phase = .complete;
         }
     }
-    return .{ .operation = try self.recordLog(next, previous, current) };
+    return .{ .operation = try self.recordPartition(Domain, next, previous, current) };
 }
 
 fn inspectLogDefinition(self: *Self, allocator: std.mem.Allocator, definition: L.Definition, policy: Policy) !p.Authorization.Guard {
+    return self.inspectPartitionDefinition(L, allocator, definition, policy);
+}
+fn inspectPartitionDefinition(self: *Self, comptime Domain: type, allocator: std.mem.Allocator, definition: Domain.Definition, policy: Policy) !p.Authorization.Guard {
     try definition.validate();
     const namespace = try self.authorizationSchema(definition.properties.namespace);
     _ = try self.requirements(policy, namespace, null, .schema);
-    try self.verifiedObject(policy, L.authorityKind(definition.kind()), definition.stored.declaration.interpretation.object.object, definition.properties.authorization, a.reference(namespace.authorization));
-    const requirements_value = try c.LogAuthority.requirements(self.config().authority, policy.subject, namespace, definition.properties.target(definition.stored.declaration.interpretation.object.object), .inspect);
+    try self.verifiedObject(policy, Domain.authorityKind(definition.kind()), definition.stored.declaration.interpretation.object.object, definition.properties.authorization, a.reference(namespace.authorization));
+    const requirements_value = try Domain.Authority.requirements(self.config().authority, policy.subject, namespace, definition.properties.target(definition.stored.declaration.interpretation.object.object), .inspect);
     try check(try policy.make_guard(policy.context, allocator, requirements_value, null));
-    var loaded = try s.LogDeclaration.load(allocator, self.data_objects, definition.stored);
+    var loaded = try Domain.Declaration.load(allocator, self.data_objects, definition.stored);
     defer loaded.deinit();
-    if (!std.meta.eql(definition.properties, try Properties.decode(allocator, loaded.definition.properties))) return error.InvalidLogCatalogDefinition;
+    if (!std.meta.eql(definition.properties, try Properties.decode(allocator, loaded.definition.properties))) return Domain.Definition.invalid_definition;
     return requirements_value;
 }
 
 pub fn resolveLog(self: *Self, namespace_id: u64, name: a.Name, policy: Policy) !?L.Definition {
-    if (self.transaction_read) |context| return self.resolveTransactionLog(context, namespace_id, name, policy);
+    return self.resolvePartition(L, namespace_id, name, policy);
+}
+pub fn resolveDocumentTree(self: *Self, namespace_id: u64, name: a.Name, policy: Policy) !?DocumentTree.Definition {
+    return self.resolvePartition(DocumentTree, namespace_id, name, policy);
+}
+pub fn resolvePartition(self: *Self, comptime Domain: type, namespace_id: u64, name: a.Name, policy: Policy) !?Domain.Definition {
+    if (self.transaction_read) |context| return self.resolveTransactionPartition(Domain, context, namespace_id, name, policy);
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     const namespace = try self.schema(namespace_id);
     var required = try self.requirements(policy, namespace, null, .schema);
     try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
-    var result: ?L.Definition = null;
+    var result: ?Domain.Definition = null;
     if (try self.candidate(namespace_id, name)) |candidate_name| {
-        if (try self.logRecord(candidate_name.object)) |known| {
+        if (try self.partitionRecord(Domain, candidate_name.object)) |known| {
             if (known.phase == .complete and !known.resulting.?.stored.retired) {
                 const value = known.resulting.?;
                 if (value.properties.namespace == namespace_id and std.meta.eql(value.properties.name, name)) {
-                    required = try required.merge(try self.inspectLogDefinition(arena.allocator(), value, policy));
+                    required = try required.merge(try self.inspectPartitionDefinition(Domain, arena.allocator(), value, policy));
                     result = value;
                 }
             }
@@ -943,7 +987,7 @@ pub fn resolveLog(self: *Self, namespace_id: u64, name: a.Name, policy: Policy) 
     return result;
 }
 
-fn resolveTransactionLog(self: *Self, context: c.DirectTransactionRead.Context, namespace_id: u64, name: a.Name, policy: Policy) !?L.Definition {
+fn resolveTransactionPartition(self: *Self, comptime Domain: type, context: c.DirectTransactionRead.Context, namespace_id: u64, name: a.Name, policy: Policy) !?Domain.Definition {
     const head = try self.transactionReadHead(context, policy);
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
@@ -955,20 +999,20 @@ fn resolveTransactionLog(self: *Self, context: c.DirectTransactionRead.Context, 
     defer frames.deinit();
     if (frames.frames.len != 1) return error.CatalogHistoryMissing;
     const frozen = try Store.decodeFrame(self.allocator, frames.frames[0], position.partition, position.next_lsn - 1);
-    var result: ?L.Definition = null;
+    var result: ?Domain.Definition = null;
     if (try self.store.tree().get(frozen.root.names, try r.nameKey(namespace_id, name))) |raw_name| {
         const proposed = try r.fromValue(r.Name, self.allocator, raw_name);
         if (proposed.namespace != namespace_id or !std.meta.eql(proposed.name, name)) return error.CatalogNameHashCollision;
         if (try self.store.tree().get(frozen.root.objects, try r.idKey(proposed.object))) |raw_entry| {
             const target = try r.fromValue(r.Entry, self.allocator, raw_entry);
             try target.validate(self.config());
-            if (target.log) |log_lsn| {
-                const known = try self.store.logRecord(log_lsn);
+            if (@field(target, Domain.record_field)) |log_lsn| {
+                const known = try self.store.partitionRecord(Domain, log_lsn);
                 if (known.binding.target.object != proposed.object or known.first_partition != target.partition) return error.InvalidDirectCatalogEntry;
                 if (known.phase == .complete and !known.resulting.?.stored.retired) {
                     const value = known.resulting.?;
                     if (value.properties.namespace == namespace_id and std.meta.eql(value.properties.name, name)) {
-                        required = try required.merge(try self.inspectLogDefinition(arena.allocator(), value, policy));
+                        required = try required.merge(try self.inspectPartitionDefinition(Domain, arena.allocator(), value, policy));
                         result = value;
                     }
                 }
@@ -980,6 +1024,12 @@ fn resolveTransactionLog(self: *Self, context: c.DirectTransactionRead.Context, 
 }
 
 pub fn listLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Policy) !L.Page {
+    return self.listPartitions(L, namespace_id, after, policy);
+}
+pub fn listDocumentTrees(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Policy) !DocumentTree.Page {
+    return self.listPartitions(DocumentTree, namespace_id, after, policy);
+}
+pub fn listPartitions(self: *Self, comptime Domain: type, namespace_id: u64, after: ?pages.Key, policy: Policy) !Domain.Page {
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
@@ -987,18 +1037,18 @@ pub fn listLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Polic
     var required = try self.requirements(policy, namespace, null, .schema);
     try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
     const batch = try self.store.tree().scan(self.store.root.objects, after);
-    var result: L.Page = .{ .next = batch.next, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn } };
+    var result: Domain.Page = .{ .next = batch.next, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn } };
     var count: usize = 0;
     for (batch.entries) |slot| if (slot) |item| {
         const target = try r.fromValue(r.Entry, self.allocator, item.value);
         try target.validate(self.config());
         if (!std.meta.eql(item.key, try r.idKey(target.object))) return error.InvalidDirectCatalogEntry;
-        const known = try self.store.logRecord(target.log orelse continue);
+        const known = try self.store.partitionRecord(Domain, @field(target, Domain.record_field) orelse continue);
         if (known.binding.target.object != target.object) return error.InvalidDirectCatalogEntry;
         if (known.phase != .complete or known.resulting.?.stored.retired) continue;
         const value = known.resulting.?;
         if (value.properties.namespace != namespace_id) continue;
-        const checked = self.inspectLogDefinition(arena.allocator(), value, policy) catch |err| switch (err) {
+        const checked = self.inspectPartitionDefinition(Domain, arena.allocator(), value, policy) catch |err| switch (err) {
             error.CatalogDenied, error.AccessDenied, error.Forbidden => continue,
             else => return err,
         };
@@ -1013,13 +1063,19 @@ pub fn listLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Polic
 /// Discover only this caller's accepted pending log declarations. A scanned
 /// shared-directory page remains bounded even when every entry is filtered.
 pub fn pendingLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Policy) !L.PendingPage {
+    return self.pendingPartitions(L, namespace_id, after, policy);
+}
+pub fn pendingDocumentTrees(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Policy) !DocumentTree.PendingPage {
+    return self.pendingPartitions(DocumentTree, namespace_id, after, policy);
+}
+pub fn pendingPartitions(self: *Self, comptime Domain: type, namespace_id: u64, after: ?pages.Key, policy: Policy) !Domain.PendingPage {
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     const initial = try self.guard(arena.allocator(), policy, try self.schema(namespace_id), null, .schema);
     try check(initial);
     const batch = try self.store.tree().scan(self.store.root.pending, after);
-    var result: L.PendingPage = .{ .next = batch.next, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn } };
+    var result: Domain.PendingPage = .{ .next = batch.next, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn } };
     var guards: [pages.page_entries]?P.Guard = @splat(null);
     var count: usize = 0;
     for (batch.entries) |slot| if (slot) |item| {
@@ -1028,14 +1084,14 @@ pub fn pendingLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Po
         if (identity.principal != policy.subject.principal()) continue;
         const object = std.mem.readInt(u64, item.key.data[0..8], .big);
         const target = try self.entry(object) orelse return error.InvalidDirectCatalogEntry;
-        if (target.log == null) continue;
-        const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, identity) orelse return error.InvalidLogCatalogOperation;
-        const operation = try self.store.logOperation(binding) orelse return error.InvalidLogCatalogOperation;
-        if (operation.binding.target.object != object or !operation.pending()) return error.InvalidLogCatalogOperation;
+        if (@field(target, Domain.record_field) == null) continue;
+        const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, identity) orelse return Domain.Operation.invalid_operation;
+        const operation = try self.store.partitionOperation(Domain, binding) orelse return Domain.Operation.invalid_operation;
+        if (operation.binding.target.object != object or !operation.pending()) return Domain.Operation.invalid_operation;
         if (operation.namespace != namespace_id) continue;
-        var request = (try self.logRequest(binding)).?;
+        var request = (try self.partitionRequest(Domain, binding)).?;
         defer request.deinit();
-        const current = try self.logGuard(arena.allocator(), request.value, policy, false, false);
+        const current = try self.partitionGuard(Domain, arena.allocator(), request.value, policy, false, false);
         check(current) catch |err| switch (err) {
             error.CatalogDenied, error.AccessDenied, error.Forbidden => continue,
             else => return err,
@@ -1053,13 +1109,16 @@ pub fn pendingLogs(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Po
 /// metadata rights. The caller owns this allocation and must recheck its request
 /// guard after buffering any response derived from it.
 pub fn logDefinition(self: *Self, allocator: std.mem.Allocator, definition: L.Definition, policy: Policy) !s.LogDeclaration.Owned {
+    return self.partitionDefinition(L, allocator, definition, policy);
+}
+pub fn partitionDefinition(self: *Self, comptime Domain: type, allocator: std.mem.Allocator, definition: Domain.Definition, policy: Policy) !Domain.Declaration.Owned {
     try self.requireInitialized();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
-    const required = try self.inspectLogDefinition(arena.allocator(), definition, policy);
-    const known = try self.logRecord(definition.stored.declaration.interpretation.object.object) orelse return error.InvalidLogCatalogDefinition;
-    if (known.phase != .complete or !std.meta.eql(known.resulting, @as(?L.Definition, definition))) return error.LogDeclarationConflict;
-    var result = try s.LogDeclaration.load(allocator, self.data_objects, definition.stored);
+    const required = try self.inspectPartitionDefinition(Domain, arena.allocator(), definition, policy);
+    const known = try self.partitionRecord(Domain, definition.stored.declaration.interpretation.object.object) orelse return Domain.Definition.invalid_definition;
+    if (known.phase != .complete or !std.meta.eql(known.resulting, @as(?Domain.Definition, definition))) return Domain.definition_conflict;
+    var result = try Domain.Declaration.load(allocator, self.data_objects, definition.stored);
     errdefer result.deinit();
     try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
     return result;
@@ -1095,11 +1154,7 @@ pub fn logAuthorization(self: *Self, scratch: std.mem.Allocator, kind: p.StreamQ
 fn documentRequirements(self: *Self, policy: Policy, namespace: a.Schema, target: ?a.Table, access: c.DocumentAuthority.Access) !p.Authorization.Guard {
     _ = try self.requirements(policy, namespace, null, .schema);
     if (target) |value| try self.verifiedObject(policy, .document, value.id, value.authorization, a.reference(namespace.authorization));
-    var required = try c.DocumentAuthority.requirements(self.config().authority, policy.subject, namespace, target, access);
-    if (access == .create) if (target) |value| {
-        required.requirements[2] = .{ .object = a.reference(value.authorization), .access = .ownership };
-    };
-    return required;
+    return c.DocumentAuthority.requirements(self.config().authority, policy.subject, namespace, target, access);
 }
 
 fn resourceRequirements(self: *Self, policy: Policy, binding: Resource.Binding, value: ?Resource.Definition, write: bool) !p.Authorization.Guard {
@@ -1966,7 +2021,7 @@ fn recordReadGuard(self: *Self, allocator: std.mem.Allocator, connection: c.Dire
     var required = try self.requirements(policy, null, null, .database);
     for (parsed.value.objects) |object| {
         const target = try self.entry(object.object) orelse return error.CatalogDenied;
-        const privileges: u64 = if (target.connector != null) c.SourceAuthority.inspect else if (target.log != null) c.LogAuthority.read else if (target.resource != null) a.select else if (target.seed) |seed| switch (seed.kind) {
+        const privileges: u64 = if (target.connector != null) c.SourceAuthority.inspect else if (target.log != null) c.LogAuthority.read else if (target.resource != null or target.document != null) a.select else if (target.seed) |seed| switch (seed.kind) {
             .table => a.select,
             .kv => c.KVAuthority.read,
         } else return error.CatalogKindMismatch;
@@ -3588,7 +3643,7 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
             switch (object.kind) {
                 .table, .kv => {
                     const target = try self.entry(object.object.object) orelse return error.CatalogDenied;
-                    if (target.resource != null or target.log != null) return error.UnsupportedTransactionParticipant;
+                    if (target.resource != null or target.document != null or target.log != null) return error.UnsupportedTransactionParticipant;
                     if (target.seed) |seed| if ((seed.kind == .kv) != (object.kind == .kv)) return error.CatalogKindMismatch;
                     if (!try self.selectTransactionTable(&selected, target, policy, scratch.allocator(), false)) return error.CatalogDenied;
                 },
@@ -5728,7 +5783,7 @@ fn open(self: *Self, allocator: std.mem.Allocator, target: r.Entry, control: boo
 }
 
 fn openTransaction(self: *Self, allocator: std.mem.Allocator, target: r.Entry, control: bool, transaction_control: bool) !View {
-    if (target.resource != null or target.log != null) return error.CatalogKindMismatch;
+    if (target.resource != null or target.document != null or target.log != null) return error.CatalogKindMismatch;
     const resident = if (transaction_control or self.transaction_read != null) null else self.options.table_owner;
     const original_seed = target.seed orelse return error.CatalogRegistrationRequired;
     const recovery_slot: ?*?P.RecoveryState = if (self.options.table_recovery) |slot|
@@ -6085,6 +6140,11 @@ fn namespaceDependencies(self: *Self, namespace_id: u64, after: ?u64, current: P
             if (!stored.retired and stored.properties.namespace == namespace_id) return .{ .blocked = true, .after = null };
             continue;
         }
+        if (target.document) |at| {
+            const known = try self.store.partitionRecord(DocumentTree, at);
+            if (known.namespace == namespace_id and (known.pending() or (known.phase == .complete and !known.resulting.?.stored.retired))) return .{ .blocked = true, .after = null };
+            continue;
+        }
         if (target.log) |at| {
             const named = try self.store.logRecord(at);
             if (named.namespace == namespace_id and (named.pending() or (named.phase == .complete and !named.resulting.?.stored.retired))) return .{ .blocked = true, .after = null };
@@ -6253,10 +6313,10 @@ fn pendingWithView(self: *Self, object: u64, existing: ?*View, current: P.Guard)
         if (!std.meta.eql(known.binding.identity, operation)) return error.InvalidSourceDeclaration;
         return known.pending();
     }
-    if (target.log != null) {
+    inline for (.{ L, DocumentTree }) |Domain| if (@field(target, Domain.record_field) != null) {
         const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, operation) orelse return error.InvalidDirectCatalogOperation;
-        return (try self.store.logOperation(binding) orelse return error.InvalidDirectCatalogOperation).pending();
-    }
+        return (try self.store.partitionOperation(Domain, binding) orelse return error.InvalidDirectCatalogOperation).pending();
+    };
     if (target.resource != null) {
         const binding = try c.OperationBinding.lookupResource(self.allocator, self.store.objects, operation) orelse return error.InvalidDirectCatalogOperation;
         return (try self.store.resourceOperation(binding) orelse return error.InvalidDirectCatalogOperation).pending();
@@ -6288,15 +6348,15 @@ fn available(self: *Self, namespace: u64, name: a.Name, object: u64, current: P.
         const stored = named.resulting orelse return error.InvalidCatalogDescriptor;
         return stored.retired or stored.properties.namespace != namespace or !std.meta.eql(stored.properties.name, name) or proposed.object == object;
     }
-    if (target.log) |at| {
-        const named = try self.store.logRecord(at);
+    inline for (.{ L, DocumentTree }) |Domain| if (@field(target, Domain.record_field)) |at| {
+        const named = try self.store.partitionRecord(Domain, at);
         if (named.phase == .complete and !named.resulting.?.stored.retired) {
             const value = named.resulting.?;
             if (value.properties.namespace == namespace and std.meta.eql(value.properties.name, name)) return proposed.object == object;
         }
         const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, proposed.reservation) orelse return error.InvalidDirectCatalogOperation;
-        return !(try self.store.logOperation(binding) orelse return error.InvalidDirectCatalogOperation).pending();
-    }
+        return !(try self.store.partitionOperation(Domain, binding) orelse return error.InvalidDirectCatalogOperation).pending();
+    };
     if (target.resource) |at| {
         const named = try self.store.resourceRecord(at);
         if (named.phase == .complete and !named.retired) {
@@ -6903,6 +6963,10 @@ fn dependentDefinition(self: *Self, dependent: Dependency.Dependent) !bool {
         defer view.deinit();
         return view.table.root.next_lsn != 0 and !view.table.root.retired and std.meta.eql(dependent.interpretation, view.table.root.interpretation);
     }
+    if (dependent.kind == .document) if (try self.partitionRecord(DocumentTree, object.object)) |known| {
+        const value = known.resulting orelse return false;
+        return known.phase == .complete and !value.stored.retired and std.meta.eql(dependent.interpretation, value.stored.declaration.interpretation);
+    };
     const known = try self.namedRecord(object.object) orelse return false;
     if ((known.phase != .allocated and known.phase != .complete) or known.retired) return false;
     const value = known.resulting.?;
@@ -6945,6 +7009,14 @@ fn dependencySource(self: *Self, object: d.Object, policy: Policy, privileges: u
         var required = try c.LogAuthority.requirements(self.config().authority, policy.subject, namespace, value.properties.target(object.object), .inspect);
         if (privileges & ~c.LogAuthority.all_privileges != 0) return error.InvalidCatalogDependency;
         if (privileges != 0) required.requirements[2].?.privileges = privileges;
+        return .{ .interpretation = value.stored.declaration.interpretation, .live = known.phase == .complete and !value.stored.retired, .requirements = required };
+    }
+    if (target.document) |at| {
+        const known = try self.store.partitionRecord(DocumentTree, at);
+        const value = known.resulting orelse return error.CatalogDenied;
+        if (!std.meta.eql(value.stored.declaration.interpretation.object, object)) return error.InvalidDirectCatalogEntry;
+        if (privileges != 0 and privileges != a.select) return error.InvalidCatalogDependency;
+        const required = try self.documentRequirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (privileges == 0) .inspect else .read);
         return .{ .interpretation = value.stored.declaration.interpretation, .live = known.phase == .complete and !value.stored.retired, .requirements = required };
     }
     if (target.resource) |at| {

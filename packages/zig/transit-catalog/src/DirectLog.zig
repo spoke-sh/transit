@@ -7,6 +7,13 @@ const d = p.DataLifecycle;
 const q = p.StreamQueueDeclaration;
 const r = @import("DirectCatalogRecords.zig");
 const s = c.storage;
+pub const Policy = q;
+pub const Authority = c.LogAuthority;
+pub const definition_conflict = error.LogDeclarationConflict;
+pub const request_required = error.LogCatalogRequestRequired;
+pub const record_field = "log";
+pub const Declaration = s.LogDeclaration;
+pub const Initialization = s.LogInitialization;
 pub const Kind = q.Kind;
 /// Request-scoped host wait state. The optional timer output is only a wakeup
 /// hint; neither elapsed local time nor a notification grants acceptance.
@@ -84,20 +91,9 @@ pub const Definition = struct {
     initialization: d.Operation,
     first_partition: u64,
 
+    pub const invalid_definition = error.InvalidLogCatalogDefinition;
     pub fn validate(self: Definition) !void {
-        try self.stored.validate();
-        try self.seed.validate();
-        try self.properties.validate();
-        try self.initialization.validate();
-        const initial = self.seed.declaration;
-        const current = self.stored.declaration;
-        if (self.first_partition == 0 or initial.interpretation.revision != 1 or self.seed.retired or
-            !std.meta.eql(current.interpretation.object, initial.interpretation.object) or
-            !std.meta.eql(self.initialization.scope, initial.interpretation.object.scope) or
-            !std.meta.eql(current.schema, initial.schema) or
-            (current.interpretation.revision == 1 and !std.meta.eql(self.stored, self.seed))) return error.InvalidLogCatalogDefinition;
-        try initial.configuration.requireEvolution(current.configuration);
-        _ = try self.partition(self.count() - 1);
+        try @import("PartitionCatalog.zig").validateDefinition(self);
     }
     pub fn count(self: Definition) u32 {
         return self.seed.declaration.configuration.partitioning.count;
@@ -144,42 +140,10 @@ pub const Operation = struct {
     pub fn pending(self: Operation) bool {
         return self.phase == .admitted or self.phase == .initializing;
     }
+    pub const invalid_operation = error.InvalidLogCatalogOperation;
+    pub const allocation_overflow = error.LogPartitionAllocationOverflow;
     pub fn validate(self: Operation) !void {
-        try self.binding.validate();
-        try self.intent.validate();
-        try self.position.validate();
-        try c.Model.nativeId(self.namespace);
-        try self.name.validate();
-        if (self.position.next_lsn == 0 or self.intent.bytes > r.max_intent_bytes or
-            self.binding.expected_data != null or
-            (self.reason != .none) != (self.phase == .rejected) or
-            (self.owner != null) != (self.binding.action == .create) or
-            self.initialized > self.partition_count) return error.InvalidLogCatalogOperation;
-        if (self.owner) |owner| try p.Authorization.roleId(owner);
-        switch (self.binding.action) {
-            .create, .alter, .rename, .drop => {},
-            else => return error.InvalidLogCatalogOperation,
-        }
-        if (self.partition_count == 0) {
-            if (self.first_partition != 0 or self.resulting != null or self.phase != .rejected) return error.InvalidLogCatalogOperation;
-        } else {
-            if (self.first_partition == 0) return error.InvalidLogCatalogOperation;
-            _ = std.math.add(u64, self.first_partition, self.partition_count) catch return error.LogPartitionAllocationOverflow;
-        }
-        if (self.phase == .initializing and (self.binding.action != .create or self.resulting == null or self.initialized == self.partition_count)) return error.InvalidLogCatalogOperation;
-        if (self.phase == .complete and (self.resulting == null or (self.binding.action == .create and self.initialized != self.partition_count))) return error.InvalidLogCatalogOperation;
-        if (self.binding.action != .create and self.initialized != 0) return error.InvalidLogCatalogOperation;
-        if (self.phase == .admitted and (self.initialized != 0 or self.resulting != null)) return error.InvalidLogCatalogOperation;
-        if (self.resulting) |value| {
-            try value.validate();
-            if (value.kind() != self.kind or value.properties.namespace != self.namespace or
-                !std.meta.eql(value.stored.declaration.interpretation.object, self.binding.target) or
-                value.first_partition != self.first_partition or value.count() != self.partition_count) return error.InvalidLogCatalogOperation;
-            const revision = if (self.binding.expected_definition) |previous| std.math.add(u64, previous.revision, 1) catch return error.InvalidLogCatalogOperation else 1;
-            if (value.stored.declaration.interpretation.revision != revision or !std.meta.eql(value.properties.name, self.name)) return error.InvalidLogCatalogOperation;
-            if (self.binding.action == .create and (!std.meta.eql(value.initialization, self.binding.identity) or self.initialized == 0)) return error.InvalidLogCatalogOperation;
-            if (self.phase == .complete and value.stored.retired != (self.binding.action == .drop)) return error.InvalidLogCatalogOperation;
-        }
+        try @import("PartitionCatalog.zig").validateOperation(self);
     }
 };
 pub const Observation = union(enum) { not_observed, operation: Operation };

@@ -123,19 +123,22 @@ pub fn runNamespace(self: *Self, catalog: *D, binding: c.DirectNamespace.Binding
 /// Each iteration performs at most one native registration step or one private
 /// partition initialization. The next call resumes the original accepted work.
 pub fn runLog(self: *Self, catalog: *D, binding: p.DataLifecycle.Binding, policy: D.Policy, step_limit: u16) !c.DirectLog.Observation {
+    return self.runPartition(c.DirectLog, catalog, binding, policy, step_limit);
+}
+pub fn runPartition(self: *Self, comptime Domain: type, catalog: *D, binding: p.DataLifecycle.Binding, policy: D.Policy, step_limit: u16) !Domain.Observation {
     if (step_limit == 0 or step_limit > 256) return error.InvalidCatalogStepBudget;
     var transport: Transport = .{ .engine = self.engine };
     const registrar: client.AuthorizationClientWithTransport(Transport) = .{ .transport = &transport, .realm = self.engine.genesis.realm, .principal = self.principal, .key = self.key, .role = self.role };
     for (0..step_limit) |_| {
-        const observed = try catalog.logOperation(binding, .inspect, policy);
+        const observed = try catalog.partitionOperation(Domain, binding, .inspect, policy);
         if (observed != .operation or !observed.operation.pending()) return observed;
-        const plan = if (binding.action == .create) try catalog.logRegistration(binding, policy) else null;
+        const plan = if (binding.action == .create) try catalog.partitionRegistration(Domain, binding, policy) else null;
         if (plan == null) {
-            _ = try catalog.logOperation(binding, .execute, policy);
+            _ = try catalog.partitionOperation(Domain, binding, .execute, policy);
             continue;
         }
         const next = registrar.registrationAt(plan.?.action, plan.?.authorization_revision) catch |err| {
-            if (err == error.StaleAuthorizationRevision) return catalog.logOperation(binding, .inspect, policy);
+            if (err == error.StaleAuthorizationRevision) return catalog.partitionOperation(Domain, binding, .inspect, policy);
             return err;
         };
         switch (next) {
@@ -146,7 +149,7 @@ pub fn runLog(self: *Self, catalog: *D, binding: p.DataLifecycle.Binding, policy
                     return err;
                 };
                 if (self.after_prepare) |inject| try inject.run(inject.context, self.engine);
-                const checked = try catalog.logRegistration(binding, policy) orelse continue;
+                const checked = try catalog.partitionRegistration(Domain, binding, policy) orelse continue;
                 if (!std.meta.eql(checked.action, plan.?.action)) return error.CatalogIdentityConflict;
                 if (checked.authorization_revision != plan.?.authorization_revision) continue;
                 _ = self.engine.commit(prepared) catch |err| {
@@ -156,7 +159,7 @@ pub fn runLog(self: *Self, catalog: *D, binding: p.DataLifecycle.Binding, policy
             },
         }
     }
-    return catalog.logOperation(binding, .inspect, policy);
+    return catalog.partitionOperation(Domain, binding, .inspect, policy);
 }
 fn observe(comptime namespace: bool, catalog: *D, binding: anytype, policy: D.Policy) !(if (namespace) c.DirectNamespace.Observation else D.Observation) {
     return if (namespace) catalog.namespaceOperation(binding, .inspect, policy) else catalog.status(binding, policy);

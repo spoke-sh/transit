@@ -120,6 +120,8 @@ pub const Work = union(enum) {
     descriptor: c.CatalogDefinition.Stored,
     descriptor_sources: struct { stored: c.CatalogDefinition.Stored, next: u8 = 0 },
     foreign_input: d.Content,
+    document_operation: struct { configuration: r.Configuration, operation: c.DirectDocumentTree.Operation },
+    document_partitions: struct { definition: c.DirectDocumentTree.Definition, initialized: u32, next: u32 = 0 },
     log_operation: struct { configuration: r.Configuration, operation: c.DirectLog.Operation },
     log_declaration: s.LogDeclaration.Stored,
     queue_destination: d.Definition,
@@ -165,7 +167,7 @@ pub fn collectible(key: []const u8) bool {
     // Saved staging references and permanent operation-to-target reservations
     // have independent lifetimes. Unknown generic object namespaces also remain
     // outside this collector's authority.
-    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
+    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "catalog-document-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
         if (std.mem.startsWith(u8, key, prefix)) return true;
     }
     return false;
@@ -417,7 +419,7 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
 /// any error discards all private cursor/root changes from this step.
 pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
     switch (work.*) {
-        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_segment, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
+        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .document_operation, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_segment, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
         else => {},
     }
     var key_buffer: [96]u8 = undefined;
@@ -435,6 +437,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                     try workspace.enqueue(.{ .connector_operation = .{ .configuration = record.root.configuration, .operation = operation } });
             }
             if (record.action == .descriptor) try workspace.enqueue(.{ .descriptor_operation = .{ .configuration = record.root.configuration, .operation = record.action.descriptor } });
+            if (record.action == .document) try workspace.enqueue(.{ .document_operation = .{ .configuration = record.root.configuration, .operation = record.action.document } });
             if (record.action == .log) try workspace.enqueue(.{ .log_operation = .{ .configuration = record.root.configuration, .operation = record.action.log } });
             if (record.action == .client_token and record.action.client_token.receipt.binding.intent == .workload)
                 try workspace.enqueue(.{ .workload_intent = record.action.client_token.receipt.binding.intent.workload });
@@ -1034,18 +1037,20 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             defer allocator.free(bytes);
             try markContent(workspace, try c.CatalogDefinition.inputKey(content, &key_buffer), content);
         },
-        .log_operation => |value| {
-            const LogIntent = c.DirectLog.IntentStore;
-            var intent = try LogIntent.load(allocator, index.store, value.configuration, value.operation.intent);
+        inline .log_operation, .document_operation => |value, tag| {
+            const is_tree = tag == .document_operation;
+            const PartitionIntent = if (is_tree) c.DirectDocumentTree.IntentStore else c.DirectLog.IntentStore;
+            var intent = try PartitionIntent.load(allocator, index.store, value.configuration, value.operation.intent);
             defer intent.deinit();
             try value.operation.binding.requireSame(intent.value.binding);
-            try markContent(workspace, try LogIntent.key(value.operation.intent, &key_buffer), value.operation.intent);
+            try markContent(workspace, try PartitionIntent.key(value.operation.intent, &key_buffer), value.operation.intent);
             if (value.operation.resulting) |definition| {
-                try workspace.enqueue(.{ .log_declaration = definition.stored });
-                try workspace.enqueue(.{ .log_declaration = definition.seed });
+                const declaration_field = if (is_tree) "document_declaration" else "log_declaration";
+                try workspace.enqueue(@unionInit(Work, declaration_field, definition.stored));
+                try workspace.enqueue(@unionInit(Work, declaration_field, definition.seed));
                 // Later declarations preserve the original fully initialized
                 // range; a private creation retains only its verified prefix.
-                try workspace.enqueue(.{ .log_partitions = .{ .definition = definition, .initialized = if (value.operation.binding.action == .create) value.operation.initialized else definition.count() } });
+                try workspace.enqueue(@unionInit(Work, if (is_tree) "document_partitions" else "log_partitions", .{ .definition = definition, .initialized = if (value.operation.binding.action == .create) value.operation.initialized else definition.count() }));
             }
         },
         .log_declaration => |stored| {
@@ -1062,11 +1067,11 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             if (declaration.definition.configuration.policy != .queue or declaration.definition.retired) return error.InvalidQueueDestination;
             try workspace.enqueue(.{ .log_declaration = try declaration.stored() });
         },
-        .log_partitions => |*value| {
+        inline .log_partitions, .document_partitions => |*value, tag| {
             try value.definition.validate();
             if (value.next > value.initialized or value.initialized > value.definition.count()) return error.InvalidLogCatalogOperation;
             if (value.next == value.initialized) return true;
-            try workspace.enqueue(.{ .log_initialization = try value.definition.genesis(value.next) });
+            try workspace.enqueue(@unionInit(Work, if (tag == .document_partitions) "document_initialization" else "log_initialization", try value.definition.genesis(value.next)));
             value.next += 1;
             return false;
         },

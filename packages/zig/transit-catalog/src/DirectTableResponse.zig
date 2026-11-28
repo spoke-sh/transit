@@ -197,11 +197,17 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         .resource_lookup => .resource_lookup,
         .resource_list => .resource_list,
         .log_preview => .log_preview,
+        .document_tree_preview => .document_tree_preview,
         .log_admit => .log_admitted,
+        .document_tree_admit => .document_tree_admitted,
         .log_operation => .log_operation,
+        .document_tree_operation => .document_tree_operation,
         .log_lookup => .log_lookup,
+        .document_tree_lookup => .document_tree_lookup,
         .log_list => .log_list,
+        .document_tree_list => .document_tree_list,
         .log_pending => .log_pending,
+        .document_tree_pending => .document_tree_pending,
         .check, .check_set => .checked,
         .list => .list,
         .native_binding => .native_binding,
@@ -411,8 +417,8 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 if (!std.meta.eql(current.object, value.binding.object)) return error.InvalidTableResponse;
             }
         },
-        .log_preview => |value| {
-            try request.action.log_preview.binding.requireSame(value.binding);
+        inline .log_preview, .document_tree_preview => |value, tag| {
+            try @field(request.action, @tagName(tag)).binding.requireSame(value.binding);
             try value.position.validate();
             if (value.position.next_lsn == 0) return error.InvalidTableResponse;
             if (value.current) |current| {
@@ -420,26 +426,27 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 if (!std.meta.eql(current.stored.declaration.interpretation.object, value.binding.target)) return error.InvalidTableResponse;
             }
         },
-        .log_admitted => |value| {
+        inline .log_admitted, .document_tree_admitted => |value, tag| {
             try value.validate();
-            try request.action.log_admit.binding.requireSame(value.binding);
+            try @field(request.action, if (tag == .log_admitted) "log_admit" else "document_tree_admit").binding.requireSame(value.binding);
         },
-        .log_operation => |value| switch (value) {
+        inline .log_operation, .document_tree_operation => |value, tag| switch (value) {
             .not_observed => {},
             .operation => |operation| {
                 try operation.validate();
-                try request.action.log_operation.binding.requireSame(operation.binding);
+                try @field(request.action, @tagName(tag)).binding.requireSame(operation.binding);
             },
         },
-        .log_lookup => |maybe| if (maybe) |value| {
-            try c.DirectLogProtocol.validateMetadata(allocator, request.connection, value);
-            const input = request.action.log_lookup;
+        inline .log_lookup, .document_tree_lookup => |maybe, tag| if (maybe) |value| {
+            const Wire = if (tag == .log_lookup) c.DirectLogProtocol else c.DirectDocumentTreeProtocol;
+            try Wire.validateMetadata(allocator, request.connection, value);
+            const input = @field(request.action, @tagName(tag));
             if (value.declaration.stored.retired or value.declaration.properties.namespace != input.namespace or !std.mem.eql(u8, value.declaration.properties.name.slice(), input.name)) return error.InvalidTableResponse;
         },
-        .log_list => |page| {
+        inline .log_list, .document_tree_list => |page, tag| {
             try page.position.validate();
             if (page.position.next_lsn == 0) return error.InvalidTableResponse;
-            const input = request.action.log_list;
+            const input = @field(request.action, @tagName(tag));
             var previous = input.after orelse 0;
             var gap = false;
             for (page.entries) |slot| {
@@ -454,10 +461,10 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
             }
             if (page.next) |next| if (next <= (input.after orelse 0) or next < previous) return error.InvalidTableResponse;
         },
-        .log_pending => |page| {
+        inline .log_pending, .document_tree_pending => |page, tag| {
             try page.position.validate();
             if (page.position.next_lsn == 0) return error.InvalidTableResponse;
-            const input = request.action.log_pending;
+            const input = @field(request.action, @tagName(tag));
             var previous = input.after orelse 0;
             var gap = false;
             for (page.entries) |slot| {
