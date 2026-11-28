@@ -11,7 +11,7 @@ const a = c.TableAuthority;
 const d = p.DataLifecycle;
 const D = c.DirectCatalog;
 const P = s.TablePartition;
-const Event = enum { Init, Freeze, Accept, Commit, Retry, Cancel, Observe, LaterInsert, Crash, Recover, Fence, Execution, Inspection, LoseReply, Cleanup, TokenConflict, TokenIsolation, Submit1, Submit2, LoseReply1, LoseReply2, Rebind };
+const Event = enum { Init, Freeze, Accept, Commit, Retry, Cancel, Observe, LaterInsert, Crash, Recover, Fence, Execution, Inspection, LoseReply, Cleanup, TokenConflict, TokenIsolation, TokenCrossKind, Submit1, Submit2, LoseReply1, LoseReply2, Rebind };
 const columns = [_]f.TableSchema.Column{
     .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
     .{ .id = 2, .name = "value", .type = .int64, .nullable = false },
@@ -132,7 +132,7 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
                 var current: Access = .{ .epoch = epoch };
                 _ = try table.checkpoint(.{ .partition = 17, .next_lsn = table.root.next_lsn }, current.guard());
             },
-            .TokenConflict, .TokenIsolation, .Submit1, .Submit2, .LoseReply1, .LoseReply2, .Rebind => return error.UnmappedWriteLifecycleAction,
+            .TokenConflict, .TokenIsolation, .TokenCrossKind, .Submit1, .Submit2, .LoseReply1, .LoseReply2, .Rebind => return error.UnmappedWriteLifecycleAction,
         }
         // An uncertain append poisons the owner. Reconstruct it before the
         // oracle reads; this extra recovery is recorded in the model guide.
@@ -290,7 +290,7 @@ fn makeRowTokenBinding(allocator: std.mem.Allocator, catalog: *D, access: *CatAc
     };
 }
 
-fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const Event, out: *std.Io.Writer) !void {
+fn replayTokens(allocator: std.mem.Allocator, mode: Event, events: []const Event, out: *std.Io.Writer) !void {
     var wal = s.LocalWal.LocalWal.initMemory(allocator);
     defer wal.deinit();
     var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(allocator);
@@ -303,11 +303,18 @@ fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const E
     try createCatTable(allocator, &catalog, &access, 2, 11, "table_2");
 
     const b1 = try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 101, 1, 1, 1);
-    const b2 = if (isolation)
-        try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, 2, 1, 1)
-    else
-        try makeRowTokenBinding(allocator, &catalog, &access, "table_2", 102, 1, 1, 2);
-
+    const b2: c.DirectClientToken.Binding = switch (mode) {
+        .TokenIsolation => try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, 2, 1, 1),
+        .TokenConflict => try makeRowTokenBinding(allocator, &catalog, &access, "table_2", 102, 1, 1, 2),
+        .TokenCrossKind => .{
+            .key = b1.key,
+            .fingerprint = @splat(2),
+            .intent = .{ .kv_name_assertion = .{ .definition = p.Growth.current_definition, .connection = b1.key.connection, .operation = 102, .namespace = 1, .name = try a.Name.init("missing_kv"), .action = .drop_if_exists, .expected = null, .intent = @splat(2) } },
+        },
+        else => return error.UnmappedTokenAction,
+    };
+    const keys = [_]c.DirectClientToken.Key{ b1.key, b2.key };
+    var originals: [2]?[32]u8 = @splat(null);
     var replies: [2]u64 = .{ 0, 0 };
     var target1: u64 = 0;
     var retained = true;
@@ -321,9 +328,12 @@ fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const E
                 const idx: usize = if (event == .Submit1) 0 else 1;
                 const req = if (idx == 0) b1 else b2;
                 if (catalog.clientToken(.{ .bind = req }, access.policy())) |rec| {
-                    const op = rec.?.binding.intent.table.binding.identity.operation;
+                    const original = try p.Json.hashBounded("transit.test.token-routing", rec.?, 65536);
+                    if (originals[idx]) |known| try std.testing.expectEqual(known, original);
+                    originals[idx] = original;
+                    const op = rec.?.binding.intent.identity().operation;
                     replies[idx] = if (op == 101) 1 else 2;
-                    if (idx == 0) target1 = rec.?.binding.intent.table.binding.target.object;
+                    if (idx == 0 and rec.?.binding.intent == .table) target1 = rec.?.binding.intent.table.binding.target.object;
                 } else |err| switch (err) {
                     error.ClientTokenConflict => {
                         replies[idx] = 3;
@@ -344,8 +354,11 @@ fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const E
                 catalog.deinit();
                 catalog = try initCatalog(allocator, &wal, &objects);
                 retained = retained and (catalog.store.root.client_token_count == count_before);
-                if (count_before > 0) {
-                    retained = retained and ((try catalog.clientToken(.{ .lookup = b1.key }, access.policy())) != null);
+                for (keys, originals) |key, original| {
+                    if (original) |known| {
+                        const receipt = (try catalog.clientToken(.{ .lookup = key }, access.policy())) orelse return error.TokenReceiptMissing;
+                        retained = retained and std.meta.eql(known, try p.Json.hashBounded("transit.test.token-routing", receipt, 65536));
+                    }
                 }
             },
             else => return error.UnmappedTokenAction,
@@ -373,8 +386,8 @@ pub fn main(init: std.process.Init) !void {
     var output = std.Io.File.stdout().writerStreaming(init.io, &output_buffer);
     for (traces.value) |events| {
         if (events.len > 128) return error.TraceTooLong;
-        if (events.len > 0 and (events[0] == .TokenConflict or events[0] == .TokenIsolation)) {
-            try replayTokens(init.gpa, events[0] == .TokenIsolation, events[1..], &output.interface);
+        if (events.len > 0 and (events[0] == .TokenConflict or events[0] == .TokenIsolation or events[0] == .TokenCrossKind)) {
+            try replayTokens(init.gpa, events[0], events[1..], &output.interface);
         } else {
             try replay(init.gpa, events, &output.interface);
         }

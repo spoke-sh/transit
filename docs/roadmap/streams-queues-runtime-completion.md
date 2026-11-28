@@ -75,6 +75,26 @@ activation of the other consumers and the courier-disabled profile remain E6
 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
 · [Installed replacement fixture](../../tests/runtime/station/transactional.py)
 
+### Account-wide Table write routing checkpoint
+
+The proposed single-WAL path needs one arbitration point for each
+account/token across Table partitions and Catalog DDL. Hold its reservation
+from the absence check until the accepted original is visible to other
+submitters. Append the original binding, fingerprint, mutation and
+authoritative counts in the eligible Table's fenced frame. Rebuild the
+secondary mapping under a replacement writer epoch before serving an unbound
+lookup. An implementation needs a durable inventory of every eligible owner,
+including retired partitions that still contain accepted originals, and paged
+recovery progress. Apply the same exclusion to Catalog-owned operations.
+
+The routing model covers same-partition, cross-partition and Catalog choices.
+It produces counterexamples for admitting a rival before index publication,
+opening admission before all routes are covered, and committing a pre-crash
+writer ticket after replacement. The concrete Catalog fixture runs both winner
+orders for a Table INSERT and a conditional KV DROP across lost replies and
+reopen. G.1 still needs the combined storage frame, bounded reconstruction,
+and physical restart proofs. [Routing model and scope](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
+
 ## First implementation unit — transactional Exchange capture
 
 The disk-backed E2 proof exercises the capture with external dispatch disabled. Use the committed row key and digest verified by E1

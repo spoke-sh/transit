@@ -15,7 +15,8 @@ from verification.models.tlc_support import complete, run_traces
 MODELS = Path(__file__).resolve().parent
 ACTIONS = {"Init", "Freeze", "Accept", "Commit", "Retry", "Cancel", "Observe",
            "LaterInsert", "Crash", "Recover", "Fence", "Execution", "Inspection",
-           "LoseReply", "Cleanup", "Submit1", "Submit2", "LoseReply1", "LoseReply2", "Rebind"}
+           "LoseReply", "Cleanup", "Submit1", "Submit2", "LoseReply1", "LoseReply2", "Rebind", "Prepare1", "Prepare2", "Commit1", "Commit2",
+           "Publish1", "Publish2", "RecoverRoute", "Serve"}
 GUARDS = {
     "CheckOriginal": "OriginalApplication", "CheckBasis": "FrozenSelection",
     "CheckAtomic": "AtomicVisibility", "CheckCounts": "TruthfulCounts",
@@ -107,7 +108,7 @@ def main():
         time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}")
     destination.mkdir(parents=True)
     sources = [MODELS / name for name in ("WriteLifecycle.tla", "WriteLifecycle.cfg",
-               "WriteTokens.tla", "WriteTokens.cfg", "write_lifecycle_model.py", "tlc_support.py", "write_lifecycle_state.zig")]
+               "WriteTokens.tla", "WriteTokens.cfg", "WriteTokenRouting.tla", "WriteTokenRouting.cfg", "write_lifecycle_model.py", "tlc_support.py", "write_lifecycle_state.zig")]
     sources += [ROOT / "packages/zig/transit-storage/src" / name for name in
                 ("TablePartition.zig", "LocalWal.zig", "TableDmlIntent.zig")]
     evidence = {"version": 1, "status": "inconclusive", "conditional_liveness": ["EligibleProgress", "LearnableOutcome"],
@@ -140,6 +141,19 @@ def main():
             code, output = run_tlc("WriteTokens", config, destination / f"tokens-{name}", args.seconds)
             generated, states = complete(code, output)
             evidence["checks"].append({"name": f"tokens-{name}", "status": "exhausted", "generated": generated, "distinct": states})
+        for route, name in enumerate(("same-partition", "different-partition", "catalog-ddl"), 1):
+            case = f"routing-{name}"
+            code, output = run_tlc("WriteTokenRouting", configure("WriteTokenRouting", SecondRoute=route), destination / case, args.seconds)
+            generated, states = complete(code, output)
+            evidence["checks"].append({"name": case, "status": "exhausted", "generated": generated, "distinct": states})
+        routing_guards = {"Serialize": "AccountTokenUnique", "RequireCoverage": "RecoverableLookup", "FenceCommit": "FencedCommit"}
+        for guard, invariant in routing_guards.items():
+            case = destination / f"routing-{guard}"
+            code, output = run_tlc("WriteTokenRouting", configure("WriteTokenRouting", **{guard: False}), case, args.seconds)
+            actions = counterexample(code, output, invariant)
+            (case / "counterexample.json").write_text(json.dumps({"violation": invariant, "actions": actions,
+                    "implementation_replay": False}, indent=2) + "\n")
+            evidence["checks"].append({"name": case.name, "status": "detected", "invariant": invariant})
         token_traces = {}
         for module, guards in (("WriteLifecycle", GUARDS), ("WriteTokens", TOKEN_GUARDS)):
             for guard, invariant in guards.items():
@@ -175,6 +189,13 @@ def main():
             "CheckRecovery": {"replies": [1, 0], "retained": True, "unique_tokens": 1, "last_error": "none"},
             "CheckAccount": {"replies": [1, 2], "unique_tokens": 2, "last_error": "none"},
         }
+        # Both linearizations use real Table DML and conditional KV DDL. A
+        # restarted caller can only recover the originally selected kind/receipt.
+        for winner, rival, replies in (("1", "2", [1, 3]), ("2", "1", [3, 2])):
+            name = f"cross-kind-winner-{winner}"
+            token_traces[name] = ["TokenCrossKind", "Init", f"Submit{winner}", f"LoseReply{winner}", "Recover",
+                                  f"Submit{rival}", f"Submit{winner}", "Recover"]
+            expected_tokens[name] = {"replies": replies, "retained": True, "unique_tokens": 1, "last_error": "none"}
         all_traces = list(traces.values()) + list(token_traces.values())
         replayed = run_traces(args.binary, all_traces, destination, args.seconds)
         replayed_lifecycle = replayed[:len(traces)]
@@ -194,8 +215,8 @@ def main():
                                               "tokens": len(token_traces), "truncate": False, "finite_edge_correspondence": False}
         evidence["binary_sha256"] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
         evidence["status"] = "passed"
-        print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles)} finite profiles exhausted; "
-              f"{len(GUARDS) + len(TOKEN_GUARDS)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
+        print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles) + 3} finite profiles exhausted; "
+              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(routing_guards)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
         print(f"Evidence: {destination.relative_to(ROOT)}")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
