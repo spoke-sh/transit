@@ -63,7 +63,13 @@ fn function(self: *Self, name: a.Function, args: []const V) !V {
             if (args.len != @as(usize, if (name == .cell_field) 2 else 1) or args[0] != .cell) return error.ProgramArgumentMismatch;
             if (name == .cell_state) return .{ .text = @tagName(args[0].cell.state()) };
             if (name == .cell_field and args[1] != .text) return error.ProgramArgumentMismatch;
-            return q.ApplicationData.extractCell(self.scratch, args[0].cell, name == .cell_nullable, if (name == .cell_field) args[1].text else null);
+            return q.ApplicationData.extractCell(self.scratch, args[0].cell, name == .cell_nullable, if (name == .cell_field) args[1].text else null) catch |err| switch (err) {
+                error.MissingRequiredField => error.CapturedFieldMissing,
+                error.NullNotAllowed => error.CapturedFieldNull,
+                error.QueryTypeError => error.CapturedFieldTypeError,
+                error.QueryConflict => error.CapturedFieldConflict,
+                else => err,
+            };
         },
         .json_object => return a.Json.object(self.scratch, args),
         .json_value, .json_integer => {

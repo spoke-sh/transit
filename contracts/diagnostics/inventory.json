@@ -23828,7 +23828,7 @@
         "InvalidRowIdentity": 1,
         "InvalidTableResponse": 2,
         "InvalidTransactionGuard": 6,
-        "MissingRequiredField": 1,
+        "MissingRequiredField": 2,
         "NullNotAllowed": 1,
         "Overflow": 2,
         "ProgramCardinalityMismatch": 2,
@@ -23838,10 +23838,10 @@
         "ProgramTooDeep": 1,
         "ProgramTypeMismatch": 24,
         "ProtectedProgramValue": 1,
-        "QueryConflict": 1,
+        "QueryConflict": 2,
         "QueryPageBudget": 1,
         "QueryResultBudget": 4,
-        "QueryTypeError": 1,
+        "QueryTypeError": 2,
         "TableDefinitionChanged": 7,
         "UnknownProgramField": 3,
         "WriteFailed": 1
@@ -24062,6 +24062,10 @@
         "ApplicationReservationCapacity": 1,
         "ApplicationReservationExpired": 1,
         "ApplicationReservationLost": 1,
+        "CapturedFieldConflict": 1,
+        "CapturedFieldMissing": 1,
+        "CapturedFieldNull": 1,
+        "CapturedFieldTypeError": 1,
         "ClientOperationMissing": 1,
         "DataflowIdentityConflict": 1,
         "DataflowLeaseFenced": 14,
@@ -24146,7 +24150,11 @@
           "request_lost",
           "request_expired",
           "effect_unknown",
-          "execution"
+          "execution",
+          "captured_missing",
+          "captured_null",
+          "captured_type_error",
+          "captured_conflict"
         ],
         "State.boundary": [
           "atomic",
@@ -24235,12 +24243,20 @@
     },
     "packages/zig/transit-query-direct/src/ApplicationHost.zig": {
       "errors": {
+        "CapturedFieldConflict": 1,
+        "CapturedFieldMissing": 1,
+        "CapturedFieldNull": 1,
+        "CapturedFieldTypeError": 1,
         "InvalidTransactionGuard": 1,
+        "MissingRequiredField": 1,
+        "NullNotAllowed": 1,
         "Overflow": 1,
         "ProgramArgumentMismatch": 13,
         "ProgramResourceKindMismatch": 1,
         "ProgramTypeMismatch": 4,
         "ProtectedProgramValue": 2,
+        "QueryConflict": 1,
+        "QueryTypeError": 1,
         "UnknownProgramResource": 1,
         "UnknownProgramVariable": 1
       },
@@ -24258,7 +24274,7 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 13,
-        "catch": 0
+        "catch": 1
       },
       "imports": [
         "root.zig",
