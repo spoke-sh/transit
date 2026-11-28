@@ -31,3 +31,12 @@ validator. Every bounded transcript read rechecks current resource availability.
 Call `next` until `.complete`; discard provisional output on any error. Slices
 borrow the replay object until its next call. Non-OK remote status, malformed IPC,
 unsupported types and incomplete/omitted transcripts fail explicitly.
+
+The private transactional adapter accepts a descriptor-resolved Flight call and
+stages it in the same bounded request capture as the gRPC worker. Its read path
+takes the installed reader's current identity, a reusable scratch arena and the
+caller-owned Arrow workspace. It checks access again after decoding each schema
+or batch and returns completion only after verifying the gRPC terminal record.
+The finite binding selects one admitted call. The worker needs access to the
+peer and its credentials only for the initial send.
+[Transactional gRPC profile](../../../contracts/STATION_GRPC_V1.md)
