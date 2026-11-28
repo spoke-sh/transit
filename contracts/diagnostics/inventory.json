@@ -2532,6 +2532,7 @@
       "imports": [
         "std",
         "telemetry",
+        "transactional_grpc_internal",
         "transit_station_grpc"
       ]
     },
@@ -19675,7 +19676,7 @@
           "client_streaming",
           "bidi"
         ],
-        "execute().Choice": [
+        "executeChecked().Choice": [
           "response",
           "timeout"
         ]
@@ -19691,14 +19692,16 @@
         "Limits.validateDiagnostic()": "<inferred>",
         "Request.validate()": "<inferred>",
         "Request.validateDiagnostic()": "<inferred>",
+        "WriteGate.check()": "anyerror",
         "execute()": "<inferred>",
+        "executeChecked()": "<inferred>",
         "ioCause()": "anyerror",
         "run()": "<inferred>",
         "timeout()": "<inferred>"
       },
-      "open_error_set_uses": 5,
+      "open_error_set_uses": 6,
       "propagation": {
-        "try": 25,
+        "try": 26,
         "catch": 10
       },
       "imports": [
@@ -41481,7 +41484,7 @@
     "packages/zig/transit-station-flight/src/Replay.zig": {
       "errors": {
         "FlightRemoteFailure": 1,
-        "FlightReplayFailed": 1,
+        "FlightReplayFailed": 3,
         "FlightWorkspaceTooSmall": 1,
         "InvalidFlightCapture": 6,
         "InvalidFlightIpc": 2,
@@ -41496,19 +41499,44 @@
       },
       "error_sets": {},
       "error_returns": {
-        "decode()": "<inferred>",
+        "Decoder.accept()": "<inferred>",
+        "Decoder.decode()": "<inferred>",
+        "Decoder.finish()": "<inferred>",
+        "Decoder.writeHeader()": "<inferred>",
         "next()": "<inferred>",
-        "open()": "<inferred>",
-        "writeHeader()": "<inferred>"
+        "open()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 20,
         "catch": 0
       },
       "imports": [
         "root.zig",
         "std"
+      ]
+    },
+    "packages/zig/transit-station-flight/src/TransactionalReplay.zig": {
+      "errors": {
+        "FlightReplayFailed": 1,
+        "InvalidFlightCapture": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "next()": "<inferred>",
+        "open()": "<inferred>",
+        "prepareMember()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 6,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transactional_grpc_internal",
+        "transit_station_flight"
       ]
     },
     "packages/zig/transit-station-flight/src/root.zig": {
@@ -41875,6 +41903,58 @@
         "std"
       ]
     },
+    "packages/zig/transit-station-grpc/src/TransactionalWorker.zig": {
+      "errors": {
+        "CatalogDenied": 1,
+        "DuplicateGrpcCredential": 1,
+        "GrpcBudgetExceeded": 1,
+        "GrpcCredentialCapacity": 1,
+        "GrpcCredentialNotGranted": 2,
+        "GrpcReplayFailed": 1,
+        "GrpcRequestChanged": 3,
+        "IncompatibleDefinition": 1,
+        "InvalidGrpcCapture": 10,
+        "InvalidGrpcCredential": 2,
+        "InvalidGrpcPolicy": 1,
+        "MissingGrpcTrust": 1
+      },
+      "outcomes": {
+        "Replay.Part": [
+          "member",
+          "complete"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Executor.append()": "<inferred>",
+        "Executor.check()": "<inferred>",
+        "Executor.perform()": "<inferred>",
+        "Executor.resolve()": "<inferred>",
+        "Executor.saveMember()": "<inferred>",
+        "Input.read()": "<inferred>",
+        "Replay.next()": "<inferred>",
+        "Replay.open()": "<inferred>",
+        "Route.endpointDigest()": "<inferred>",
+        "Route.policyDigest()": "<inferred>",
+        "Route.prepared()": "<inferred>",
+        "Route.requireCapture()": "<inferred>",
+        "Route.trust()": "<inferred>",
+        "advance()": "<inferred>",
+        "prepareMember()": "<inferred>",
+        "run()": "<inferred>",
+        "validateFiles()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 59,
+        "catch": 1
+      },
+      "imports": [
+        "exchange_transaction_internal",
+        "std",
+        "transit_station_grpc"
+      ]
+    },
     "packages/zig/transit-station-grpc/src/generate.zig": {
       "errors": {
         "ExpectedLocalDescriptorSet": 1
@@ -42122,8 +42202,6 @@
     },
     "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
       "errors": {
-        "CertificateAuthorityBundleTooBig": 1,
-        "EmptyCertificateAuthorityBundle": 1,
         "HttpEndpointChanged": 2,
         "HttpExplicitTrustRequired": 1,
         "HttpRequestTooLarge": 1,
@@ -42154,7 +42232,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 55,
+        "try": 52,
         "catch": 2
       },
       "imports": [
@@ -49458,6 +49536,25 @@
         "verify.zig"
       ]
     },
+    "packages/zig/transit-tls/src/Trust.zig": {
+      "errors": {
+        "CertificateAuthorityBundleTooBig": 1,
+        "EmptyCertificateAuthorityBundle": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "load()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "std"
+      ]
+    },
     "packages/zig/transit-tls/src/root.zig": {
       "errors": {},
       "outcomes": {},
@@ -49470,6 +49567,7 @@
       },
       "imports": [
         "Client.zig",
+        "Trust.zig",
         "builtin",
         "std",
         "verify.zig"
