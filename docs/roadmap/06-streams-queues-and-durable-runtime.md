@@ -25,8 +25,11 @@ records E1's authority and recovery contract.
 The private [transactional Exchange (E2)](../handbook/reference/connectors.md)
 stores original admissions, member coverage, caller notifications and holds in
 declared data. The [installed HTTP worker (E3)](../../apps/transit-station-http-worker/README.md#transactional-http-worker)
-can recover one admitted effect after peer receipt without sending again. Remaining
-connectors, captured queries and server activation follow. The public Station,
+can recover one admitted effect after peer receipt without sending again. E4 adds
+a finite [gRPC worker](../../contracts/STATION_GRPC_V1.md#transactional-exchange-worker),
+[Flight replay](../../packages/zig/transit-station-flight/README.md) and a
+[protected SOURCE handoff](../../contracts/SOURCE_V1.md#private-transactional-http-handoff).
+Retained queries and automatic server activation follow in E5 and E6. The public Station,
 ABI, SDK and Board cutover (F) joins M7's direct Document and consumer gates.
 Consumer SDKs and their installed proofs now live in `spoke-sh/transit-sdks`.
 Single-WAL Table commit, `TRUNCATE` and latency work (G) can proceed

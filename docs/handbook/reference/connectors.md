@@ -129,6 +129,17 @@ interfaces retain their Publication-backed capture contract.
 [Transactional Exchange](../../../contracts/STATION_EXCHANGE_V1.md#transactional-capture-members-and-replay-holds)
 · [HTTP worker profile](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
+The private gRPC worker uses the same committed Queue binding for unary,
+client-streaming, server-streaming and bidirectional finite calls. Readers can
+reopen the captured messages, status and trailers after the credentials and peer
+go offline. The outbound Flight adapter decodes the retained Arrow batches. A
+trusted SOURCE host can also acquire a hold on an observed HTTP poll, publish
+its original response to the declared Stream and resolve the hold release after
+a restart. Each adapter requires an explicit binding.
+[RPC worker contract](../../../contracts/STATION_GRPC_V1.md#transactional-exchange-worker)
+· [Flight adapter](../../../packages/zig/transit-station-flight/README.md)
+· [SOURCE handoff](../../../contracts/SOURCE_V1.md#private-transactional-http-handoff)
+
 ## Capture and publication
 
 HTTP and gRPC reuse the [Exchange contract](../../../contracts/STATION_EXCHANGE_V1.md)

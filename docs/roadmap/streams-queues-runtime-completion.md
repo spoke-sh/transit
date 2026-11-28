@@ -7,7 +7,9 @@ transaction. The private Exchange records the intent's original native effect,
 bounded capture and caller hold. After the peer receives the request, a
 replacement can resolve that effect and return the evidenced outcome to the
 actor. The finite worker requires an explicit admitted row binding. Automatic
-discovery and activation across pending work belong to E6.
+discovery and activation across pending work belong to E6. The same admitted
+binding now supports finite RPCs and Flight replay. SOURCE can acquire its own
+hold on an observed HTTP poll and recover publication and release after restart.
 [Exchange storage and recovery](../../contracts/STATION_EXCHANGE_V1.md#private-transactional-admission-directory)
 · [Installed HTTP profile](../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 
