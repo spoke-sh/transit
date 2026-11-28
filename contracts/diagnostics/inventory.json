@@ -24809,6 +24809,40 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/DirectTableRetention.zig": {
+      "errors": {
+        "AccessDenied": 1,
+        "CatalogDenied": 1,
+        "Conflict": 1,
+        "InvalidQueryRecord": 1,
+        "QueryDenied": 4,
+        "Rejected": 1,
+        "SourceChanged": 3,
+        "TableHistoryGap": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Retained.basis()": "<inferred>",
+        "borrowedClient()": "<inferred>",
+        "close()": "<inferred>",
+        "closeAuthorized()": "<inferred>",
+        "delegated()": "<inferred>",
+        "delegatedClient()": "<inferred>",
+        "pin()": "<inferred>",
+        "readFailure()": "anyerror",
+        "snapshot()": "<inferred>"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 11,
+        "catch": 2
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/DirectTableScan.zig": {
       "errors": {
         "Cancelled": 3,
@@ -25250,6 +25284,7 @@
         "DirectStreamSliceScan.zig",
         "DirectTablePrepared.zig",
         "DirectTableQuery.zig",
+        "DirectTableRetention.zig",
         "ManagedApplication.zig",
         "ManagedInspection.zig",
         "ManagedRevision.zig",
@@ -25664,21 +25699,16 @@
     },
     "packages/zig/transit-query/src/CapturedTablePin.zig": {
       "errors": {
-        "AccessDenied": 1,
-        "CatalogDenied": 1,
-        "Conflict": 1,
         "IncompatibleDefinition": 1,
         "IncompleteSource": 2,
-        "InvalidQueryRecord": 8,
+        "InvalidQueryRecord": 7,
         "QueryActive": 3,
         "QueryClosed": 2,
-        "QueryDenied": 8,
+        "QueryDenied": 4,
         "QueryIdentityMismatch": 1,
         "QueryNamespaceInUse": 3,
         "QueryNotFound": 3,
-        "Rejected": 1,
-        "SourceChanged": 5,
-        "TableHistoryGap": 1
+        "SourceChanged": 2
       },
       "outcomes": {
         "Phase": [
@@ -25693,11 +25723,6 @@
         "Record.decode()": "<inferred>",
         "Record.encode()": "<inferred>",
         "Record.snapshot()": "<inferred>",
-        "Remote.close()": "<inferred>",
-        "Remote.closeAuthorized()": "<inferred>",
-        "Remote.delegated()": "<inferred>",
-        "Remote.pin()": "<inferred>",
-        "Retained.basis()": "<inferred>",
         "Slot.validate()": "<inferred>",
         "acquire()": "<inferred>",
         "acquireWith()": "<inferred>",
@@ -25706,8 +25731,6 @@
         "authorizeExecution()": "<inferred>",
         "authorizeSource()": "<inferred>",
         "beginClose()": "<inferred>",
-        "borrowedClient()": "<inferred>",
-        "delegatedClient()": "<inferred>",
         "evidence()": "<inferred>",
         "inspect()": "<inferred>",
         "observe()": "<inferred>",
@@ -25718,17 +25741,16 @@
         "read()": "<inferred>",
         "readClient()": "<inferred>",
         "readEvidence()": "<inferred>",
-        "readFailure()": "anyerror",
         "require()": "<inferred>",
         "saveHandle()": "<inferred>",
         "settle()": "<inferred>",
         "settleWith()": "<inferred>",
         "source()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 0,
       "propagation": {
-        "try": 94,
-        "catch": 5
+        "try": 84,
+        "catch": 3
       },
       "imports": [
         "root.zig",
