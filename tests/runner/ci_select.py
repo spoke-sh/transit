@@ -28,12 +28,6 @@ def matrix(tasks, suite=SUITE):
     return rows
 
 
-def native_matrix(tasks, suite=SUITE):
-    selected = set(tasks) & {task for lane in suite['tiers']['sdks'] for task in suite['lanes'][lane]}
-    return {'include': [dict(family=family, optimize='ReleaseSafe')
-                        for family in ('clients', 'authority', 'c-sdk')]} if selected else {'include': []}
-
-
 def affected(paths, suite=SUITE):
     """Follow reviewed reverse dependencies. No match means full, never empty."""
     groups = suite["selection"]["groups"]
@@ -118,7 +112,6 @@ def select(paths, event="pull_request", *, suite=SUITE, mode=None):
             "paths": paths, "groups": reviewed["groups"] if reviewed else [],
             "resources": reviewed["resources"] if reviewed else [],
             "additional_lanes": {},
-            "native_matrix": native_matrix(tasks, suite),
             "proposed_tasks": proposed, "lanes": lanes, "matrix": {"include": matrix(tasks, suite)}}
 
 
@@ -155,10 +148,8 @@ def main():
             sdk_rows = [row for row in rows if row['lane'] in SUITE['tiers']['sdks']]
             runtime_rows = [row for row in rows if row not in sdk_rows]
             output.write(f"runtime_matrix={json.dumps({'include': runtime_rows})}\n")
-            output.write(f"sdk_matrix={json.dumps({'include': sdk_rows})}\n")
             output.write(f"runtime_checks={str(bool(runtime_rows)).lower()}\n")
             output.write(f"sdks={str(bool(sdk_rows)).lower()}\n")
-            output.write(f"native_matrix={json.dumps(plan['native_matrix'])}\n")
             output.write(f"selection={json.dumps(plan)}\n")
 
 

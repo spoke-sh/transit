@@ -32,7 +32,6 @@
       "test::deployments",
       "test::telemetry",
       "test::packages-build",
-      "bindings::zig-test",
       "bindings::runtime-boundary",
       "test::sql-wire-contracts",
       "test::compute",
@@ -46,7 +45,9 @@
       "test::runtime-upgrade",
       "test::callers",
       "test::inspection",
-      "test::state"
+      "test::state",
+      "test::sql",
+      "bindings::native"
     ],
     "storage-query": [
       "test::application-runner",
@@ -85,7 +86,6 @@
     "installation-ui": [
       "transit-board::check",
       "transit-docs::check",
-      "bindings::node-check",
       "test::observability",
       "test::server-logging",
       "test::server-single-executable",
@@ -114,12 +114,12 @@
     ],
     "sdks-conformance": [
       "bindings::check",
-      "bindings::native",
       "bindings::logical-test",
       "bindings::sdk-interop",
-      "test::sql",
       "bindings::grpc-faults",
-      "bindings::connector-preparation"
+      "bindings::connector-preparation",
+      "bindings::zig-test",
+      "bindings::node-check"
     ],
     "sdks-scripting": [
       "bindings::python-test",
@@ -396,6 +396,40 @@
     ],
     "test::tier-mixed-transaction": [
       "test::direct-mixed-transaction"
+    ],
+    "bindings::python-test": [
+      "bindings::direct-catalog-python"
+    ],
+    "bindings::node-sdk-test": [
+      "bindings::direct-catalog-node"
+    ],
+    "bindings::rust-sdk-test": [
+      "bindings::direct-catalog-rust"
+    ],
+    "bindings::ruby-sdk-test": [
+      "bindings::direct-catalog-ruby"
+    ],
+    "bindings::c-sdk-test": [
+      "bindings::direct-catalog-c"
+    ],
+    "bindings::java-sdk-test": [
+      "bindings::direct-catalog-java"
+    ],
+    "bindings::dotnet-sdk-test": [
+      "bindings::direct-catalog-dotnet"
+    ],
+    "bindings::beam-sdk-test": [
+      "bindings::direct-catalog-beam"
+    ],
+    "bindings::authorization": [
+      "bindings::direct-catalog-python",
+      "bindings::direct-catalog-node",
+      "bindings::direct-catalog-rust",
+      "bindings::direct-catalog-ruby",
+      "bindings::direct-catalog-c",
+      "bindings::direct-catalog-java",
+      "bindings::direct-catalog-dotnet",
+      "bindings::direct-catalog-beam"
     ]
   },
   "environments": {
@@ -420,9 +454,7 @@
           "install",
           "--frozen-lockfile",
           "--filter",
-          "transit",
-          "--filter",
-          "@transit/client"
+          "transit"
         ]
       ]
     },
@@ -462,76 +494,20 @@
       ]
     },
     "sdks-conformance": {
-      "shell": "ci-bindings",
-      "prepare": [
-        [
-          "just",
-          "ci::dependencies"
-        ],
-        [
-          "vp",
-          "install",
-          "--frozen-lockfile",
-          "--filter",
-          "@transit/station",
-          "--filter",
-          "@transit/*"
-        ]
-      ]
+      "shell": "ci-experience",
+      "prepare": []
     },
     "sdks-scripting": {
-      "shell": "ci-bindings",
-      "prepare": [
-        [
-          "just",
-          "ci::dependencies"
-        ],
-        [
-          "vp",
-          "install",
-          "--frozen-lockfile",
-          "--filter",
-          "@transit/station",
-          "--filter",
-          "@transit/*"
-        ]
-      ]
+      "shell": "ci-experience",
+      "prepare": []
     },
     "sdks-systems": {
-      "shell": "ci-bindings",
-      "prepare": [
-        [
-          "just",
-          "ci::dependencies"
-        ],
-        [
-          "vp",
-          "install",
-          "--frozen-lockfile",
-          "--filter",
-          "@transit/station",
-          "--filter",
-          "@transit/*"
-        ]
-      ]
+      "shell": "ci-experience",
+      "prepare": []
     },
     "sdks-managed": {
-      "shell": "ci-bindings",
-      "prepare": [
-        [
-          "just",
-          "ci::dependencies"
-        ],
-        [
-          "vp",
-          "install",
-          "--frozen-lockfile",
-          "--filter",
-          "@transit/station",
-          "--filter",
-          "@transit/*"
-        ]
-      ]
+      "shell": "ci-experience",
+      "prepare": []
     },
     "browser": {
       "shell": "ci-experience",
@@ -584,42 +560,7 @@
       ]
     }
   },
-  "recipe_nested_tasks": {
-    "bindings::python-test": [
-      "bindings::direct-catalog-python"
-    ],
-    "bindings::node-sdk-test": [
-      "bindings::direct-catalog-node"
-    ],
-    "bindings::rust-sdk-test": [
-      "bindings::direct-catalog-rust"
-    ],
-    "bindings::ruby-sdk-test": [
-      "bindings::direct-catalog-ruby"
-    ],
-    "bindings::c-sdk-test": [
-      "bindings::direct-catalog-c"
-    ],
-    "bindings::java-sdk-test": [
-      "bindings::direct-catalog-java"
-    ],
-    "bindings::dotnet-sdk-test": [
-      "bindings::direct-catalog-dotnet"
-    ],
-    "bindings::beam-sdk-test": [
-      "bindings::direct-catalog-beam"
-    ],
-    "bindings::authorization": [
-      "bindings::direct-catalog-python",
-      "bindings::direct-catalog-node",
-      "bindings::direct-catalog-rust",
-      "bindings::direct-catalog-ruby",
-      "bindings::direct-catalog-c",
-      "bindings::direct-catalog-java",
-      "bindings::direct-catalog-dotnet",
-      "bindings::direct-catalog-beam"
-    ]
-  },
+  "recipe_nested_tasks": {},
   "workers": {
     "formal": {
       "cache": "formal",
@@ -769,56 +710,6 @@
         ],
         "resources": [
           "formal-cpu"
-        ]
-      },
-      "go-module": {
-        "prefixes": [
-          "sdks/go/"
-        ],
-        "depends_on": [],
-        "tasks": [],
-        "resources": []
-      },
-      "go-package": {
-        "paths": [
-          "bindings/build_go.py"
-        ],
-        "depends_on": [
-          "go-module"
-        ],
-        "tasks": [],
-        "resources": [
-          "native-build"
-        ]
-      },
-      "go-installed-consumer": {
-        "prefixes": [
-          "tests/sdk/consumers/go/",
-          "examples/go-client/"
-        ],
-        "depends_on": [
-          "go-package"
-        ],
-        "tasks": [
-          "bindings::go-sdk-test"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority"
-        ]
-      },
-      "go-generated-contract": {
-        "paths": [
-          "sdks/go/internal/nativeclient/api_generated.h",
-          "sdks/go/internal/nativeclient/transit_client.h",
-          "sdks/go/internal/nativeclient/constants_generated.go"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::check"
-        ],
-        "resources": [
-          "contract-compiler"
         ]
       },
       "tlc-support": {
@@ -1016,185 +907,6 @@
           "formal-cpu"
         ]
       },
-      "python-installed-sdk": {
-        "prefixes": [
-          "sdks/python/",
-          "tests/sdk/consumers/python/",
-          "examples/station-sdk/python/"
-        ],
-        "paths": [
-          "bindings/build_python.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::python-test",
-          "bindings::check",
-          "bindings::sdk-interop",
-          "bindings::logical-test",
-          "bindings::grpc-faults",
-          "bindings::connector-preparation",
-          "test::sql"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "node-installed-sdk": {
-        "prefixes": [
-          "sdks/ts/",
-          "tests/sdk/consumers/node/",
-          "examples/station-sdk/node/",
-          "examples/station-sdk/typescript/"
-        ],
-        "paths": [
-          "bindings/build_node.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::node-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop",
-          "bindings::logical-test",
-          "bindings::node-check"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "rust-installed-sdk": {
-        "prefixes": [
-          "sdks/rust/",
-          "tests/sdk/consumers/rust/",
-          "examples/station-sdk/rust/"
-        ],
-        "paths": [
-          "bindings/build_rust.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::rust-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "ruby-installed-sdk": {
-        "prefixes": [
-          "sdks/ruby/",
-          "tests/sdk/consumers/ruby/",
-          "examples/station-sdk/ruby/"
-        ],
-        "paths": [
-          "bindings/build_ruby.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::ruby-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "c-installed-sdk": {
-        "prefixes": [
-          "sdks/c/",
-          "tests/sdk/consumers/c/",
-          "examples/station-sdk/c/",
-          "sdks/cpp/",
-          "tests/sdk/consumers/cpp/",
-          "examples/station-sdk/cpp/"
-        ],
-        "paths": [
-          "bindings/build_c.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::c-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "java-installed-sdk": {
-        "prefixes": [
-          "sdks/java/",
-          "tests/sdk/consumers/java/",
-          "examples/station-sdk/java/"
-        ],
-        "paths": [
-          "bindings/build_java.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::java-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "dotnet-installed-sdk": {
-        "prefixes": [
-          "sdks/dotnet/",
-          "tests/sdk/consumers/dotnet/",
-          "examples/station-sdk/dotnet/"
-        ],
-        "paths": [
-          "bindings/build_dotnet.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::dotnet-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
-      "beam-installed-sdk": {
-        "prefixes": [
-          "sdks/beam/",
-          "tests/sdk/consumers/beam/",
-          "examples/station-sdk/beam/",
-          "tests/sdk/consumers/elixir/"
-        ],
-        "paths": [
-          "bindings/build_beam.py"
-        ],
-        "depends_on": [],
-        "tasks": [
-          "bindings::beam-sdk-test",
-          "bindings::check",
-          "bindings::sdk-interop"
-        ],
-        "resources": [
-          "native-build",
-          "private-disk-authority",
-          "installed-consumers"
-        ]
-      },
       "board-frontend": {
         "prefixes": [
           "apps/transit-board-web/",
@@ -1206,7 +918,6 @@
         "tasks": [
           "transit-board::check",
           "transit-docs::check",
-          "bindings::node-check",
           "test::observability",
           "test::server-logging",
           "test::server-single-executable",

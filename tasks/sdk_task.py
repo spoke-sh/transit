@@ -1,6 +1,5 @@
 """Run a qualification recipe from the SDK revision selected by Transit."""
 import os
-from pathlib import Path
 import subprocess
 import sys
 

@@ -147,7 +147,7 @@ def release_workflow():
     triggers = workflow[True]['pull_request']['paths']
     assert {'tests/interfaces/installation/board_workbench.py',
             'tests/interfaces/cli/console_terminal.py', 'tests/interfaces/cli/console_edit.py',
-            'apps/transit-board-web/browser/workbench.spec.ts', 'tasks/bindings.just',
+            'apps/transit-board-web/browser/workbench.spec.ts', 'build/sdk-source.json',
             'tasks/test.just', 'tests/interfaces/installation/board_profiles.py',
             'tests/interfaces/installation/server_sql.py', 'tests/interfaces/installation/server_sql_types.py',
             'tests/interfaces/sql_wire/type_cases.py', 'tests/interfaces/cli/operations/**',
@@ -162,23 +162,27 @@ def release_workflow():
         return set(needs).union(*(ancestors(parent) for parent in needs))
 
     # Packaging failures must not hide independent installed-consumer evidence.
-    for job in ('sdk-consumers', 'sdk-zig', 'installed', 'board'):
+    for job in ('installed', 'board'):
         assert 'build' in ancestors(job) and 'images' not in ancestors(job)
         assert any(step.get('with', {}).get('name') == 'runtime-${{ matrix.artifact }}'
                    for step in jobs[job]['steps'])
-    for job in ('sdk-zig', 'installed', 'board', 'homebrew', 'published'):
+    for job in ('installed', 'board', 'homebrew', 'published'):
         assert any(step.get('with', {}).get('name') == 'operation-fixture-${{ matrix.artifact }}'
                    for step in jobs[job]['steps'])
         assert any(step.get('env', {}).get('TEST_TRANSIT_OPERATIONS') ==
                    '${{ github.workspace }}/.cache/operation-fixture/operation-fixture'
                    for step in jobs[job]['steps'])
-    assert 'sdk-build' not in ancestors('installed')
-    assert 'build' not in ancestors('sdk-build')
-    for job in ('qualification', 'build', 'sdk-build'):
+    sdk = jobs['sdks']
+    pin = json.loads((ROOT / 'build/sdk-source.json').read_text())['revision']
+    assert sdk['uses'] == f'spoke-sh/transit-sdks/.github/workflows/release.yml@{pin}'
+    assert sdk['needs'] == ['prepare', 'build']
+    assert sdk['with']['sdk_revision'] == '${{ needs.prepare.outputs.sdk_revision }}'
+    assert sdk['with']['transit_revision'] == '${{ needs.prepare.outputs.revision }}'
+    assert 'sdks' not in ancestors('installed') and 'sdks' in ancestors('assemble')
+    for job in ('qualification', 'build', 'sdks'):
         assert 'prepare' in ancestors(job) and 'console-latency' not in ancestors(job)
-    # Independence during diagnosis must never weaken the publication gate.
-    required = {'console-latency', 'qualification', 'build', 'images', 'installed', 'board', 'sdk-build',
-                'sdk-consumers', 'sdk-zig', 'sdk-loaders', 'handbook', 'assemble', 'homebrew'}
+    required = {'console-latency', 'qualification', 'build', 'images', 'installed', 'board',
+                'sdks', 'handbook', 'assemble', 'homebrew'}
     assert required <= ancestors('publish')
     assert 'images' in ancestors('assemble')
     assert {'publish', 'published'} <= ancestors('promote-nightly')
@@ -191,12 +195,12 @@ def release_workflow():
     assert "github.event_name == 'pull_request' && 'nightly'" in prepare['env']['CHANNEL']
     assert "github.ref == 'refs/heads/main'" in prepare['env']['PUBLISH']
     assert "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')" in prepare['env']['PUBLISH']
-    for job in ('build', 'images', 'sdk-build', 'sdk-zig', 'board'):
+    for job in ('build', 'images', 'board'):
         platforms = jobs[job]['strategy']['matrix']['include']
         assert {(row['architecture'], row['runner']) for row in platforms} == {
             ('x86_64', 'ubuntu-24.04'), ('aarch64', 'ubuntu-24.04-arm')}
         assert jobs[job]['strategy']['fail-fast'] is False
-    for job in ('build', 'sdk-build', 'sdk-consumers', 'sdk-zig'):
+    for job in ('build',):
         steps = jobs[job]['steps']
         reclaim = next(step for step in steps if step.get('name') == 'Reclaim unused hosted SDKs')
         assert reclaim['if'] == "runner.environment == 'github-hosted'"
@@ -233,14 +237,12 @@ def main():
     steps = execution['steps']
     assert workflow['jobs']['console-latency']['needs'] == 'plan'
     assert workflow['jobs']['console-latency']['if'] == "needs.plan.outputs.checks == 'true'"
-    assert workflow['jobs']['native']['needs'] == 'plan'
-    assert workflow['jobs']['sdks']['needs'] == ['plan', 'native']
+    sdk = workflow['jobs']['sdks']
+    pin = json.loads((ROOT / 'build/sdk-source.json').read_text())['revision']
+    assert sdk['needs'] == 'plan' and sdk['with']['transit_revision'] == '${{ github.sha }}'
+    assert sdk['uses'] == f'spoke-sh/transit-sdks/.github/workflows/ci.yml@{pin}'
+    assert sdk['with']['sdk_revision'] == '${{ needs.plan.outputs.sdk_revision }}'
     assert workflow['jobs']['checks']['needs'] == 'plan'
-    assert workflow['jobs']['sdks']['with']['native_bundle'] is True
-    assert workflow['jobs']['native']['strategy']['matrix'] == '${{ fromJSON(needs.plan.outputs.native_matrix) }}'
-    assert len(select([], 'push')['native_matrix']['include']) == 3
-    assert next(step for step in steps if step.get('name') == 'Download immutable native publications')['if'] == 'inputs.native_bundle'
-    assert next(step for step in steps if step.get('name') == 'Run ${{ inputs.lane }} checks')['if'] == "inputs.native_family == ''"
     assert execution["env"]["ZIG_LOCAL_PKG_DIR"] == ".cache/ci-zig/p"
     for definition in (workflow, yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())):
         for job in definition['jobs'].values():
@@ -262,7 +264,9 @@ def main():
     assert names.index("Restore Zig standard libraries and fetched packages") < names.index("Fetch pinned Zig dependencies")
     assert names.index("Fetch pinned Zig dependencies") < names.index("Run ${{ inputs.lane }} checks")
     for lane, environment in SUITE["environments"].items():
-        if lane != "formal":
+        if lane in SUITE["tiers"]["sdks"]:
+            assert environment["prepare"] == []
+        elif lane != "formal":
             assert environment["prepare"][0] == ["just", "ci::dependencies"]
     assert names.index("Prepare development shell") < names.index("Save Nix store")
     assert names.index("Save Nix store") < names.index("Run ${{ inputs.lane }} checks")
@@ -276,7 +280,7 @@ def main():
     assert {".cache/ci/runs/", ".cache/checks/runs/"} <= set(artifacts["with"]["path"].splitlines())
     assert ".cache/native-artifacts/" in artifacts["with"]["path"].splitlines()
     gate = workflow["jobs"]["foundation-and-protocol"]
-    assert gate["if"] == "always()" and gate["needs"] == ["plan", "console-latency", "checks", "native", "sdks", "documentation"]
+    assert gate["if"] == "always()" and gate["needs"] == ["plan", "console-latency", "checks", "sdks", "documentation"]
     assert workflow["jobs"]["documentation"]["if"] == "needs.plan.outputs.documentation == 'true'"
     assert workflow["jobs"]["checks"]["if"] == "needs.plan.outputs.runtime_checks == 'true'"
     assert "transit-docs::check" in LANES["installation-ui"]
@@ -469,7 +473,7 @@ def main():
     assert select(["tests/verification/models/StatementResult.tla"])["lanes"] == {"formal": ["test::statement-result-model"]}
     assert select(["contracts/sql/FuzeCell.lean"])["lanes"] == {"formal": ["test::sql-rewrites"]}
     assert select(["tests/verification/models/tlc_support.py"])["lanes"] == {"formal": ["test::queue-lease-transaction-model", "test::resident-owner-cache-model", "test::transaction-decision-model", "test::storage-lifecycle-model", "test::transaction-workspace-model", "test::console-model", "test::statement-result-model", "test::table-transaction-model", "test::write-lifecycle-model", "test::object-publication-model", "test::board-model"]}
-    assert select(["sdks/go/client/types.go"])["lanes"] == {"sdks-systems": ["bindings::go-sdk-test"]}
+    assert select(["build/sdk-source.json"])["full"]
     for event in ("push", "merge_group", "workflow_dispatch", "unknown"):
         assert select(["README.md"], event)["full"]
     # A moved source file must not become a docs-only diff. Check Git path
@@ -538,15 +542,14 @@ def main():
     assert 'b.step("test-compute",' in (ROOT / "packages/zig/transit-fuze/build.zig").read_text()
     # Run the actual entry point with a deterministic failing task executable.
     # Later tasks must not run and the original status/evidence must survive.
-    for native, sdk in (("success", "success"), ("failure", "skipped"),
-                        ("skipped", "success"), ("success", "cancelled"), ("success", "")):
+    for sdk in ("success", "failure", "skipped", "cancelled", ""):
         passed = subprocess.run(["bash", "-e", "-c", gate_script], env=os.environ | {
             "PLAN": "success", "ALL_CHECKS": "true", "GATE": "success",
             "CHECKS": "false", "RESULT": "skipped",
-            "SDKS": "true", "NATIVE_RESULT": native, "SDK_RESULT": sdk,
+            "SDKS": "true", "SDK_RESULT": sdk,
             "DOCUMENTATION": "false", "DOCS": "skipped",
         }).returncode == 0
-        assert passed == (native == sdk == "success")
+        assert passed == (sdk == "success")
     with tempfile.TemporaryDirectory(prefix="transit-ci-runner-") as directory:
         path = Path(directory)
         script = path / "just"

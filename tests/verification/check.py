@@ -16,7 +16,7 @@ def read(name, directory=DIRECTORY):
     return value
 
 
-def validate(suite, invariants, limits, sdk, recipes):
+def validate(suite, invariants, limits, recipes):
     assert suite["environments"].keys() == suite["lanes"].keys(), "unowned lane environment"
     for environment in suite["environments"].values():
         assert environment["shell"] and isinstance(environment["prepare"], list)
@@ -80,33 +80,19 @@ def validate(suite, invariants, limits, sdk, recipes):
     for name in ('Request', 'Query'):
         principal = schema['$defs'][name]['properties']['principal']
         assert principal['maximum'] == (1 << 53) - 1, principal
-    native_observations = read('client-observations-v1.json', ROOT / 'tests/fixtures/native')['expected']
-    expectations = {case['id']: case['expected'] for case in sdk['scenarios']}
-    for name, expected in native_observations.items():
-        assert expectations[name] == expected, name
-    scenario_ids = set()
-    for scenario in sdk["scenarios"]:
-        assert scenario["id"] not in scenario_ids, scenario["id"]
-        scenario_ids.add(scenario["id"])
-        assert scenario["steps"] and scenario["expected"] and scenario["proofs"], scenario["id"]
-        for proof in scenario["proofs"]:
-            assert proof["task"] in tasks, proof
-            assert proof["anchor"] in (ROOT / proof["source"]).read_text(), proof
-
 
 def main():
     suite = json.loads((ROOT / "tests/runner/suite.json").read_text())
     assert suite["version"] == 1, "unsupported suite.json"
     invariants, limits = [read(name) for name in ("invariants.json", "limits.json")]
-    sdk = read("sdk.json", ROOT / "tests/sdk")
     recipes = read_recipes(ROOT)
-    validate(suite, invariants, limits, sdk, recipes)
+    validate(suite, invariants, limits, recipes)
     # Fail closed on lost ownership or silently changed implementation ceilings.
     import copy
     broken = copy.deepcopy(suite)
     broken["lanes"]["core"].append("test::missing-proof")
     try:
-        validate(broken, invariants, limits, sdk, recipes)
+        validate(broken, invariants, limits, recipes)
     except AssertionError:
         pass
     else:
@@ -114,7 +100,7 @@ def main():
     broken = copy.deepcopy(limits)
     broken["limits"][0]["expression"] = "unreviewed change"
     try:
-        validate(suite, invariants, broken, sdk, recipes)
+        validate(suite, invariants, broken, recipes)
     except AssertionError:
         pass
     else:
@@ -122,21 +108,13 @@ def main():
     broken = copy.deepcopy(limits)
     broken['collections'].pop()
     try:
-        validate(suite, invariants, broken, sdk, recipes)
+        validate(suite, invariants, broken, recipes)
     except AssertionError:
         pass
     else:
         raise AssertionError('missing current collection owner passed')
-    broken = copy.deepcopy(sdk)
-    broken["scenarios"][0]["proofs"][0]["anchor"] = "missing SDK scenario implementation"
-    try:
-        validate(suite, invariants, limits, broken, recipes)
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("missing SDK scenario passed")
     print(f"Verification catalog: {len(invariants['invariants'])} invariants, "
-          f"{len(limits['limits'])} classified bounds, {len(sdk['scenarios'])} SDK scenarios and all task owners checked.")
+          f"{len(limits['limits'])} classified bounds, and all task owners checked.")
 
 
 if __name__ == "__main__":

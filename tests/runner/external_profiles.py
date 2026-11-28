@@ -34,7 +34,7 @@ DISCOVERY = [
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile', choices=('sdk', 'application', 'query', 'reactive', 'discovery'), required=True)
+    parser.add_argument('--profile', choices=('application', 'query', 'reactive', 'discovery'), required=True)
     args = parser.parse_args()
     destination = ROOT / '.cache/verification/external' / f'{time.time_ns()}-{args.profile}'
     destination.mkdir(parents=True)
@@ -90,27 +90,8 @@ def main():
                 report_path.write_text(json.dumps(report, indent=2) + '\n')
 
     try:
-        if args.profile == 'sdk':
-            execute(['just', 'bindings::python-build', 'bindings::node-build'])
-            prepare = [sys.executable, '-B', 'tests/runner/launch.py',
-                       'tests/harness/native_artifacts.py', 'prepare']
-            clients = Path(execute([*prepare, 'clients', '--optimize', 'ReleaseSafe'], capture=True)).resolve(strict=True)
-            authority = Path(execute([*prepare, 'authority', '--optimize', 'ReleaseSafe'], capture=True)).resolve(strict=True)
-            native = [authority / 'bin/transit', clients / 'tests/native-client-fixture', clients / 'lib/libtransit_client.so']
-            packages = ROOT / '.cache/bindings/ReleaseSafe'
-            profiles['sdk'] = [
-                [sys.executable, '-B', 'tests/runner/launch.py', 'tests/sdk/consumers/python/python_client_sdk.py',
-                 *native, packages / 'wheels', destination / 'python.json'],
-                [sys.executable, '-B', 'tests/runner/launch.py', 'tests/sdk/consumers/node/node_client_sdk.py',
-                 *native, packages / 'node', destination / 'node.json']]
         for command in profiles[args.profile]:
             execute(command)
-        if args.profile == 'sdk':
-            report['artifacts'] = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in [*native, *(packages / 'wheels').glob('*.whl'), *(packages / 'node').glob('*.tgz')]}
-            for name in ('python', 'node'):
-                if not json.loads((destination / f'{name}.json').read_text())['completed']:
-                    raise RuntimeError(f'incomplete installed {name} driver')
         report['completed'] = True
     finally:
         report['seconds'] = round(time.monotonic() - started, 3)

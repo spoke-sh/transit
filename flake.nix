@@ -144,11 +144,6 @@
               packages = tools.packages;
               PKG_CONFIG_PATH = "${tools.openssl.dev}/lib/pkgconfig";
             };
-          ci-bindings = import ./nix/ci-bindings.nix {
-            inherit pkgs;
-            inherit (toolchains.${system}) sql-tools;
-            base = ci-experience;
-          };
           ci-experience = import ./nix/ci-experience.nix {
             inherit (toolchains.${system}) minio;
             inherit
@@ -201,19 +196,6 @@
               shellHook = ''
                 source ${./nix/dev-environment.sh}
               '';
-            };
-          bindings =
-            let
-              tools = import ./nix/bindings-tools.nix { inherit pkgs; };
-            in
-            pkgs.mkShell {
-              inputsFrom = [ default ];
-              packages = tools.packages;
-              TRANSIT_SQL_TOOLS = "${toolchains.${system}.sql-tools}";
-              TRANSIT_GSON_JAR = "${tools.gson}";
-              TRANSIT_GSON_LICENSE = "${tools.gsonLicense}";
-              DOTNET_CLI_TELEMETRY_OPTOUT = "1";
-              DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
             };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
