@@ -182,6 +182,7 @@ pub const Lineage = struct {
     root_input: p.StreamQueue.RecordIdentity,
     parent: u64,
     parent_digest: Digest,
+    child: u64,
     child_digest: Digest,
     ordinal: u32,
     decision: Decision,
@@ -203,7 +204,7 @@ fn readBudget(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTable
 fn readLineage(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !?Lineage {
     const row = try KV.read(self.state, arena, client, &self.key('l', 0));
     const link = try parse(Lineage, arena.allocator(), row.bytes orelse return null);
-    if (!std.meta.eql(link.child_digest, try self.digest()) or link.root == 0 or link.root == self.id or link.parent == 0 or
+    if (link.child != self.id or !std.meta.eql(link.child_digest, try self.digest()) or link.root == 0 or link.root == self.id or link.parent == 0 or
         link.parent == self.id or link.ordinal < 2 or link.decision.policy == 0 or link.decision.revision == 0) return error.InvalidExchangeLineage;
     try link.root_input.validate();
     return link;
@@ -266,6 +267,7 @@ pub fn followup(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTab
         .root_input = if (parent_link) |v| v.root_input else self.input,
         .parent = self.id,
         .parent_digest = parent_digest,
+        .child = child.id,
         .child_digest = try child.digest(),
         .ordinal = undefined,
         .decision = decision,

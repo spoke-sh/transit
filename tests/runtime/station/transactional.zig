@@ -15,7 +15,7 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox, http_followups };
 const LogicalChange = @import("transit_document").LogicalChange;
 const document_id: [16]u8 = @splat(13);
 const deleted_id: [16]u8 = @splat(14);
@@ -24,7 +24,7 @@ fn hasDocument(case: Case) bool {
 }
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox, .http_followups => true,
         else => false,
     };
 }
@@ -142,7 +142,13 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
                 try save(init, try std.fmt.allocPrint(allocator, "{s}.service", .{path}), registration);
             }
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
-            capture.policy = try HttpWorker.policyDigest(httpScope(case), httpCredentials(case));
+            if (case == .http_followups) {
+                const routes = [_]HttpWorker.Route{ followupRoute(endpoint, 2), followupRoute(endpoint, 3), followupRoute(endpoint, 4) };
+                const registration: HttpWorker.OutboxBinding = .{ .actor = actor, .route = followupRoute(endpoint, 0), .additional_routes = &routes };
+                try registration.validate();
+                try save(init, try std.fmt.allocPrint(allocator, "{s}.service", .{path}), registration);
+                capture.policy = try registration.route.policy();
+            } else capture.policy = try HttpWorker.policyDigest(httpScope(case), httpCredentials(case), .{});
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
@@ -2014,7 +2020,9 @@ fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorke
     // Queue finishes its transaction. Keep its transport deadline beyond the
     // bounded readiness and verification stages of that schedule.
     const timeout_ms: u32 = if (case == .http_outbox) 300000 else 30000;
-    return .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = timeout_ms };
+    var endpoint: HttpWorker.http.Transport.Endpoint = .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = timeout_ms };
+    if (case == .http_followups) endpoint.response_headers = &.{ "location", "content-length" };
+    return endpoint;
 }
 fn withholdBuffered(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, admin: anytype, role: u64, capture: Capture, buffered: Capture.Buffered, cursor: *Capture.Cursor) !void {
     const meta = (try c.DirectLogClient.apply(arena, client, .{ .lookup = .{ .namespace = 1, .name = capture.stream_name.slice() } })).lookup.?;
@@ -2035,6 +2043,79 @@ fn followupCapture(parent: Capture, offset: u64) !Capture {
 fn decision(reason: @FieldType(Capture.Decision, "reason")) Capture.Decision {
     return .{ .reason = reason, .policy = 7, .revision = 11, .context = @splat(83) };
 }
+const followup_targets = [_][]const u8{ "/committed", "/committed", "/moved", "/status", "/remote" };
+const followup_methods = [_]std.http.Method{ .POST, .POST, .POST, .GET, .DELETE };
+const followup_reasons = [_]HttpWorker.http.Policy.Reason{ .retry, .redirect, .reconcile, .cancel };
+fn followupRoute(endpoint: HttpWorker.http.Transport.Endpoint, index: usize) HttpWorker.Route {
+    return .{ .endpoint = endpoint, .revision = 1, .scope = .{ .method = followup_methods[index], .target = followup_targets[index], .headers = &.{"Idempotency-Key"} }, .followups = .{ .retry = .{ .id = 11, .revision = 1, .key_header = "Idempotency-Key" }, .redirect = .{ .id = 12, .revision = 1 }, .reconcile = .{ .id = 13, .revision = 1, .method = .GET, .target = "/status" }, .cancel = .{ .id = 14, .revision = 1, .method = .DELETE, .target = "/remote" } } };
+}
+fn exerciseHttpFollowup(init: std.process.Init, client: c.DirectTableClient, saved: Saved, path: []const u8, root: Capture, phase: []const u8) !void {
+    const phases = [_][]const u8{ "original", "retry", "redirect", "reconcile", "cancel", "finish" };
+    const index = for (phases, 0..) |name, n| {
+        if (std.mem.eql(u8, phase, name)) break n;
+    } else return error.InvalidPhase;
+    var arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer arena.deinit();
+    const endpoint = try peerEndpoint(init, path, saved.case);
+    var parent = root;
+    var selected = root;
+    var effects: [5]u64 = undefined;
+    for (0..index) |n| {
+        const result = try selected.observed(&arena, client, client);
+        try t.expectEqual(@as(u32, if (n < 2) 307 else if (n == 4) 202 else 200), result.terminal.code);
+        for (effects[0..n]) |prior| try t.expect(prior != result.effect);
+        effects[n] = result.effect;
+        parent = selected;
+        if (n + 1 < phases.len - 1) {
+            selected = try followupCapture(parent, 1);
+            selected.policy = try followupRoute(endpoint, n + 1).policy();
+        }
+    }
+    if (index < phases.len - 1) {
+        const route = followupRoute(endpoint, index);
+        const bytes: []const u8 = if (index < 3) "request body" else "";
+        const target = [_]HttpWorker.http.Request.Piece{.{ .literal = followup_targets[index] }};
+        const req: HttpWorker.http.Request = .{ .method = followup_methods[index], .target = &target, .body_bytes = bytes.len, .headers = &.{.{ .name = "Idempotency-Key", .value = &.{.{ .literal = "accepted-root" }} }} };
+        if (index == 0) {
+            try selected.create(&arena, client);
+            try selected.configureAttempts(&arena, client, phases.len - 1);
+        } else {
+            const before = followupRoute(endpoint, index - 1);
+            const reason = followup_reasons[index - 1];
+            if (index == 1) {
+                try t.expectError(error.HttpFollowupChanged, HttpWorker.followup(&arena, client, parent, selected, reason, before, route, null, req, "changed body"));
+            }
+            const link = try HttpWorker.followup(&arena, client, parent, selected, reason, before, route, null, req, bytes);
+            try t.expectEqualDeep(link, try HttpWorker.followup(&arena, client, parent, selected, reason, before, route, null, req, bytes));
+            try t.expectEqual(index + 1, link.ordinal);
+            try t.expectEqual(10 + index, link.decision.policy);
+            try t.expectEqualDeep(root.input, link.root_input);
+            if (index == 1) {
+                try t.expectError(error.ExchangeMemberConflict, HttpWorker.prepareDeclaredMember(&arena, client, selected, route, null, req, "changed body", 0));
+            }
+        }
+        for (0..selected.limits.segments) |ordinal| {
+            if (try HttpWorker.prepareDeclaredMember(&arena, client, selected, route, null, req, bytes, @intCast(ordinal))) break;
+        } else return error.MissingExchangeMember;
+    }
+    const Transition = struct {
+        previous: ?Capture,
+        next: ?Capture,
+        fn run(raw: *anyopaque, turn: *s.Turn) !void {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            if (self.previous) |previous| _ = try previous.completeCaller(turn);
+            if (self.next) |next| try next.freezeRequest(turn);
+        }
+    };
+    var body: Transition = .{ .previous = if (index != 0) parent else null, .next = if (index < phases.len - 1) selected else null };
+    var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+    defer runner.deinit();
+    try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &body, .run = Transition.run }));
+    if (body.next == null) {
+        try root.retire(&arena, client);
+        try t.expectEqual(@as(u64, 5), (try Queue.apply(&arena, client, .{ .observe = saved.actor.outbox })).cut.next);
+    }
+}
 fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, saved: Saved, path: []const u8, phase: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
@@ -2042,6 +2123,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, config, arena.allocator(), .limited(8192));
     var capture = (try p.Json.parseFromSliceOwned(Capture, arena.allocator(), bytes)).value;
     try capture.validate();
+    if (saved.case == .http_followups) return exerciseHttpFollowup(init, client, saved, path, capture, phase);
     if (std.mem.eql(u8, phase, "proposal")) {
         const h = c.DirectHostValues;
         const a = arena.allocator();
@@ -2099,6 +2181,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
         if (saved.case == .rpc) {
             const route = try rpcRoute(init, path);
+            if (route.retry_policy != null) try capture.configureAttempts(&arena, client, 2);
             var req = try RpcWorker.rpc.Request.parse(init.gpa, try rpcFile(init, path, "metadata", 8192));
             defer req.deinit();
             const batch = try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes);
@@ -2258,6 +2341,64 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             },
         };
         try t.expect(complete and rows == 41 and batches == 6);
+        return;
+    }
+    if (std.mem.eql(u8, phase, "rpcretry") or std.mem.eql(u8, phase, "rpcretryfinish")) {
+        const child = try followupCapture(capture, 1);
+        const outbox = try Capture.Outbox.init(arena.allocator(), saved.actor);
+        const first = std.mem.eql(u8, phase, "rpcretry");
+        if (first) {
+            const route = try rpcRoute(init, path);
+            var trust = try route.trust(init.gpa, init.io);
+            defer trust.deinit(init.gpa);
+            const digest = trust.digest();
+            var req = try RpcWorker.rpc.Request.parse(init.gpa, try rpcFile(init, path, "metadata", 8192));
+            defer req.deinit();
+            const batch = try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes);
+            try t.expectError(error.GrpcFollowupNotGranted, RpcWorker.followup(&arena, client, capture, child, .cancel, route, digest, req.request, batch));
+            const changed = try arena.allocator().dupe(u8, batch);
+            changed[changed.len - 1] ^= 1;
+            try t.expectError(error.GrpcFollowupChanged, RpcWorker.followup(&arena, client, capture, child, .retry, route, digest, req.request, changed));
+            const link = try RpcWorker.followup(&arena, client, capture, child, .retry, route, digest, req.request, batch);
+            try t.expectEqualDeep(link, try RpcWorker.followup(&arena, client, capture, child, .retry, route, digest, req.request, batch));
+            try t.expectEqualDeep(capture.input, link.root_input);
+            try t.expectEqual(@as(u32, 2), link.ordinal);
+            try t.expectError(error.ExchangeMemberConflict, RpcWorker.prepareDeclaredMember(&arena, client, child, route, digest, req.request, changed, 0));
+            for (0..child.limits.segments) |n| {
+                if (try RpcWorker.prepareDeclaredMember(&arena, client, child, route, digest, req.request, batch, @intCast(n))) break;
+            } else return error.MissingRpcRequestMember;
+        } else {
+            const previous = try capture.observed(&arena, client, client);
+            const repeated = try child.observed(&arena, client, client);
+            try t.expect(previous.effect != repeated.effect);
+            try t.expectEqualDeep(previous.terminal, repeated.terminal);
+            const active = (try outbox.next(&arena, client, 50)).?;
+            try outbox.finish(&arena, client, active);
+        }
+        const Retry = struct {
+            previous: Capture,
+            next: ?Capture,
+            fn run(raw: *anyopaque, turn: *s.Turn) !void {
+                const me: *@This() = @ptrCast(@alignCast(raw));
+                try t.expectEqual(.observed, (try me.previous.completeCaller(turn)).disposition);
+                if (me.next) |next| try next.freezeRequest(turn);
+            }
+        };
+        var step: Retry = .{ .previous = if (first) capture else child, .next = if (first) child else null };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &step, .run = Retry.run }));
+        if (first) {
+            const active = (try outbox.next(&arena, client, 50)).?;
+            try outbox.acknowledge(&arena, client, active);
+            const bytes_config = try rpcFile(init, path, "worker", 65536);
+            var worker = (try p.Json.parseFromSliceOwned(RpcWorker.Config, arena.allocator(), bytes_config)).value;
+            worker.binding.source = active.source;
+            try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.child-worker", .{path}), worker);
+        } else {
+            try capture.retire(&arena, client);
+            try child.retire(&arena, client);
+        }
         return;
     }
     if (std.mem.eql(u8, phase, "rpcunknown")) {

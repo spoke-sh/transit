@@ -18,9 +18,25 @@ const Prepare = struct {
         grpc: struct { route: host.Value(grpc.Route), metadata: Binary, batch: Binary },
     },
 };
-pub const Action = union(enum) { create: Declaration, prepare: Prepare, abandon: Declaration, retire: Declaration };
+const Followup = struct {
+    parent: Declaration,
+    reason: http.http.Policy.Reason,
+    // HTTP may select a different declared target. An RPC retry uses the
+    // identical route for both attempts.
+    parent_http_route: ?host.Value(http.Route),
+    first: Prepare,
+};
+pub const Action = union(enum) {
+    create: Declaration,
+    attempts: struct { capture: Declaration, limit: u32 },
+    prepare: Prepare,
+    followup: Followup,
+    abandon: Declaration,
+    retire: Declaration,
+};
 pub const Result = union(enum) {
     done,
+    lineage: host.Value(Owner.Lineage),
     prepared: struct { declaration: host.Value([32]u8), ordinal: u32, last: bool },
 };
 
@@ -28,14 +44,19 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, actio
     const a = arena.allocator();
     const capture = try host.native(Owner, a, switch (action) {
         inline .create, .abandon, .retire => |v| v,
-        .prepare => |v| v.capture,
+        inline .prepare, .attempts => |v| v.capture,
+        .followup => |v| v.first.capture,
     });
     try capture.validate();
     switch (action) {
         .create => try capture.create(arena, client),
+        .attempts => |v| try capture.configureAttempts(arena, client, v.limit),
         .abandon => try capture.abandon(arena, client),
         .retire => try capture.retire(arena, client),
-        .prepare => |v| {
+        .prepare, .followup => {
+            const v = if (action == .prepare) action.prepare else action.followup.first;
+            const selected = if (action == .followup) action.followup else null;
+            if (selected != null and v.ordinal != 0) return error.InvalidExchangeLineage;
             const trust = try host.native(?[32]u8, a, v.trust_digest);
             const last = switch (v.request) {
                 .http => |req| blk: {
@@ -48,6 +69,13 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, actio
                     try request.provenance(&writer);
                     if (!std.mem.eql(u8, metadata, writer.buffered())) return error.InvalidHttpRequest;
                     const body = try req.body.decode(a, http.http.RequestRecord.maximum_body_bytes);
+                    if (selected) |child| {
+                        const parent = try host.native(Owner, a, child.parent);
+                        const before = try host.native(http.Route, a, child.parent_http_route orelse return error.InvalidHttpEndpoint);
+                        if (before.endpoint.ca_file != null) return error.InvalidHttpEndpoint;
+                        const lineage = try http.followup(arena, client, parent, capture, child.reason, before, route, trust, request, body);
+                        return .{ .lineage = try host.foreign(Owner.Lineage, a, lineage) };
+                    }
                     break :blk try http.prepareDeclaredMember(arena, client, capture, route, trust, request, body, v.ordinal);
                 },
                 .grpc => |req| blk: {
@@ -57,6 +85,12 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, actio
                     var request = try grpc.rpc.Request.parse(a, metadata);
                     defer request.deinit();
                     const batch = try req.batch.decode(a, grpc.rpc.Batch.maximum_bytes);
+                    if (selected) |child| {
+                        if (child.parent_http_route != null) return error.InvalidGrpcEndpoint;
+                        const parent = try host.native(Owner, a, child.parent);
+                        const lineage = try grpc.followup(arena, client, parent, capture, child.reason, route, trust, request.request, batch);
+                        return .{ .lineage = try host.foreign(Owner.Lineage, a, lineage) };
+                    }
                     break :blk try grpc.prepareDeclaredMember(arena, client, capture, route, trust, request.request, batch, v.ordinal);
                 },
             };

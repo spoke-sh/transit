@@ -5,6 +5,12 @@ pub const http = @import("transit_station_http");
 pub const Capture = @import("exchange_transaction_internal");
 const c = Capture.catalog;
 const p = c.protocol;
+pub const Followups = struct {
+    retry: ?http.Policy.Retry = null,
+    redirect: ?http.Policy.Reference = null,
+    reconcile: ?http.Policy.Action = null,
+    cancel: ?http.Policy.Action = null,
+};
 pub const Binding = struct {
     connection: c.DirectTableProtocol.Connection,
     directory: Capture.Directory,
@@ -13,10 +19,11 @@ pub const Binding = struct {
     endpoint: http.Transport.Endpoint,
     scope: http.Service.Scope,
     credentials: []const http.Credentials.Grant = &.{},
+    followups: Followups = .{},
     files: []const http.Credentials.File = &.{},
 
     fn route(self: Binding) Route {
-        return .{ .endpoint = self.endpoint, .revision = self.endpoint_revision, .scope = self.scope, .credentials = self.credentials };
+        return .{ .endpoint = self.endpoint, .revision = self.endpoint_revision, .scope = self.scope, .credentials = self.credentials, .followups = self.followups };
     }
 
     pub fn validate(self: Binding) !void {
@@ -35,15 +42,39 @@ pub const OutboxBinding = struct {
     actor: @FieldType(Capture.Outbox, "actor"),
     route: Route,
     files: []const http.Credentials.File = &.{},
+    // Each target and method is explicitly granted by this registration.
+    additional_routes: []const Route = &.{},
 
-    pub fn binding(self: OutboxBinding, source: [32]u8) Binding {
-        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .endpoint_revision = self.route.revision, .endpoint = self.route.endpoint, .scope = self.route.scope, .credentials = self.route.credentials, .files = self.files };
+    fn forRoute(self: OutboxBinding, source: [32]u8, chosen: Route) Binding {
+        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .endpoint_revision = chosen.revision, .endpoint = chosen.endpoint, .scope = chosen.scope, .credentials = chosen.credentials, .followups = chosen.followups, .files = self.files };
+    }
+
+    pub fn select(self: OutboxBinding, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, source: [32]u8) !Binding {
+        const first = self.forRoute(source, self.route);
+        if (self.additional_routes.len == 0) return first;
+        const capture = try Capture.discover(arena, client, first.directory, source);
+        if (std.meta.eql(capture.policy, try self.route.policy())) return first;
+        for (self.additional_routes) |candidate| {
+            if (std.meta.eql(capture.policy, try candidate.policy())) return self.forRoute(source, candidate);
+        }
+        return error.HttpEndpointChanged;
     }
 
     pub fn validate(self: OutboxBinding) !void {
         try self.actor.validate();
         try self.route.validate();
         try http.Credentials.validateFiles(self.route.credentials, self.files);
+        if (self.additional_routes.len > 16) return error.InvalidHttpEndpoint;
+        var selections: [17][32]u8 = undefined;
+        selections[0] = try self.route.policy();
+        for (self.additional_routes, 1..) |route, index| {
+            try route.validate();
+            try http.Credentials.validateFiles(route.credentials, self.files);
+            selections[index] = try route.policy();
+            for (selections[0..index]) |prior| {
+                if (std.meta.eql(prior, selections[index])) return error.InvalidHttpEndpoint;
+            }
+        }
     }
 };
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
@@ -76,10 +107,9 @@ fn endpointCommitment(endpoint: http.Transport.Endpoint, revision: u64, trust: ?
         .response_headers = endpoint.response_headers,
     }, http.Request.maximum_head_bytes);
 }
-pub fn policyDigest(scope: http.Service.Scope, credentials: []const http.Credentials.Grant) ![32]u8 {
-    if (credentials.len == 0) return p.Json.hashBounded("transit.station.http.transactional.scope.v1", scope, http.Request.maximum_head_bytes);
+pub fn policyDigest(scope: http.Service.Scope, credentials: []const http.Credentials.Grant, followups: Followups) ![32]u8 {
     try http.Credentials.validateGrants(credentials, null);
-    return p.Json.hashBounded("transit.station.http.transactional.credential-scope.v1", .{ scope, credentials }, http.Request.maximum_head_bytes);
+    return p.Json.hashBounded("transit.station.http.transactional.scope.v1", .{ scope, credentials, followups }, http.Request.maximum_head_bytes);
 }
 const Exchange = struct {
     capture: Capture,
@@ -117,7 +147,20 @@ pub const Route = struct {
     revision: u64,
     scope: http.Service.Scope,
     credentials: []const http.Credentials.Grant = &.{},
+    followups: Followups = .{},
 
+    pub fn policy(self: Route) ![32]u8 {
+        return policyDigest(self.scope, self.credentials, self.followups);
+    }
+    fn requireCapture(self: Route, capture: Capture, trust: ?[32]u8) !void {
+        try capture.validate();
+        if (self.revision == 0 or capture.protocol != http.protocol_format or
+            !std.meta.eql(capture.endpoint, try endpointCommitment(self.endpoint, self.revision, trust)) or
+            !std.meta.eql(capture.policy, try policyDigest(self.scope, self.credentials, self.followups))) return error.HttpEndpointChanged;
+    }
+    fn prepared(self: Route, request: http.Request, trust: ?[32]u8) http.Policy.Prepared {
+        return .{ .endpoint_revision = self.revision, .host = self.endpoint.host, .address = self.endpoint.address, .port = self.endpoint.port, .tls = self.endpoint.tls, .trust_digest = trust, .timeout_ms = self.endpoint.timeout_ms, .request_bytes = self.endpoint.request_bytes, .response_bytes = self.endpoint.response_bytes, .response_headers = self.endpoint.response_headers, .retry_policy = self.followups.retry, .redirect_policy = self.followups.redirect, .reconcile_policy = self.followups.reconcile, .cancel_policy = self.followups.cancel, .request = request };
+    }
     pub fn validate(self: Route) !void {
         try self.endpoint.validate();
         try http.Credentials.validateGrants(self.credentials, null);
@@ -136,6 +179,23 @@ fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {
     return rendered;
 }
 
+const RequestMembers = struct {
+    template: []const u8,
+    rendered: []const u8,
+    count: usize,
+};
+
+fn requestMembers(allocator: std.mem.Allocator, capture: Capture, route: Route, req: http.Request, body: []const u8, head_buffer: []u8) !RequestMembers {
+    if (req.body_bytes != body.len) return error.InvalidHttpRequest;
+    const rendered = try render(route, req, head_buffer);
+    const template = try p.Json.valueAllocBounded(allocator, req, http.Request.maximum_head_bytes);
+    const width = capture.limits.segment_bytes;
+    const bodies = @max(1, std.math.divCeil(usize, body.len, width) catch unreachable);
+    if (rendered.len > width or template.len > width or bodies + 2 > capture.limits.segments or
+        rendered.len + template.len + body.len > capture.limits.capture_bytes) return error.InvalidHttpRequest;
+    return .{ .template = template, .rendered = rendered, .count = bodies + 2 };
+}
+
 /// Prepare one immutable request member per invocation. The application retains
 /// its input until the actor freezes the returned request in its transaction.
 pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, capture: Capture, route: Route, req: http.Request, body: []const u8, ordinal: u32) !bool {
@@ -147,21 +207,16 @@ pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.Dire
 /// A caller may prepare from the deployment's trust digest. The sending worker
 /// independently matches its installed trust anchors before network access.
 pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, route: Route, trust: ?[32]u8, req: http.Request, body: []const u8, ordinal: u32) !bool {
-    try capture.validate();
-    if (route.revision == 0 or req.body_bytes != body.len or capture.protocol != http.protocol_format or
-        !std.meta.eql(capture.endpoint, try endpointCommitment(route.endpoint, route.revision, trust)) or
-        !std.meta.eql(capture.policy, try policyDigest(route.scope, route.credentials))) return error.InvalidHttpRequest;
+    try route.requireCapture(capture, trust);
     var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
-    const rendered = try render(route, req, &head_buffer);
-    const template = try p.Json.valueAllocBounded(arena.allocator(), req, http.Request.maximum_head_bytes);
+    const members = try requestMembers(arena.allocator(), capture, route, req, body, &head_buffer);
+    if (ordinal >= members.count) return error.InvalidHttpRequest;
     const width = capture.limits.segment_bytes;
-    const bodies = @max(1, std.math.divCeil(usize, body.len, width) catch unreachable);
-    if (rendered.len > width or template.len > width or bodies + 2 > capture.limits.segments or
-        rendered.len + template.len + body.len > capture.limits.capture_bytes or ordinal >= bodies + 2) return error.InvalidHttpRequest;
     try capture.create(arena, client);
+    try capture.requireRequest(arena, client, try requestCommitment(req, body));
     const kind: http.Kind, const bytes: []const u8 = switch (ordinal) {
-        0 => .{ .request_template, template },
-        1 => .{ .request_head, rendered },
+        0 => .{ .request_template, members.template },
+        1 => .{ .request_head, members.rendered },
         else => blk: {
             const start = (ordinal - 2) * width;
             break :blk .{ .request_body, body[start..][0..@min(width, body.len - start)] };
@@ -169,11 +224,11 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
     };
     try capture.stage(arena, client, ordinal, @backingInt(kind), bytes);
     try capture.publishMember(arena, client);
-    return ordinal + 1 == bodies + 2;
+    return ordinal + 1 == members.count;
 }
 
 const Request = struct { template: http.Request, body: []const u8 };
-fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectTableClient, binding: Binding) !Request {
+fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectTableClient, route: Route) !Request {
     var scratch: std.heap.ArenaAllocator = .init(allocator);
     defer scratch.deinit();
     var cursor = try capture.openRequest(&scratch, client);
@@ -193,7 +248,7 @@ fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectT
             .request_template => {
                 if (member.evidence.ordinal != 0 or member.bytes.len > http.Request.maximum_head_bytes) return error.InvalidHttpRequest;
                 const req = (try p.Json.parseFromSliceOwned(http.Request, allocator, member.bytes)).value;
-                expected_head = try render(binding.route(), req, &head_buffer);
+                expected_head = try render(route, req, &head_buffer);
                 body = try allocator.alloc(u8, @intCast(req.body_bytes));
                 template = req;
             },
@@ -213,12 +268,57 @@ fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectT
     return .{ .template = template orelse return error.InvalidHttpRequest, .body = body };
 }
 
+fn requestCommitment(req: http.Request, body: []const u8) ![32]u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(body, &digest, .{});
+    return p.Json.hashBounded("transit.exchange.http.followup.v1", .{ req, digest }, http.Request.maximum_head_bytes + 256);
+}
+const Redirect = struct { status: u16, location: ?[]const u8 };
+fn redirectFromCapture(output: std.mem.Allocator, parent: Capture, client: c.DirectTableClient) !Redirect {
+    var scratch: std.heap.ArenaAllocator = .init(client.allocator);
+    defer scratch.deinit();
+    const observed = try parent.observed(&scratch, client, client);
+    const code = std.math.cast(u16, observed.terminal.code) orelse return error.InvalidHttpCapture;
+    // Skip bounded informational heads. The redirect comes from the verified
+    // final response, including its actual header redaction policy.
+    var cursor = try parent.open(&scratch, client);
+    while (true) {
+        _ = scratch.reset(.retain_capacity);
+        const part = try (try parent.buffer(&scratch, client, cursor)).disclose(parent, &scratch, client, &cursor);
+        if (part == .end) return error.InvalidHttpCapture;
+        if (part.member.evidence.kind != @backingInt(http.Kind.response_head)) continue;
+        const head = part.member.bytes;
+        if (head.len < 12 or !std.mem.startsWith(u8, head, "HTTP/1.1 ")) return error.InvalidHttpCapture;
+        const status = try std.fmt.parseInt(u16, head[9..12], 10);
+        if (status >= 100 and status < 200) continue;
+        const location = try http.Policy.capturedLocation(head, code, null);
+        return .{ .status = code, .location = if (location) |value| try output.dupe(u8, value) else null };
+    }
+}
+/// Select a child only from two declared routes and the retained parent
+/// request. A redirect requires the captured Location and a currently allowed
+/// target. Status and remote cancellation each use their declared method.
+pub fn followup(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, parent: Capture, child: Capture, reason: http.Policy.Reason, before: Route, next: Route, trust: ?[32]u8, request: http.Request, body: []const u8) !Capture.Lineage {
+    try before.requireCapture(parent, trust);
+    try next.requireCapture(child, trust);
+    const parent_grants = try p.Json.hashBounded("transit.http.followup.permissions.v1", .{ before.scope.headers, before.credentials }, http.Request.maximum_head_bytes);
+    const next_grants = try p.Json.hashBounded("transit.http.followup.permissions.v1", .{ next.scope.headers, next.credentials }, http.Request.maximum_head_bytes);
+    if (!std.meta.eql(parent_grants, next_grants) or request.body_bytes != body.len) return error.HttpFollowupChanged;
+    var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
+    _ = try requestMembers(arena.allocator(), child, next, request, body, &head_buffer);
+    const original = try readRequest(arena.allocator(), parent, client, before);
+    if ((reason == .retry or reason == .redirect) and !std.mem.eql(u8, original.body, body)) return error.HttpFollowupChanged;
+    const redirect = if (reason == .redirect) try redirectFromCapture(arena.allocator(), parent, client) else null;
+    const selected = try http.Policy.followup(arena.allocator(), reason, before.prepared(original.template, trust), next.prepared(request, trust), if (redirect) |v| v.status else null, if (redirect) |v| v.location else null);
+    return parent.followup(arena, client, child, .{ .reason = reason, .policy = selected.id, .revision = selected.revision, .context = try requestCommitment(request, body) });
+}
+
 pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, binding: Binding) !Capture {
     try binding.validate();
     if (!std.meta.eql(client.connection, binding.connection)) return error.InvalidHttpEndpoint;
     const capture = try Capture.discover(arena, client, binding.directory, binding.source);
     if (capture.writer != client.connection.principal or capture.protocol != http.protocol_format or
-        !std.meta.eql(try policyDigest(binding.scope, binding.credentials), capture.policy)) return error.HttpEndpointChanged;
+        !std.meta.eql(try policyDigest(binding.scope, binding.credentials, binding.followups), capture.policy)) return error.HttpEndpointChanged;
     try capture.checkExecutor(arena, client);
     const progress = try capture.inspect(arena, client);
     if (progress.phase == .ready and !try capture.dispatchReserved(arena, client) and
@@ -242,7 +342,8 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
     if (status.phase == .ready and try capture.dispatchReserved(&arena, client)) {
         if (try capture.authorize(&arena, client) != null) return error.InvalidExchangeAttempt;
     } else if (status.phase == .ready) {
-        const req = try readRequest(arena.allocator(), capture, client, binding);
+        const req = try readRequest(arena.allocator(), capture, client, binding.route());
+        try capture.requireRequest(&arena, client, try requestCommitment(req.template, req.body));
         var trust = try loadTrust(gpa, io, binding.endpoint);
         defer trust.deinit(gpa);
         if (!std.meta.eql(capture.endpoint, try digestWithTrust(binding.endpoint, binding.endpoint_revision, &trust))) return error.HttpEndpointChanged;

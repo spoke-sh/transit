@@ -106,7 +106,7 @@ def installed_replay(library, host, file, url, expected, status):
             client.close()
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False):
     if consumer and (outbox or interrupt or bindings):
         raise ValueError("An installed caller requires its own uninterrupted Exchange")
     base = Path(f"{profile}.station-rpc")
@@ -132,9 +132,12 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     file("expected").write_bytes(messages(rx))
     file("status").write_text(str(status.value[0]))
     method_path = "/test.Peer/" + method
+    metadata = [dict(name="authorization", value=dict(secret=dict(binding="peer", version=1))),
+                dict(name="x-original-bin", value=dict(literal_hex="00ff80"))]
+    if retry:
+        metadata.append(dict(name="idempotency-key", value=dict(literal="original-application-key")))
     file("metadata").write_text(json.dumps(dict(version=1, method=method_path, shape=shape,
-        descriptor_digest=digest.hex(), metadata=[dict(name="authorization", value=dict(secret=dict(binding="peer", version=1))),
-            dict(name="x-original-bin", value=dict(literal_hex="00ff80"))]),
+        descriptor_digest=digest.hex(), metadata=metadata),
         separators=(",", ":")))
 
     seen = []
@@ -144,6 +147,8 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         headers = list(context.invocation_metadata())
         if values != tx or ("authorization", secret) not in headers or ("x-original-bin", bytes([0, 255, 128])) not in headers:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid binding")
+        if retry and ("idempotency-key", "original-application-key") not in headers:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "missing original idempotency key")
         context.send_initial_metadata((("x-private", secret),))
         context.set_code(status)
         context.set_trailing_metadata((("x-replay", "exact"),))
@@ -161,7 +166,8 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         try:
             file("route").write_text(json.dumps(dict(endpoint=dict(host="localhost", address="127.0.0.1", port=port,
                     ca_file=str(file("pem")), timeout_ms=60000), revision=1,
-                scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization", "x-original-bin"]),
+                scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=[item["name"] for item in metadata]),
+                retry_policy=dict(id=11, revision=1, key_metadata="idempotency-key") if retry else None,
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
             phase("setup")
             if consumer:
@@ -194,6 +200,12 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
             else:
                 subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
                 assert seen == [tx]
+                if retry:
+                    phase("rpcretry")
+                    assert seen == [tx]
+                    restart()
+                    subprocess.run([worker, "--transactional", str(file("child-worker"))], check=True, timeout=180)
+                    assert seen == [tx, tx]
         finally:
             server.stop(0).wait(timeout=10)
     file("credential").unlink()
@@ -209,6 +221,12 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         print("Transactional RPC reserved before first send settled closed_unknown without peer or credentials.", flush=True)
         return
     phase("rpcverify")
+    if retry:
+        subprocess.run([worker, "--transactional", str(file("child-worker"))], check=True, timeout=60)
+        phase("rpcretryfinish")
+        assert seen == [tx, tx]
+        print("Explicit gRPC retry preserved the key and messages across two distinct native effects and offline recovery.", flush=True)
+        return
     if consumer:
         consumer("replay", url, base)
         consumer("complete", url, base)
@@ -301,6 +319,7 @@ if __name__ == "__main__":
         worker, *METHODS[1], *args, status=grpc.StatusCode.PERMISSION_DENIED))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(
         worker, *METHODS[0], *args, interrupt=True))
+    run(node, caller, "station-transaction", station_case=lambda *args: qualify(worker, *METHODS[0], *args, retry=True))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify_flight(worker, *args))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(
         worker, *METHODS[3], *args, outbox=transit))

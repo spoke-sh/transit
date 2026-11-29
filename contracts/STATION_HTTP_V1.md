@@ -279,3 +279,18 @@ The service publishes the accepted route as `not_dispatched` before any intent;
 it cannot recast that work as an input rejection. The private failure input and
 retained witness survive receipt loss and replacement. Current-authorized SDK
 capture-failure reads expose that evidence after retirement as well.
+
+## Transactional HTTP followups
+
+The signed capture API checks both the parent's route and the proposed child
+route against their frozen declarations. The parent and child must share the
+endpoint, trust, grants and versioned followup policy. The child request must
+fit its capture budget. A retry preserves the original body and literal
+idempotency key. A redirect also requires a matching Location in the final
+retained response. Status and cancellation use their explicitly declared
+method and target. Preparation and dispatch verify the child request commitment.
+
+The HTTP outbox registration accepts up to 16 additional routes. Each route
+has a distinct policy commitment. The service matches a committed source to
+its registered route before acknowledging the Queue selection. Every dispatched
+child has its own native effect and contributes its own observation.

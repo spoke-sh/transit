@@ -380,3 +380,19 @@ operation, payload digest and chain are checked against the retained row.
 The reader rechecks both grants under the same policy revision before returning
 a buffered member or the terminal coverage. Retiring the capture closes replay
 before its pins are collected.
+
+A signed writer can call `attempts` on a preparing root to fix its total
+attempt limit, counting the root as the first attempt. The adapter validates
+the proposed request, captured parent and policy before `followup` allocates
+a child. A single conditional KV operation records the child descriptor and
+lineage, increments the root budget and checks the parent revision. The receipt
+identifies all three declarations, the original input, the child's ordinal,
+the reason, the policy revision and the request commitment. Recovery with the
+same declarations and request returns the original ordinal. A conflicting use
+of the child ID fails.
+
+Each child freezes its own input and needs its own admitted native effect to
+dispatch. Closing or abandoning a child discharges one open descendant while
+keeping its slot consumed. Retirement checks the outstanding descendants and
+caller hold. The original parent's native disposition remains authoritative
+through all child operations.

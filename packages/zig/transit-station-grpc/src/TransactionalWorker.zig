@@ -11,6 +11,7 @@ pub const Route = struct {
     scope: rpc.Service.Scope,
     credentials: []const rpc.Policy.Credential = &.{},
     response_metadata: []const []const u8 = &.{},
+    retry_policy: ?rpc.Policy.Retry = null,
 
     pub fn trust(self: Route, allocator: std.mem.Allocator, io: std.Io) !rpc.transport.Trust {
         try self.endpoint.validate();
@@ -40,7 +41,7 @@ pub const Route = struct {
         }, 8192);
     }
     pub fn policyDigest(self: Route) ![32]u8 {
-        return p.Json.hashBounded("transit.exchange.rpc.scope.v1", .{ self.scope, self.credentials, self.response_metadata }, 16384);
+        return p.Json.hashBounded("transit.exchange.rpc.scope.v1", .{ self.scope, self.credentials, self.response_metadata, self.retry_policy }, 16384);
     }
     fn prepared(self: Route, trust_digest: ?[32]u8, req: rpc.Request, metadata: []const u8, batch: []const u8) !rpc.Policy.Prepared {
         try rpc.Service.validateRequest(self.scope, req);
@@ -59,6 +60,7 @@ pub const Route = struct {
             .descriptor_digest = req.descriptor_digest,
             .credentials = self.credentials,
             .response_metadata = self.response_metadata,
+            .retry_policy = self.retry_policy,
             .metadata_digest = (try rpc.exchange.Publication.Digest.of(rpc.protocol_format, metadata)).digest,
             .batch_digest = (try rpc.exchange.Publication.Digest.of(rpc.protocol_format, batch)).digest,
         };
@@ -103,6 +105,14 @@ pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.Dire
     defer anchors.deinit(arena.allocator());
     return prepareDeclaredMember(arena, client, capture, route, if (route.endpoint.tls) anchors.digest() else null, req, batch, ordinal);
 }
+fn requestPieces(capture: Capture, metadata: []const u8, batch: []const u8, encoded: []const u8) !usize {
+    const pieces = try std.math.divCeil(usize, batch.len, @min(capture.limits.segment_bytes, 4096));
+    if (metadata.len > capture.limits.segment_bytes or encoded.len > capture.limits.segment_bytes or
+        metadata.len + batch.len + encoded.len > capture.limits.capture_bytes or pieces + 2 > capture.limits.segments)
+        return error.GrpcBudgetExceeded;
+    return pieces;
+}
+
 pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, route: Route, trust_digest: ?[32]u8, req: rpc.Request, batch: []const u8, ordinal: u32) !bool {
     try route.requireCapture(capture, trust_digest);
     var metadata_buffer: [rpc.Request.maximum_bytes]u8 = undefined;
@@ -111,10 +121,8 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
     var policy_buffer: [8192]u8 = undefined;
     const encoded = try policy.encode(&policy_buffer);
     const width = @min(capture.limits.segment_bytes, 4096);
-    const pieces = try std.math.divCeil(usize, batch.len, width);
-    if (metadata.len > capture.limits.segment_bytes or encoded.len > capture.limits.segment_bytes or
-        metadata.len + batch.len + encoded.len > capture.limits.capture_bytes or pieces + 2 > capture.limits.segments or ordinal > pieces + 1)
-        return error.GrpcBudgetExceeded;
+    const pieces = try requestPieces(capture, metadata, batch, encoded);
+    if (ordinal > pieces + 1) return error.GrpcBudgetExceeded;
     const last = ordinal == pieces + 1;
     const kind: rpc.Kind = if (ordinal == 0) .request_metadata else if (last) .endpoint_policy else .request_batch;
     const member = switch (kind) {
@@ -123,9 +131,34 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
         .request_batch => batch[(ordinal - 1) * width ..][0..@min(width, batch.len - (ordinal - 1) * width)],
         else => unreachable,
     };
+    try capture.requireRequest(arena, client, try requestCommitment(policy));
     try capture.stage(arena, client, ordinal, @backingInt(kind), member);
     try capture.publishMember(arena, client);
     return last;
+}
+
+fn requestCommitment(policy: rpc.Policy.Prepared) ![32]u8 {
+    return p.Json.hashBounded("transit.exchange.rpc.followup.v1", policy, 8192);
+}
+/// A gRPC retry preserves the complete frozen metadata, messages, credential
+/// references, trust and versioned endpoint contract, including its literal key.
+pub fn followup(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, parent: Capture, child: Capture, reason: rpc.Policy.Reason, route: Route, trust: ?[32]u8, request: rpc.Request, batch: []const u8) !Capture.Lineage {
+    try route.requireCapture(parent, trust);
+    try route.requireCapture(child, trust);
+    const saved = try arena.allocator().create(Input);
+    saved.* = .{};
+    try saved.read(arena.allocator(), parent, client);
+    var before = try rpc.Policy.parse(arena.allocator(), saved.policy[0..saved.policy_len]);
+    defer before.deinit();
+    var bytes: [rpc.Request.maximum_bytes]u8 = undefined;
+    const metadata = try request.provenance(&bytes);
+    const next = try route.prepared(trust, request, metadata, batch);
+    var policy_buffer: [8192]u8 = undefined;
+    _ = try requestPieces(child, metadata, batch, try next.encode(&policy_buffer));
+    const selected = try rpc.Policy.followup(reason, before.policy, next, request);
+    if (!std.mem.eql(u8, metadata, saved.metadata[0..saved.metadata_len]) or
+        !std.mem.eql(u8, batch, saved.batch[0..saved.batch_len])) return error.GrpcRequestChanged;
+    return parent.followup(arena, client, child, .{ .reason = reason, .policy = selected.id, .revision = selected.revision, .context = try requestCommitment(next) });
 }
 
 const Input = struct {
@@ -295,6 +328,7 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
         const policy = try route.prepared(if (route.endpoint.tls) anchors.digest() else null, request.request, metadata, batch_bytes);
         var policy_bytes: [8192]u8 = undefined;
         if (!std.mem.eql(u8, input.policy[0..input.policy_len], try policy.encode(&policy_bytes))) return error.GrpcRequestChanged;
+        try capture.requireRequest(&arena, client, try requestCommitment(policy));
         const batch = try rpc.Batch.decode(batch_bytes, request.request.shape, route.endpoint.limits);
         if (try capture.authorize(&arena, client)) |attempt| {
             var executor: Executor = .{ .gpa = gpa, .io = io, .capture = capture, .client = client, .attempt = attempt, .ordinal = progress.coverage.members, .scratch = .init(gpa), .files = files };

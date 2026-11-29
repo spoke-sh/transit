@@ -255,3 +255,11 @@ half-close, trailers, timing, omission and completion records as the finite
 RPC capture adapter. The terminal code is the validated gRPC status plus one.
 Recovery resolves the original native disposition and its Queue notification.
 Retained replay verifies the transcript without a channel or credential resolver.
+
+A signed caller can request an explicit retry under the endpoint's versioned
+key policy. Admission reads the retained parent request, compares the exact
+canonical metadata and GRB1 message batch, and checks the new capture limits.
+The returned lineage binds the policy and request to an ordinal in the root
+attempt budget. Preparation and dispatch check that same commitment. The
+caller freezes the child and consumes the parent's notification in a new turn.
+Each native effect retains its own disposition and transcript.

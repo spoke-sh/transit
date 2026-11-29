@@ -362,13 +362,18 @@ fn queueWork(init: std.process.Init, config: Config, worker: QueueWorker, client
 fn outboxStep(init: std.process.Init, scratch: *std.heap.ArenaAllocator, outbox: Http.Capture.Outbox, client: tx_station.catalog.DirectTableClient, registration: OutboxRegistration, milliseconds: u32) !bool {
     const activation = (try outbox.next(scratch, client, milliseconds)) orelse return false;
     switch (registration) {
-        .http => |http| _ = try Http.checked(scratch, init.io, client, http.binding(activation.source)),
-        .rpc => |rpc| _ = try Rpc.checked(scratch, init.io, client, rpc.binding(activation.source), rpc.files),
-    }
-    try outbox.acknowledge(scratch, client, activation);
-    switch (registration) {
-        .http => |http| _ = try Http.advance(init.gpa, init.io, client, http.binding(activation.source)),
-        .rpc => |rpc| _ = try Rpc.advance(init.gpa, init.io, client, rpc.binding(activation.source), rpc.files),
+        .http => |http| {
+            const binding = try http.select(scratch, client, activation.source);
+            _ = try Http.checked(scratch, init.io, client, binding);
+            try outbox.acknowledge(scratch, client, activation);
+            _ = try Http.advance(init.gpa, init.io, client, binding);
+        },
+        .rpc => |rpc| {
+            const binding = rpc.binding(activation.source);
+            _ = try Rpc.checked(scratch, init.io, client, binding, rpc.files);
+            try outbox.acknowledge(scratch, client, activation);
+            _ = try Rpc.advance(init.gpa, init.io, client, binding, rpc.files);
+        },
     }
     try outbox.finish(scratch, client, activation);
     return true;

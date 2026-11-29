@@ -29,7 +29,7 @@ HTTP_FAULTS = {
     "http_sealed": ("observe", "before"),
     "http_observed": ("observe", "after"),
 }
-HTTP_CASES = ("http_success", "http_unknown", "http_outbox", *HTTP_FAULTS)
+HTTP_CASES = ("http_success", "http_unknown", "http_outbox", "http_followups", *HTTP_FAULTS)
 ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture") + HTTP_CASES
 
 
@@ -354,6 +354,73 @@ def exercise_outbox(caller, transit, base, profile, url, restart, requests, expe
                 claim_release_reply_lost=True, peer_requests=1, owner_sigkill_restarts=5, passed=True)
 
 
+def exercise_followups(caller, transit, profile, url, restart):
+    case = 'http_followups'
+    base = Path(f'{profile}.station-{case}')
+    received = []
+
+    class Peer(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, *_):
+            pass
+
+        def respond(self):
+            body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            received.append((self.command, self.path, self.headers.get('Idempotency-Key'), body))
+            self.send_response(307 if self.path == '/committed' else 202 if self.command == 'DELETE' else 200)
+            if self.path == '/committed':
+                self.send_header('Location', '/moved')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        do_POST = do_GET = do_DELETE = respond
+
+    def phase(name):
+        subprocess.run([caller, url, f'station-transaction-{name}-{case}', profile], check=True, timeout=180)
+
+    expected = [('POST', '/committed', 'accepted-root', b'request body'),
+                ('POST', '/committed', 'accepted-root', b'request body'),
+                ('POST', '/moved', 'accepted-root', b'request body'),
+                ('GET', '/status', 'accepted-root', b''),
+                ('DELETE', '/remote', 'accepted-root', b'')]
+    with ThreadingHTTPServer(('127.0.0.1', 0), Peer) as peer:
+        thread = threading.Thread(target=peer.serve_forever)
+        thread.start()
+        try:
+            Path(f'{base}.endpoint').write_text(str(peer.server_port))
+            seed = Path(f'{base}.seed')
+            seed.touch(mode=0o600, exist_ok=False)
+            seed.write_text(bytes([29] * 32).hex())
+            phase('setup')
+            registration = json.loads(Path(f'{base}.service').read_text())
+            for index, command in enumerate(('original', 'retry', 'redirect', 'reconcile', 'cancel'), 1):
+                phase(command)
+                assert received == expected[:index - 1]
+                restart()
+                boot = [index] * 16
+                status = Path(f'{base}.status')
+                config = Path(f'{base}.role')
+                config.write_text(json.dumps(dict(url=url, realm=42, principal=101, seed_file=str(seed),
+                    mode='http_outbox', http_outbox=registration, interval_ms=50,
+                    request_timeout_ms=30000, status_file=str(status), boot=boot)))
+                worker = subprocess.Popen([transit, '__transit_role_v1', 'station', config])
+                try:
+                    wait_status(status, worker, lambda v: v['boot'] == boot and v['ready'] and v['completed_passes'] == 1, timeout=60)
+                finally:
+                    worker.terminate()
+                    worker.wait(timeout=15)
+                assert received == expected[:index]
+            restart()
+            phase('finish')
+            assert received == expected
+        finally:
+            peer.shutdown()
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+    return dict(case=case, peer_requests=len(received), owner_sigkill_restarts=6, passed=True)
+
+
 def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None):
     if consumer and (bindings or case != "http_success"):
         raise ValueError("The installed caller requires its own HTTP Exchange")
@@ -538,6 +605,9 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:
+        if case == "http_followups":
+            outcomes.append(exercise_followups(caller, transit_bin, profile, url, restart))
+            continue
         if case in HTTP_CASES:
             assert http_bin is not None and transit_bin is not None
             outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case, bindings))
