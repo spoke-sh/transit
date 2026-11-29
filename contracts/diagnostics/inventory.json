@@ -2332,7 +2332,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 45,
+        "try": 47,
         "catch": 11
       },
       "imports": [
@@ -9974,8 +9974,8 @@
     "packages/zig/transit-catalog/src/DirectTableIntentStore.zig": {
       "errors": {
         "InvalidOperationBinding": 1,
-        "InvalidTableIntent": 8,
-        "TableIntentMissing": 2
+        "InvalidTableIntent": 3,
+        "TableIntentMissing": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -9983,6 +9983,7 @@
         "key()": "<inferred>",
         "load()": "<inferred>",
         "loadRows()": "<inferred>",
+        "readBytes()": "<inferred>",
         "stage()": "<inferred>",
         "stageBytes()": "<inferred>",
         "stageBytesWithBinding()": "<inferred>",
@@ -9991,7 +9992,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 26,
+        "try": 23,
         "catch": 0
       },
       "imports": [
@@ -16385,16 +16386,21 @@
         "ActorProgressUnresolved": 3,
         "CatalogDenied": 5,
         "Conflict": 1,
+        "ExchangeAttemptBudgetExceeded": 2,
         "ExchangeDependencyReleased": 2,
-        "ExchangeMemberConflict": 8,
+        "ExchangeIdentityConflict": 3,
+        "ExchangeMemberConflict": 9,
         "ExchangeMemberPending": 1,
-        "ExchangeStillHeld": 2,
+        "ExchangePolicyChanged": 2,
+        "ExchangeStillHeld": 3,
         "ExchangeStillOpen": 3,
-        "ExchangeUnavailable": 1,
+        "ExchangeUnavailable": 3,
         "ExpiredReconciliation": 1,
         "IncompatibleDefinition": 1,
-        "InvalidExchangeAttempt": 16,
+        "InvalidExchangeAttempt": 19,
+        "InvalidExchangeBudget": 4,
         "InvalidExchangeCursor": 2,
+        "InvalidExchangeLineage": 3,
         "InvalidExchangePhase": 11,
         "InvalidExchangeRecord": 30,
         "InvalidExchangeStream": 1,
@@ -16402,7 +16408,9 @@
         "MissingExchangeEffect": 1,
         "MissingExchangeMember": 3,
         "MissingExchangeStream": 1,
+        "NotRootExchange": 1,
         "UnknownExchangeDependency": 1,
+        "UnsettledExchange": 1,
         "WrongExchangeHolder": 3
       },
       "outcomes": {
@@ -16446,6 +16454,7 @@
         "checkSend()": "<inferred>",
         "collect()": "<inferred>",
         "completeCaller()": "<inferred>",
+        "configureAttempts()": "<inferred>",
         "create()": "<inferred>",
         "decodeHead()": "<inferred>",
         "digest()": "<inferred>",
@@ -16453,6 +16462,7 @@
         "dispatchReserved()": "<inferred>",
         "encode()": "<inferred>",
         "fail()": "<inferred>",
+        "followup()": "<inferred>",
         "freezeRequest()": "<inferred>",
         "hold()": "<inferred>",
         "inspect()": "<inferred>",
@@ -16468,12 +16478,16 @@
         "operation()": "<inferred>",
         "parse()": "<inferred>",
         "publishMember()": "<inferred>",
+        "readBudget()": "<inferred>",
+        "readLineage()": "<inferred>",
         "readPinned()": "<inferred>",
+        "requireRequest()": "<inferred>",
         "requireWriter()": "<inferred>",
         "reserve()": "<inferred>",
         "resultValue()": "<inferred>",
         "retire()": "<inferred>",
         "save()": "<inferred>",
+        "saveDisposition()": "<inferred>",
         "seal()": "<inferred>",
         "selectedIntent()": "<inferred>",
         "settle()": "<inferred>",
@@ -16483,7 +16497,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 225,
+        "try": 272,
         "catch": 0
       },
       "imports": [
@@ -42351,14 +42365,17 @@
     },
     "packages/zig/transit-station-bindings/src/Capture.zig": {
       "errors": {
-        "InvalidGrpcEndpoint": 1,
-        "InvalidHttpEndpoint": 1,
+        "InvalidExchangeLineage": 1,
+        "InvalidGrpcEndpoint": 2,
+        "InvalidHttpEndpoint": 3,
         "InvalidHttpRequest": 1
       },
       "outcomes": {
         "Action": [
           "create",
+          "attempts",
           "prepare",
+          "followup",
           "abandon",
           "retire"
         ],
@@ -42368,6 +42385,7 @@
         ],
         "Result": [
           "done",
+          "lineage",
           "prepared"
         ]
       },
@@ -42377,7 +42395,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 19,
+        "try": 27,
         "catch": 0
       },
       "imports": [
@@ -43617,11 +43635,11 @@
       "errors": {
         "CatalogDenied": 1,
         "DuplicateGrpcCredential": 1,
-        "GrpcBudgetExceeded": 1,
+        "GrpcBudgetExceeded": 2,
         "GrpcCredentialCapacity": 1,
         "GrpcCredentialNotGranted": 2,
         "GrpcReplayFailed": 1,
-        "GrpcRequestChanged": 3,
+        "GrpcRequestChanged": 4,
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
         "InvalidGrpcCapture": 10,
@@ -43655,14 +43673,17 @@
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "discover()": "<inferred>",
+        "followup()": "<inferred>",
         "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
+        "requestCommitment()": "<inferred>",
+        "requestPieces()": "<inferred>",
         "run()": "<inferred>",
         "validateFiles()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 72,
+        "try": 88,
         "catch": 1
       },
       "imports": [
@@ -43947,14 +43968,16 @@
     "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
       "errors": {
         "HttpCredentialRequiresTls": 1,
-        "HttpEndpointChanged": 3,
+        "HttpEndpointChanged": 5,
         "HttpExplicitTrustRequired": 1,
+        "HttpFollowupChanged": 2,
         "HttpRequestTooLarge": 1,
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
-        "InvalidHttpEndpoint": 3,
+        "InvalidHttpCapture": 3,
+        "InvalidHttpEndpoint": 5,
         "InvalidHttpFraming": 5,
-        "InvalidHttpRequest": 7
+        "InvalidHttpRequest": 8
       },
       "outcomes": {},
       "error_sets": {},
@@ -43963,24 +43986,31 @@
         "Exchange.append()": "<inferred>",
         "Exchange.check()": "<inferred>",
         "Exchange.record()": "<inferred>",
+        "OutboxBinding.select()": "<inferred>",
         "OutboxBinding.validate()": "<inferred>",
+        "Route.policy()": "<inferred>",
+        "Route.requireCapture()": "<inferred>",
         "Route.validate()": "<inferred>",
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "digestWithTrust()": "<inferred>",
         "endpointCommitment()": "<inferred>",
         "endpointDigest()": "<inferred>",
+        "followup()": "<inferred>",
         "loadTrust()": "<inferred>",
         "policyDigest()": "<inferred>",
         "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
         "readRequest()": "<inferred>",
+        "redirectFromCapture()": "<inferred>",
         "render()": "<inferred>",
+        "requestCommitment()": "<inferred>",
+        "requestMembers()": "<inferred>",
         "run()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 65,
+        "try": 94,
         "catch": 2
       },
       "imports": [
@@ -46840,7 +46870,7 @@
       "errors": {
         "DocumentReadMissing": 1,
         "IncompatibleDefinition": 2,
-        "InvalidDocumentCollection": 10,
+        "InvalidDocumentCollection": 9,
         "InvalidDocumentCursor": 1,
         "InvalidDocumentReadSecret": 1
       },
@@ -46859,7 +46889,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 20,
         "catch": 0
       },
       "imports": [
@@ -46876,7 +46906,7 @@
         "DocumentDeclarationMissing": 1,
         "DocumentDeclarationTooLarge": 2,
         "IncompatibleDefinition": 1,
-        "InvalidDocumentDeclaration": 10,
+        "InvalidDocumentDeclaration": 9,
         "InvalidDocumentKeyColumn": 1,
         "UnknownColumn": 1,
         "UnsupportedDocumentPrimaryKey": 1,
@@ -46900,7 +46930,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 55,
         "catch": 1
       },
       "imports": [
@@ -46914,7 +46944,7 @@
       "errors": {
         "DocumentEvidenceMissing": 1,
         "IncompatibleDefinition": 1,
-        "InvalidDocumentEvidence": 6
+        "InvalidDocumentEvidence": 5
       },
       "outcomes": {
         "Outcome": [
@@ -46940,7 +46970,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 19,
+        "try": 18,
         "catch": 0
       },
       "imports": [
@@ -47254,7 +47284,7 @@
         "InvalidDocumentRecoveryBudget": 1,
         "InvalidDocumentReplicaState": 4,
         "InvalidDocumentRow": 26,
-        "InvalidDocumentStateObject": 4,
+        "InvalidDocumentStateObject": 3,
         "InvalidDocumentStatement": 3,
         "InvalidLogicalOperation": 1,
         "InvalidLogicalState": 10,
@@ -47435,7 +47465,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 777,
+        "try": 776,
         "catch": 11
       },
       "imports": [
@@ -47565,7 +47595,7 @@
         "DocumentReadMissing": 1,
         "IncompatibleDefinition": 2,
         "InvalidDocumentCursor": 1,
-        "InvalidDocumentRead": 7,
+        "InvalidDocumentRead": 6,
         "InvalidDocumentReadSecret": 1
       },
       "outcomes": {},
@@ -47583,7 +47613,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 22,
+        "try": 21,
         "catch": 0
       },
       "imports": [
@@ -47630,7 +47660,7 @@
         "IncompatibleDefinition": 2,
         "InvalidDocumentRead": 1,
         "InvalidDocumentResponse": 5,
-        "InvalidDocumentRow": 9
+        "InvalidDocumentRow": 8
       },
       "outcomes": {
         "Read.selection": [
@@ -47651,7 +47681,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 28,
+        "try": 27,
         "catch": 0
       },
       "imports": [
@@ -50176,7 +50206,7 @@
       "errors": {
         "IncompatibleDefinition": 2,
         "InvalidTableClientOriginal": 2,
-        "InvalidTableEvidence": 18,
+        "InvalidTableEvidence": 17,
         "TableEvidenceMissing": 1
       },
       "outcomes": {
@@ -50207,7 +50237,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 30,
+        "try": 29,
         "catch": 0
       },
       "imports": [
@@ -51231,13 +51261,13 @@
     },
     "packages/zig/transit-storage/src/TransitObjectStore.zig": {
       "errors": {
-        "BufferTooSmall": 3,
+        "BufferTooSmall": 4,
         "DuplicateObjectKey": 1,
         "InvalidObjectBatch": 1,
         "InvalidObjectKey": 5,
-        "ObjectDigestMismatch": 3,
-        "ObjectSizeMismatch": 1,
-        "ObjectTooLarge": 5
+        "ObjectDigestMismatch": 4,
+        "ObjectSizeMismatch": 2,
+        "ObjectTooLarge": 6
       },
       "outcomes": {
         "Condition": [
@@ -51261,13 +51291,14 @@
         "ObjectStore.putConditional()": "<inferred>",
         "ObjectStore.putImmutable()": "<inferred>",
         "ObjectStore.putImmutableBatch()": "<inferred>",
+        "ObjectStore.readVerified()": "<inferred>",
         "validateBatch()": "<inferred>",
         "validateKey()": "<inferred>"
       },
-      "open_error_set_uses": 7,
+      "open_error_set_uses": 9,
       "propagation": {
         "try": 13,
-        "catch": 0
+        "catch": 1
       },
       "imports": [
         "std"
