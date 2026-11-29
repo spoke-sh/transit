@@ -9,7 +9,7 @@ import threading
 
 from harness.local_installation import ExternalInstallation
 from harness.processes import children, command
-from runtime.station.transactional import wait_status
+from runtime.station.transactional import CapacityProxy, wait_status
 
 
 def run(transit, caller):
@@ -70,6 +70,13 @@ def run(transit, caller):
     def call(action):
         subprocess.run([caller, host.url, action, str(profile)], check=True, timeout=180)
 
+    def call_while_serving(action):
+        # Compete for the bounded listener with two service loops and server
+        # readiness. Only an explicit refusal before dispatch permits a retry.
+        with CapacityProxy(host.url, admission_retries=12) as client:
+            subprocess.run([caller, client.url, action, str(profile)], check=True, timeout=180)
+            print(f"{action} observed {client.capacity_replies} pre-dispatch capacity refusals.", flush=True)
+
     passed = False
     try:
         start()
@@ -118,7 +125,7 @@ def run(transit, caller):
         start()
         boot = json.loads(status.read_text())["boot"]
         assert received.wait(timeout=90), "the committed request did not reach its peer"
-        call("station-transaction-freeze-http_other_outbox")
+        call_while_serving("station-transaction-freeze-http_other_outbox")
         blocked_at = json.loads(status.read_text())["observed_ms"]
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and
@@ -134,8 +141,8 @@ def run(transit, caller):
         start()
         replacement = json.loads(status.read_text())
         assert replacement["ready"] and replacement["boot"] != boot
-        call("station-transaction-httpverify-http_outbox")
-        call("station-transaction-httpverify-http_other_outbox")
+        call_while_serving("station-transaction-httpverify-http_outbox")
+        call_while_serving("station-transaction-httpverify-http_other_outbox")
         assert sorted(requests) == [(path, bytes([255]) * 1024) for path in ("/committed", "/independent")]
         host.stop()
         host.config["external"]["delivery"] = "native_courier"

@@ -35,10 +35,12 @@ ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "cap
 class CapacityProxy:
     """Forwards HTTP calls to the authority, or returns 503 HttpCapacity on demand."""
 
-    def __init__(self, target_url, stop_at=None, queue_fault=None):
+    def __init__(self, target_url, stop_at=None, queue_fault=None, *, admission_retries=0):
         parsed = urlparse(target_url)
         self.host = parsed.hostname
         self.port = parsed.port
+        self.admission_retries = admission_retries
+        self.capacity_replies = 0
         self.refuse = False
         self.refusals = 0
         self.queue_fault = queue_fault
@@ -90,9 +92,18 @@ class CapacityProxy:
                         headers[key] = self.headers[key]
                 conn = HTTPConnection(owner.host, owner.port, timeout=30)
                 try:
-                    conn.request("POST", self.path, body, headers)
-                    resp = conn.getresponse()
-                    data = resp.read()
+                    for attempt in range(owner.admission_retries + 1):
+                        conn.request("POST", self.path, body, headers)
+                        resp = conn.getresponse()
+                        data = resp.read()
+                        # The listener returns this specific refusal before dispatch.
+                        # Preserve the nonce, signature, request bytes and lane. A
+                        # lost response or any other 503 goes to the original caller.
+                        if (attempt == owner.admission_retries or resp.status != 503
+                                or data != b'{"err":"HttpCapacity"}'):
+                            break
+                        owner.capacity_replies += 1
+                        time.sleep(min(0.025 * (2 ** attempt), 0.5))
                     if owner.queue_fault and self.path == "/table/v1" and resp.status == 200:
                         action = json.loads(body)["action"]
                         queue = action.get("queue") if isinstance(action, dict) else None
