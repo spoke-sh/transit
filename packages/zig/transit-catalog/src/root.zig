@@ -31,6 +31,7 @@ pub const DirectTableIntent = @import("DirectTableIntent.zig");
 pub const DirectTableIntentStore = @import("DirectTableIntentStore.zig");
 pub const DirectTablePreparedDml = @import("DirectTablePreparedDml.zig");
 pub const DirectTablePreparedDdl = @import("DirectTablePreparedDdl.zig");
+pub const DirectHostValues = @import("DirectHostValues.zig");
 pub const DirectTableValues = @import("DirectTableValues.zig");
 pub const DirectTableBridge = @import("DirectTableBridge.zig");
 pub const DirectCatalogInspection = @import("DirectCatalogInspection.zig");
@@ -130,7 +131,7 @@ test {
     _ = DirectTableValues;
     _ = DirectTableBridge;
     _ = DirectCatalogDocuments;
-    _ = @import("DocumentHostValues.zig");
+    _ = DirectHostValues;
     _ = DirectCatalogInspection;
     _ = DirectCatalogAdministration;
     _ = DirectCatalogDependencies;

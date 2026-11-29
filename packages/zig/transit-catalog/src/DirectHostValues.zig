@@ -1,4 +1,4 @@
-//! Lossless host values for direct Document operations. The database DTO
+//! Lossless host values for direct data operations. The database DTO
 //! determines every member and variant. Foreign runtimes use decimal strings
 //! for wide integers and lowercase hex for fixed binary identities.
 const std = @import("std");
@@ -27,21 +27,21 @@ pub fn Value(comptime T: type) type {
     @setEvalBranchQuota(100_000);
     if (shared(T)) |Host| return Host;
     if (T == c.TableAuthority.Name or T == c.storage.DocumentIndex.Value) return []const u8;
-    if (T == c.DirectTableProtocol.Binary) return T;
+    if (T == c.DirectTableProtocol.Binary or T == p.QueuePredicate) return T;
     return switch (@typeInfo(T)) {
         .int => |i| if (i.bits > 53) []const u8 else T,
         .array => |a| if (a.child == u8) []const u8 else [a.len]Value(a.child),
-        .pointer => |s| if (s.size != .slice) @compileError("Document handles cannot contain pointers") else if (s.child == u8) []const u8 else []const Value(s.child),
+        .pointer => |s| if (s.size != .slice) @compileError("Host handles cannot contain pointers") else if (s.child == u8) []const u8 else []const Value(s.child),
         .optional => |o| ?Value(o.child),
         inline .@"struct", .@"union" => |fields, tag| blk: {
-            if (@hasDecl(T, "jsonStringify")) @compileError("Document host representation required for " ++ @typeName(T));
+            if (@hasDecl(T, "jsonStringify")) @compileError("Explicit host representation required for " ++ @typeName(T));
             var types: [fields.field_names.len]type = undefined;
             for (fields.field_types, 0..) |field, i| types[i] = Value(field);
             if (tag == .@"struct") break :blk @Struct(.auto, null, fields.field_names, &types, &@splat(.{}));
             break :blk @Union(.auto, fields.tag_type, fields.field_names, &types, &@splat(.{}));
         },
         .@"enum", .bool, .void, .float => T,
-        else => @compileError("Unsupported Document value " ++ @typeName(T)),
+        else => @compileError("Unsupported host value " ++ @typeName(T)),
     };
 }
 
@@ -56,6 +56,10 @@ pub fn foreign(comptime T: type, a: Allocator, input: T) !Value(T) {
     if (T == c.storage.DocumentIndex.Value) {
         try input.validate(false);
         return v.hex(a, input.slice());
+    }
+    if (T == p.QueuePredicate) {
+        try input.validate();
+        return input;
     }
     if (T == c.DirectTableProtocol.Binary) return .{ .base64 = try a.dupe(u8, input.base64) };
     switch (@typeInfo(T)) {
@@ -90,6 +94,10 @@ pub fn native(comptime T: type, a: Allocator, input: Value(T)) !T {
     if (comptime shared(T) != null) return input.native();
     if (T == c.TableAuthority.Name) return .init(input);
     if (T == c.storage.DocumentIndex.Value) return .init(try v.unhex(a, input, 256));
+    if (T == p.QueuePredicate) {
+        try input.validate();
+        return input;
+    }
     if (T == c.DirectTableProtocol.Binary) return input;
     switch (@typeInfo(T)) {
         .int => |i| {
