@@ -112,11 +112,11 @@ def declared_station(changes, realm, pids, resource, principals, service_keys):
     for worker, pid in pids.items():
         changes.apply('viewer-' + worker, {'grant': dict(object={'kind': 'process', 'id': pid},
                       grantee=roles['viewer'], privileges=16)})
-    # The registrar records control KV ownership in the worker role. Only the
-    # install credential needs to select those owners when admitting their DDL.
+    # Creation selects the declared owner. Execution and repeat observation
+    # also check ownership after the registrar binds the object to that role.
     for worker in (*pids, "query", "operator"):
-        changes.apply('install-owner-' + worker, {'membership': dict(member=roles['installer'],
-                      role=roles[worker], inherit=False, set=True)})
+        changes.apply('install-own-' + worker, {'membership': dict(member=roles['installer'],
+                      role=roles[worker], inherit=True, set=True)})
     changes.apply('observer-inspect', {'grant': dict(object={'kind': 'realm', 'id': 0},
                   grantee=roles['observer'], privileges=16)})
     changes.apply('lifecycle-child', {'grant': dict(object={'kind': 'process', 'id': ledger},
