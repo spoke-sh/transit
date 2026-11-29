@@ -101,6 +101,7 @@ pub const Request = union(enum) {
     apply: struct { work: Work, payload: ?w.Binary },
     original: Work,
     head: doc.Target,
+    row: s.DocumentRow.Read,
     resynchronize: struct { target: doc.Target, replica: [16]u8 },
     accepted_change: doc.Read.Receipt,
     transaction_view: s.DocumentTransaction.Read,
@@ -123,6 +124,7 @@ pub const Request = union(enum) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
             .head => |v| v.partition,
+            .row => |v| v.target,
             .resynchronize => |v| v.target.partition,
             .accepted_change => |v| v.request.target.partition,
             .transaction_view => |v| v.partition(),
@@ -142,6 +144,7 @@ pub const Request = union(enum) {
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
+            .row => |v| if (v.source) |receipt| receipt.request.operation else null,
             .head, .resynchronize, .transaction_view, .checkpoint_preview => null,
         };
     }
@@ -224,6 +227,7 @@ pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
     head: ?collection.Head,
+    row: s.DocumentRow.View,
     resynchronize: P.Resynchronization,
     accepted_change: union(enum) { checkpoint: doc.Cut, mutation: struct { receipt: doc.MutationReceipt, payload: w.Binary } },
     transaction_view: s.DocumentTransaction.ReadResult,
@@ -275,7 +279,11 @@ pub const Result = union(enum) {
             },
             .transaction_view => |v| {
                 if (self != .transaction_view) return error.InvalidDocumentResponse;
-                try self.transaction_view.validate(v);
+                try self.transaction_view.validate(allocator, v);
+            },
+            .row => |v| {
+                if (self != .row) return error.InvalidDocumentResponse;
+                try self.row.validate(allocator, v);
             },
             .apply, .original => {
                 if (self != .receipt) return error.InvalidDocumentResponse;
@@ -527,6 +535,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         },
         .transaction_view => unreachable,
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
+        .row => |v| .{ .row = try owner.readRow(output, v, policy.subject.principal(), current.guard) },
         .resynchronize => |v| .{ .resynchronize = try owner.resynchronize(v.target, v.replica, current.guard) },
         .accepted_change => |v| .{ .accepted_change = switch (try owner.acceptedChange(scratch, v, w.max_work_bytes, current.guard)) {
             .checkpoint => |cut| .{ .checkpoint = cut },

@@ -329,6 +329,78 @@ pub fn observeRowKey(self: *Self, target: doc.Partition, key: []const u8, guard:
     return head;
 }
 
+/// A point lookup can bind a live declaration or a principal-owned retained
+/// collection. Both the key and the logical row use that exact declaration.
+pub fn readRow(self: *Self, output: std.mem.Allocator, request: Row.Read, principal: u64, guard: Guard) !Row.View {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try request.validate();
+    try authorize(guard);
+    try self.requireReady();
+    try self.requirePartition(request.target);
+    const view = if (request.source) |receipt| pinned: {
+        _ = try self.collectionCursor(receipt, principal, guard);
+        const source = try Collection.load(self.scratch.allocator(), self.objects, receipt.source);
+        if (!std.meta.eql(source.request, receipt.request) or !std.meta.eql(source.cut, receipt.cut)) return error.DocumentReadConflict;
+        const rows = source.rows orelse return error.InvalidDocumentRow;
+        break :pinned try self.rowAt(output, request, source.cut, source.heads_root, rows.keys, rows.declared);
+    } else current: {
+        try self.requireCurrent(request.target);
+        break :current try self.rowAt(output, request, self.collectionCut(), self.root.documents_root, self.root.row_keys, self.root.declared);
+    };
+    errdefer view.deinit(output);
+    try authorize(guard);
+    return view;
+}
+
+fn rowAt(self: *Self, output: std.mem.Allocator, request: Row.Read, cut: collection.Cut, heads: ?pages.Reference, keys: ?pages.Reference, logical: Declaration.Stored) !Row.View {
+    try request.target.requireSame(cut.target);
+    if (logical.declaration.configuration.representation != .sql_row or logical.retired or
+        !std.meta.eql(logical.declaration.interpretation, cut.target.interpretation)) return error.InvalidDocumentRow;
+    const memory = self.scratch.allocator();
+    var view: Row.View = .{ .cut = cut, .head = null, .value = null };
+    const key = if (request.selection == .key) try request.selection.key.decode(memory, f.Collation.max_sort_key_bytes) else null;
+    const id = if (key) |bytes| try Row.indexDocument(try self.rowDirectory().get(keys, bytes) orelse return view) else request.selection.document;
+    view.head = try self.lookupHeadAt(heads, cut, id);
+    if (view.head == null or view.head.? == .deleted) {
+        if (key != null) return error.InvalidDocumentRow;
+        return view;
+    }
+    const head = view.head.?.live.cut;
+    const state = try Row.load(memory, self.objects, head.state) orelse return error.InvalidDocumentRow;
+    try head.target.requireHistorical(state.target);
+    const limit = @min(request.max_bytes, logical.declaration.limits.read_bytes);
+    if (state.payload.bytes > limit) return error.DocumentReadLimitExceeded;
+    const payload = try self.loadBytes(memory, "document-payloads", state.payload);
+    var physical = try Declaration.load(memory, self.objects, state.declared);
+    defer physical.deinit();
+    const row = (try f.TableRow.decodeInto(memory, physical.definition.schema, payload)).row();
+    if (!std.meta.eql(try Row.documentId(logical.declaration.interpretation.object, row.identity), id)) return error.InvalidDocumentRow;
+    var key_buffer: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    const stored_key = try row.storageKey(physical.definition.schema, &key_buffer);
+    if (key) |expected| if (!std.mem.eql(u8, expected, stored_key)) return error.InvalidDocumentRow;
+    const projected = if (std.meta.eql(state.declared, logical)) payload else projected: {
+        var selected = try Declaration.load(memory, self.objects, logical);
+        defer selected.deinit();
+        const before = physical.definition.schema;
+        const after = selected.definition.schema;
+        try Declaration.requireSchemaEvolution(before, after);
+        var initials: [f.TableSchema.max_columns]f.TableSchemaProjection.Initial = undefined;
+        const added = after.columns[before.columns.len..];
+        for (added, initials[0..added.len]) |column, *initial| initial.* = .{ .column = column.id, .value = column.initial() };
+        const mapping = try f.TableSchemaProjection.init(before, after, initials[0..added.len]);
+        var cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
+        const result: f.TableRow.Row = .{ .identity = row.identity, .cells = try mapping.row(row.cells, &cells) };
+        const size = try result.encodedSize(after);
+        if (size > limit) return error.DocumentReadLimitExceeded;
+        break :projected try result.encode(after, try memory.alloc(u8, size));
+    };
+    const Binary = @import("DirectBinary.zig");
+    const encoded = try Binary.encode(output, projected);
+    errdefer output.free(encoded.base64);
+    view.value = .{ .payload = encoded, .key = try Binary.encode(output, stored_key) };
+    return view;
+}
+
 fn rowKeyAtHead(self: *Self, head: collection.LiveHead, output: []u8) ![]const u8 {
     const scratch = self.scratch.allocator();
     const state = try Row.load(scratch, self.objects, head.cut.state) orelse return error.InvalidDocumentRow;
@@ -1981,6 +2053,7 @@ pub fn beginCollectionRead(self: *Self, request: collection.Request, guard: Guar
         .request = request,
         .cut = self.collectionCut(),
         .heads_root = self.root.documents_root,
+        .rows = if (self.root.declared.declaration.configuration.representation == .sql_row) .{ .declared = self.root.declared, .keys = self.root.row_keys } else null,
     };
     const content = try Collection.stage(self.objects, source);
     const accepted_pos = try self.nextPosition();
@@ -2502,7 +2575,7 @@ pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Trans
     return .{ .workspace = workspace, .outcome = outcome };
 }
 
-pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: ?Transaction.Workspace, request: Transaction.Read, guard: Guard) !Transaction.ReadResult {
+pub fn readTransaction(self: *Self, output: std.mem.Allocator, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: ?Transaction.Workspace, request: Transaction.Read, guard: Guard) !Transaction.ReadResult {
     defer _ = self.scratch.reset(.retain_capacity);
     try authorize(guard);
     try self.root.initialization.requireSame(frozen.initialization);
@@ -2510,9 +2583,11 @@ pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transacti
     if (!std.meta.eql(request.partition(), frozen.guard.source.target)) return error.InvalidTransactionRead;
     var cut = frozen.guard.source;
     var heads = frozen.heads;
+    var keys = frozen.row_keys;
     if (workspace) |active| {
         try active.requireSource(frozen, pin);
         heads = active.roots.heads;
+        keys = active.roots.row_keys;
         cut.observed = active.position;
         if (!std.meta.eql(heads, frozen.heads)) cut.changed_next_lsn = active.position.next_lsn;
         cut.heads_digest = if (heads) |ref| ref.digest else null;
@@ -2520,6 +2595,7 @@ pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transacti
     const limits = frozen.declared.declaration.limits;
     const result: Transaction.ReadResult = switch (request) {
         .head => |target| .{ .head = try self.lookupHeadAt(heads, cut, target.document) },
+        .row => |v| .{ .row = try self.rowAt(output, v, cut, heads, keys, frozen.declared) },
         .members => |v| members: {
             var out: @FieldType(Transaction.ReadResult, "members") = .{};
             var counted: CollectionStore = .{ .store = &self.store, .steps = 0, .maximum = limits.read_steps };
@@ -2565,7 +2641,8 @@ pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transacti
             break :path .{ .causal_path = out };
         },
     };
-    try result.validate(request);
+    errdefer if (result == .row) result.row.deinit(output);
+    try result.validate(self.scratch.allocator(), request);
     try authorize(guard);
     return result;
 }

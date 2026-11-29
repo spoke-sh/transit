@@ -1655,11 +1655,13 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 source.cut.observed.partition != value.context.partition or
                 source.cut.observed.next_lsn >= value.context.next_lsn) return error.InvalidDocumentStorageGraph;
             try markContent(workspace, try s.DocumentCollection.key(value.handle.source, &key_buffer), value.handle.source);
-            if (source.heads_root) |root| {
-                var retained = value.context;
-                retained.interpretation = source.cut.target.interpretation;
-                retained.next_lsn = source.cut.observed.next_lsn;
-                try workspace.enqueue(.{ .document_index = .{ .context = retained, .reference = root, .kind = .documents } });
+            var retained = value.context;
+            retained.interpretation = source.cut.target.interpretation;
+            retained.next_lsn = source.cut.observed.next_lsn;
+            if (source.heads_root) |root| try workspace.enqueue(.{ .document_index = .{ .context = retained, .reference = root, .kind = .documents } });
+            if (source.rows) |rows| {
+                try workspace.enqueue(.{ .document_declaration = rows.declared });
+                if (rows.keys) |root| try workspace.enqueue(.{ .document_index = .{ .context = retained, .reference = root, .kind = .row_keys } });
             }
         },
         .document_wal => |value| {

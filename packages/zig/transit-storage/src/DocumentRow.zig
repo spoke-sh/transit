@@ -79,3 +79,72 @@ pub fn indexDocument(value: [32]u8) ![16]u8 {
     if (!std.meta.eql(value, try indexValue(value[0..16].*))) return error.InvalidDocumentRow;
     return value[0..16].*;
 }
+
+const Binary = @import("DirectBinary.zig");
+const doc = p.DocumentOperation;
+const collection = doc.Read.Collection;
+
+pub const Read = struct {
+    target: doc.Partition,
+    selection: union(enum) { document: [16]u8, key: Binary },
+    max_bytes: u32,
+    source: ?collection.Receipt,
+
+    pub fn validate(self: Read) !void {
+        try self.target.validate();
+        if (self.max_bytes == 0 or self.max_bytes > f.TableRow.max_bytes) return error.InvalidDocumentRead;
+        switch (self.selection) {
+            .document => |id| try (doc.Target{ .partition = self.target, .document = id }).validate(),
+            .key => |key| {
+                var bytes: [f.Collation.max_sort_key_bytes]u8 = undefined;
+                var memory = std.heap.FixedBufferAllocator.init(&bytes);
+                if ((try key.decode(memory.allocator(), bytes.len)).len == 0) return error.InvalidDocumentRow;
+            },
+        }
+        if (self.source) |receipt| {
+            try receipt.validate();
+            try self.target.requireSame(receipt.request.target);
+            if (self.max_bytes > receipt.request.max_bytes) return error.DocumentReadLimitExceeded;
+        }
+    }
+};
+
+pub const View = struct {
+    cut: collection.Cut,
+    head: ?collection.Head,
+    value: ?struct { payload: Binary, key: Binary },
+
+    pub fn deinit(self: View, output: std.mem.Allocator) void {
+        if (self.value) |v| {
+            output.free(v.payload.base64);
+            output.free(v.key.base64);
+        }
+    }
+
+    pub fn validate(self: View, memory: std.mem.Allocator, request: Read) !void {
+        try request.validate();
+        try self.cut.validate();
+        try request.target.requireSame(self.cut.target);
+        if (request.source) |receipt| if (!std.meta.eql(self.cut, receipt.cut)) return error.InvalidDocumentResponse;
+        if ((self.head != null and self.head.? == .live) != (self.value != null)) return error.InvalidDocumentResponse;
+        const head = self.head orelse return;
+        try head.validate();
+        const target = head.basis().target;
+        try self.cut.target.requireHistorical(target.partition);
+        const position = head.position();
+        if (position.partition != self.cut.observed.partition or position.next_lsn > self.cut.changed_next_lsn) return error.InvalidDocumentResponse;
+        switch (request.selection) {
+            .document => |id| if (!std.meta.eql(id, target.document)) return error.InvalidDocumentResponse,
+            .key => |key| if (self.value == null or !std.mem.eql(u8, key.base64, self.value.?.key.base64)) return error.InvalidDocumentResponse,
+        }
+        if (self.value) |value| {
+            const key = try value.key.decode(memory, f.Collation.max_sort_key_bytes);
+            defer memory.free(key);
+            if (key.len == 0) return error.InvalidDocumentRow;
+            const bytes = try value.payload.decode(memory, request.max_bytes);
+            defer memory.free(bytes);
+            const header = try f.TableRow.readHeader(bytes);
+            if (!std.meta.eql(try documentId(target.partition.interpretation.object, header.identity), target.document)) return error.InvalidDocumentRow;
+        }
+    }
+};

@@ -5705,7 +5705,7 @@ pub fn transactionReadHead(self: *Self, context: c.DirectTransactionRead.Context
     return head;
 }
 
-pub fn readTransactionDocument(self: *Self, head: TransactionWorkspace.Head, request: s.DocumentTransaction.Read, policy: Policy) !s.DocumentTransaction.ReadResult {
+pub fn readTransactionDocument(self: *Self, output: std.mem.Allocator, head: TransactionWorkspace.Head, request: s.DocumentTransaction.Read, policy: Policy) !s.DocumentTransaction.ReadResult {
     const target = request.partition();
     const begin = head.acquired.cut.begin;
     const object = target.interpretation.object;
@@ -5725,10 +5725,10 @@ pub fn readTransactionDocument(self: *Self, head: TransactionWorkspace.Head, req
         if (try private.get(source.guard.target())) |item| {
             if (item.participant != .document) return error.InvalidTransactionWorkspace;
             const root = try s.DocumentTransactionActions.load(self.data_objects, begin.identity, item.participant.document.actions orelse return error.InvalidTransactionWorkspace);
-            return owner.readTransaction(frozen, source.pin, root.workspace, request, authorized.guard);
+            return owner.readTransaction(output, frozen, source.pin, root.workspace, request, authorized.guard);
         }
     }
-    return owner.readTransaction(frozen, source.pin, null, request, authorized.guard);
+    return owner.readTransaction(output, frozen, source.pin, null, request, authorized.guard);
 }
 
 fn overlayTransactionRead(self: *Self, view: *View, context: c.DirectTransactionRead.Context, current: P.Guard, policy: Policy) !void {

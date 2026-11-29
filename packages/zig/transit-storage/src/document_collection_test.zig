@@ -39,6 +39,7 @@ test "document collection sources reject foreign definitions missing artifacts a
         .request = .{ .target = target, .operation = .{ .scope = target.interpretation.object.scope, .principal = 7, .operation = 1 }, .max_steps = 32, .max_bytes = 4096, .page_heads = 2, .page_bytes = 2048 },
         .cut = .{ .target = target, .observed = .{ .partition = 123, .next_lsn = 1 }, .changed_next_lsn = 1, .heads_digest = null },
         .heads_root = null,
+        .rows = null,
     };
     const content = try C.stage(objects.objectStore(), source);
     try t.expectEqualDeep(source, try C.load(t.allocator, objects.objectStore(), content));

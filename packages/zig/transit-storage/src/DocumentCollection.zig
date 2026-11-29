@@ -17,12 +17,19 @@ pub const Source = struct {
     request: c.Request,
     cut: c.Cut,
     heads_root: ?pages.Reference,
+    rows: ?struct { declared: @import("DocumentDeclaration.zig").Stored, keys: ?pages.Reference },
 
     pub fn validate(self: Source) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.request.validate();
         try self.cut.validate();
         try self.request.target.requireSame(self.cut.target);
+        if (self.rows) |rows| {
+            try rows.declared.validate();
+            if (rows.declared.retired or rows.declared.declaration.configuration.representation != .sql_row or
+                !std.meta.eql(rows.declared.declaration.interpretation, self.cut.target.interpretation)) return error.InvalidDocumentCollection;
+            if (rows.keys) |keys| if (self.heads_root == null or std.mem.allEqual(u8, &keys.digest, 0) or std.mem.allEqual(u8, &keys.location, 0)) return error.InvalidDocumentCollection;
+        }
         if ((self.heads_root != null) != (self.cut.heads_digest != null)) return error.InvalidDocumentCollection;
         if (self.heads_root) |root| {
             if (std.mem.allEqual(u8, &root.location, 0) or

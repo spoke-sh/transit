@@ -1586,6 +1586,21 @@ retained-read delegations and borrowed-read grants do not permit this action.
 
 ### Document partition data
 
+For a collection with the SQL row representation, `document_data.row`
+selects one logical Document ID or one complete canonical primary key. Its
+result includes the exact collection cut and the head. A live row carries
+its canonical key and FTR1 payload under the selected schema. A deleted ID
+returns its tombstone. An absent key returns an empty observation at the same
+cut. The request bounds the projected bytes, including columns added since
+the physical row was written.
+
+With a retained collection receipt the owner checks its principal and active
+pin and resolves both indexes under the original declaration. A transaction
+supplies its signed read context instead and sees its own staged key and
+head changes. Live, pinned and transaction reads recheck current read rights
+after buffering, including empty results.
+
+
 The `document_data` action selects an exact Document partition by stable
 object, interpretation and ordinal. Its `apply` work variants accept causal or
 ordered canonical mutation bytes, conditional deletion, checkpoint, and

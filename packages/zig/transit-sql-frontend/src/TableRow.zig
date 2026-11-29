@@ -103,22 +103,29 @@ pub const DecodedInto = struct {
         return .{ .identity = self.identity, .cells = self.value.cell.value.structure };
     }
 };
-/// The supplied arena owns all decoded data and partial-failure allocations.
-/// Input may be released immediately; no per-row arena is created here.
-pub fn decodeInto(arena: std.mem.Allocator, schema: s.Schema, bytes: []const u8) !DecodedInto {
+pub const Header = struct { layout: [32]u8, identity: Identity };
+
+pub fn readHeader(bytes: []const u8) !Header {
     if (bytes.len > max_bytes) return error.TableRowTooLarge;
     var reader: std.Io.Reader = .fixed(bytes);
     if (!std.mem.eql(u8, try reader.take(4), "FTR1")) return error.InvalidTableRowEncoding;
     if (!std.mem.eql(u8, try reader.take(try reader.takeByte()), definition)) return error.UnsupportedTableRowDefinition;
-    if (!std.mem.eql(u8, try reader.take(32), &try schema.layoutFingerprint())) return error.TableSchemaChanged;
-    const identity = try Identity.decode(try reader.takeArray(Identity.encoded_bytes));
-    const value = try t.Codec.decodeInto(arena, try reader.take(reader.bufferedLen()));
+    const layout = (try reader.takeArray(32)).*;
+    return .{ .layout = layout, .identity = try Identity.decode(try reader.takeArray(Identity.encoded_bytes)) };
+}
+
+/// The supplied arena owns all decoded data and partial-failure allocations.
+/// Input may be released immediately; no per-row arena is created here.
+pub fn decodeInto(arena: std.mem.Allocator, schema: s.Schema, bytes: []const u8) !DecodedInto {
+    const header = try readHeader(bytes);
+    if (!std.meta.eql(header.layout, try schema.layoutFingerprint())) return error.TableSchemaChanged;
+    const value = try t.Codec.decodeInto(arena, bytes[header_bytes..]);
     var fields: [s.max_columns]t.Field = undefined;
     var names: [s.max_columns][16]u8 = undefined;
     if (value.field.nullable or value.field.optional or !try value.field.type.eql(try schema.storageType(&fields, &names))) return error.InvalidTableRowEncoding;
     if (value.cell != .value or value.cell.value != .structure) return error.InvalidTableRowEncoding;
     try schema.validateRow(value.cell.value.structure);
-    return .{ .value = value, .identity = identity };
+    return .{ .value = value, .identity = header.identity };
 }
 
 /// Equality-compatible canonical bytes, not an order-preserving index key.

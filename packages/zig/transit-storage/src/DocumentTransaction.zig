@@ -148,12 +148,14 @@ pub const Workspace = struct {
 /// transaction workspace. The caller must keep the same revision across pages.
 pub const Read = union(enum) {
     head: p.DocumentOperation.Target,
+    row: @import("DocumentRow.zig").Read,
     members: struct { target: p.DocumentOperation.Partition, after: ?[16]u8, limit: u8 },
     causal_path: struct { target: p.DocumentOperation.Target, path: []const []const u8 },
 
     pub fn partition(self: Read) p.DocumentOperation.Partition {
         return switch (self) {
             .head => |v| v.partition,
+            .row => |v| v.target,
             .members => |v| v.target,
             .causal_path => |v| v.target.partition,
         };
@@ -161,6 +163,10 @@ pub const Read = union(enum) {
     pub fn validate(self: Read) !void {
         switch (self) {
             .head => |v| try v.validate(),
+            .row => |v| {
+                try v.validate();
+                if (v.source != null) return error.InvalidTransactionRead;
+            },
             .members => |v| {
                 try v.target.validate();
                 if (v.limit == 0 or v.limit > max_members) return error.InvalidTransactionRead;
@@ -177,6 +183,7 @@ const max_members = 8;
 const Head = p.DocumentOperation.Read.Collection.Head;
 pub const ReadResult = union(enum) {
     head: ?Head,
+    row: @import("DocumentRow.zig").View,
     members: struct { heads: [max_members]?Head = @splat(null), count: u8 = 0, complete: bool = false },
     causal_path: struct {
         head: ?Head,
@@ -185,9 +192,13 @@ pub const ReadResult = union(enum) {
         alternatives: u32,
     },
 
-    pub fn validate(self: ReadResult, request: Read) !void {
+    pub fn validate(self: ReadResult, memory: std.mem.Allocator, request: Read) !void {
         try request.validate();
         switch (request) {
+            .row => |v| {
+                if (self != .row) return error.InvalidTransactionRead;
+                try self.row.validate(memory, v);
+            },
             .head => |v| {
                 if (self != .head) return error.InvalidTransactionRead;
                 if (self.head) |head| {
