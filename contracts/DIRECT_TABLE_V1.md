@@ -567,10 +567,12 @@ whole body before reporting completion. See the
 
 ### Protected Document sources
 
-`DirectDocumentSource` is a component API over the same Catalog token, original
-receipt and SOR1 lifetime. It requires the embedding owner's serialized Catalog
-access, host-shared active admission and a current native Document authority
-guard. It enables no installed Document route or authorization domain.
+The signed `document_source` operation uses the same Catalog token, original
+receipt and SOR1 lifetime. The local host serializes source bookkeeping and
+shares verification admission across principals. Reservation and upload require
+current Document mutation rights on the named tree definition. Inspection,
+charged reads and closure check their own current rights, including the policy
+fence before buffered bytes are disclosed.
 
 The SOR1 inner format `DSS1` (`0x44535331`) contains the exact typed source
 descriptor: original principal/account/token and native operation, namespace,

@@ -40,6 +40,13 @@ failure from the observed database outcome. Closing the caller releases local
 resources while preserving accepted work and its pins.
 [Public contract](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data)
 
+`Context.callDocumentSource` reserves an original protected input, uploads its
+exact chunks and verifies it in bounded steps. Each step takes the observed
+Catalog revision. Repeating a step with an earlier revision returns current
+progress. A replacement restarts the incremental hash over the retained original
+bytes. Read, discovery and explicit closure preserve the original account and
+Document authorization scope. [Protected sources](../../../contracts/DIRECT_TABLE_V1.md#protected-document-sources)
+
 ## Shared transactions
 
 `Transaction` owns a database transaction's original Begin, settlement operation

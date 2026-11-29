@@ -220,9 +220,8 @@ pub const Admission = struct {
     }
 };
 
-/// Component-only native authorization composition. The embedding owner must
-/// serialize Catalog access through each call and share admission across roles.
-/// No installed Document authorization domain or signed route is enabled here.
+/// The embedding owner serializes source bookkeeping and shares admission
+/// across roles. The signed service supplies the current native Document grant.
 pub const Access = enum { inspect, read, mutate };
 pub const Authority = struct {
     context: *anyopaque,

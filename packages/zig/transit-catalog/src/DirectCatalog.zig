@@ -3164,6 +3164,22 @@ pub fn documentSourceRead(self: *Self, key: c.DirectClientToken.Key, offset: u64
     return result;
 }
 
+/// Reconcile a repeated verification request before charging another step.
+/// The hash itself remains exclusively in the storage owner's admitted verifier.
+pub fn documentSourceVerificationBasis(self: *Self, control: Source.Control, policy: Policy, authority: Source.Authority) !Source.Observation {
+    try control.validate();
+    var scratch = std.heap.ArenaAllocator.init(self.allocator);
+    defer scratch.deinit();
+    _ = try self.sourceGuard(scratch.allocator(), control.key.scope(), null, .mutate, policy, authority);
+    const state = try self.sourceState(control.key);
+    const source = state.source.?;
+    const current = try self.sourceGuard(scratch.allocator(), control.key.scope(), source.descriptor.target, .mutate, policy, authority);
+    if (source.phase == .closed) return error.OwnedRecordClosed;
+    if (source.phase == .uploading and (source.ready_bytes != source.descriptor.source.bytes or source.staged != null)) return error.OwnedRecordPending;
+    try check(current);
+    return Source.Observation.from(state);
+}
+
 pub fn documentSourceVerify(self: *Self, verifier: *Source.Verifier, budget: Source.StepBudget, policy: Policy, authority: Source.Authority) !Source.Observation {
     try budget.validate();
     if (!verifier.held or verifier.admission != authority.admission) return error.InvalidDocumentSource;

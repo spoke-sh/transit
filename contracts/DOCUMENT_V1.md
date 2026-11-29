@@ -260,7 +260,7 @@ Station lifecycle.
 
 ## Protected source staging
 
-The component-only [protected source owner](DIRECT_TABLE_V1.md#protected-document-sources)
+The signed [protected source owner](DIRECT_TABLE_V1.md#protected-document-sources)
 retains one exact input part under an original Catalog operation. Staging and
 whole-source digest verification do not execute a Document mutation, validate
 the intended profile, acquire a retained revision pin or check that the expected

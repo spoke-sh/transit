@@ -18,6 +18,7 @@ options: D.Options = .{},
 /// no policy, native owner, result buffer, or borrowed request allocation.
 recovery_state: ?*D.RecoveryState = null,
 resident: ?*Resident = null,
+document_sources: ?*c.DirectDocumentSourceService.Runtime = null,
 waiting: @FieldType(c.DirectStream.Environment, "waiting") = null,
 /// Inject a real authority change after response serialization in fault proofs.
 before_reply: ?struct { context: *anyopaque, run: *const fn (*anyopaque, *backend.DataAuthority.Engine) anyerror!void } = null,
@@ -213,7 +214,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         if (catalog.recoveryState()) |known| prior.* = known else |_| {}
     };
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
-    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
+    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_source = executeDocumentSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
     const result = if (request.transaction) |selected|
         try c.DirectTransactionRead.apply(allocator, catalog, policy.policy(), selected, request.action, execution)
     else
@@ -276,6 +277,12 @@ fn documentSecret(self: *Self, secret: *[32]u8) void {
     var seed = self.registrar.key.secret_key.seed();
     defer std.crypto.secureZero(u8, &seed);
     std.crypto.auth.hmac.sha2.HmacSha256.create(secret, "transit.catalog.document.cursor.v1\x00", &seed);
+}
+
+fn executeDocumentSource(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentSourceService.Request) !c.DirectDocumentSourceService.Result {
+    const self: *Self = @ptrCast(@alignCast(raw));
+    const runtime = self.document_sources orelse return error.DocumentServiceUnavailable;
+    return c.DirectDocumentSourceService.apply(output, self.engine.journal.backend.allocator, runtime, catalog, policy, request);
 }
 
 fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
