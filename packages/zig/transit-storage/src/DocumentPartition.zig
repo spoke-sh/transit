@@ -655,16 +655,18 @@ pub fn previewCheckpoint(self: *Self, target: doc.Target, expected: doc.Cut, out
     try target.requireHistorical(expected.target);
     const head = (try self.getDocumentHead(target.document)) orelse return error.DocumentNotFound;
     if (!std.meta.eql(head.cut, expected)) return error.DocumentCheckpointConflict;
-    const payload = try self.logicalCheckpoint(target, head.cut, output);
+    const payload = try self.logicalCheckpoint(target, head.cut, output, guard);
     try authorize(guard);
     return payload;
 }
 
-fn logicalCheckpoint(self: *Self, target: doc.Target, cut: doc.Cut, buffer: *[Logical.max_bytes]u8) ![]const u8 {
+fn logicalCheckpoint(self: *Self, target: doc.Target, cut: doc.Cut, buffer: *[Logical.max_bytes]u8, guard: Guard) ![]const u8 {
     var state = try Logical.load(self.scratch.allocator(), self.objects, cut.state);
     try target.requireHistorical(state.target);
     if (state.epoch != cut.merge_epoch) return error.InvalidLogicalState;
-    if (state.layout != .ordered) return error.DocumentLogicalCheckpointUnsupported;
+    if (state.layout == .causal_map) {
+        state.index = try @import("DocumentCausalCheckpoint.zig").rebuild(state.index, &self.logical_store, &self.store, self.options.index_work_bytes, self.root.declared.declaration.limits.read_steps, guard);
+    }
     state.target = target;
     state.epoch = std.math.add(u64, state.epoch, 1) catch return error.DocumentRevisionExhausted;
     return Logical.encode(state, buffer);
@@ -693,7 +695,7 @@ pub fn publishCheckpoint(
     const head = (try self.getDocumentHead(checkpoint.target.document)) orelse return error.DocumentHistoryUnavailable;
     if (try Logical.isLogical(self.objects, head.cut.state)) {
         var buffer: [Logical.max_bytes]u8 = undefined;
-        if (!std.mem.eql(u8, checkpoint_bytes, try self.logicalCheckpoint(checkpoint.target, head.cut, &buffer))) return error.InvalidDocumentCheckpoint;
+        if (!std.mem.eql(u8, checkpoint_bytes, try self.logicalCheckpoint(checkpoint.target, head.cut, &buffer, guard))) return error.InvalidDocumentCheckpoint;
     } else if (std.mem.startsWith(u8, checkpoint_bytes, Logical.magic)) return error.DocumentLogicalEvaluationRequired;
     if (checkpoint.previous_epoch != head.cut.merge_epoch or
         checkpoint.checkpoint_revision != head.cut.accepted_revision or
