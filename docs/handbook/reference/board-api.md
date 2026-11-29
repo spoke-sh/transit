@@ -43,6 +43,22 @@ acquires no retention pin and starts no publication, control or recovery work.
 The [managed computation contract](../../../contracts/DATAFLOW_V1.md#independent-reader-metadata-inspection)
 owns authorization, provenance and native work bounds.
 
+## Station actor inspection
+
+`POST /api/v1/station/actor` reads the actor at a PID and a declared control
+KV. Supply the current contract definition, a decimal PID and either the exact
+KV interpretation or its namespace and name. An optional actor digest binds the
+request to one declaration. The configured workbench principal needs process
+inspection, database connection, schema usage, control KV inspection and read,
+and inspection of each selected Queue and Stream.
+
+The response identifies the declaration, its data objects, the native activation
+generation and position, the control row revision, pending turn phase and input,
+and the retained and next offsets for inbox, journal and outbox. Each log has its
+own observation position. A Queue tail alone cannot establish how many rows
+remain available to claim. Board clears a prior result when the selected control
+changes or a fresh authorized observation fails.
+
 ## Catalog and logical statement results
 
 `POST /api/v1/catalog` exposes read-only public catalog operations: description,

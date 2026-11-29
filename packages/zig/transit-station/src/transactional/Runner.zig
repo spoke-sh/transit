@@ -178,6 +178,14 @@ pub fn bootstrap(self: *Self) !void {
     if (original.original.?.phase != .retained)
         original = try c.DirectOwnedRecord.call(self.tableClient(), .{ .retain_original = .{ .key = key, .expected = original.revision } });
     if (original.original.?.phase != .retained) return error.ActorProgressUnresolved;
+    const control = @import("ControlKV.zig");
+    const declaration_key = Actor.declarationKey(self.actor.pid);
+    const prior = try control.read(self.actor.control, &self.output, self.tableClient(), &declaration_key);
+    if (prior.bytes) |known| {
+        if (!std.mem.eql(u8, known, bytes)) return error.ActorIdentityConflict;
+    } else {
+        try control.write(self.actor.control, &self.scratch, self.tableClient(), &.{control.put(&declaration_key, prior, bytes)});
+    }
     try self.point(.original);
     var loaded = try self.load();
     if (loaded.revision == null) try self.save(&loaded);

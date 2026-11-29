@@ -139,6 +139,9 @@ pub const Capabilities = struct {
 };
 pub const Error = struct { err: enum { Forbidden, NotFound, InvalidQuery, QueryExpired, HistoryReclaimed, Unavailable, RateLimited, InvalidOrigin, UnsafePrincipal, StateResourceExpired, QueryDisabled, QueryBusy, UnsupportedQuery, QueryRequestTooLarge, IncompleteResult, InvalidQueryOrdinal, QueryConflict, ReadOnlyStatementRequired, ReadWorkspaceExpired, ReadWorkspaceCapacity }, diagnostic: ?protocol.Diagnostic = null };
 
+pub const ActorInspection = @import("station_behavior").Inspection;
+pub const ActorRequest = ActorInspection.Request;
+pub const ActorResponse = ActorInspection.Response;
 pub const ComputationRequest = @import("transit_query").direct.ManagedInspection.Request;
 pub const ComputationResponse = @import("transit_query").direct.ManagedInspection.Response;
 pub const CatalogRequest = @import("transit_query").catalog.DirectCatalogRead.Request;

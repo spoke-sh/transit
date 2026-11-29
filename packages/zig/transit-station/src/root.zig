@@ -11,6 +11,7 @@ pub const Envelope = @import("transactional/Envelope.zig");
 pub const Wait = @import("transactional/Wait.zig");
 pub const Timer = @import("transactional/Timer.zig");
 pub const Runner = @import("transactional/Runner.zig");
+pub const Inspection = @import("transactional/Inspection.zig");
 pub const Observer = @import("transactional/Observer.zig");
 pub const Pool = @import("transactional/Pool.zig");
 pub const Registry = @import("transactional/Registry.zig");

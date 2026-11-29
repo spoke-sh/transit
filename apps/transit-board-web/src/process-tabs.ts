@@ -6,5 +6,6 @@ export const tabs = [
   "payloads",
   "history",
   "associations",
+  "station",
 ] as const;
 export type Tab = (typeof tabs)[number];

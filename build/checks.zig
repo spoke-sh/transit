@@ -1758,6 +1758,9 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     behavior_abi.addArtifactArg(direct_table_client);
     behavior_abi.addArtifactArg(station_bindings.artifact("transit_station"));
     behavior_abi.addArtifactArg(station_host);
+    behavior_abi.addArtifactArg(board);
+    if (b.option(bool, "station-actor-browser", "Inspect a recovered Station actor in Chromium") orelse false)
+        behavior_abi.addArg("--browser");
     behavior_abi.has_side_effects = true;
     behavior_abi.stdio = .inherit;
     b.step("test-station-behavior-abi", "Prove installed Station behavior scope ownership and replacement").dependOn(&behavior_abi.step);

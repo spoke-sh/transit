@@ -48,7 +48,7 @@
       "error_sets": {},
       "error_returns": {
         "catalog()": "<inferred>",
-        "computation()": "<inferred>"
+        "inspect()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
@@ -57,6 +57,7 @@
       },
       "imports": [
         "std",
+        "transit_board_api",
         "transit_query",
         "transit_sql_client"
       ]
@@ -64,6 +65,9 @@
     "apps/transit-board/main.zig": {
       "errors": {
         "AccessDenied": 1,
+        "ActorIdentityConflict": 1,
+        "ActorNotInitialized": 1,
+        "ActorProgressUnresolved": 1,
         "ApplicationAlreadyApplied": 1,
         "ApplicationDigestMismatch": 1,
         "ApplicationNotPublished": 1,
@@ -75,6 +79,7 @@
         "AuthenticationFailed": 2,
         "Cancelled": 1,
         "CatalogDefinitionChanged": 1,
+        "CatalogDenied": 1,
         "CatalogIdentityConflict": 1,
         "CatalogNameNotFound": 1,
         "CatalogObservationChanged": 1,
@@ -95,6 +100,7 @@
         "IncompatibleDefinition": 2,
         "IncompatibleSqlDefinition": 2,
         "IncompleteResult": 1,
+        "InvalidActorDeclaration": 1,
         "InvalidApplicationConfiguration": 2,
         "InvalidApplicationOperation": 1,
         "InvalidApplicationOperators": 2,
@@ -167,11 +173,11 @@
         "RelationalRuntime.create()": "<inferred>",
         "Server.applicationRequest()": "<inferred>",
         "Server.builtinInterface()": "<inferred>",
-        "Server.computationRequest()": "<inferred>",
         "Server.failure()": "<inferred>",
         "Server.failureDiagnostic()": "<inferred>",
         "Server.growingRequest()": "<inferred>",
         "Server.handle()": "anyerror",
+        "Server.inspectionRequest()": "<inferred>",
         "Server.interfaceRequest()": "<inferred>",
         "Server.json()": "<inferred>",
         "Server.queryFailure()": "<inferred>",
@@ -3781,7 +3787,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 85,
+        "try": 86,
         "catch": 0
       },
       "imports": [
@@ -3872,6 +3878,7 @@
         "Json.zig",
         "Query.zig",
         "Storage.zig",
+        "station_behavior",
         "std",
         "transit_protocol",
         "transit_query",
@@ -45527,6 +45534,7 @@
         "transactional/Effect.zig",
         "transactional/EffectDirectory.zig",
         "transactional/Envelope.zig",
+        "transactional/Inspection.zig",
         "transactional/Observer.zig",
         "transactional/Pool.zig",
         "transactional/Registry.zig",
@@ -45740,6 +45748,44 @@
         "root"
       ]
     },
+    "packages/zig/transit-station/src/transactional/Inspection.zig": {
+      "errors": {
+        "ActorIdentityConflict": 4,
+        "ActorNotInitialized": 4,
+        "ActorProgressUnresolved": 1,
+        "CatalogDenied": 4,
+        "IncompatibleDefinition": 1,
+        "InvalidActorDeclaration": 2,
+        "TurnCapacity": 1
+      },
+      "outcomes": {
+        "Request.control": [
+          "exact",
+          "named"
+        ],
+        "observed().kind": [
+          "stream",
+          "queue"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "inspect()": "<inferred>",
+        "observed()": "<inferred>",
+        "processGuard()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 21,
+        "catch": 0
+      },
+      "imports": [
+        "Actor.zig",
+        "ControlKV.zig",
+        "std",
+        "transit_catalog"
+      ]
+    },
     "packages/zig/transit-station/src/transactional/Observer.zig": {
       "errors": {
         "AuthorityUnavailable": 2,
@@ -45898,7 +45944,7 @@
     "packages/zig/transit-station/src/transactional/Runner.zig": {
       "errors": {
         "ActorDependencyUnresolved": 1,
-        "ActorIdentityConflict": 14,
+        "ActorIdentityConflict": 15,
         "ActorInputUnavailable": 2,
         "ActorNotInitialized": 2,
         "ActorProgressConflict": 3,
@@ -46001,11 +46047,12 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 153,
+        "try": 155,
         "catch": 14
       },
       "imports": [
         "Actor.zig",
+        "ControlKV.zig",
         "Envelope.zig",
         "Faults.zig",
         "Timer.zig",

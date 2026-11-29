@@ -1,3 +1,4 @@
+import { StationActor } from "./station-actor";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useObservation, useStateObservation } from "./inspection-state";
 import {
@@ -142,6 +143,7 @@ export function Overview() {
 
 const labels = {
   process: "Process",
+  station: "Station actor",
   associations: "State",
   mailbox: "Arrivals",
   outbox: "Departures",
@@ -175,7 +177,9 @@ export function ProcessPage() {
           Journey
         </Link>
       </nav>
-      {tab === "associations" ? (
+      {tab === "station" ? (
+        <StationActor key={pid} pid={pid} />
+      ) : tab === "associations" ? (
         <Associations key={pid} pid={Number(pid)} />
       ) : (
         <Resource key={`${pid}-${tab}`} pid={Number(pid)} tab={tab} />
@@ -183,7 +187,7 @@ export function ProcessPage() {
     </main>
   );
 }
-function Resource({ pid, tab }: { pid: number; tab: Exclude<Tab, "associations"> }) {
+function Resource({ pid, tab }: { pid: number; tab: Exclude<Tab, "associations" | "station"> }) {
   const view = useObservation(tab, pid);
   const data = view.data;
   const process = data?.observation.processes[0];

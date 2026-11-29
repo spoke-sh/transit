@@ -119,6 +119,14 @@ extend history retention or survive known permission denial. Framework lenses
 interpret allowlisted Station/connector metadata and do not decode arbitrary
 private application values.
 
+For a declared Station actor, open its process, select **Station actor**, enter
+the namespace and name of its declared control KV, then choose **Inspect actor**.
+Verify the actor and behavior definitions before reading the activation generation,
+completed turns and pending phase. The inbox, journal and outbox each report their
+own observed log position. Changing the control name clears the previous view.
+The [Board API](../reference/board-api.md#station-actor-inspection) describes the
+read grants and exact-definition selector.
+
 Resource participation pages carry their own association observation cut. Worker
 progress can invalidate a continuation between pages. Board clears that page and
 reports the changed observation; use **Refresh participation** to start from a

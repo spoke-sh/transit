@@ -235,6 +235,19 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
     var output: std.heap.ArenaAllocator = .init(init.gpa);
     defer output.deinit();
     const expected = committed(saved.case);
+    if (saved.case == .small and !admission_only) {
+        const view = try s.Inspection.inspect(&output, client, .{
+            .definition = p.Growth.current_definition,
+            .control = .{ .named = .{ .namespace = 1, .name = "actor_control_small" } },
+            .pid = try std.fmt.allocPrint(output.allocator(), "{d}", .{saved.actor.pid}),
+        });
+        const inspected = try c.DirectHostValues.native(s.Inspection.State, output.allocator(), view);
+        try t.expectEqual(saved.actor.pid, inspected.pid);
+        try t.expectEqual(try saved.actor.digest(init.gpa), inspected.actor);
+        try t.expectEqualDeep(saved.actor.journal, inspected.journal.target);
+        try t.expectEqual(@as(u64, 1), inspected.progress.completed);
+        try t.expect(!inspected.progress.blocked);
+    }
     if (saved.actor.document) |partition| {
         const tombstone = (try c.DirectDocumentClient.apply(&output, client, .{ .head = .{ .partition = partition, .document = deleted_id } })).head;
         try t.expectEqual(expected, tombstone != null);
@@ -2361,6 +2374,29 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         return setup(init, client, admin, role, path, case);
     }
     var saved = try load(init, path);
+    if (case == .small and (std.mem.eql(u8, phase, "viewer") or std.mem.eql(u8, phase, "ungrant"))) {
+        const a = init.arena.allocator();
+        const role_file = try std.fmt.allocPrint(a, "{s}.viewer-role", .{path});
+        if (std.mem.eql(u8, phase, "ungrant")) {
+            const viewer_role = (try p.Json.parseFromSlice(u64, a, try std.Io.Dir.cwd().readFileAlloc(init.io, role_file, a, .limited(64)))).value;
+            _ = try admin.change(.{ .revoke_privileges = .{ .object = .{ .kind = .process, .id = saved.actor.pid }, .grantee = viewer_role, .privileges = p.permission(.inspect) } });
+            return;
+        }
+        const prof = (try std.json.parseFromSlice(ProfileAuthority, a, try std.Io.Dir.cwd().readFileAlloc(init.io, profile, a, .limited(1024 * 1024)), .{ .ignore_unknown_fields = true })).value;
+        const viewer_role = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("station-actor-viewer"), .login = true } })).?;
+        try grantDataObject(admin, prof.catalog.authority.database, viewer_role, c.TableAuthority.connect);
+        try grantDataObject(admin, prof.catalog.authority.initial_schema_authority, viewer_role, c.TableAuthority.usage);
+        const control = (try KV.apply(init.arena, client, .{ .observe = saved.actor.control.object })).definition;
+        try grantDataObject(admin, control.authorization, viewer_role, c.KVAuthority.inspect | c.KVAuthority.read);
+        for ([_][]const u8{ "actor_inbox_small", "actor_journal_small", "actor_outbox_small" }) |name| {
+            const log = (try c.DirectLogClient.apply(init.arena, client, .{ .lookup = .{ .namespace = 1, .name = name } })).lookup.?;
+            try grantDataObject(admin, log.declaration.properties.authorization, viewer_role, c.LogAuthority.inspect);
+        }
+        _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = saved.actor.pid }, .grantee = viewer_role, .privileges = p.permission(.inspect) } });
+        const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(48));
+        _ = try admin.change(.{ .bind_credential = .{ .principal = 7423, .role = viewer_role, .public_key = key.public_key.toBytes() } });
+        return save(init, role_file, viewer_role);
+    }
     if (hasCapture(case)) return exerciseCapture(init, client, admin, role, saved, path, phase);
     const admission_only = case == .large and std.mem.eql(u8, phase, "admit");
     if (admission_only or std.mem.eql(u8, phase, "verify")) {

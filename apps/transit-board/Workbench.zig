@@ -1,5 +1,6 @@
 //! Composition only: public catalog reads and the shared SQL read workspace.
 const std = @import("std");
+const api = @import("transit_board_api");
 const sql = @import("transit_sql_client");
 const q = @import("transit_query");
 pub const Config = struct {
@@ -27,10 +28,11 @@ pub fn catalog(arena: *std.heap.ArenaAllocator, wire: *q.wire.Client, config: Co
     return q.catalog.DirectCatalogRead.apply(arena, caller, request);
 }
 
-pub fn computation(arena: *std.heap.ArenaAllocator, wire: *q.wire.Client, config: Config, request: q.direct.ManagedInspection.Request) !q.direct.ManagedInspection.Response {
+pub fn inspect(comptime actor: bool, arena: *std.heap.ArenaAllocator, wire: *q.wire.Client, config: Config, request: if (actor) api.ActorRequest else api.ComputationRequest) !(if (actor) api.ActorResponse else api.ComputationResponse) {
     const selected = config.catalog orelse return error.QueryDisabled;
     var key = try q.wire.readKey(arena.allocator(), wire.http.io, selected.seed_file);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
     const caller: q.catalog.DirectTableClient = .{ .allocator = arena.allocator(), .authority = wire, .service = wire, .connection = try selected.connection.native(), .key = key };
+    if (actor) return api.ActorInspection.inspect(arena, caller, request);
     return q.direct.ManagedInspection.apply(arena.allocator(), caller, request);
 }

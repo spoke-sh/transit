@@ -1,0 +1,65 @@
+"""Read Station actor bindings through an independently credentialed Board."""
+import json
+from contextlib import closing
+from http.client import HTTPConnection
+import os
+import subprocess
+from runner.paths import ROOT
+import urllib.request
+from harness.services import free_port, wait_ready
+
+
+def exercise(board, root, url, actor, revoke, *, browser=False):
+    port = free_port()
+    origin = f'http://127.0.0.1:{port}'
+    seed = root / 'actor-viewer.seed'
+    seed.touch(mode=0o600)
+    seed.write_text('30' * 32)
+    connection = dict(actor['connection'], principal=7423)
+    # Board's SQL/catalog connection uses the native realm/resource subject and
+    # decimal strings only for the lossless data identifiers.
+    connection = dict(scope=dict(connection['scope'], realm=int(connection['scope']['realm']),
+                                 resource=int(connection['scope']['resource'])), branch=connection['branch'],
+                      principal=7423, audience=int(connection['audience']), role=None)
+    inspector = root / 'board-inspector.seed'
+    inspector.touch(mode=0o600)
+    inspector.write_text('0c' * 32)
+    config = dict(upstream=url, realm=42, principal=104, seed_file=str(inspector), public_origin=origin,
+                  port=port, request_timeout_ms=5000, upstream_timeout_ms=1500,
+                  workbench=dict(catalog=dict(seed_file=str(seed), connection=connection)))
+    path = root / 'board-actor.json'
+    path.write_text(json.dumps(config))
+    request = dict(definition=actor['definition'], pid=str(actor['pid']),
+                   control=dict(named=dict(namespace=1, name='actor_control_small')), expected=None)
+
+    def read(body, expected=200):
+        with closing(HTTPConnection('127.0.0.1', port, timeout=10)) as client:
+            client.request('POST', '/api/v1/station/actor', json.dumps(body),
+                           {'Origin': origin, 'Content-Type': 'application/json'})
+            response = client.getresponse()
+            value = json.loads(response.read())
+        assert response.status == expected, (response.status, value)
+        return value
+
+    with (root / 'actor-board.log').open('w') as log:
+        child = subprocess.Popen([board, str(path)], stdout=log, stderr=log)
+        try:
+            wait_ready(urllib.request.build_opener(urllib.request.ProxyHandler({})), child, origin + '/health')
+            observed = read(request)
+            assert observed['pid'] == request['pid'] and observed['control'] == actor['control']
+            assert observed['progress']['completed'] == '1' and observed['activation']['generation'] == '2'
+            for name in ('inbox', 'journal', 'outbox'):
+                assert observed[name]['target'] == actor[name]
+                assert int(observed[name]['next']) >= 1
+            assert read(dict(request, expected=observed['actor']))['actor'] == observed['actor']
+            read(dict(request, expected='00' * 32), 409)
+            if browser:
+                subprocess.run(['vp', 'exec', '--filter', '@transit/board-web', 'playwright', 'test', 'station-actor.spec.ts'],
+                               cwd=ROOT, env=dict(os.environ, BOARD_TEST_URL=origin, BOARD_ACTOR_PID=request['pid'],
+                                                  BOARD_ACTOR_DIGEST=observed['actor']), check=True, timeout=150)
+            revoke()
+            read(request, 403)
+        finally:
+            if child.poll() is None: child.terminate()
+            child.wait(timeout=15)
+    print('Board actor: independent read grants, three declared logs, recovered activation, exact digest and revoked access passed.')

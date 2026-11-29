@@ -23,7 +23,7 @@ def refusal(call, action, status):
         raise AssertionError('Foreign or expired behavior scope was accepted')
 
 
-def qualify(library, host, caller, profile, url, restart):
+def qualify(library, host, board, caller, profile, url, restart, *, browser=False):
     root = profile.parent
     seed = root / 'caller.seed'
     seed.touch(mode=0o600)
@@ -88,9 +88,13 @@ def qualify(library, host, caller, profile, url, restart):
         phase('verify')
         restart()
         phase('verify')
+        if case == 'small':
+            from interfaces.board.station_actor import exercise
+            phase('viewer')
+            exercise(board, root, url, actor, lambda: phase('ungrant'), browser=browser)
     print('Installed Station C ABI and port: scoped KV/Table writes, original input and output, fenced scope, host loss and node replacement passed.')
 
 
 if __name__ == '__main__':
-    node, caller, library, host = map(lambda path: str(Path(path).resolve()), sys.argv[1:])
-    run(node, caller, 'station-transaction', station_case=lambda *args: qualify(library, host, *args))
+    node, caller, library, host, board = map(lambda path: str(Path(path).resolve()), sys.argv[1:6])
+    run(node, caller, 'station-transaction', station_case=lambda *args: qualify(library, host, board, *args, browser="--browser" in sys.argv[6:]))
