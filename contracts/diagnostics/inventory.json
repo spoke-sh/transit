@@ -6896,6 +6896,7 @@
       "errors": {
         "IncompatibleDefinition": 1,
         "InvalidDocumentLimits": 1,
+        "InvalidDocumentMerge": 1,
         "InvalidLogicalChange": 1,
         "InvalidLogicalOperation": 1,
         "InvalidOrderedChange": 1
@@ -6903,7 +6904,8 @@
       "outcomes": {
         "Input.change": [
           "causal",
-          "ordered"
+          "ordered",
+          "merge"
         ],
         "Scalar": [
           "null_value",
@@ -6926,7 +6928,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 32,
+        "try": 35,
         "catch": 0
       },
       "imports": [
@@ -6948,7 +6950,8 @@
         "Saved.save()": "<inferred>",
         "Saved.validate()": "<inferred>",
         "Source.apply()": "<inferred>",
-        "apply()": "<inferred>"
+        "apply()": "<inferred>",
+        "call()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
@@ -6965,9 +6968,11 @@
         "CatalogDenied": 2,
         "DocumentOperationConflict": 2,
         "DocumentPathCapacity": 2,
+        "DocumentSingleRevisionRequired": 1,
         "InvalidDocumentCursor": 7,
         "InvalidDocumentMutation": 2,
-        "InvalidDocumentResponse": 51,
+        "InvalidDocumentReplicaState": 1,
+        "InvalidDocumentResponse": 57,
         "UnsupportedTransactionRead": 1
       },
       "outcomes": {
@@ -6979,6 +6984,8 @@
           "apply",
           "original",
           "head",
+          "resynchronize",
+          "accepted_change",
           "transaction_view",
           "checkpoint_preview",
           "cursor",
@@ -6998,6 +7005,8 @@
           "recovering",
           "receipt",
           "head",
+          "resynchronize",
+          "accepted_change",
           "transaction_view",
           "checkpoint_preview",
           "cursor",
@@ -7011,6 +7020,10 @@
           "ordered_node",
           "collection_cursor",
           "collection_page"
+        ],
+        "Result.accepted_change": [
+          "checkpoint",
+          "mutation"
         ],
         "Work": [
           "mutation",
@@ -7036,7 +7049,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 104,
+        "try": 115,
         "catch": 1
       },
       "imports": [
@@ -7477,6 +7490,7 @@
       "error_sets": {},
       "error_returns": {
         "foreign()": "<inferred>",
+        "foreignRef()": "<inferred>",
         "native()": "<inferred>"
       },
       "open_error_set_uses": 0,
@@ -9208,7 +9222,7 @@
         "InvalidDataIndexObject": 1,
         "InvalidDirectCatalogHistory": 1,
         "InvalidDocumentSourceState": 3,
-        "InvalidDocumentStorageGraph": 18,
+        "InvalidDocumentStorageGraph": 20,
         "InvalidDocumentTransaction": 3,
         "InvalidHistoricalDirectory": 3,
         "InvalidLogCatalogOperation": 1,
@@ -9369,7 +9383,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 713,
+        "try": 714,
         "catch": 1
       },
       "imports": [
@@ -11396,6 +11410,7 @@
           "inspect",
           "read",
           "mutate",
+          "merge",
           "checkpoint",
           "administer"
         ]
@@ -22785,6 +22800,29 @@
         "std"
       ]
     },
+    "packages/zig/transit-protocol/src/DocumentMerge.zig": {
+      "errors": {
+        "IncompatibleDefinition": 1,
+        "InvalidDocumentMerge": 5
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Inputs.decode()": "<inferred>",
+        "Inputs.encode()": "<inferred>",
+        "Inputs.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 6,
+        "catch": 0
+      },
+      "imports": [
+        "DocumentOperation.zig",
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-protocol/src/DocumentOperation.zig": {
       "errors": {
         "DocumentCheckpointConflict": 1,
@@ -22862,6 +22900,7 @@
       },
       "imports": [
         "DocumentDeclaration.zig",
+        "DocumentMerge.zig",
         "DocumentRead.zig",
         "root.zig",
         "std"
@@ -23228,7 +23267,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"87b057e07325c72d354ecfaf3fa1daac518975b014f6012634904bf8ee550beb\""
+          "@\"2c69b62e9e3320c0c4febb3c75554e38848bd65a9594ce2c6c96801fa824018a\""
         ],
         "Effect.phase": [
           "pending",
@@ -46919,6 +46958,55 @@
         "transit_protocol"
       ]
     },
+    "packages/zig/transit-storage/src/DocumentOrderedMerge.zig": {
+      "errors": {
+        "DocumentDepthLimitExceeded": 1,
+        "InvalidOrderedSpan": 1,
+        "InvalidOrderedState": 5
+      },
+      "outcomes": {
+        "Frame.mode": [
+          "visit",
+          "names",
+          "aligned"
+        ],
+        "Walker.shape().<enum>": [
+          "sorted",
+          "unique",
+          "duplicate"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Walker.aligned()": "<inferred>",
+        "Walker.child()": "<inferred>",
+        "Walker.chunk()": "<inferred>",
+        "Walker.compareNames()": "<inferred>",
+        "Walker.container()": "<inferred>",
+        "Walker.copy()": "<inferred>",
+        "Walker.copyParts()": "<inferred>",
+        "Walker.digest()": "<inferred>",
+        "Walker.hashBytes()": "<inferred>",
+        "Walker.metadata()": "<inferred>",
+        "Walker.next()": "<inferred>",
+        "Walker.nextPart()": "<inferred>",
+        "Walker.outputPart()": "<inferred>",
+        "Walker.shape()": "<inferred>",
+        "Walker.visit()": "<inferred>",
+        "build()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 63,
+        "catch": 0
+      },
+      "imports": [
+        "DocumentIndex.zig",
+        "DocumentOrderedTree.zig",
+        "std",
+        "transit_document"
+      ]
+    },
     "packages/zig/transit-storage/src/DocumentOrderedTree.zig": {
       "errors": {
         "DocumentDepthLimitExceeded": 1,
@@ -46947,8 +47035,10 @@
         "Builder.bit()": "<inferred>",
         "Builder.bytes()": "<inferred>",
         "Builder.closeSpan()": "<inferred>",
+        "Builder.copyAs()": "<inferred>",
         "Builder.copyBytes()": "<inferred>",
         "Builder.copyNode()": "<inferred>",
+        "Builder.copyPartAs()": "<inferred>",
         "Builder.copyParts()": "<inferred>",
         "Builder.finish()": "<inferred>",
         "Builder.finishPart()": "<inferred>",
@@ -46971,7 +47061,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 92,
+        "try": 95,
         "catch": 3
       },
       "imports": [
@@ -46985,16 +47075,16 @@
         "DocumentAppendUncertain": 2,
         "DocumentCheckpointConflict": 1,
         "DocumentCheckpointRequired": 1,
-        "DocumentConflictLimitExceeded": 1,
+        "DocumentConflictLimitExceeded": 2,
         "DocumentDeleted": 2,
         "DocumentDeletionConflict": 3,
         "DocumentDepthLimitExceeded": 1,
         "DocumentEpochFenced": 4,
         "DocumentEvaluationBudget": 5,
-        "DocumentHistoryUnavailable": 7,
+        "DocumentHistoryUnavailable": 9,
         "DocumentInitializationMissing": 1,
         "DocumentLogicalEvaluationRequired": 3,
-        "DocumentLogicalLayoutMismatch": 7,
+        "DocumentLogicalLayoutMismatch": 9,
         "DocumentMutationLimitExceeded": 5,
         "DocumentNotFound": 3,
         "DocumentOperationConflict": 15,
@@ -47004,17 +47094,17 @@
         "DocumentPositionExhausted": 1,
         "DocumentProfilePartConflict": 1,
         "DocumentReadConflict": 12,
-        "DocumentReadLimitExceeded": 18,
+        "DocumentReadLimitExceeded": 19,
         "DocumentReadMissing": 3,
         "DocumentReadReleased": 1,
         "DocumentRecoveryMissing": 1,
         "DocumentRecoveryRequired": 2,
         "DocumentReplicaConflict": 3,
         "DocumentRevisionBeyondCut": 2,
-        "DocumentRevisionConflict": 3,
+        "DocumentRevisionConflict": 4,
         "DocumentRevisionExhausted": 1,
         "DocumentSequenceMissing": 3,
-        "DocumentSingleRevisionRequired": 3,
+        "DocumentSingleRevisionRequired": 4,
         "DocumentStateObjectMissing": 1,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 2,
@@ -47025,11 +47115,13 @@
         "InvalidDocumentCollection": 3,
         "InvalidDocumentCursor": 17,
         "InvalidDocumentLineage": 6,
+        "InvalidDocumentMerge": 1,
         "InvalidDocumentMutation": 3,
-        "InvalidDocumentPartitionRecord": 12,
+        "InvalidDocumentPartitionRecord": 19,
         "InvalidDocumentRead": 2,
         "InvalidDocumentRecovery": 2,
         "InvalidDocumentRecoveryBudget": 1,
+        "InvalidDocumentReplicaState": 4,
         "InvalidDocumentStateObject": 4,
         "InvalidLogicalOperation": 1,
         "InvalidLogicalState": 10,
@@ -47053,6 +47145,10 @@
         "TransactionStatementConflict": 1
       },
       "outcomes": {
+        "AcceptedChange": [
+          "checkpoint",
+          "mutation"
+        ],
         "OrderedSection": [
           "node",
           "name",
@@ -47071,6 +47167,10 @@
           "collection",
           "transaction"
         ],
+        "RevisionEntry.kind": [
+          "mutation",
+          "checkpoint"
+        ],
         "SequencePage.part": [
           "progress",
           "complete",
@@ -47083,12 +47183,15 @@
         "CollectionStore.charge()": "<inferred>",
         "CollectionStore.load()": "<inferred>",
         "OrderedSelection.validate()": "<inferred>",
+        "Resynchronization.validate()": "<inferred>",
         "acceptCausalAlias()": "<inferred>",
         "acceptMutation()": "<inferred>",
+        "acceptedChange()": "<inferred>",
         "adoptDeclaration()": "<inferred>",
         "applyCausal()": "<inferred>",
         "applyMutation()": "<inferred>",
         "applyOrdered()": "<inferred>",
+        "applyOrderedMerge()": "<inferred>",
         "applyProfileSource()": "<inferred>",
         "archive()": "<inferred>",
         "archivedThrough()": "<inferred>",
@@ -47097,6 +47200,7 @@
         "beginRead()": "<inferred>",
         "causalCursor()": "<inferred>",
         "checkpointRecovery()": "<inferred>",
+        "checkpointRevisionKey()": "<inferred>",
         "childSequenceCursor()": "<inferred>",
         "collectionCursor()": "<inferred>",
         "decisionRoot()": "<inferred>",
@@ -47159,6 +47263,7 @@
         "requireRecoveryBudget()": "<inferred>",
         "requireTransactionMembership()": "<inferred>",
         "resolveTransaction()": "<inferred>",
+        "resynchronize()": "<inferred>",
         "retainedMember()": "<inferred>",
         "revisionKey()": "<inferred>",
         "selectCheckpoint()": "<inferred>",
@@ -47174,7 +47279,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 610,
+        "try": 648,
         "catch": 10
       },
       "imports": [
@@ -47185,6 +47290,7 @@
         "DocumentIndex.zig",
         "DocumentInitialization.zig",
         "DocumentLogicalState.zig",
+        "DocumentOrderedMerge.zig",
         "DocumentOrderedTree.zig",
         "DocumentPartitionRecord.zig",
         "DocumentProfileTree.zig",

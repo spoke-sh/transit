@@ -108,9 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`87b057e07325c72d354ecfaf3fa1daac518975b014f6012634904bf8ee550beb`.
+`2c69b62e9e3320c0c4febb3c75554e38848bd65a9594ce2c6c96801fa824018a`.
 
-This revision binds causal list and text edits, the immutable sequence index,
+This revision binds three-way merges to their retained inputs and preserves
+checkpoint, replica and mutation identity when reading an earlier revision.
+It also binds causal list and text edits, the immutable sequence index,
 and signed nested continuations to the accepted Document revision. It covers
 the registered SOURCE original and its installed importer, alongside Station's
 transactional Document participant, activation, and input claim.
