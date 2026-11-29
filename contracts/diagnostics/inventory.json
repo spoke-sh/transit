@@ -40699,8 +40699,8 @@
     "packages/zig/transit-sql/src/DatabaseRuntime.zig": {
       "errors": {
         "AccessDenied": 2,
-        "Canceled": 7,
-        "Cancelled": 7,
+        "Canceled": 9,
+        "Cancelled": 9,
         "CatalogIdentityConflict": 2,
         "ClientOperationConflict": 1,
         "ClientOperationMissing": 1,
@@ -40730,7 +40730,7 @@
         "MissingGatewayTerminal": 2,
         "QueueTimeUnavailable": 1,
         "SqlReadCacheInUse": 1,
-        "StaleGatewayCoordinator": 7,
+        "StaleGatewayCoordinator": 8,
         "TableDataChanged": 2,
         "TableDefinitionChanged": 2,
         "TableRowMissing": 2,
@@ -40789,7 +40789,7 @@
       "open_error_set_uses": 1,
       "propagation": {
         "try": 178,
-        "catch": 27
+        "catch": 29
       },
       "imports": [
         "root.zig",
@@ -40959,6 +40959,11 @@
         "Record.state": [
           "active",
           "closing"
+        ],
+        "retireSuperseded().<enum>": [
+          "idle",
+          "released",
+          "busy"
         ]
       },
       "error_sets": {},
@@ -40988,6 +40993,8 @@
         "releaseCachedSnapshot()": "<inferred>",
         "releaseDocument()": "<inferred>",
         "releaseStream()": "<inferred>",
+        "releaseSuperseded()": "<inferred>",
+        "retireSuperseded()": "<inferred>",
         "tick()": "<inferred>",
         "tickLocked()": "<inferred>",
         "vacate()": "<inferred>",
@@ -40995,7 +41002,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 93,
+        "try": 95,
         "catch": 2
       },
       "imports": [
