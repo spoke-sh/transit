@@ -408,8 +408,8 @@ terminal results. Successful pages retain no pointer into scratch or caches.
 
 These storage-component cursors do not replace the shared installed caller ABI.
 Collection scans, list/text editing, BP navigation, adaptive shredding, versioned
-merge, Document transaction writes and installed
-catalog/client/SQL/Station exposure remain separate gates.
+merge, SQL and the Station caller migration have separate contracts.
+The signed transaction read and write operations are described below.
 
 
 ## Integrated ordered versioned storage slice
@@ -499,8 +499,8 @@ It adds no persisted layout, cursor format or installed endpoint.
 
 The existing retained graph follows both layouts into their directories and all
 reachable segments, including raw parts and topology. Opaque mutations and caller
-checkpoints cannot replace either logical layout. Three-way merges, incremental text edits, adaptive subcolumns and Document transaction
-participation remain outside this increment. This component does not replace the
+checkpoints cannot replace either logical layout. Three-way merges, incremental text edits and adaptive subcolumns remain outside
+this increment. This component does not replace the
 installed Station Document lifecycle, native/SDK routes or SQL capability.
 
 A partition adopts the catalog's published definition with a fenced declaration
@@ -518,7 +518,7 @@ keeps its own state commitment. A retained reader can traverse this cut after
 retirement while it holds current read authority.
 
 
-## Transactional Document head reads
+## Transactional Document reads and writes
 
 A signed transaction can select a Document object and partition by their stable
 identities. Acquisition holds its logical directories in the same transaction
@@ -529,3 +529,32 @@ Serializable commit checks every selected Document partition's declaration,
 last logical change and head-directory digest under the common decision fence.
 Current READ permission applies at acquisition, private read and disclosure.
 Commit or abort releases the original pin during bounded cleanup.
+
+
+A read/write transaction stages a versioned or causal change, or a conditional
+logical deletion, under its original statement identity and current workspace
+revision. Staging checks the input commitment. Admission permanently reserves
+the original operation. Execution returns a provisional result and advances the
+private workspace. Other readers continue to see the committed head. A batch
+can combine a Document change with Table or log work. Its summary reports
+`document_changes` for provisional Document statements.
+
+A savepoint captures the private partition action directories. Rollback
+restores their earlier heads. The original statement outcome remains observable
+and its operation stays reserved. Preparation checks the frozen source,
+including absent heads, and assigns a distinct physical position to every
+accepted edit. A conditional deletion of a privately created revision preserves
+the original requested cut and records the physical predecessor in the receipt
+when their positions differ. The partition resolves its barrier against the
+common transaction journal before it exposes a committed successor.
+
+
+At one signed workspace revision, `document_data.transaction_view` can return
+a head, a keyset page of up to eight members in document-ID order, or a causal
+path observation. Membership includes live and deleted heads. Supply the last
+returned document ID as the exclusive lower bound for the next page and keep
+the same transaction revision. A changed workspace refuses that revision.
+Causal path observations distinguish a missing or deleted Document from a live
+Document with a missing path, a type error, a null, a conflict or a value. They
+include the head and the number of alternatives. The partition rechecks read
+authority before returning each observation.

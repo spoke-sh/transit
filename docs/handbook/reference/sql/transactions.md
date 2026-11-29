@@ -14,8 +14,8 @@ Queue partitions with current `READ`, `APPEND`, or `SETTLE` rights in
 source-captured Streams require `APPEND`). Append-only (`INSPECT` + `APPEND`)
 and settle-only (`INSPECT` + `SETTLE`) principals can execute transactional
 `PRODUCE INTO`, `ENQUEUE INTO`, `COMMIT OFFSET` and `ACK` without Stream/Queue
-`READ` grants. Partitioned `causal_crdt` Document targets reject before
-admission. See [Streams](../streams.md) for the log composition rules.
+`READ` grants. Partitioned Document trees join the acquired cut under current Document
+`READ` rights. Typed Document writes also require `MUTATE`. See [Streams](../streams.md) for the log composition rules.
 
 ```sql
 BEGIN ISOLATION LEVEL SERIALIZABLE;

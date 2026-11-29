@@ -1437,7 +1437,7 @@ fn decisionRoot(self: *Self, value: Transaction.Preparation, handle: p.Transacti
     if (decision.outcome == .committed) {
         if (self.root.next_lsn != full.next_lsn) return error.InvalidTransactionPreparation;
         value.successor.install(&next);
-        next.changed_next_lsn = next.next_lsn;
+        if (!std.meta.eql(next.documents_root, self.root.documents_root)) next.changed_next_lsn = next.next_lsn;
     }
     return next;
 }
@@ -2023,30 +2023,80 @@ pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Trans
     return .{ .workspace = workspace, .outcome = outcome };
 }
 
-pub fn transactionWorkspaceHead(self: *Self, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: Transaction.Workspace, target: doc.Target, guard: Guard) !?DocumentHead {
-    try authorize(guard);
-    try workspace.requireSource(frozen, pin);
-    if (!std.meta.eql(workspace.guard.source.target, target.partition)) return error.InvalidTransactionRead;
-    var cut = workspace.guard.source;
-    cut.observed = workspace.position;
-    cut.changed_next_lsn = workspace.position.next_lsn;
-    cut.heads_digest = if (workspace.roots.heads) |v| v.digest else null;
-    const head = try self.lookupHeadAt(workspace.roots.heads, cut, target.document);
-    try authorize(guard);
-    return head;
-}
-
-pub fn transactionHead(self: *Self, frozen: Transaction.Source, target: doc.Target, guard: Guard) !?DocumentHead {
+pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: ?Transaction.Workspace, request: Transaction.Read, guard: Guard) !Transaction.ReadResult {
+    defer _ = self.scratch.reset(.retain_capacity);
     try authorize(guard);
     try self.root.initialization.requireSame(frozen.initialization);
-    if (!std.meta.eql(target.partition, frozen.guard.source.target)) return error.InvalidTransactionRead;
-    const head = try self.lookupHeadAt(frozen.heads, frozen.guard.source, target.document);
+    try request.validate();
+    if (!std.meta.eql(request.partition(), frozen.guard.source.target)) return error.InvalidTransactionRead;
+    var cut = frozen.guard.source;
+    var heads = frozen.heads;
+    if (workspace) |active| {
+        try active.requireSource(frozen, pin);
+        heads = active.roots.heads;
+        cut.observed = active.position;
+        if (!std.meta.eql(heads, frozen.heads)) cut.changed_next_lsn = active.position.next_lsn;
+        cut.heads_digest = if (heads) |ref| ref.digest else null;
+    }
+    const limits = frozen.declared.declaration.limits;
+    const result: Transaction.ReadResult = switch (request) {
+        .head => |target| .{ .head = try self.lookupHeadAt(heads, cut, target.document) },
+        .members => |v| members: {
+            var out: @FieldType(Transaction.ReadResult, "members") = .{};
+            var counted: CollectionStore = .{ .store = &self.store, .steps = 0, .maximum = limits.read_steps };
+            const reader: pages.Tree(CollectionStore) = .{ .store = &counted };
+            var after = if (v.after) |id| @as(?pages.Key, try docKey(id)) else null;
+            var bytes: usize = 0;
+            while (true) {
+                try counted.charge();
+                const batch = try reader.scan(heads, after);
+                for (batch.entries) |row| {
+                    const entry = row orelse break;
+                    if (out.count == v.limit) break :members .{ .members = out };
+                    if (entry.key.len != 16) return error.InvalidDocumentCollection;
+                    if (entry.value.len > limits.read_bytes - bytes) {
+                        if (out.count == 0) return error.DocumentReadLimitExceeded;
+                        break :members .{ .members = out };
+                    }
+                    bytes += entry.value.len;
+                    out.heads[out.count] = try self.decodeHeadAt(entry.value, cut, entry.key.data[0..16].*);
+                    out.count += 1;
+                }
+                after = batch.next;
+                if (after == null) {
+                    out.complete = true;
+                    break :members .{ .members = out };
+                }
+                if (out.count == v.limit) break :members .{ .members = out };
+            }
+        },
+        .causal_path => |v| path: {
+            try requireCausalPath(v.path, limits);
+            const head = try self.lookupHeadAt(heads, cut, v.target.document);
+            var out: @FieldType(Transaction.ReadResult, "causal_path") = .{ .head = head, .path = try pathHash(v.path), .status = null, .alternatives = 0 };
+            if (head != null and head.? == .live) {
+                const state = try Logical.load(self.scratch.allocator(), self.objects, head.?.basis().state);
+                try v.target.requireHistorical(state.target);
+                if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
+                var tree_view: LogicalTree = .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = limits.path_depth, .conflicts = limits.unresolved_conflicts, .steps = limits.read_steps } };
+                const view = try tree_view.lookup(&self.logical_store, v.path);
+                out.status = view.status;
+                out.alternatives = view.count;
+            }
+            break :path .{ .causal_path = out };
+        },
+    };
+    try result.validate(request);
     try authorize(guard);
-    return head;
+    return result;
 }
 
 fn lookupHeadAt(self: *Self, root: ?pages.Reference, frontier: collection.Cut, document_id: [16]u8) !?DocumentHead {
     const val = (try self.tree().get(root, try docKey(document_id))) orelse return null;
+    return try self.decodeHeadAt(val, frontier, document_id);
+}
+
+fn decodeHeadAt(self: *Self, val: pages.Value, frontier: collection.Cut, document_id: [16]u8) !DocumentHead {
     const head = try self.decodeValue(DocumentHead, val);
     try head.validate();
     const cut = head.basis();

@@ -90,6 +90,7 @@ pub const Request = union(enum) {
     apply: struct { work: Work, payload: ?w.Binary },
     original: Work,
     head: doc.Target,
+    transaction_view: s.DocumentTransaction.Read,
     checkpoint_preview: struct { target: doc.Target, expected: doc.Cut },
     cursor: doc.Read.Receipt,
     revision: doc.Read.Cursor,
@@ -106,6 +107,7 @@ pub const Request = union(enum) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
             .head => |v| v.partition,
+            .transaction_view => |v| v.partition(),
             .checkpoint_preview => |v| v.target.partition,
             .cursor => |v| v.request.target.partition,
             .revision => |v| v.coverage.cut.target.partition,
@@ -122,7 +124,7 @@ pub const Request = union(enum) {
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
-            .head, .checkpoint_preview => null,
+            .head, .transaction_view, .checkpoint_preview => null,
         };
     }
     pub fn control(self: Request) bool {
@@ -188,6 +190,7 @@ pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
     head: ?collection.Head,
+    transaction_view: s.DocumentTransaction.ReadResult,
     checkpoint_preview: w.Binary,
     cursor: doc.Read.Cursor,
     revision: ?struct { revision: u64, state: w.Binary, cursor: doc.Read.Cursor },
@@ -206,6 +209,10 @@ pub const Result = union(enum) {
             return;
         }
         switch (request) {
+            .transaction_view => |v| {
+                if (self != .transaction_view) return error.InvalidDocumentResponse;
+                try self.transaction_view.validate(v);
+            },
             .apply, .original => {
                 if (self != .receipt) return error.InvalidDocumentResponse;
                 if (self.receipt) |v| try (if (request == .original) request.original else request.apply.work).requireOutcome(v) else if (request == .apply) return error.InvalidDocumentResponse;
@@ -327,6 +334,7 @@ pub const Cached = struct {
 
 pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
     try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
+    if (request == .transaction_view) return error.UnsupportedTransactionRead;
     const target = request.target();
     const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
     const genesis = try current.definition.genesis(target.partition);
@@ -368,6 +376,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             };
             break :blk .{ .receipt = receipt };
         },
+        .transaction_view => unreachable,
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
         .checkpoint_preview => |v| blk: {
             var bytes: [s.DocumentLogicalState.max_bytes]u8 = undefined;

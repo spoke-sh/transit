@@ -4317,7 +4317,7 @@ fn evaluateDocumentWork(self: *Self, begin: p.Transaction.Begin, head: *Transact
         defer view.deinit();
         const changed = view.evaluateTransaction(begin, source.pin, if (root) |r1| r1.workspace else null, request.statement, request.work, payload, write_guard) catch |err| {
             const reason: @FieldType(@FieldType(DocumentWork.Outcome, "rejected"), "reason") = switch (err) {
-                error.DocumentDeleted, error.DocumentDeletionConflict, error.DocumentEpochFenced, error.DocumentMutationConflict, error.DocumentOperationConflict, error.DocumentReplicaConflict, error.DocumentRevisionConflict, error.DocumentReplicaFenced, error.DocumentReplicaSequenceGap => .conflict,
+                error.DocumentNotFound, error.DocumentDeleted, error.DocumentDeletionConflict, error.DocumentEpochFenced, error.DocumentMutationConflict, error.DocumentOperationConflict, error.DocumentReplicaConflict, error.DocumentRevisionConflict, error.DocumentReplicaFenced, error.DocumentReplicaSequenceGap => .conflict,
                 error.DocumentMutationLimitExceeded, error.DocumentConflictCapacity, error.DocumentPathCapacity, error.DocumentCandidateTooLarge, error.DocumentEvaluationBudget => .limit,
                 error.DocumentDependencyMissing, error.DocumentWrongDependency, error.DocumentTypeError, error.InvalidDocumentEncoding, error.InvalidDocumentLineage, error.InvalidOrderedChange, error.InvalidLogicalOperation => .invalid_change,
                 else => return err,
@@ -5477,15 +5477,16 @@ pub fn transactionReadHead(self: *Self, context: c.DirectTransactionRead.Context
     return head;
 }
 
-pub fn transactionDocumentHead(self: *Self, head: TransactionWorkspace.Head, target: p.DocumentOperation.Target, policy: Policy) !?s.DocumentPartition.DocumentHead {
+pub fn readTransactionDocument(self: *Self, head: TransactionWorkspace.Head, request: s.DocumentTransaction.Read, policy: Policy) !s.DocumentTransaction.ReadResult {
+    const target = request.partition();
     const begin = head.acquired.cut.begin;
-    const object = target.partition.interpretation.object;
+    const object = target.interpretation.object;
     try begin.identity.requireObject(object);
     var guards = std.heap.ArenaAllocator.init(self.allocator);
     defer guards.deinit();
-    const authorized = try self.documentAuthorization(guards.allocator(), target.partition, .read, policy);
-    const source = try self.selectedDocumentSource(head, target.partition);
-    var owner = try self.transactionDocumentView(authorized.definition, target.partition.partition, authorized.guard);
+    const authorized = try self.documentAuthorization(guards.allocator(), target, .read, policy);
+    const source = try self.selectedDocumentSource(head, target);
+    var owner = try self.transactionDocumentView(authorized.definition, target.partition, authorized.guard);
     defer owner.deinit();
     const frozen = try owner.inspectTransactionPin(source.pin, authorized.guard);
     if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(frozen.guard, source.guard.document)) return error.InvalidTransactionCut;
@@ -5496,10 +5497,10 @@ pub fn transactionDocumentHead(self: *Self, head: TransactionWorkspace.Head, tar
         if (try private.get(source.guard.target())) |item| {
             if (item.participant != .document) return error.InvalidTransactionWorkspace;
             const root = try s.DocumentTransactionActions.load(self.data_objects, begin.identity, item.participant.document.actions orelse return error.InvalidTransactionWorkspace);
-            return owner.transactionWorkspaceHead(frozen, source.pin, root.workspace, target, authorized.guard);
+            return owner.readTransaction(frozen, source.pin, root.workspace, request, authorized.guard);
         }
     }
-    return owner.transactionHead(frozen, target, authorized.guard);
+    return owner.readTransaction(frozen, source.pin, null, request, authorized.guard);
 }
 
 fn overlayTransactionRead(self: *Self, view: *View, context: c.DirectTransactionRead.Context, current: P.Guard, policy: Policy) !void {
