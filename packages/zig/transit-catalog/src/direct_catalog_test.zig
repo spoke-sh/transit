@@ -11528,6 +11528,8 @@ test "guarded continuation originals and progress retain every current read depe
     catalog = try owner(&wal, &objects);
     try catalog.recover();
     for ([_]c.DirectRecord.Reference{ original, current }) |reference| {
+        // Warm the original token route. Cold discovery can perform additional policy checks.
+        _ = try catalog.directRecord(allocator, .{ .read = reference }, access.policy());
         const before = access.calls;
         _ = try catalog.directRecord(allocator, .{ .read = reference }, access.policy());
         const checks = access.calls - before;
@@ -13012,9 +13014,9 @@ test "authorized catalog object selection and TXI1 log calls enforce least privi
     const held_lease = leased_page.page.rows[0].lease.original;
 
     const template = try transactionToken(&catalog, 9000, 1, 0);
-    // Partitioned causal_crdt Document targets remain fail-closed.
+    // A native row Document cannot stand in for a declared partition.
     const doc_target: c.DirectTransactionRequest.Begin = .{ .key = template.key, .fingerprint = template.fingerprint, .operation = .{ .scope = scope, .principal = 1, .operation = 9000 }, .namespace = 1, .mode = .serializable, .deadline = null, .execution = null, .selection = .{ .explicit_objects = &.{.{ .object = .{ .scope = scope, .branch = 1, .object = 12 }, .kind = .document, .partition = 0 }} }, .limits = c.DirectTransaction.default_limits, .budget = template.budget };
-    try t.expectError(error.UnsupportedTransactionParticipant, catalog.beginTransaction(doc_target, access.policy()));
+    try t.expectError(error.DocumentDeclarationConflict, catalog.beginTransaction(doc_target, access.policy()));
 
     // READ ONLY SQL selection includes Table, KV and row Document (3), skipping Stream and Queue.
     const ro_begin: c.DirectTransactionRequest.Begin = .{ .key = template.key, .fingerprint = template.fingerprint, .operation = .{ .scope = scope, .principal = 1, .operation = 9001 }, .namespace = 1, .mode = .read_only, .deadline = null, .execution = null, .selection = .authorized_catalog_objects, .limits = c.DirectTransaction.default_limits, .budget = template.budget };

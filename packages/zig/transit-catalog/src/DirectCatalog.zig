@@ -3599,7 +3599,9 @@ fn transactionSnapshotAccess(self: *Self, allocator: std.mem.Allocator, object: 
 /// including transaction decisions. Individual policy guards need not nest:
 /// their epochs must agree with the guard held through the final catalog append.
 /// A crash can leave original pins but cannot publish a partial common cut.
-pub fn acquireTransaction(self: *Self, key: c.DirectClientToken.Key, policy: Policy) !c.DirectTransaction.Acquired {
+pub fn acquireTransaction(self: *Self, key: c.DirectClientToken.Key, original_policy: Policy) !c.DirectTransaction.Acquired {
+    var checked: TransactionPolicy = .{ .original = original_policy };
+    const policy = checked.policy();
     try self.requireInitialized();
     try key.validate();
     if (!key.connection.matches(self.config()) or key.connection.principal != policy.subject.principal()) return error.CatalogDenied;
@@ -3618,15 +3620,15 @@ pub fn acquireTransaction(self: *Self, key: c.DirectClientToken.Key, policy: Pol
         self.options.table_owner = retained;
         std.debug.assert(memory.used == 0);
     }
-    return self.acquireTransactionBounded(state, policy) catch |err| {
+    return self.acquireTransactionBounded(state, original_policy, checked.epoch) catch |err| {
         return if (err == error.OutOfMemory and memory.exhausted) error.TransactionMemoryLimit else err;
     };
 }
 
-fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress, policy: Policy) !c.DirectTransaction.Acquired {
+fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress, policy: Policy, lookup_epoch: ?P.Guard.Fence) !c.DirectTransaction.Acquired {
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
-    var epoch: ?P.Guard.Fence = null;
+    var epoch = lookup_epoch;
     var state = admitted;
     const begin = state.receipt.binding.intent.transaction.begin;
     var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
@@ -3870,7 +3872,9 @@ const TransactionPolicy = struct {
 /// Server-owned discovery freezes either exact selected IDs or the complete
 /// currently SELECT-authorized catalog Table set. The host excludes all database
 /// publication until admission completes; current-policy epochs must agree.
-pub fn beginTransaction(self: *Self, request: c.DirectTransactionRequest.Begin, policy: Policy) !c.DirectClientToken.Receipt {
+pub fn beginTransaction(self: *Self, request: c.DirectTransactionRequest.Begin, original_policy: Policy) !c.DirectClientToken.Receipt {
+    var checked: TransactionPolicy = .{ .original = original_policy };
+    const policy = checked.policy();
     try request.validate();
     if (try self.clientToken(.{ .lookup = request.key }, policy)) |receipt| {
         try self.requireTransactionMutation(receipt);
@@ -3890,12 +3894,11 @@ pub fn beginTransaction(self: *Self, request: c.DirectTransactionRequest.Begin, 
         self.options.table_owner = retained;
         std.debug.assert(memory.used == 0);
     }
+    checked.condition = request.execution;
     return self.beginTransactionBounded(request, policy) catch |err| return if (err == error.OutOfMemory and memory.exhausted) error.TransactionMemoryLimit else err;
 }
 
-fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begin, original_policy: Policy) !c.DirectClientToken.Receipt {
-    var checked: TransactionPolicy = .{ .original = original_policy, .condition = request.execution };
-    const policy = checked.policy();
+fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begin, policy: Policy) !c.DirectClientToken.Receipt {
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
     try check(try self.guard(scratch.allocator(), policy, try self.schema(request.namespace), null, .schema));
