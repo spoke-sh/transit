@@ -1,4 +1,5 @@
 """An installed server owns a transactional HTTP service without a native courier."""
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -22,6 +23,8 @@ def run(transit, caller):
     host.config["external"].update(root_seed_file=str(seed), delivery="actor_outboxes", request_timeout_ms=30000)
     profile = host.root / "profile.json"
     base = Path(str(profile) + ".station-http_outbox")
+    other = Path(str(profile) + ".station-http_other_outbox")
+    other_status = host.installation / "station" / "independent" / "status.json"
     status = host.installation / "station" / "exchange" / "status.json"
     requests = []
     received = threading.Event()
@@ -35,8 +38,15 @@ def run(transit, caller):
 
         def do_POST(self):
             requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
-            received.set()
-            if not release_peer.wait(timeout=25):
+            if self.path == "/committed":
+                received.set()
+                if not release_peer.wait(timeout=25):
+                    return
+            elif self.path == "/independent":
+                if not received.wait(timeout=25):
+                    return
+            else:
+                self.send_error(404)
                 return
             body = bytes((i * 7 + 11) % 256 for i in range(8193))
             self.send_response(200)
@@ -72,9 +82,10 @@ def run(transit, caller):
                                          registrar=dict(principal=0, seed_file=str(seed)))))
         host.config["external"]["table_file"] = str(tables)
         start()
-        Path(str(base) + ".endpoint").write_text(str(peer.server_port))
-        call("station-transaction-setup-http_outbox")
-        call("station-transaction-stage-http_outbox")
+        for target, case in ((base, "http_outbox"), (other, "http_other_outbox")):
+            Path(str(target) + ".endpoint").write_text(str(peer.server_port))
+            call("station-transaction-setup-" + case)
+            call("station-transaction-stage-" + case)
         host.stop()
         worker_seed = host.root / "exchange.seed"
         worker_seed.touch(mode=0o600)
@@ -82,11 +93,18 @@ def run(transit, caller):
         manifest = host.root / "station.json"
         registration = json.loads(Path(str(base) + ".service").read_text())
 
+        independent_seed = host.root / "independent.seed"
+        independent_seed.touch(mode=0o600)
+        independent_seed.write_text("2e" * 32)
+        sibling = json.loads(Path(str(other) + ".service").read_text())
+        independent = dict(name="independent", mode="http_outbox", principal=sibling["actor"]["connection"]["principal"],
+                           seed_file=str(independent_seed), interval_ms=250, request_timeout_ms=30000, http_outbox=sibling)
+
         def register(**options):
             service = dict(name="exchange", principal=101, seed_file=str(worker_seed),
                            interval_ms=250, request_timeout_ms=30000, **options)
             manifest.write_text(json.dumps(dict(version=1, definition=registration["actor"]["definition"],
-                                                realm=42, services=[service])))
+                                                realm=42, services=[service, independent])))
 
         host.config["station"] = {"file": str(manifest)}
         register(mode="observe", watches=[dict(pid=registration["actor"]["pid"], resource=1)])
@@ -99,23 +117,30 @@ def run(transit, caller):
         register(mode="http_outbox", http_outbox=registration)
         start()
         boot = json.loads(status.read_text())["boot"]
-        call("station-transaction-freeze-http_outbox")
+        with ThreadPoolExecutor(max_workers=2) as submit:
+            published = [submit.submit(call, "station-transaction-freeze-" + case)
+                         for case in ("http_outbox", "http_other_outbox")]
+            for result in published:
+                result.result()
         assert received.wait(timeout=90), "the committed request did not reach its peer"
         blocked_at = json.loads(status.read_text())["observed_ms"]
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and
                     view["observed_ms"] > blocked_at and view["completed_passes"] == 0, timeout=20)
+        wait_status(other_status, host.process, lambda view: view["ready"] and view["completed_passes"] == 1, timeout=20)
+        assert json.loads(status.read_text())["completed_passes"] == 0
         release_peer.set()
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and view["completed_passes"] == 1,
                     timeout=120)
-        assert requests == [("/committed", bytes([255]) * 1024)]
+        assert sorted(requests) == [(path, bytes([255]) * 1024) for path in ("/committed", "/independent")]
         host.stop(kill=True)
         start()
         replacement = json.loads(status.read_text())
         assert replacement["ready"] and replacement["boot"] != boot
         call("station-transaction-httpverify-http_outbox")
-        assert requests == [("/committed", bytes([255]) * 1024)]
+        call("station-transaction-httpverify-http_other_outbox")
+        assert sorted(requests) == [(path, bytes([255]) * 1024) for path in ("/committed", "/independent")]
         host.stop()
         host.config["external"]["delivery"] = "native_courier"
         host.path.write_text(json.dumps(host.config))
@@ -124,7 +149,7 @@ def run(transit, caller):
         assert "InstallationIdentityMismatch" in Path(host.logs[-1].name).read_text()
         assert not (host.installation / "courier.seed").exists()
         passed = True
-        print("Installed actor outbox served one POST, survived replacement and rejected a delivery-profile switch.")
+        print("Two installed actor outboxes each served one POST across replacement. The independent actor completed while the other peer held its reply.")
     finally:
         release_peer.set()
         peer.shutdown()

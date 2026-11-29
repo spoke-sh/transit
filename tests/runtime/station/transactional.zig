@@ -15,10 +15,10 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox };
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox => true,
         else => false,
     };
 }
@@ -74,8 +74,8 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const allocator = output.allocator();
     const pid = try admin.submit(.{ .spawn = .{} });
     _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) | (if (case == .large or hasCapture(case)) p.permission(.effect) else @as(u64, 0)) } });
-    _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = 0, .worker = 101 } });
-    const activation: p.Transaction.Execution = .{ .realm = client.connection.scope.realm, .pid = pid, .principal = 101, .generation = 1, .code = 1, .workload = null, .input = null };
+    _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = 0, .worker = client.connection.principal } });
+    const activation: p.Transaction.Execution = .{ .realm = client.connection.scope.realm, .pid = pid, .principal = client.connection.principal, .generation = 1, .code = 1, .workload = null, .input = null };
     const table_name = try std.fmt.allocPrint(allocator, "actor_rows_{s}", .{@tagName(case)});
     const sql = try std.fmt.allocPrint(allocator, "CREATE TABLE {s} (id BIGINT PRIMARY KEY)", .{table_name});
     var ddl = try c.DirectTablePreparedDdl.prepare(init.gpa, client, 1, sql, .transit, null);
@@ -118,7 +118,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
             capture.limits = .{ .segment_bytes = 8192, .capture_bytes = 262144, .segments = 256 };
         } else if (case != .capture) {
             const endpoint = try peerEndpoint(init, path, case);
-            if (case == .http_outbox) {
+            if (case == .http_outbox or case == .http_other_outbox) {
                 const registration: HttpWorker.OutboxBinding = .{ .actor = actor, .route = .{ .endpoint = endpoint, .revision = 1, .scope = httpScope(case) } };
                 try save(init, try std.fmt.allocPrint(allocator, "{s}.service", .{path}), registration);
             }
@@ -1801,7 +1801,11 @@ fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
 fn httpScope(case: Case) HttpWorker.http.Service.Scope {
-    return if (case == .source_http) .{ .method = .GET, .target = "/feed" } else .{ .method = .POST, .target = "/committed" };
+    return switch (case) {
+        .source_http => .{ .method = .GET, .target = "/feed" },
+        .http_other_outbox => .{ .method = .POST, .target = "/independent" },
+        else => .{ .method = .POST, .target = "/committed" },
+    };
 }
 fn rpcFile(init: std.process.Init, path: []const u8, suffix: []const u8, maximum: usize) ![]const u8 {
     const name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.{s}", .{ path, suffix });
@@ -2075,7 +2079,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
     }
     if (std.mem.eql(u8, phase, "httpverify")) {
-        const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_sealed or saved.case == .http_observed;
+        const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_other_outbox or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
         const effect = try directory.resolve(&arena, client, original);
@@ -2275,6 +2279,16 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const case = std.meta.stringToEnum(Case, parts.next() orelse return error.InvalidCase) orelse return error.InvalidCase;
     if (parts.next() != null) return error.InvalidPhase;
     const path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.station-{s}", .{ profile, @tagName(case) });
+    if (case == .http_other_outbox) {
+        var other = client;
+        other.connection.principal = 7421;
+        other.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(46));
+        if (std.mem.eql(u8, phase, "setup")) {
+            _ = try admin.change(.{ .bind_credential = .{ .principal = other.connection.principal, .role = role, .public_key = other.key.public_key.toBytes() } });
+            return setup(init, other, admin, role, path, case);
+        }
+        return exerciseCapture(init, other, admin, role, try load(init, path), path, phase);
+    }
     if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
     var saved = try load(init, path);
     if (hasCapture(case)) return exerciseCapture(init, client, admin, role, saved, path, phase);
