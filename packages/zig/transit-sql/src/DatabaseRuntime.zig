@@ -732,23 +732,34 @@ fn applicationOne(self: *Self, manager: g.direct.ManagedApplication, entry: c.Di
     if (self.application_work) {
         if (self.application_scratch == null) self.application_scratch = .init(self.allocator);
         const scratch = &self.application_scratch.?;
-        _ = scratch.reset(.retain_capacity);
-        var host: g.direct.ApplicationHost = .{ .scratch = scratch.allocator(), .io = self.io };
-        const selected = self.application_host orelse host.recovery();
-        switch (try g.direct.ApplicationRecovery.step(manager, entry.receipt.binding.key, selected)) {
-            .complete => {
-                self.application_declarations_scanned &= ~(@as(u64, 1) << @intCast(self.application_route));
-                self.application_waiting_mask = 0;
-                self.application_pending = true;
-            },
-            .progressed => self.application_pending = true,
-            .waiting => {
-                self.retry_pending = true;
-                self.application_waiting = true;
-                const slot_idx: u6 = @truncate(std.hash.Wyhash.hash(0, &entry.receipt.binding.key.token));
-                self.application_waiting_mask |= @as(u64, 1) << slot_idx;
-                self.application_waiting_tokens[slot_idx] = entry.receipt.binding.key.token;
-            },
+        // Lease time continues to run between phases. Avoid rediscovering all
+        // managed declarations between every two instructions of the same
+        // ready invocation. Bound consecutive phases and yield to submissions.
+        for (0..4) |unit| {
+            if (unit != 0) {
+                if (self.foreground_active.load(.acquire) != 0 or self.work.requestedGeneration(self.io) != self.sweep_generation) break;
+                try self.checkFence(&self.private);
+            }
+            _ = scratch.reset(.retain_capacity);
+            var host: g.direct.ApplicationHost = .{ .scratch = scratch.allocator(), .io = self.io };
+            const selected = self.application_host orelse host.recovery();
+            switch (try g.direct.ApplicationRecovery.step(manager, entry.receipt.binding.key, selected)) {
+                .complete => {
+                    self.application_declarations_scanned &= ~(@as(u64, 1) << @intCast(self.application_route));
+                    self.application_waiting_mask = 0;
+                    self.application_pending = true;
+                    break;
+                },
+                .progressed => self.application_pending = true,
+                .waiting => {
+                    self.retry_pending = true;
+                    self.application_waiting = true;
+                    const slot_idx: u6 = @truncate(std.hash.Wyhash.hash(0, &entry.receipt.binding.key.token));
+                    self.application_waiting_mask |= @as(u64, 1) << slot_idx;
+                    self.application_waiting_tokens[slot_idx] = entry.receipt.binding.key.token;
+                    break;
+                },
+            }
         }
     } else {
         if (entry.cancel) return;
