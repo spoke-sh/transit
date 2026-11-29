@@ -67,7 +67,7 @@ def declare_document(client, definition, connection, schema, family, offset, pro
     name = f'documents_{profile}_{family}'
     schema = {**schema, 'object': str((1 << 64) - 100 - offset), 'primary_key': []}
     operation = str((1 << 64) - 2000 - offset)
-    configuration = dict(partitioning=dict(count=1, key_column=schema['columns'][0]['id'], hash='sha256_64'),
+    configuration = dict(representation="tree", partitioning=dict(count=1, key_column=schema['columns'][0]['id'], hash='sha256_64'),
                          profile=profile, shredding=dict(frequent_path_threshold=8, max_shredded_columns=4,
                                                              default_collation='utf8_binary'),
                          retention=dict(max_age_ms=None, merge_window_revisions=None))
@@ -96,7 +96,7 @@ def declare_document(client, definition, connection, schema, family, offset, pro
 def open_document_pin(client, definition, connection, schema, family, offset):
     call, saved, target, identity = declare_document(client, definition, connection, schema, family, offset, 'versioned')
     work = dict(collection_read=dict(target=target, operation=identity, max_steps=128, max_bytes=65536, page_heads=4, page_bytes=8192))
-    receipt = call(dict(data=dict(apply=dict(work=work, payload=None))))['data']['receipt']['collection_read']
+    receipt = call(dict(data=dict(apply=dict(cancel_rows=False, work=work, payload=None))))['data']['receipt']['collection_read']
     assert receipt['request'] == work['collection_read']
     cursor = call(dict(data=dict(collection_cursor=receipt)))['data']['collection_cursor']
     return saved, receipt, cursor, attach_source(call, target, identity, offset)
@@ -135,12 +135,12 @@ def project_causal_document(client, query, definition, connection, schema, famil
                     lineage=dict(profile='causal_crdt', merge_epoch='1', base_revision='0', parent_revision=None,
                                  replica=dict(id=replica.hex(), epoch='1', sequence='1', preceding_sequence='0'), raw_span=None),
                     payload=dict(bytes=str(len(body)), sha256=hashlib.sha256(body).hexdigest()))
-    accepted = data(dict(apply=dict(work=dict(mutation=mutation),
+    accepted = data(dict(apply=dict(cancel_rows=False, work=dict(mutation=mutation),
                                     payload=dict(base64=base64.b64encode(body).decode()))))['receipt']['mutation']
     assert accepted['accepted_revision'] == '1'
     read = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-1)},
                 from_revision='1', through_revision='1', max_steps=4096, max_bytes=262144, collection=None)
-    receipt = data(dict(apply=dict(work=dict(read=read), payload=None)))['receipt']['read']
+    receipt = data(dict(apply=dict(cancel_rows=False, work=dict(read=read), payload=None)))['receipt']['read']
     observed = data(dict(resynchronize=sync_request))['resynchronize']
     assert observed['replica'] == replica.hex() and observed['head']['live']['cut'] == receipt['cut']
     assert observed['predecessor']['replica'] == mutation['lineage']['replica']
@@ -166,7 +166,7 @@ def project_causal_document(client, query, definition, connection, schema, famil
         assert observed['cell'] == expected and observed['steps'] > 0 and int(observed['requests']) >= 3, observed
     cursor = data(dict(cursor=receipt))['cursor']
     release = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-2)}, read=cursor['read'])
-    assert data(dict(apply=dict(work=dict(read_release=release), payload=None)))['receipt']['read_release']['release'] == release
+    assert data(dict(apply=dict(cancel_rows=False, work=dict(read_release=release), payload=None)))['receipt']['read_release']['release'] == release
     assert query(action, 'Conflict')['protocol_error'] == 'QueryExpired'
 
 
@@ -188,7 +188,7 @@ def recover_document_pin(client, query, original):
     assert page['count'] == 0 and page['cursor']['coverage']['complete'] and not any(page['heads'])
     owner = receipt['request']['operation']
     release = dict(target=receipt['request']['target'], operation={**owner, 'operation': str(int(owner['operation']) - 1)}, read=cursor['read'])
-    moved = data(dict(apply=dict(work=dict(collection_release=release), payload=None)))['receipt']['collection_release']
+    moved = data(dict(apply=dict(cancel_rows=False, work=dict(collection_release=release), payload=None)))['receipt']['collection_release']
     assert moved['release'] == release
     assert data(dict(original=dict(collection_release=release)))['receipt']['collection_release'] == moved
 
@@ -199,7 +199,7 @@ def recover_document_pin(client, query, original):
         return {**owner, 'operation': str(int(owner['operation']) - delta)}
 
     def apply(tag, request):
-        return data(dict(apply=dict(work={tag: request}, payload=None)))['receipt'][tag]
+        return data(dict(apply=dict(cancel_rows=False, work={tag: request}, payload=None)))['receipt'][tag]
 
     parent_request = {**receipt['request'], 'operation': operation(3)}
     parent = apply('collection_read', parent_request)

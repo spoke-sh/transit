@@ -2131,10 +2131,11 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     binding_tests.addFileArg(b.path("tests/runner/launch.py"));
     binding_tests.addFileArg(b.path("tests/interfaces/native/bindings.py"));
     binding_tests.addArtifactArg(authority_fixture);
-    binding_tests.addArtifactArg(native_client_fixture);
+    binding_tests.addArtifactArg(direct_table_client);
     binding_tests.addArtifactArg(station_bindings.artifact("transit_station"));
-    binding_tests.addArtifactArg(client.artifact("transit_client"));
     binding_tests.addArtifactArg(station_host);
+    binding_tests.addArtifactArg(query_host);
+    binding_tests.addArtifactArg(transit_cli);
     binding_tests.has_side_effects = true;
     binding_tests.stdio = .inherit;
     b.step("test-bindings", "Qualify current Station ABI and native port recovery").dependOn(&binding_tests.step);

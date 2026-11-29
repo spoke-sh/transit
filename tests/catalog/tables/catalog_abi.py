@@ -6,7 +6,7 @@ from pathlib import Path
 import select
 import subprocess
 from query.unified.unified_abi import Failure
-from harness.abi_support import negotiate_station
+from harness.abi_support import host_messages, negotiate_station
 
 CONTRACT = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())
 
@@ -122,15 +122,17 @@ def check_profiles(host, root, url, connection):
     query = dict(connection=dict(realm=46,principal=1234,source=1,resource=1,requester=2,requests=2))
     server = dict(profile='native_v1', realm=46, principal=1234, pid=3,
                   generation=1, association='data', failure_policy='stop')
-    for name, extra in [('local', dict(local_codec=True)),
-                        ('query', dict(query_client=query)), ('server', dict(growing_server=server))]:
+    for name, extra, diagnostic in [
+        ('local', dict(local_codec=True), 'ConflictingHostProfiles'),
+        ('query', dict(query_client=query), 'ConflictingHostProfiles'),
+        ('retired-server', dict(growing_server=server), 'UnknownField'),
+    ]:
         config = dict(url=url, seed_file=str(root/'caller.seed'), catalog_client=catalog, **extra)
         path = root/f'catalog-conflict-{name}.json'
         path.write_text(json.dumps(config))
         child = subprocess.run([host,str(path)],capture_output=True,text=True,timeout=15)
-        assert child.returncode != 0 and 'ConflictingHostProfiles' in child.stderr, (name,child.stderr)
+        assert child.returncode != 0 and diagnostic in child.stderr, (name,child.stderr)
     path = root/'catalog-read-query-profile.json'
     path.write_text(json.dumps(dict(url=url,seed_file=str(root/'caller.seed'),query_client=query)))
-    result = subprocess.run([host,str(path)],input='{"catalog":{"catalog":{"capabilities":{}}}}\n{"shutdown":{}}\n',capture_output=True,text=True,timeout=15)
-    assert result.returncode == 0, result.stderr
-    assert [json.loads(line) for line in result.stdout.splitlines()] == [dict(status=13,value=None),dict(status=0,value=dict(closed=True))]
+    replies = host_messages(host, path, [{'catalog': {'catalog': {'capabilities': {}}}}, {'shutdown': {}}])
+    assert replies == [dict(status=CONTRACT['statuses']['not_ready'], value=None), dict(status=0, value=dict(closed=True))], replies

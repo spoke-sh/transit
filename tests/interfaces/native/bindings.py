@@ -1,32 +1,28 @@
-"""Current Station ABIs: native/port ownership, codecs, capture and host loss.
-
-Installed language examples and cross-language continuation run through the
-sdk-interop and per-language SDK tasks, against this same current authority.
-"""
+"""Exercise the installed Station ABI and port against declarative data owners."""
 import os
+from pathlib import Path
 import sys
 
+from interfaces.native.station_codec_host import run as codecs
+from runtime.station.behavior_abi import qualify
+from storage.tables.direct_table_service import run as service
 
-def run(node, cli, library, raw_library, host):
-    # A single CPU exposes native pool retirement races hidden by spare workers.
+
+def run(node, caller, library, host, query_host, server):
+    node, caller, library, host, query_host, server = (
+        str(Path(path).resolve(strict=True)) for path in (node, caller, library, host, query_host, server)
+    )
+    # Pool retirement, scope destruction and host replacement must make progress
+    # even when the OS schedules the authority and both callers on a single CPU.
     affinity = os.sched_getaffinity(0) if hasattr(os, 'sched_getaffinity') else None
     try:
         if affinity:
             os.sched_setaffinity(0, {min(affinity)})
-        from interfaces.native.station_codec_host import run as codecs
-        from interfaces.native.station_growing_abi import run as turns
-        from interfaces.native.station_query_abi import run as capture
         codecs(host, library)
-        turns(node, cli, library, raw_library, host)
-        capture(node, cli, library, raw_library, host)
-        from runtime.station.station_materialization import run as materialization
-        from pathlib import Path
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="transit-materialization-libraries-") as directory:
-            libraries = Path(directory)
-            for name, source in (("station", library), ("client", raw_library)):
-                (libraries / f"libtransit_{name}.so").symlink_to(Path(source).resolve())
-            materialization(node, cli, libraries)
+        service(node, caller, 'abi', library, host)
+        service(node, caller, 'station-transaction',
+                station_case=lambda *fixture: qualify(library, host, None, *fixture))
+        service(node, caller, 'retained-host', query_host, server)
     finally:
         if affinity:
             os.sched_setaffinity(0, affinity)
