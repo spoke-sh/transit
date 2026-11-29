@@ -13878,9 +13878,6 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "Scope.call()": "anyerror",
-        "Scope.check()": "anyerror",
-        "Scope.enter()": "anyerror",
         "advance()": "<inferred>",
         "close()": "<inferred>",
         "inspect()": "<inferred>",
@@ -13889,9 +13886,9 @@
         "upload()": "<inferred>",
         "verify()": "<inferred>"
       },
-      "open_error_set_uses": 3,
+      "open_error_set_uses": 0,
       "propagation": {
-        "try": 3,
+        "try": 0,
         "catch": 0
       },
       "imports": [
