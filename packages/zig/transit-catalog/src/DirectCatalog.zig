@@ -570,6 +570,25 @@ pub fn routeTree(self: *Self) !pages.Tree(s.TreeStore) {
     if (self.route_index == null) self.route_index = try s.TreeStore.init(self.allocator, self.data_objects, self.options.resident_pages);
     return .{ .store = &self.route_index.? };
 }
+
+/// Warm the derived token directory before a host dispatches an operation.
+/// The ordinary lookup still verifies its writer epoch and accepted evidence.
+pub fn prepareClientRoutes(self: *Self, allocator: std.mem.Allocator, policy: Policy, writer_epoch: u64) !bool {
+    const coverage = self.options.routing orelse return true;
+    const gate = self.options.routing_gate orelse return error.InvalidRoutingOwner;
+    try gate.mutex.lock(gate.io);
+    const ready = coverage.phase == .complete and coverage.epoch == writer_epoch and self.store.root.routed_count <= coverage.seen;
+    gate.mutex.unlock(gate.io);
+    if (ready) return true;
+    try self.requireInitialized();
+    const current = try self.guard(allocator, policy, null, null, .database);
+    _ = self.ensureRoutes(current) catch |err| switch (err) {
+        error.ClientRoutingRecovering => return false,
+        else => return err,
+    };
+    return true;
+}
+
 fn ensureRoutes(self: *Self, guard_value: P.Guard) !*Routing.Coverage {
     const coverage = self.options.routing orelse &self.local_routes;
     const gate = self.options.routing_gate;

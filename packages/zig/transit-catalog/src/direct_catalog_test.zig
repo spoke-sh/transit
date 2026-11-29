@@ -1731,6 +1731,40 @@ test "routed Table originals are recovered across renamed and retired partitions
     try t.expectEqual(puts, objects.puts);
 }
 
+test "cold token routing verifies multiple pages before a new Table decision" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    var access: Access = .{};
+    var physical: Physical = .{};
+    try catalog.initialize(access.policy());
+    for (100..165) |object| try Physical.create(&catalog, &access, object);
+    const binding = try RoutedFixture.stage(&catalog, &physical, 164, 1);
+    var coverage: D.Routing.Coverage = .{};
+    var gate: std.Io.Mutex = .init;
+    catalog.options.routing = &coverage;
+    catalog.options.routing_gate = .{ .io = t.io, .mutex = &gate, .shared_reader = false };
+    var scratch: std.heap.ArenaAllocator = .init(t.allocator);
+    defer scratch.deinit();
+    const appends = wal.appends;
+    try t.expect(!try catalog.prepareClientRoutes(scratch.allocator(), access.policy(), 1));
+    try t.expectEqual(appends, wal.appends);
+    _ = scratch.reset(.retain_capacity);
+    try t.expect(try catalog.prepareClientRoutes(scratch.allocator(), access.policy(), 1));
+    try t.expectEqual(appends, wal.appends);
+    try t.expect((try catalog.clientToken(.{ .lookup = binding.key }, access.policy())) == null);
+    const original = (try catalog.clientProgress(.{ .commit_table = binding }, access.policy())).table_commit;
+    try t.expectEqual(appends + 1, wal.appends);
+    const retry = (try catalog.clientProgress(.{ .commit_table = binding }, access.policy())).table_commit;
+    try t.expectEqualDeep(original, retry);
+    try t.expectEqual(appends + 1, wal.appends);
+}
+
 test "account routing commits one Table frame and merges permanent Catalog and partition outcomes after restart" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();

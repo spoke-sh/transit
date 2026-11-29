@@ -130,14 +130,15 @@ pub fn executeResult(self: *Self, comptime format: Output, arena: *std.heap.Aren
 pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request) !Result(format) {
     // An uncertain append, failed recovery or failed disclosure cannot leave a
     // warm Table hint behind. Full replay remains the next request's fallback.
-    errdefer {
+    var discard_recovery = true;
+    errdefer if (discard_recovery) {
         if (self.options.table_recovery) |slot| slot.* = null;
         if (self.options.table_recoveries) |slots| @memset(slots, null);
         if (self.options.stream_recovery) |slot| slot.* = null;
         if (self.options.stream_recoveries) |slots| @memset(slots, null);
         if (self.options.queue_recovery) |slot| slot.* = null;
         if (self.options.queue_recoveries) |slots| @memset(slots, null);
-    }
+    };
     const allocator = arena.allocator();
     try request.validate(allocator);
     if (!request.connection.matches(self.configuration)) return error.CatalogDenied;
@@ -221,6 +222,17 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     defer if (self.recovery_state) |prior| {
         if (catalog.recoveryState()) |known| prior.* = known else |_| {}
     };
+    const needs_routes = request.transaction != null or switch (request.action) {
+        .client_token, .client_progress, .transaction, .historical_catalog, .workload_result => true,
+        .branch => |value| value != .list,
+        .record => |value| value == .stage_transaction,
+        .document_source => |value| value == .reserve,
+        else => false,
+    };
+    if (needs_routes and !try catalog.prepareClientRoutes(allocator, policy.policy(), policy.initial_writer_epoch)) {
+        discard_recovery = false;
+        return error.ClientRoutingPageAdvanced;
+    }
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
     const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_source = executeDocumentSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
     const result = if (request.transaction) |selected|

@@ -205,7 +205,22 @@ fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engin
         // Wake even when accepted work loses its reply. Read-only probes never
         // wake other probes; this is notification, not an idle polling loop.
         defer if ((request.action == .stream and request.action.stream.mutation()) or (request.action == .queue and request.action.queue.mutation()) or exclusive(request.action)) self.notifyLogs();
-        return self.executeSingle(format, io, engine, arena, output_allocator, request, control, memory_report, null, parent);
+        // A cold catalog can require multiple bounded routing pages. Re-enter
+        // only on the explicit pre-dispatch signal, with every owner lock
+        // released and all temporary allocations recovered between attempts.
+        if (self.executeSingle(format, io, engine, arena, output_allocator, request, control, memory_report, null, parent)) |result|
+            return result
+        else |err| if (err != error.ClientRoutingPageAdvanced) return err;
+        var scratch: std.heap.ArenaAllocator = .init(arena.child_allocator);
+        defer scratch.deinit();
+        while (true) {
+            try io.checkCancel();
+            _ = scratch.reset(.retain_capacity);
+            return self.executeSingle(format, io, engine, &scratch, output_allocator, request, control, memory_report, null, parent) catch |err| switch (err) {
+                error.ClientRoutingPageAdvanced => continue,
+                else => return err,
+            };
+        }
     }
     if (control) return error.InvalidRequest;
     const waits = self.log_waits orelse return if (request.action == .queue) error.QueueWaitUnavailable else error.StreamWaitUnavailable;
@@ -383,7 +398,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
                 if (options.queue_recovery) |slot| slot.* = saved_queue_recovery;
                 continue;
             }
-            if (err == error.StreamWaitPending or err == error.QueueWaitPending or err == error.ClientRoutingRecovering) discard_on_error = false;
+            if (err == error.StreamWaitPending or err == error.QueueWaitPending or err == error.ClientRoutingRecovering or err == error.ClientRoutingPageAdvanced) discard_on_error = false;
             // A terminal probe can advance a bounded native replay without reaching
             // its receipt. No publication was attempted: retain that verified owner
             // so the next probe continues instead of replaying the same prefix.

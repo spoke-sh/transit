@@ -13,6 +13,7 @@ configuration: c.DirectCatalog.Configuration,
 proof: p.Authorization.Proof,
 executor: ?p.Authorization.Proof,
 effective_role: u64 = 0,
+initial_writer_epoch: u64 = 0,
 observed: ?p.Authorization.Guard = null,
 /// Paged transaction checks retain one epoch rather than an unbounded union.
 paged: bool = false,
@@ -33,7 +34,7 @@ pub fn init(engine: *backend.DataAuthority.Engine, configuration: c.DirectCatalo
     var result: Self = .{ .engine = engine, .configuration = configuration, .proof = proof, .executor = executor };
     var initial = result.authority(try a.guard(.{ .signed = proof }, configuration.authority, null, null, .database), null);
     const guard = initial.guard();
-    _ = try guard.acquire(guard.context);
+    result.initial_writer_epoch = (try guard.acquire(guard.context)).writer_epoch;
     guard.release(guard.context);
     result.observed = initial.request;
     result.effective_role = initial.verified.?.role;
