@@ -37,7 +37,7 @@ jobs:
           jq -r '"revision=\(.source_revision)\nversion=\(.release)"' identity/release-identity.json >> "$GITHUB_OUTPUT"
   packages:
     needs: select
-    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@44782d4ef906329adcd9ced7e413bc34ca8f5b68
+    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@36f76d44db2fec5deef18a75cfc27167af6f425d
     with:
       sdk_revision: ${{ inputs.sdk_revision }}
       transit_revision: ${{ needs.select.outputs.revision }}
@@ -45,7 +45,7 @@ jobs:
       runtime_run: ${{ inputs.runtime_run }}
   installed:
     needs: select
-    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@44782d4ef906329adcd9ced7e413bc34ca8f5b68
+    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@36f76d44db2fec5deef18a75cfc27167af6f425d
     with:
       sdk_revision: ${{ inputs.sdk_revision }}
       transit_revision: ${{ needs.select.outputs.revision }}
