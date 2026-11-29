@@ -11,6 +11,58 @@ from catalog.tables.catalog_abi import CONTRACT, Native, Port, check_profiles
 from query.unified.unified_abi import Failure, Native as QueryNative, Port as QueryPort
 
 
+def open_document_pin(client, definition, connection, schema, family, offset):
+    def call(action):
+        return client.call(dict(documents=action))['documents']
+    name = 'documents_' + family
+    schema = {**schema, 'object': str((1 << 64) - 100 - offset)}
+    operation = str((1 << 64) - 2000 - offset)
+    configuration = dict(partitioning=dict(count=1, key_column=schema['columns'][0]['id'], hash='sha256_64'),
+                         profile='versioned', shredding=dict(frequent_path_threshold=8, max_shredded_columns=4,
+                                                             default_collation='utf8_binary'),
+                         retention=dict(max_age_ms=None, merge_window_revisions=None))
+    limits = dict(change_bytes=65536, operations_per_change=32, path_depth=16, read_steps=4096,
+                  read_bytes=262144, unresolved_conflicts=16)
+    create = dict(owner=connection['role'], schema=schema, configuration=configuration, limits=limits)
+    saved = call(dict(prepare=dict(definition=definition, namespace=1, name=name, operation=operation,
+                                   action=dict(create=create))))['prepared']
+    assert saved['binding']['identity']['operation'] == operation
+    assert call(dict(lookup=dict(namespace=1, name=name)))['lookup'] is None
+    assert call(dict(preview=saved))['preview']['reason'] == 'none'
+    entry = call(dict(admit=saved))['operation']
+    for _ in range(4):
+        if entry['phase'] == 'complete':
+            break
+        entry = call(dict(operation=dict(original=saved, command='execute', steps=32)))['operation']
+    assert entry['phase'] == 'complete' and entry['initialized'] == 1, entry
+    metadata = call(dict(lookup=dict(namespace=1, name=name)))['lookup']
+    assert metadata['schema'] == schema and metadata['declaration'] == entry['resulting']
+    target = dict(definition=definition, interpretation=metadata['declaration']['stored']['declaration']['interpretation'], partition=0)
+    assert call(dict(data=dict(head=dict(partition=target, document='01' * 16))))['data']['head'] is None
+    identity = dict(scope=connection['scope'], principal=connection['principal'], operation=str(int(operation) - 100))
+    work = dict(collection_read=dict(target=target, operation=identity, max_steps=128, max_bytes=65536, page_heads=4, page_bytes=8192))
+    receipt = call(dict(data=dict(apply=dict(work=work, payload=None))))['data']['receipt']['collection_read']
+    assert receipt['request'] == work['collection_read']
+    cursor = call(dict(data=dict(collection_cursor=receipt)))['data']['collection_cursor']
+    return saved, receipt, cursor
+
+
+def recover_document_pin(client, original):
+    saved, receipt, cursor = original
+    def call(action):
+        return client.call(dict(documents=action))['documents']
+    observation = call(dict(operation=dict(original=saved, command='inspect', steps=1)))['operation']
+    assert observation['phase'] == 'complete' and observation['binding'] == saved['binding']
+    data = lambda action: call(dict(data=action))['data']
+    assert data(dict(original=dict(collection_read=receipt['request'])))['receipt']['collection_read'] == receipt
+    page = data(dict(collection_page=dict(receipt=receipt, cursor=cursor)))['collection_page']
+    assert page['count'] == 0 and page['cursor']['coverage']['complete'] and not any(page['heads'])
+    release = dict(target=receipt['request']['target'], operation=receipt['request']['operation'], read=cursor['read'])
+    moved = data(dict(apply=dict(work=dict(collection_release=release), payload=None)))['receipt']['collection_release']
+    assert moved['release'] == release
+    assert data(dict(original=dict(collection_release=release)))['receipt']['collection_release'] == moved
+
+
 def exercise(library, host, root, authority, service, profile, restart, policy):
     library, host = str(Path(library).resolve()), str(Path(host).resolve())
     definition = CONTRACT['definition']
@@ -93,6 +145,8 @@ def exercise(library, host, root, authority, service, profile, restart, policy):
             assert created['binding']['target']['object'] == object_id
             metadata = client.call(dict(lookup=dict(namespace=1, name=name)))['metadata']
             assert metadata['row_count'] == '0'
+            document_pin = root / f'{family}-document-pin.json'
+            document_pin.write_text(json.dumps(open_document_pin(client, definition, connection, metadata['schema'], family, offset)))
             columns = {column['name']: column['id'] for column in metadata['schema']['columns']}
             def assignment(column, atom):
                 return dict(column=columns[column], value=dict(cell=dict(value=dict(atom=atom))))
@@ -144,6 +198,7 @@ def exercise(library, host, root, authority, service, profile, restart, policy):
                 client.close()
             restart()
             client = open_client()
+            recover_document_pin(client, json.loads(document_pin.read_bytes()))
             acquisition = json.loads(pin_path.read_bytes())
             retained = client.call(dict(retention=dict(status=acquisition['owner'])))['retention']['status']
             assert not retained['released'] and retained['snapshot'] is not None

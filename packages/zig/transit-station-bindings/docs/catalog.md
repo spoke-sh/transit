@@ -131,3 +131,22 @@ The native catalog handle delegates transport, local intent ownership and attemp
 evidence to [the shared data client](../../transit-data-client/README.md). The ABI
 retains its current declarations, owned buffers and host scheduling rules; the
 package extraction changes neither saved work nor wire definitions.
+
+## Direct Document collections
+
+The `documents` action uses the catalog client's signed connection. Prepare a
+declaration with its namespace, name, original operation, schema and policies.
+Save the returned original before admission. Preview, admit, inspect, execute
+and cancel accept that same original across client or node replacement. An
+alter, rename or drop includes the expected interpretation. Lookup returns the
+current logical schema, partition range and genesis. List and pending page the
+current authorized directory.
+
+The `data` actions read heads, apply or inspect an original mutation, and
+acquire, page and release an exact Document or collection read. Retain the
+original read and its receipt while paging. A release is a separate operation.
+The `source` actions reserve, upload, verify, attach and close a protected
+source under its original identity. These actions use decimal strings for
+wide integers, lowercase hexadecimal identities, and bounded base64 bodies.
+An uncertain mutation retains its original for explicit status recovery.
+[Document operations and retention](../../../../contracts/DOCUMENT_V1.md)
