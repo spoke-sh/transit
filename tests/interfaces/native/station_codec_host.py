@@ -1,5 +1,6 @@
 """Pure Station codecs need no authority endpoint, handle or signing credential."""
 from runner.paths import ROOT
+from harness.abi_support import host_messages
 import base64
 import json
 from pathlib import Path
@@ -7,16 +8,6 @@ import subprocess
 import struct
 import sys
 import tempfile
-
-
-def host_messages(host, config, requests):
-    definition = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())['definition']
-    hello = {'hello': {'definition': definition}}
-    result = subprocess.run([host, config], input=''.join(json.dumps(value) + '\n' for value in [hello, *requests]),
-                            text=True, capture_output=True, timeout=30, check=True)
-    identity, *responses = [json.loads(line) for line in result.stdout.splitlines()]
-    assert identity == {'status': 0, 'value': {'definition': definition, 'host_version': 1, 'station_version': 1, 'transit_version': 1}}
-    return responses
 
 
 def connector_diagnostics(host, config, native):

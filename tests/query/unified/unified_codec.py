@@ -1,5 +1,6 @@
 """Independent v1 binary fixtures and Arrow through native and local port APIs."""
 from runner.paths import ROOT
+from harness.abi_support import host_messages
 import copy
 import ctypes as c
 import hashlib
@@ -290,9 +291,7 @@ def run(host, library, producer):
     with tempfile.TemporaryDirectory(prefix='transit-unified-codec-') as directory:
         config = Path(directory) / 'local.json'
         config.write_text(json.dumps({'local_codec': True}))
-        process = subprocess.run([host, str(config)], input=''.join(json.dumps({'unified_query_codec': action})+'\n' for action in actions),
-            text=True, capture_output=True, timeout=30, check=True)
-        actual = [json.loads(line) for line in process.stdout.splitlines()]
+        actual = host_messages(host, config, [{'unified_query_codec': action} for action in actions])
         assert actual == expected, (actual, expected)
     print(f'Unified native/port codecs: {len(actions)} shared cases; three source bundles, nine compound plans, six Arrow types, five cell states, full-width values, Unicode and malformed rejection passed')
 
