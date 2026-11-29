@@ -6,6 +6,7 @@ const catalog = @import("transit_catalog");
 const data = @import("transit_data_client");
 const p = catalog.protocol;
 const wire = catalog.client;
+pub const Behavior = @import("Behavior.zig");
 pub const bridge = catalog.DirectTableBridge;
 pub const max_intent_bytes = catalog.DirectTableIntent.max_bytes;
 const allocator = std.heap.page_allocator;
@@ -19,6 +20,8 @@ pub const Config = struct {
 const Impl = struct {
     threaded: std.Io.Threaded,
     caller: data.Catalog,
+    behavior: ?Behavior = null,
+    attempt: catalog.DirectTableClient.Attempt = .{},
     busy: std.atomic.Value(bool) = .init(false),
 };
 fn cast(pointer: *Client) *Impl {
@@ -53,6 +56,7 @@ pub fn create(version: u32, url: [*]const u8, url_len: usize, seed: *const [32]u
 }
 pub fn destroy(pointer: ?*Client) callconv(.c) void {
     const client = cast(pointer orelse return);
+    if (client.behavior) |*behavior| behavior.deinit();
     client.caller.deinit();
     client.threaded.deinit();
     allocator.destroy(client);
@@ -84,6 +88,57 @@ pub fn call(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer
             return .ok;
         },
     }
+}
+
+/// The catalog handle owns this Station session above the direct data client.
+/// Reset attempt evidence per host invocation, including on local refusal.
+pub fn behaviorCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) callconv(.c) base.Status {
+    out.* = null;
+    if (len == 0 or len > Behavior.max_bytes) return base.failure(error.InvalidBehaviorRequest, out);
+    const impl = cast(pointer);
+    if (impl.busy.swap(true, .acquire)) return .busy;
+    defer impl.busy.store(false, .release);
+    impl.attempt = .{};
+    impl.caller.authority.last_rejection = null;
+    impl.caller.service.last_rejection = null;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const bytes = json[0..len];
+    catalog.fuze.Types.Json.preflight(bytes, .{ .bytes = Behavior.max_bytes, .depth = 96, .tokens = 65536, .fields = 256 }) catch |err| return base.failure(err, out);
+    const action = p.Json.parseFromSlice(Behavior.Action, arena.allocator(), bytes) catch |err| return base.failure(err, out);
+    defer action.deinit();
+    const result = runBehavior(impl, arena.allocator(), action.value) catch |err| {
+        base.output(.{ .err = @errorName(err), .protocol_error = impl.caller.service.last_rejection orelse impl.caller.authority.last_rejection }, out) catch {};
+        if (impl.attempt.mutation != null) return .uncertain;
+        return switch (err) {
+            error.ActorScopeActive, error.BehaviorAlreadyBound => .busy,
+            error.ActorScopeClosed, error.BehaviorNotBound, error.ActorNotInitialized => .not_ready,
+            error.ActorScopeMismatch, error.ActorIdentityConflict => .conflict,
+            error.IncompatibleDefinition => .incompatible_version,
+            error.TurnCapacity => .budget_exceeded,
+            else => base.status(err),
+        };
+    };
+    base.output(result, out) catch |err| return if (impl.attempt.mutation != null) .uncertain else base.status(err);
+    return .ok;
+}
+
+fn runBehavior(impl: *Impl, a: std.mem.Allocator, action: Behavior.Action) !Behavior.Result {
+    if (action == .bind) {
+        if (impl.behavior != null) return error.BehaviorAlreadyBound;
+        const caller = &impl.caller;
+        impl.behavior = try Behavior.init(allocator, .{
+            .allocator = allocator,
+            .authority = &caller.authority,
+            .service = &caller.service,
+            .connection = caller.connection,
+            .key = caller.key,
+            .attempt = &impl.attempt,
+        }, action.bind);
+        return .done;
+    }
+    const behavior = if (impl.behavior) |*bound| bound else return error.BehaviorNotBound;
+    return behavior.apply(a, action);
 }
 
 fn failureStatus(cause: anyerror, category: p.Diagnostic.Category) base.Status {

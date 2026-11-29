@@ -18,6 +18,18 @@ See the [binding guide](docs/bindings.md) for ownership, scoped turns, explicit
 dispatch, exact pending retry and query buffers. Native foreign pointers never
 grant durable authority; host runtimes still own scheduling and joined destruction.
 
+A declared Queue-backed behavior uses `station_behavior_call` on a catalog
+handle. The native port accepts the same action under `behavior` on a
+catalog-configured connection. Station compiles the inbox selector from the declared Queue and actor PID.
+Bind the immutable actor declaration and current
+execution generation, then explicitly bootstrap its control record. Opening a
+turn returns a result or one scoped input. KV, Table, message, timer and journal
+actions use that scope. Finishing asks the shared transaction owner to decide
+the original work. The host can fail the scope to apply its chosen failure
+policy. Closing the handle with a live scope releases its local reader and
+buffers. A replacement binds its current activation and advances the saved
+transaction. [Station behavior contract](../../../contracts/STATION_V1.md#declared-transactional-behavior)
+
 `station_logical_codec` exposes Fuze's local logical descriptors, exact values,
 casts, structural operations and logical Arrow export with independently owned
 buffers. Its [type contract](../../../contracts/FUZE_TYPES_V1.md) defines the

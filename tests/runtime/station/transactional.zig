@@ -91,9 +91,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const inbox = try createLog(init, client, &output, role, base + 3, try std.fmt.allocPrint(allocator, "actor_inbox_{s}", .{@tagName(case)}), .queue);
     const journal = try createLog(init, client, &output, role, base + 4, try std.fmt.allocPrint(allocator, "actor_journal_{s}", .{@tagName(case)}), .stream);
     const outbox = try createLog(init, client, &output, role, base + 5, try std.fmt.allocPrint(allocator, "actor_outbox_{s}", .{@tagName(case)}), .queue);
-    const fields = [_]c.fuze.WorkloadProjection.Field{ .{ .column = 1 }, .{ .column = 2 } };
-    const layout = try c.fuze.WorkloadProjection.schemaLayout(Runner.logSchema(inbox.interpretation.object.object), &fields, .claim);
-    const predicate = try c.fuze.QueuePredicate.encode(allocator, inbox, Runner.logSchema(inbox.interpretation.object.object), &fields, .{ .schema = layout.typeOf(), .source_basis = @splat(0), .collations = layout.collations, .projection = &.{0}, .predicate = .{ .compare = .{ .column = 0, .op = .eq, .value = .{ .signed = @intCast(pid) } } } });
+    const predicate = try Runner.mailboxPredicate(allocator, inbox, pid);
     const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
     var runner = try Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
@@ -126,6 +124,13 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
             capture.policy = try HttpWorker.policyDigest(httpScope(case));
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
+    }
+    if (case == .large or case == .dispatch or case == .small) {
+        const binding = .{
+            .actor = try c.DirectHostValues.foreign(Actor.Input, allocator, actor.input()),
+            .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, allocator, activation),
+        };
+        try save(init, try std.fmt.allocPrint(allocator, "{s}.binding", .{path}), binding);
     }
     try save(init, path, Saved{ .definition = p.Growth.current_definition, .actor = actor, .activation = activation, .case = case, .enqueue = enqueue });
 }
@@ -409,9 +414,7 @@ fn createActor(init: std.process.Init, client: c.DirectTableClient, output: *std
     const state = try createKV(init, client, output, role, base + 2, try std.fmt.allocPrint(allocator, "actor_state_{s}", .{label}));
     const journal = try createLog(init, client, output, role, base + 4, try std.fmt.allocPrint(allocator, "actor_journal_{s}", .{label}), .stream);
     const outbox = try createLog(init, client, output, role, base + 5, try std.fmt.allocPrint(allocator, "actor_outbox_{s}", .{label}), .queue);
-    const fields = [_]c.fuze.WorkloadProjection.Field{ .{ .column = 1 }, .{ .column = 2 } };
-    const layout = try c.fuze.WorkloadProjection.schemaLayout(Runner.logSchema(inbox.interpretation.object.object), &fields, .claim);
-    const predicate = try c.fuze.QueuePredicate.encode(allocator, inbox, Runner.logSchema(inbox.interpretation.object.object), &fields, .{ .schema = layout.typeOf(), .source_basis = @splat(0), .collations = layout.collations, .projection = &.{0}, .predicate = .{ .compare = .{ .column = 0, .op = .eq, .value = .{ .signed = @intCast(pid) } } } });
+    const predicate = try Runner.mailboxPredicate(allocator, inbox, pid);
     const actor: Actor.Declaration = .{
         .definition = p.Growth.current_definition,
         .connection = actor_conn,
@@ -924,18 +927,9 @@ fn exerciseTimersAndPool(init: std.process.Init, client: c.DirectTableClient, ad
 
     const makePoolDeclaration = struct {
         fn build(alloc: std.mem.Allocator, template: Actor.Declaration, pid: u64) !Actor.Declaration {
-            const fields = [_]c.fuze.WorkloadProjection.Field{ .{ .column = 1 }, .{ .column = 2 } };
-            const layout = try c.fuze.WorkloadProjection.schemaLayout(Runner.logSchema(template.inbox.interpretation.object.object), &fields, .claim);
-            const pred = try c.fuze.QueuePredicate.encode(alloc, template.inbox, Runner.logSchema(template.inbox.interpretation.object.object), &fields, .{
-                .schema = layout.typeOf(),
-                .source_basis = @splat(0),
-                .collations = layout.collations,
-                .projection = &.{0},
-                .predicate = .{ .compare = .{ .column = 0, .op = .eq, .value = .{ .signed = @intCast(pid) } } },
-            });
             var decl = template;
             decl.pid = pid;
-            decl.predicate = pred;
+            decl.predicate = try Runner.mailboxPredicate(alloc, template.inbox, pid);
             return decl;
         }
     }.build;

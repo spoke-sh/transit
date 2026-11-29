@@ -24,7 +24,7 @@ pub const Handler = struct {
 pub const Result = enum { idle, committed, recovering, blocked };
 /// A callback can span host invocations. Only the owning runner can use a
 /// scope, and only while its original transaction and allocation arena live.
-pub const Scope = struct { declaration: [32]u8, principal: u64, generation: u64, turn: u64 };
+pub const Scope = struct { handle: [16]u8, declaration: [32]u8, principal: u64, generation: u64, turn: u64 };
 pub const Dispatch = union(enum) { result: Result, ready: Scope };
 const Active = struct {
     scope: Scope,
@@ -49,6 +49,8 @@ activation: p.Transaction.Execution,
 digest: [32]u8,
 hook: ?Hook = null,
 active: ?*Active = null,
+// Local capability only. Never persist a handle in the actor head or transaction.
+handle: [16]u8,
 
 pub fn init(parent: std.mem.Allocator, client: c.DirectTableClient, actor: Actor.Declaration, activation: p.Transaction.Execution) !Self {
     try actor.validate();
@@ -65,7 +67,9 @@ pub fn init(parent: std.mem.Allocator, client: c.DirectTableClient, actor: Actor
     var guarded = client;
     guarded.allocator = memory.allocator();
     guarded.execution = try c.DirectTableClient.Execution.init(activation);
-    return .{ .parent = parent, .memory = memory, .output = .init(memory.allocator()), .scratch = .init(memory.allocator()), .client = guarded, .observed_epoch = client.credential_epoch, .actor = actor, .activation = activation, .digest = try actor.digest(parent) };
+    var handle: [16]u8 = undefined;
+    try client.authority.http.io.randomSecure(&handle);
+    return .{ .handle = handle, .parent = parent, .memory = memory, .output = .init(memory.allocator()), .scratch = .init(memory.allocator()), .client = guarded, .observed_epoch = client.credential_epoch, .actor = actor, .activation = activation, .digest = try actor.digest(parent) };
 }
 pub fn deinit(self: *Self) void {
     self.closeScope();
@@ -248,7 +252,7 @@ pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
     if (loaded.head.claim_release != null) _ = try self.finishClaimRelease(loaded);
     if (loaded.head.blocked or loaded.head.retired) return .{ .result = .blocked };
     const turn = loaded.head.next_turn;
-    active.scope = .{ .declaration = self.digest, .principal = self.activation.principal, .generation = self.activation.generation, .turn = turn };
+    active.scope = .{ .handle = self.handle, .declaration = self.digest, .principal = self.activation.principal, .generation = self.activation.generation, .turn = turn };
     active.failure = failure;
     var target_buf: [Actor.max_targets]p.Transaction.Target = undefined;
     const targets = try self.output.allocator().dupe(p.Transaction.Target, self.actor.targetsInto(&target_buf));
@@ -545,7 +549,7 @@ const Reader = struct {
         const scratch_buf = try runner.scratch.allocator().alloc(u8, runner.actor.limits.bytes);
         defer _ = runner.scratch.reset(.retain_capacity);
         const bytes = try result.row().encode(schema, scratch_buf);
-        return .{ .cells = result.row().cells, .encoded_bytes = bytes.len };
+        return .{ .cells = result.row().cells, .columns = schema.columns, .encoded_bytes = bytes.len };
     }
 };
 // Station owns only the actor checkpoint representation and fault hooks. The
@@ -844,6 +848,28 @@ const log_columns = [_]c.fuze.TableSchema.Column{
 };
 pub fn logSchema(object: u64) c.fuze.TableSchema.Schema {
     return .{ .object = object, .revision = 1, .next_column = 3, .columns = &log_columns, .primary_key = &.{} };
+}
+pub fn mailboxPredicate(allocator: std.mem.Allocator, inbox: p.StreamQueue.Partition, pid: u64) !p.QueuePredicate {
+    try inbox.validate();
+    if (pid == 0 or pid > std.math.maxInt(i64)) return error.InvalidActorDeclaration;
+    const fields = [_]c.fuze.WorkloadProjection.Field{ .{ .column = 1 }, .{ .column = 2 } };
+    const schema = logSchema(inbox.interpretation.object.object);
+    const layout = try c.fuze.WorkloadProjection.schemaLayout(schema, &fields, .claim);
+    return c.fuze.QueuePredicate.encode(allocator, inbox, schema, &fields, .{
+        .schema = layout.typeOf(),
+        .source_basis = @splat(0),
+        .collations = layout.collations,
+        .projection = &.{0},
+        .predicate = .{ .compare = .{ .column = 0, .op = .eq, .value = .{ .signed = @intCast(pid) } } },
+    });
+}
+
+pub fn declare(allocator: std.mem.Allocator, input: Actor.Input) !Actor.Declaration {
+    var actor: Actor.Declaration = undefined;
+    inline for (@typeInfo(Actor.Input).@"struct".field_names) |name| @field(actor, name) = @field(input, name);
+    actor.predicate = try mailboxPredicate(allocator, input.inbox, input.pid);
+    try actor.validate();
+    return actor;
 }
 fn cellBytes(value: c.fuze.Types.Values.Cell) ![]const u8 {
     if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.ActorIdentityConflict;

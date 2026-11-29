@@ -76,6 +76,37 @@ requests and reports an owned receipt confirmation on success. `poll` and `step`
 compose these phases for Zig callers. Discarding is permitted only for unsent
 private work; a pending signed mutation must be reconciled.
 
+## Declared transactional behavior
+
+For actors with a declared inbox, state, Table, journal, outbox and control KV,
+the shared [Station binding](../packages/zig/transit-station-bindings/README.md)
+accepts `BehaviorAction` and returns `BehaviorResult`. Bind one declaration and
+native execution generation to a catalog-client handle. The binding copies the
+declaration and borrows the handle's signed data connection. Bootstrap publishes
+the declaration's durable dependencies. The control KV provides inspection of
+initialization, pending begin identity, completed turn count and blocked state.
+
+An open call performs one acquisition or recovery step. A ready result includes
+the input bytes, origin, source record, correlation and scope. The scope
+contains a process-local random handle identity, immutable declaration digest,
+principal, generation and turn ordinal. Use it for every body action and for
+finish or fail. The native runner bounds turn work using the declaration.
+Concurrent access to a handle returns busy. A different or closed scope
+rejects. While the scope is open, inspection and a second open reject so that
+the handler's buffers and reader stay valid. Raw casts carry their source
+record and a null envelope origin.
+
+KV keys and values, input and output bodies use canonical padded base64.
+Table reads return fields from the actual retained schema and typed cells.
+Table writes use typed parameters and return provisional results through the
+same transaction. Finishing can require more recovery steps before cleanup
+completes. Failure applies the opening policy to the original input. Scope
+destruction releases host resources. A replacement inspects and advances the
+durable begin and settlement identities under current native ownership. A
+response lost after mutation dispatch leaves the outcome uncertain. Do not
+invoke the handler again to resolve it. Message sends, waits and external
+intents retain their separate delivery and observation boundaries.
+
 ## Paged and retained state
 
 The native Zig host's `GenServer.setReadResources` selects at most three

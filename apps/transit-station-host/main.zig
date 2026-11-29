@@ -139,6 +139,10 @@ fn process(init: std.process.Init, growing: ?*abi.growing.Server, query_client: 
             const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
             break :blk if (query_client) |pointer| abi.Api.station_unified_query_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
         },
+        .behavior => |action| blk: {
+            const json = try s.protocol.Json.valueAlloc(allocator, action);
+            break :blk if (catalog_client) |pointer| abi.Api.station_behavior_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
+        },
         .catalog => |action| blk: {
             const json = try s.protocol.Json.valueAlloc(allocator, action);
             break :blk if (catalog_client) |pointer| abi.Api.station_catalog_call(pointer, json.ptr, json.len, &buffer) else .not_ready;

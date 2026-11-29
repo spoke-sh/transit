@@ -82,8 +82,8 @@ Run `just test::station` for the real-service recovery proof and
 ### Private transactional behavior composition
 
 The package's `station_transaction_internal` module is a qualification target.
-It is absent from the public Station root and bindings, and installed Station
-applications continue to use `GenServer` above. Its [runner](src/transactional/Runner.zig)
+Its installed behavior binding uses a catalog client handle to run a scoped
+callback against a declared actor. The [runner](src/transactional/Runner.zig)
 uses the [shared data transaction API](../transit-data-client/README.md#shared-transactions)
 for sequencing, staging, saved requests, private Table/KV reads and settlement.
 The shared reader owns schema/key encoding and exact workspace checks; Station
@@ -95,7 +95,7 @@ transaction API without an actor or Station activation.
 
 A native host can use `openTurn` to acquire one input, then use `turnBody`
 and `finishTurn` or `failTurn` across callback boundaries. The returned scope
-identifies the declaration, execution principal, generation and turn. Its runner
+identifies the live host handle, declaration, execution principal, generation and turn. Its runner
 owns the transaction, reader and bounded body arena until settlement. Destroying
 the runner releases those local resources. A replacement reads the pending
 original and settles it under the existing recovery rules. The synchronous

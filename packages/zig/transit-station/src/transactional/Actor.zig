@@ -36,6 +36,14 @@ pub const Declaration = struct {
     timers: ?p.StreamQueue.Partition = null,
     max_conflict_retries: u8 = 8,
 
+    /// Host declarations name the inbox and PID. Station derives the exact
+    /// Queue predicate when binding these fields to the current definition.
+    pub fn input(self: Declaration) Input {
+        var result: Input = undefined;
+        inline for (@typeInfo(Input).@"struct".field_names) |name| @field(result, name) = @field(self, name);
+        return result;
+    }
+
     pub fn validate(self: Declaration) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.connection.validate();
@@ -110,6 +118,20 @@ pub const Declaration = struct {
         }.less);
         return slice;
     }
+};
+
+pub const Input = blk: {
+    const fields = @typeInfo(Declaration).@"struct";
+    var names: [fields.field_names.len - 1][]const u8 = undefined;
+    var types: [names.len]type = undefined;
+    var count: usize = 0;
+    for (fields.field_names, fields.field_types) |name, T| {
+        if (std.mem.eql(u8, name, "predicate")) continue;
+        names[count] = name;
+        types[count] = T;
+        count += 1;
+    }
+    break :blk @Struct(.auto, null, &names, &types, &@splat(.{}));
 };
 
 pub const HeldInput = struct {

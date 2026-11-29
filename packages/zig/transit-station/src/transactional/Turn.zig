@@ -36,7 +36,11 @@ pub const Draft = struct {
     messages: []const TargetedOutput = &.{},
     journal: Binary,
 };
-pub const Row = struct { cells: []const c.fuze.Types.Values.Cell, encoded_bytes: usize };
+pub const Row = struct {
+    cells: []const c.fuze.Types.Values.Cell,
+    columns: []const c.fuze.TableSchema.Column = &.{},
+    encoded_bytes: usize,
+};
 pub const Read = struct {
     context: *anyopaque,
     get: *const fn (*anyopaque, std.mem.Allocator, []const u8) anyerror!?[]const u8,
@@ -147,6 +151,11 @@ fn getInternal(self: *Self, key: []const u8) !?[]const u8 {
 
 /// Typed primary-key values address the one immutable declared Table.
 pub fn readTable(self: *Self, key: []const c.fuze.Types.Values.Cell) !?[]const c.fuze.Types.Values.Cell {
+    return if (try self.readTableRow(key)) |row| row.cells else null;
+}
+
+/// The binding copies typed cells before another Table call can close the reader.
+pub fn readTableRow(self: *Self, key: []const c.fuze.Types.Values.Cell) !?Row {
     errdefer self.poisoned = true;
     if (self.poisoned) return error.PoisonedTurn;
     if (self.reads == self.limits.reads) return error.TurnCapacity;
@@ -155,7 +164,7 @@ pub fn readTable(self: *Self, key: []const c.fuze.Types.Values.Cell) !?[]const c
     const row = try read(self.reader.context, key) orelse return null;
     if (row.encoded_bytes > self.limits.bytes - self.bytes) return error.TurnCapacity;
     self.bytes += row.encoded_bytes;
-    return row.cells;
+    return row;
 }
 
 pub fn put(self: *Self, key: []const u8, value: []const u8) !void {

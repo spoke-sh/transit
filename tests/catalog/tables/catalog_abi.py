@@ -22,6 +22,8 @@ class Native:
         api.station_catalog_create.restype = c.c_uint32
         api.station_catalog_call.argtypes = [c.c_void_p,c.c_char_p,c.c_size_t,c.POINTER(c.c_void_p)]
         api.station_catalog_call.restype = c.c_uint32
+        api.station_behavior_call.argtypes = list(api.station_catalog_call.argtypes)
+        api.station_behavior_call.restype = c.c_uint32
         api.station_catalog_destroy.argtypes = [c.c_void_p]
         api.station_catalog_destroy.restype = None
         api.station_buffer_data.argtypes = [c.c_void_p]
@@ -38,9 +40,15 @@ class Native:
         assert status == 0
 
     def call(self, action):
+        return self.invoke(self.api.station_catalog_call, action)
+
+    def behavior(self, action):
+        return self.invoke(self.api.station_behavior_call, action)
+
+    def invoke(self, function, action):
         request = json.dumps(action).encode()
         pointer = c.c_void_p()
-        status = self.api.station_catalog_call(self.pointer,request,len(request),c.byref(pointer))
+        status = function(self.pointer,request,len(request),c.byref(pointer))
         try:
             value = json.loads(c.string_at(self.api.station_buffer_data(pointer),self.api.station_buffer_size(pointer))) if pointer.value else None
         finally:
@@ -62,6 +70,9 @@ class Port:
 
     def call(self, action):
         return self.exchange({'catalog': action})
+
+    def behavior(self, action):
+        return self.exchange({'behavior': action})
 
     def exchange(self, request):
         self.child.stdin.write(json.dumps(request).encode()+b'\n')

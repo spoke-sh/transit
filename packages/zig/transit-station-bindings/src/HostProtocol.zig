@@ -40,7 +40,7 @@ pub const Config = struct {
     }
 };
 pub const Request = union(enum) {
-    pub const json_schema_text_bounds = .{ .catalog = abi.catalog_client.bridge.max_input_bytes };
+    pub const json_schema_text_bounds = .{ .catalog = abi.catalog_client.bridge.max_input_bytes, .behavior = abi.catalog_client.Behavior.max_bytes };
     pub const json_schema_sequence_bounds = .{ .catalog = 65536 };
     hello: void,
     shutdown: void,
@@ -51,6 +51,7 @@ pub const Request = union(enum) {
     logical_codec: abi.logical_codec.Action,
     unified_query: abi.query_client.bridge.Action,
     catalog: abi.catalog_client.bridge.Action,
+    behavior: abi.catalog_client.Behavior.Action,
     grpc_codec: abi.grpc.Action,
     growing_grpc_read: abi.grpc.ReadAction,
     http_codec: abi.http.Action,

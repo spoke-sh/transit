@@ -1743,7 +1743,19 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_catalog_abi.addArtifactArg(station_host);
     direct_catalog_abi.has_side_effects = true;
     direct_catalog_abi.stdio = .inherit;
-    b.step("test-direct-catalog-abi", "Prove direct catalog ABI and port recovery after accepted reply loss").dependOn(&direct_catalog_abi.step);
+    const behavior_abi = b.addSystemCommand(&.{ "python3", "-B" });
+    behavior_abi.addFileArg(b.path("tests/runner/launch.py"));
+    behavior_abi.addFileArg(b.path("tests/runtime/station/behavior_abi.py"));
+    behavior_abi.addArtifactArg(authority_fixture);
+    behavior_abi.addArtifactArg(direct_table_client);
+    behavior_abi.addArtifactArg(station_bindings.artifact("transit_station"));
+    behavior_abi.addArtifactArg(station_host);
+    behavior_abi.has_side_effects = true;
+    behavior_abi.stdio = .inherit;
+    b.step("test-station-behavior-abi", "Prove installed Station behavior scope ownership and replacement").dependOn(&behavior_abi.step);
+    const ffi_check = b.step("test-direct-catalog-abi", "Prove direct catalog and behavior ABI and port recovery after accepted reply loss");
+    ffi_check.dependOn(&direct_catalog_abi.step);
+    ffi_check.dependOn(&behavior_abi.step);
 
     const direct_board = b.addSystemCommand(&.{ "python3", "-B" });
     direct_board.addFileArg(b.path("tests/runner/launch.py"));

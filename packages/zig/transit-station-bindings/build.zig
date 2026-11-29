@@ -14,6 +14,7 @@ pub fn build(b: *std.Build) void {
     abi.addImport("transit_fuze", b.dependency("transit_fuze", .{ .target = target, .optimize = optimize }).module("transit_fuze"));
     abi.addImport("transit_query", query.module("transit_query"));
     abi.addImport("transit_data_client", b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client"));
+    abi.addImport("station_transaction", station.module("station_transaction_internal"));
     abi.addImport("transit_catalog", catalog.module("transit_catalog"));
     b.step("test", "Prove native Station handle and schema ownership").dependOn(&b.addRunArtifact(tests).step);
     b.step("check", "Compile the standalone native binding package").dependOn(&tests.step);
