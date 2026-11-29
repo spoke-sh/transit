@@ -174,6 +174,12 @@ pub const Binding = struct {
         if (self.intent == .log and !std.mem.eql(u8, &self.key.account, &self.intent.log.record.scope.account)) return error.InvalidClientToken;
         if (self.intent == .workload and !std.mem.eql(u8, &self.key.account, &self.intent.workload.record.scope.account)) return error.InvalidClientToken;
     }
+    pub fn canCommitTable(self: Binding) bool {
+        return self.intent == .table and switch (self.intent.table.binding.action) {
+            .insert, .update, .delete, .truncate => true,
+            else => false,
+        };
+    }
     /// Complete neutral projection stored with an eligible Table decision.
     pub fn tableOriginal(self: Binding, operation_id: u64) !c.storage.TablePartitionRecord.ClientOriginal {
         try self.validate();
@@ -192,6 +198,14 @@ pub const Binding = struct {
         };
         try result.validate(table.binding);
         return result;
+    }
+
+    pub fn tableAdmission(self: Binding, id: u64, prior: ?c.storage.TableClientRoutes.Root) !c.storage.TablePartitionRecord.ClientAdmission {
+        return .{
+            .original = try self.tableOriginal(id),
+            .keys = .{ .token = try self.key.digest(), .account = (try usageKey(self.key)).data[0..32].*, .operation = try accountKey(self.key.scope(), id) },
+            .prior = prior,
+        };
     }
 
     pub fn fromTable(original: c.storage.TablePartitionRecord.ClientOriginal, binding: p.DataLifecycle.Binding) !Binding {
@@ -342,6 +356,7 @@ pub const ProgressRequest = union(enum) {
     list: Selection,
     update: Update,
     advance: c.DirectProgressRecord.Advance,
+    commit_table: Binding,
     stage_original: c.DirectOwnedRecord.Stage,
     retain_original: c.DirectOwnedRecord.Control,
     attach_original: c.DirectOwnedRecord.Attach,
@@ -353,6 +368,7 @@ pub const ProgressRequest = union(enum) {
         return switch (self) {
             .inspect => |value| value.scope(),
             inline .update, .advance, .retain_original, .attach_original, .close_original => |value| value.key.scope(),
+            .commit_table => |value| value.key.scope(),
             .stage_original => |value| value.binding.key.scope(),
             inline .operation, .list => |value| value.scope,
         };
@@ -360,6 +376,10 @@ pub const ProgressRequest = union(enum) {
     pub fn validate(self: ProgressRequest) !void {
         try self.scope().validate();
         switch (self) {
+            .commit_table => |value| {
+                try value.validate();
+                if (!value.canCommitTable()) return error.UnsupportedTableAction;
+            },
             .inspect => |value| try value.validate(),
             inline .update, .advance, .stage_original, .retain_original, .attach_original, .close_original => |value| try value.validate(),
             .operation => |value| if (value.id < 2) return error.InvalidClientToken,
@@ -430,6 +450,12 @@ pub fn lookup(client: c.DirectTableClient, key: Key) !?Receipt {
 }
 /// Save the key before calling. A missing reply requires lookup or the same
 /// binding attempt; dispatch only the reference in the returned receipt.
+pub fn commitTable(client: c.DirectTableClient, binding: Binding) !Progress {
+    const response = try client.call(.{ .client_progress = .{ .commit_table = binding } });
+    defer response.deinit();
+    return response.value.result.client_progress.state.?;
+}
+
 pub fn bind(client: c.DirectTableClient, binding: Binding) !Receipt {
     const response = try client.call(.{ .client_token = .{ .bind = binding } });
     defer response.deinit();

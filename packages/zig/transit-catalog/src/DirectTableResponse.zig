@@ -359,6 +359,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                     switch (input) {
                         .inspect => |key| try key.requireSame(state.receipt.binding.key),
                         .operation => |saved| if (saved.id != state.id()) return error.DataIdentityConflict,
+                        .commit_table => |binding| try state.receipt.binding.retry(binding),
                         .stage_original => |saved| {
                             const encoded = try saved.encode(allocator);
                             defer allocator.free(encoded);

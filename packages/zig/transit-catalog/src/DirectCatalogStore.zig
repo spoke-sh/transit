@@ -292,7 +292,7 @@ fn operationTransition(self: *Self, before: r.Root, record: r.Record) !void {
     if (!std.meta.eql(before.queue_transfer_sources, record.root.queue_transfer_sources) or !std.meta.eql(before.queue_transfer_pending, record.root.queue_transfer_pending)) return error.InvalidDirectCatalogTransition;
     if (!std.meta.eql(before.history_transactions, record.root.history_transactions)) return error.InvalidDirectCatalogTransition;
     if (!std.meta.eql(before.branches, record.root.branches) or !std.meta.eql(before.branch_names, record.root.branch_names) or !std.meta.eql(before.branch_owners, record.root.branch_owners)) return error.InvalidDirectCatalogTransition;
-    if (!std.meta.eql(before.client_tokens, record.root.client_tokens) or before.client_token_count != record.root.client_token_count or !std.meta.eql(before.client_operations, record.root.client_operations) or !std.meta.eql(before.client_pending, record.root.client_pending) or !std.meta.eql(before.client_accounts, record.root.client_accounts)) return error.InvalidDirectCatalogTransition;
+    if (!std.meta.eql(before.client_tokens, record.root.client_tokens) or before.client_token_count != record.root.client_token_count or before.routed_count != record.root.routed_count or !std.meta.eql(before.client_operations, record.root.client_operations) or !std.meta.eql(before.client_pending, record.root.client_pending) or !std.meta.eql(before.client_accounts, record.root.client_accounts)) return error.InvalidDirectCatalogTransition;
     if (record.action != .resource and !std.meta.eql(before.native_allocations, record.root.native_allocations)) return error.InvalidDirectCatalogTransition;
     if (record.action == .dependency) return self.dependencyTransition(before, record);
     if (record.action == .log) return self.partitionTransition(c.DirectLog, before, record);
@@ -520,7 +520,7 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
     const prior = try self.clientTokenAt(before, key);
     if (prior) |old| {
         if (!std.meta.eql(old.receipt, accepted.receipt) or (!old.pending and accepted.pending) or
-            (old.cancel and !accepted.cancel) or record.root.client_token_count != before.client_token_count) return error.InvalidDirectCatalogTransition;
+            (old.cancel and !accepted.cancel) or record.root.client_token_count != before.client_token_count or record.root.routed_count != before.routed_count) return error.InvalidDirectCatalogTransition;
         if (old.capture) |capture| {
             try c.DirectSourceCapture.State.transition(capture, accepted.capture orelse return error.InvalidSourceCaptureTransition);
         } else if (accepted.capture != null) return error.InvalidSourceCaptureTransition;
@@ -549,7 +549,8 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
         if (accepted.capture) |capture| initial.capture = c.DirectSourceCapture.State.initial(capture.descriptor);
         if (accepted.source) |source| initial.source = c.DirectDocumentSource.State.initial(source.descriptor);
         if (!std.meta.eql(accepted, initial) or
-            accepted.receipt.operation_id != try std.math.add(u64, before.client_token_count, 2) or
+            record.root.routed_count < before.routed_count or
+            accepted.receipt.operation_id != try std.math.add(u64, try std.math.add(u64, before.client_token_count, record.root.routed_count), 2) or
             record.root.client_token_count != try std.math.add(u64, before.client_token_count, 1)) return error.InvalidDirectCatalogTransition;
         if (accepted.receipt.coordination) |partition| {
             const transaction = accepted.receipt.binding.intent.transaction;
@@ -589,6 +590,7 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
     unchanged.next_lsn = before.next_lsn;
     unchanged.client_tokens = before.client_tokens;
     unchanged.client_token_count = before.client_token_count;
+    unchanged.routed_count = before.routed_count;
     unchanged.client_operations = before.client_operations;
     unchanged.client_pending = before.client_pending;
     unchanged.client_accounts = before.client_accounts;

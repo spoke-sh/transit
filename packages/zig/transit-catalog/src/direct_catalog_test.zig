@@ -1378,7 +1378,7 @@ test "direct client token roots reject omitted durable directories and counters"
     const empty = try Records.Root.empty(try configuration());
     const bytes = try std.json.Stringify.valueAlloc(t.allocator, empty, .{});
     defer t.allocator.free(bytes);
-    for ([_][]const u8{ "client_tokens", "client_token_count", "client_operations", "client_pending", "client_accounts" }) |field| {
+    for ([_][]const u8{ "client_tokens", "client_token_count", "routed_count", "client_operations", "client_pending", "client_accounts" }) |field| {
         const parsed = try std.json.parseFromSlice(std.json.Value, t.allocator, bytes, .{});
         defer parsed.deinit();
         var object = parsed.value;
@@ -1611,40 +1611,52 @@ const Physical = struct {
     }
 };
 
+const RoutedFixture = struct {
+    fn stage(catalog: *D, physical: *Physical, object: u64, id: u8) !c.DirectClientToken.Binding {
+        var view = (try catalog.maintenanceOpen(t.allocator, object, physical.guard())).?;
+        defer view.deinit();
+        var arena: std.heap.ArenaAllocator = .init(t.allocator);
+        defer arena.deinit();
+        const allocator = arena.allocator();
+        const w = c.DirectTableProtocol;
+        const connection: w.Connection = .{ .scope = scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
+        const identity: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 1000 + @as(u64, id) };
+        const row: c.fuze.TableRow.Row = .{ .identity = try w.Rows.insertIdentity(identity, 0), .cells = &.{.{ .value = .{ .atom = .{ .signed = id } } }} };
+        const schema = view.table.declaration.schema.schema;
+        var buffer: [65536]u8 = undefined;
+        var work: w.Rows = .{
+            .binding = .{ .definition = p.Growth.current_definition, .identity = identity, .target = view.table.root.interpretation.object, .action = .insert, .expected_definition = view.table.root.interpretation, .expected_data = null, .intent = undefined },
+            .interpretation = view.table.root.declared(),
+            .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)),
+            .changes = &.{.{ .insert = try w.Binary.encode(allocator, try row.encode(schema, &buffer)) }},
+            .ingestion = .point,
+        };
+        work.binding.intent = try work.digest(allocator);
+        const saved = try c.DirectTableIntentStore.stageSavedWithBinding(allocator, catalog.data_objects, connection, .{ .rows = work }, 1, true);
+        const binding: c.DirectClientToken.Binding = .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(42), .token = @splat(id) }, .fingerprint = @splat(id), .intent = .{ .table = saved } };
+        return binding;
+    }
+    fn append(catalog: *D, physical: *Physical, latest: *?s.TableClientRoutes.Root, object: u64, id: u8) !c.DirectClientToken.Binding {
+        const binding = try stage(catalog, physical, object, id);
+        var arena: std.heap.ArenaAllocator = .init(t.allocator);
+        defer arena.deinit();
+        const request = (try c.DirectTableIntentStore.loadRows(arena.allocator(), arena.allocator(), catalog.data_objects, binding.intent.table)).?;
+        var view = (try catalog.maintenanceOpen(t.allocator, object, physical.guard())).?;
+        defer view.deinit();
+        const committed = try view.table.commitOriginal(request, try binding.tableAdmission(id, latest.*), physical.guard());
+        try t.expectEqual(1, committed.committed.outcome.affected);
+        latest.* = view.table.root.client_routes;
+        return binding;
+    }
+};
+
 test "routed Table originals are recovered across renamed and retired partitions under the current fence" {
-    const Fixture = struct {
-        fn append(catalog: *D, physical: *Physical, object: u64, id: u8) !c.DirectClientToken.Binding {
-            var view = (try catalog.maintenanceOpen(t.allocator, object, physical.guard())).?;
-            defer view.deinit();
-            var arena: std.heap.ArenaAllocator = .init(t.allocator);
-            defer arena.deinit();
-            const allocator = arena.allocator();
-            const w = c.DirectTableProtocol;
-            const connection: w.Connection = .{ .scope = scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
-            const identity: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 1000 + @as(u64, id) };
-            const row: c.fuze.TableRow.Row = .{ .identity = try w.Rows.insertIdentity(identity, 0), .cells = &.{.{ .value = .{ .atom = .{ .signed = id } } }} };
-            const schema = view.table.declaration.schema.schema;
-            var buffer: [65536]u8 = undefined;
-            var work: w.Rows = .{
-                .binding = .{ .definition = p.Growth.current_definition, .identity = identity, .target = view.table.root.interpretation.object, .action = .insert, .expected_definition = view.table.root.interpretation, .expected_data = null, .intent = undefined },
-                .interpretation = view.table.root.declared(),
-                .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)),
-                .changes = &.{.{ .insert = try w.Binary.encode(allocator, try row.encode(schema, &buffer)) }},
-                .ingestion = .point,
-            };
-            work.binding.intent = try work.digest(allocator);
-            const saved = try c.DirectTableIntentStore.stageSavedWithBinding(allocator, catalog.data_objects, connection, .{ .rows = work }, 1, true);
-            const binding: c.DirectClientToken.Binding = .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(42), .token = @splat(id) }, .fingerprint = @splat(id), .intent = .{ .table = saved } };
-            const committed = try view.table.commitOriginal(try work.native(allocator), try binding.tableOriginal(id), physical.guard());
-            try t.expectEqual(1, committed.committed.outcome.affected);
-            return binding;
-        }
-    };
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var physical: Physical = .{};
     var access: Access = .{};
     var originals: [3]c.DirectClientToken.Binding = undefined;
+    var latest: ?s.TableClientRoutes.Root = null;
     {
         var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
         defer wal.deinit();
@@ -1654,9 +1666,9 @@ test "routed Table originals are recovered across renamed and retired partitions
         defer catalog.deinit();
         try catalog.initialize(access.policy());
         for (100..103) |object| try Physical.create(&catalog, &access, object);
-        originals[0] = try Fixture.append(&catalog, &physical, 100, 20);
-        originals[1] = try Fixture.append(&catalog, &physical, 102, 21);
-        originals[2] = try Fixture.append(&catalog, &physical, 100, 22);
+        originals[0] = try RoutedFixture.append(&catalog, &physical, &latest, 100, 20);
+        originals[1] = try RoutedFixture.append(&catalog, &physical, &latest, 102, 21);
+        originals[2] = try RoutedFixture.append(&catalog, &physical, &latest, 100, 22);
         for ([_][]const u8{ "table_100", "table_102" }, 0..) |name, i| {
             var view = (try resolve(&catalog, &access, name)).?;
             defer view.deinit();
@@ -1706,6 +1718,85 @@ test "routed Table originals are recovered across renamed and retired partitions
     }
     try t.expectEqual(appends, wal.appends);
     try t.expectEqual(puts, objects.puts);
+}
+
+test "account routing commits one Table frame and merges permanent Catalog and partition outcomes after restart" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var physical: Physical = .{};
+    var access: Access = .{};
+    const T = c.DirectClientToken;
+    var bindings: [13]T.Binding = undefined;
+    var last: T.Progress = undefined;
+    for (0..2) |restart| {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        if (restart == 0) {
+            try catalog.initialize(access.policy());
+            try Physical.create(&catalog, &access, 100);
+            try Physical.create(&catalog, &access, 101);
+            for (&bindings, 0..) |*binding, i| {
+                binding.* = try RoutedFixture.stage(&catalog, &physical, 100 + i % 2, @intCast(i + 50));
+                binding.budget.limits.operations = bindings.len;
+                // Alternating routes consume the same durable account quota.
+                if (i % 3 == 1) {
+                    const receipt = (try catalog.clientToken(.{ .bind = binding.* }, access.policy())).?;
+                    try t.expectEqual(2 + i, receipt.operation_id);
+                    continue;
+                }
+                const before = catalog.store.root;
+                const appends = wal.appends;
+                if (i == bindings.len - 1) {
+                    catalog.lose_table_reply = true;
+                    try t.expectError(error.LostAcknowledgement, catalog.clientProgress(.{ .commit_table = binding.* }, access.policy()));
+                    catalog.lose_table_reply = false;
+                }
+                last = (try catalog.clientProgress(.{ .commit_table = binding.* }, access.policy())).state.?;
+                try t.expectEqual(@as(u64, 2 + i), last.id());
+                try t.expect(!last.pending);
+                try t.expectEqual(appends + 1, wal.appends);
+                try t.expectEqualDeep(before, catalog.store.root);
+            }
+        }
+        const appends = wal.appends;
+        for (bindings, 0..) |binding, i| {
+            const status = (try catalog.clientProgress(.{ .inspect = binding.key }, access.policy())).state.?;
+            try t.expectEqual(2 + i, status.id());
+            try t.expectEqual(i % 3 == 1, status.pending);
+            try t.expectEqualDeep(status.receipt, (try catalog.clientToken(.{ .lookup = binding.key }, access.policy())).?);
+            try t.expectEqualDeep(status, (try catalog.clientProgress(.{ .operation = .{ .scope = binding.key.scope(), .id = 2 + i } }, access.policy())).state.?);
+            var rival = bindings[(i + 1) % bindings.len];
+            rival.key = binding.key;
+            try t.expectError(error.ClientTokenConflict, catalog.clientProgress(.{ .commit_table = rival }, access.policy()));
+            try t.expectError(error.ClientTokenConflict, catalog.clientToken(.{ .bind = rival }, access.policy()));
+        }
+        var next: ?u64 = null;
+        var seen: usize = 0;
+        for (0..3) |_| {
+            const page = (try catalog.clientProgress(.{ .list = .{ .scope = bindings[0].key.scope(), .after = next, .pending = false } }, access.policy())).page;
+            for (page.entries) |slot| {
+                const entry = slot orelse break;
+                try t.expectEqual(seen + 2, entry.id());
+                seen += 1;
+            }
+            next = page.next;
+            if (next == null) break;
+        }
+        try t.expectEqual(bindings.len, seen);
+        try t.expectEqualDeep(last, (try catalog.clientProgress(.{ .commit_table = bindings[bindings.len - 1] }, access.policy())).state.?);
+        var excess = try RoutedFixture.stage(&catalog, &physical, 100, 99);
+        excess.budget = bindings[0].budget;
+        try t.expectError(error.ClientTokenCapacity, catalog.clientProgress(.{ .commit_table = excess }, access.policy()));
+        try t.expectError(error.ClientTokenCapacity, catalog.clientToken(.{ .bind = excess }, access.policy()));
+        access.denied_metadata = 200;
+        try t.expectError(error.CatalogDenied, catalog.clientProgress(.{ .inspect = bindings[0].key }, access.policy()));
+        access.denied_metadata = null;
+        try t.expectEqual(appends, wal.appends);
+    }
 }
 
 test "maintenance discovery bounds a growing catalog pass and rechecks current authority" {
