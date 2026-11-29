@@ -328,7 +328,8 @@ def exercise_outbox(caller, transit, base, profile, url, restart, requests, expe
     registration = json.loads(Path(base + ".service").read_text())
     status = Path(base + ".status")
     role_config = Path(base + ".role")
-    assert set(registration) == {"actor", "route"}
+    assert set(registration) == {"actor", "route", "files", "additional_routes"}
+    assert registration["files"] == [] and registration["additional_routes"] == []
     for boot_id, fault in enumerate(("selection", "admission", "release", "complete", "idle"), 1):
         with CapacityProxy(url, queue_fault=fault) as proxy:
             boot = [boot_id] * 16
