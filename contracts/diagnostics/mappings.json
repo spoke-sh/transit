@@ -2851,7 +2851,6 @@
     {
       "id": "board-inspection",
       "owners": [
-        "packages/zig/transit-board-api/src/Document.zig",
         "packages/zig/transit-board-api/src/Exchange.zig",
         "packages/zig/transit-board-api/src/Grpc.zig",
         "packages/zig/transit-board-api/src/Http.zig",
