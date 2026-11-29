@@ -35,7 +35,7 @@ pub const State = struct {
             const value = work.statement();
             const operation = switch (work) {
                 .state => |request| request.binding.identity,
-                .log => |request| request.work.operation(),
+                inline .log, .document => |request| request.work.operation(),
             };
             if (std.meta.eql(operation, self.settlement) or !std.meta.eql(value.transaction, identity) or value.sequence != try std.math.add(u64, self.last_statement, 1) or
                 value.sequence > self.begin.limits.statements) return error.InvalidTransactionSession;
@@ -51,7 +51,7 @@ pub const State = struct {
                 const entry = batch.entries[idx].?;
                 const operation = switch (entry) {
                     .state => |request| request.binding.identity,
-                    .log => |request| request.work.operation(),
+                    inline .log, .document => |request| request.work.operation(),
                 };
                 if (std.meta.eql(operation, self.settlement)) return error.InvalidTransactionSession;
                 if (entry == .log and entry.log.work == .queue_transfer and std.meta.eql(entry.log.work.queue_transfer.destination.operation, self.settlement))
@@ -75,25 +75,7 @@ pub const Journal = struct {
     context: *anyopaque,
     save: *const fn (*anyopaque, State, State, Event) anyerror!void,
 };
-pub const Write = union(enum) {
-    table: c.DirectTableIntent.Work,
-    kv: c.DirectKV.Mutation,
-    log: struct { work: c.DirectTransactionLogWork.Work, payload: ?c.DirectTableProtocol.Binary = null },
-    fn operation(self: Write) d.Operation {
-        return switch (self) {
-            .table => |value| value.binding().identity,
-            .kv => |value| value.binding.identity,
-            .log => |value| value.work.operation(),
-        };
-    }
-    fn batchWrite(self: Write) c.DirectTransactionRequest.BatchWrite {
-        return switch (self) {
-            .table => |value| .{ .table = value },
-            .kv => |value| .{ .kv = value },
-            .log => |value| .{ .log = .{ .work = value.work, .payload = value.payload } },
-        };
-    }
-};
+pub const Write = c.DirectTransactionRequest.BatchWrite;
 pub const Action = union(enum) {
     begin,
     acquire,
@@ -175,9 +157,8 @@ pub fn apply(self: Self, client: c.DirectTableClient, action: Action) !Result {
         .write_batch => |items| {
             if (items.len == 0 or items.len > c.DirectTransactionRequest.max_batch) return error.InvalidTransactionWork;
             for (items) |work| {
-                const bw = work.batchWrite();
-                if (std.meta.eql(bw.operation(), self.state.settlement)) return error.TransactionIdentityConflict;
-                if (bw.destinationOperation()) |dest| if (std.meta.eql(dest, self.state.settlement)) return error.TransactionIdentityConflict;
+                if (std.meta.eql(work.operation(), self.state.settlement)) return error.TransactionIdentityConflict;
+                if (work.destinationOperation()) |dest| if (std.meta.eql(dest, self.state.settlement)) return error.TransactionIdentityConflict;
             }
             const status = try self.ready(client);
             var next = self.state.*;
@@ -270,6 +251,7 @@ pub fn prepare(client: c.DirectTableClient, key: c.DirectClientToken.Key, status
     return switch (work) {
         .table => |value| .{ .state = try tx.stage(key, status.revision, sequence, value) },
         .kv => |value| .{ .state = try tx.stageKV(key, status.revision, sequence, value) },
+        .document => |value| .{ .document = try tx.stageDocument(key, status.revision, sequence, value.work, value.payload) },
         .log => |value| .{ .log = try tx.stageLog(key, status.revision, sequence, value.work, value.payload) },
     };
 }
@@ -279,9 +261,7 @@ pub fn prepareBatch(client: c.DirectTableClient, key: c.DirectClientToken.Key, s
     if (items.len == 0 or items.len > c.DirectTransactionRequest.max_batch) return error.InvalidTransactionWork;
     const sequence = try std.math.add(u64, status.last_statement, 1);
     if (try std.math.add(u64, sequence, items.len - 1) > status.begin.limits.statements) return error.TransactionStatementLimit;
-    var encoded: [c.DirectTransactionRequest.max_batch]c.DirectTransactionRequest.BatchWrite = undefined;
-    for (items, 0..) |item, idx| encoded[idx] = item.batchWrite();
-    return (Tx{ .catalog = client }).stageBatch(key, status.revision, sequence, encoded[0..items.len]);
+    return (Tx{ .catalog = client }).stageBatch(key, status.revision, sequence, items);
 }
 pub fn prepareSavepoint(status: c.DirectTransactionControl.Status, operation: d.Operation, action: @FieldType(c.DirectTransactionSavepoint.Request, "action")) !c.DirectTransactionSavepoint.Request {
     try writable(status);
@@ -304,6 +284,7 @@ pub fn execute(client: c.DirectTableClient, key: c.DirectClientToken.Key, work: 
     const tx: Tx = .{ .catalog = client };
     const result: W.StatementCompletion = switch (work) {
         .state => |request| .{ .state = .{ .request = request, .outcome = try tx.execute(key, request) } },
+        .document => |request| .{ .document = .{ .request = request, .outcome = try tx.executeDocument(key, request) } },
         .log => |request| .{ .log = .{ .request = request, .outcome = try tx.executeLog(key, request) } },
     };
     try result.validate();

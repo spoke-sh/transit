@@ -22,11 +22,13 @@ pub const Command = union(enum) {
     key: []const c.fuze.Types.Values.Cell,
 };
 pub const Action = union(enum) {
+    document_head: c.protocol.DocumentOperation.Target,
     kv: Native.KV,
     open_table: struct { allocator: std.mem.Allocator, table: Native.Table },
     table: struct { reader: *TableReader, command: Command },
 };
 pub const Result = union(enum) {
+    document_head: ?c.storage.DocumentPartition.DocumentHead,
     kv: c.DirectKVClient.Read,
     opened: TableReader,
     description: Native.Description,
@@ -43,6 +45,11 @@ pub fn apply(state: c.DirectTransactionSession.State, client: c.DirectTableClien
     if (state.command != null) return error.TransactionSessionSettling;
     if (!std.meta.eql(state.begin.key.connection, client.connection)) return error.CatalogIdentityConflict;
     return switch (action) {
+        .document_head => |target| blk: {
+            const private = try c.DirectTransactionSession.privateClient(client, state.begin.key);
+            const decoded = try c.DirectDocumentClient.apply(output, private, .{ .head = target });
+            break :blk .{ .document_head = decoded.head };
+        },
         .kv => |request| .{ .kv = try Native.get(output, client, state.begin.key, request) },
         .open_table => |request| .{ .opened = .{ .native = try Native.open(request.allocator, client, state.begin.key, request.table), .owner = owner } },
         .table => |request| blk: {

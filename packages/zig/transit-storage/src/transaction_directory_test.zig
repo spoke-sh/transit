@@ -40,7 +40,7 @@ fn directoryPartitions(comptime document: bool) !void {
         try t.expectEqual(@as(u64, 73), directory.root.writes);
         try directory.put(member(0));
         var conflict = member(0);
-        if (document) conflict.participant.document.access = .read else conflict.participant.log.actions.?.count = 3;
+        if (document) conflict.participant.document.actions = null else conflict.participant.log.actions.?.count = 3;
         try t.expectError(error.TransactionIdentityConflict, directory.put(conflict));
         conflict = logParticipant(73);
         conflict.participant.log.guard.kind = .stream;

@@ -214,6 +214,7 @@ pub const DirectTransactionControl = @import("DirectTransactionControl.zig");
 pub const DirectTransactionRequest = @import("DirectTransactionRequest.zig");
 pub const DirectTransaction = @import("DirectTransaction.zig");
 pub const DirectTransactionLog = @import("DirectTransactionLog.zig");
+pub const DirectTransactionDocumentWork = @import("DirectTransactionDocumentWork.zig");
 pub const DirectTransactionLogWork = @import("DirectTransactionLogWork.zig");
 pub const DirectQueueTransferPlan = @import("DirectQueueTransferPlan.zig");
 pub const DirectTransactionGraph = @import("DirectTransactionGraph.zig");

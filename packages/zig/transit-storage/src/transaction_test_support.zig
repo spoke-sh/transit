@@ -27,7 +27,7 @@ pub fn documentParticipant(ordinal: u32) D.Entry {
             .changed_next_lsn = 3,
             .heads_digest = @splat(9),
         } },
-        .access = .write,
+        .actions = .{ .content = content, .count = 1 },
     } } };
 }
 

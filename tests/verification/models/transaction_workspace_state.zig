@@ -407,6 +407,9 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
                         .log => |req| if (catalog.executeTransactionLog(binding1.?.key, req, access.policy())) |_| {} else |err| {
                             last_error = try expectedError(err);
                         },
+                        .document => |req| if (catalog.executeTransactionDocument(binding1.?.key, req, access.policy())) |_| {} else |err| {
+                            last_error = try expectedError(err);
+                        },
                     }
                 }
             },

@@ -104,6 +104,9 @@ pub const Work = union(enum) {
     workload_intent: c.DirectWorkloadIntent.Reference,
     transaction_walk: struct { walk: c.DirectCatalogWalk, head: W.Head, scope: c.DirectRecord.Scope, tables: bool },
     transaction_intent: W.Request,
+    transaction_document_intent: c.DirectTransactionDocumentWork.Request,
+    document_transaction_actions: struct { identity: c.protocol.Transaction.Identity, guard: c.protocol.Transaction.DocumentGuard, directory: c.protocol.Transaction.Directory, after: ?u64 = null, seen: u64 = 0 },
+    document_preparation: c.protocol.Transaction.Pin,
     transaction_log_intent: c.DirectTransactionLogWork.Request,
     private_index: struct { reference: s.TreeStore.pages.Reference, height: ?u8 = null, slot: u8 = 0, marked: bool = false },
     transaction_controls: struct { walk: c.DirectCatalogWalk, head: W.Head, scope: c.DirectRecord.Scope },
@@ -168,7 +171,7 @@ pub fn collectible(key: []const u8) bool {
     // Saved staging references and permanent operation-to-target reservations
     // have independent lifetimes. Unknown generic object namespaces also remain
     // outside this collector's authority.
-    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "catalog-document-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-tx-sources/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
+    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "catalog-document-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-tx-sources/", "document-tx-actions/", "document-tx-preparations/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
         if (std.mem.startsWith(u8, key, prefix)) return true;
     }
     return false;
@@ -342,6 +345,12 @@ fn markDocumentBlob(allocator: std.mem.Allocator, context: DocumentContext, stor
     }
 }
 
+fn enqueueDocumentRoots(workspace: anytype, context: DocumentContext, roots: s.DocumentTransaction.Roots) !void {
+    for ([_]?s.TreeStore.pages.Reference{ roots.heads, roots.revisions, roots.replicas, roots.operations }, [_]DocumentIndexKind{ .documents, .revisions, .replicas, .operations }) |root, kind| {
+        if (root) |ref| try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = ref, .kind = kind } });
+    }
+}
+
 fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: anytype, context: DocumentContext, kind: DocumentIndexKind, entry: s.TreeStore.pages.Entry) !void {
     switch (kind) {
         .pages_only => {},
@@ -450,6 +459,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             if (record.action == .client_token and record.action.client_token.receipt.binding.intent == .transaction_call) {
                 const call = record.action.client_token.receipt.binding.intent.transaction_call;
                 if (call.work == .statement) try workspace.enqueue(.{ .transaction_intent = call.work.statement.request });
+                if (call.work == .document_statement) try workspace.enqueue(.{ .transaction_document_intent = call.work.document_statement.request });
                 if (call.work == .log_statement) try workspace.enqueue(.{ .transaction_log_intent = call.work.log_statement.request });
             }
             if (record.action == .client_token and record.action.client_token.receipt.binding.intent == .external) {
@@ -647,6 +657,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                     4 => if (retained.pending) |request| {
                         switch (request) {
                             .state => |state| try workspace.enqueue(.{ .transaction_intent = state }),
+                            .document => |document| try workspace.enqueue(.{ .transaction_document_intent = document }),
                             .log => |pending_log| try workspace.enqueue(.{ .transaction_log_intent = pending_log }),
                         }
                     },
@@ -781,6 +792,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                             request.statement().sequence > value.head.last_statement or !std.meta.eql(entry.key, try W.idKey(request.statement().sequence))) return error.InvalidTableStorageGraph;
                         switch (request) {
                             .state => |pending_state| try workspace.enqueue(.{ .transaction_intent = pending_state }),
+                            .document => |document| try workspace.enqueue(.{ .transaction_document_intent = document }),
                             .log => |pending_log| try workspace.enqueue(.{ .transaction_log_intent = pending_log }),
                         }
                     }
@@ -820,6 +832,44 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             try request.binding.requireSame(intent.request.binding);
             try markContent(workspace, try s.TableDmlIntent.key(request.intent, &key_buffer), request.intent);
             try workspace.enqueue(.{ .declaration = intent.request.interpretation });
+        },
+        .transaction_document_intent => |v| {
+            try v.validate();
+            if (v.work == .mutation) try markContent(workspace, try c.DirectTransactionDocumentWork.payloadKey(v.work.mutation.payload, &key_buffer), v.work.mutation.payload);
+        },
+        .document_transaction_actions => |*v| {
+            const actions = s.DocumentTransactionActions;
+            const root = try actions.load(index.store, v.identity, v.directory);
+            if (!std.meta.eql(root.workspace.guard, v.guard)) return error.InvalidDocumentTransaction;
+            const target = v.guard.source.target;
+            if (v.after == null) {
+                try markContent(workspace, try actions.objectKey(v.directory.content, &key_buffer), v.directory.content);
+                const context: DocumentContext = .{ .interpretation = target.interpretation, .ordinal = target.partition, .partition = root.workspace.position.partition, .next_lsn = root.workspace.position.next_lsn, .archive = .empty };
+                try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = root.entries, .kind = .pages_only } });
+                try enqueueDocumentRoots(workspace, context, root.workspace.roots);
+            }
+            if (try actions.next(index, root, v.after)) |item| {
+                try markContent(workspace, try actions.objectKey(item.content, &key_buffer), item.content);
+                if (item.entry.change == .mutation) {
+                    const payload = item.entry.change.mutation.payload;
+                    try markContent(workspace, try c.DirectTransactionDocumentWork.payloadKey(payload, &key_buffer), payload);
+                }
+                v.after = item.entry.statement.sequence;
+                v.seen += 1;
+                if (v.seen > root.count) return error.InvalidDocumentTransaction;
+                return false;
+            }
+            if (v.seen != root.count) return error.InvalidDocumentTransaction;
+        },
+        .document_preparation => |handle| {
+            const prepared_doc = try s.DocumentTransaction.loadPreparation(index.store, handle);
+            try markContent(workspace, try s.DocumentTransaction.preparationKey(handle.content, &key_buffer), handle.content);
+            const root = prepared_doc.predecessor;
+            var context = try DocumentContext.fromRoot(root, root.archive orelse .empty);
+            context.next_lsn = (try prepared_doc.preparedPosition()).next_lsn;
+            try workspace.enqueue(.{ .document_transaction_source = .{ .context = context, .handle = prepared_doc.source } });
+            try enqueueDocumentRoots(workspace, context, prepared_doc.successor);
+            try workspace.enqueue(.{ .document_transaction_actions = .{ .identity = prepared_doc.binding.begin.identity, .guard = prepared_doc.guard, .directory = prepared_doc.actions } });
         },
         .transaction_log_intent => |request| {
             try request.validate();
@@ -875,10 +925,12 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                         try workspace.enqueue(.{ .table_preparation = .{ .reference = .{ .content = prepared.successor } } });
                     },
                     .log => try workspace.enqueue(.{ .log_preparation = .{ .reference = .{ .content = prepared.successor } } }),
-                    .document => return error.UnsupportedTransactionParticipant,
+                    .document => try workspace.enqueue(.{ .document_preparation = .{ .owner = value.identity.begin, .content = prepared.successor } }),
                 },
                 .participant => |participant| {
-                    if (participant == .document and participant.writes()) return error.UnsupportedTransactionParticipant;
+                    if (participant == .document) {
+                        if (participant.document.actions) |actions| try workspace.enqueue(.{ .document_transaction_actions = .{ .identity = value.identity, .guard = participant.document.guard, .directory = actions } });
+                    }
                     if (participant == .log) {
                         if (participant.log.actions) |actions| try workspace.enqueue(.{ .log_actions = .{ .identity = value.identity, .guard = participant.log.guard, .directory = actions } });
                     }
@@ -1526,6 +1578,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             if (value.slot == directories.len + 1) return true;
             const context = try DocumentContext.fromRoot(root, value.archive);
             if (value.slot == 0) {
+                if (root.transaction) |handle| try workspace.enqueue(.{ .document_preparation = handle });
                 try workspace.enqueue(.{ .document_declaration = root.declared });
                 try workspace.enqueue(.{ .document_declaration = root.initialization.declared });
             } else if (directories[value.slot - 1]) |reference| {

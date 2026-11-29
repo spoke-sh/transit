@@ -178,7 +178,7 @@ fn load(self: *Self, comptime T: type, content: d.Content) !T {
     return parsed;
 }
 
-fn reference(content: d.Content) !pages.Value {
+pub fn reference(content: d.Content) !pages.Value {
     var bytes: [40]u8 = undefined;
     std.mem.writeInt(u64, bytes[0..8], content.bytes, .little);
     bytes[8..40].* = content.sha256;
@@ -256,17 +256,28 @@ pub fn put(self: *Self, entry: Entry) !void {
 /// The caller has evaluated the complete new action directory. Previously
 /// sealed roots remain immutable and usable by savepoints and frozen attempts.
 pub fn advanceLog(self: *Self, guard: x.LogGuard, expected: ?x.Directory, next: x.Directory) !void {
-    const entry: Entry = .{ .participant = .{ .log = .{ .guard = guard, .actions = next } } };
+    return self.advanceActions(.{ .log = .{ .guard = guard, .actions = next } }, expected, next);
+}
+
+pub fn advanceActions(self: *Self, participant: x.Participant, expected: ?x.Directory, next: x.Directory) !void {
+    const actions = switch (participant) {
+        inline .log, .document => |value| value.actions,
+        else => return error.InvalidTransactionDirectory,
+    };
+    if (!std.meta.eql(actions, @as(?x.Directory, next))) return error.InvalidTransactionDirectory;
+    const entry: Entry = .{ .participant = participant };
     try self.requireEntry(entry);
     const prior = try self.get(entry.target());
     if (prior == null) {
         if (expected != null) return error.TransactionIdentityConflict;
         return self.put(entry);
     }
-    if (prior.? != .participant or prior.?.participant != .log or
-        !std.meta.eql(prior.?.participant.log.guard, guard) or
-        !std.meta.eql(prior.?.participant.log.actions, expected) or expected == null or
-        next.count <= expected.?.count) return error.TransactionIdentityConflict;
+    if (prior.? != .participant or !std.meta.eql(prior.?.participant.guard(), participant.guard()) or expected == null or next.count <= expected.?.count) return error.TransactionIdentityConflict;
+    const old_actions = switch (prior.?.participant) {
+        inline .log, .document => |value| value.actions,
+        else => return error.TransactionIdentityConflict,
+    };
+    if (!std.meta.eql(old_actions, expected)) return error.TransactionIdentityConflict;
     const content = try self.stage(entry);
     try self.index.begin(self.index_work_bytes);
     defer self.index.end();

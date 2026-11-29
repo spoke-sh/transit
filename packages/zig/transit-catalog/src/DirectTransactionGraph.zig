@@ -1,4 +1,4 @@
-//! Verify a prepared log successor using the owning storage graph. Resident
+//! Verify prepared data and Document successors using the owning storage graph. Resident
 //! work follows graph depth, never the number of durable records or segments.
 const std = @import("std");
 const c = @import("root.zig");
@@ -9,16 +9,11 @@ const Verifier = struct {
     allocator: std.mem.Allocator,
     objects: s.TransitObjectStore.ObjectStore,
     frames: std.ArrayList(Frame) = .empty,
-    // Graph.step has an explicit maximum of three children per step. This is
-    // a transient fan-out bound, not a bound on collection size or graph depth.
-    children: [3]Graph.Work = undefined,
-    child_count: usize = 0,
+    children: std.ArrayList(Graph.Work) = .empty,
     buffer: []u8,
 
     pub fn enqueue(self: *@This(), work: Graph.Work) !void {
-        if (self.child_count == self.children.len) return error.InvalidTransactionGraph;
-        self.children[self.child_count] = work;
-        self.child_count += 1;
+        try self.children.append(self.allocator, work);
     }
     pub fn visited(self: *@This(), scope: [32]u8) !bool {
         const current = self.frames.items.len - 1;
@@ -47,12 +42,21 @@ const Verifier = struct {
 /// allocator belongs to the transaction's resident budget. Exhaustion leaves
 /// preparation and original accepted work intact; the caller can still abort.
 pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, preparation: s.LogTransaction.Preparation) !void {
+    return verify(allocator, objects, log, .{ .log_root = .{ .root = preparation.successor, .archive = preparation.predecessor.archive } });
+}
+
+pub fn verifyDocument(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, handle: c.protocol.Transaction.Pin) !void {
+    return verify(allocator, objects, log, .{ .document_preparation = handle });
+}
+
+fn verify(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, root: Graph.Work) !void {
     var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024) };
     defer allocator.free(verifier.buffer);
     defer verifier.frames.deinit(allocator);
+    defer verifier.children.deinit(allocator);
     var index = try s.TreeStore.init(allocator, objects, 1);
     defer index.deinit();
-    try verifier.frames.append(allocator, .{ .work = .{ .log_root = .{ .root = preparation.successor, .archive = preparation.predecessor.archive } } });
+    try verifier.frames.append(allocator, .{ .work = root });
     while (verifier.frames.items.len != 0) {
         const at = verifier.frames.items.len - 1;
         if (verifier.frames.items[at].complete) {
@@ -61,12 +65,12 @@ pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.Obj
         }
         // enqueue buffers children until step returns, so no list growth can
         // invalidate the current cursor or its ancestor verification scopes.
-        verifier.child_count = 0;
+        verifier.children.clearRetainingCapacity();
         verifier.frames.items[at].complete = try Graph.step(allocator, &index, log, &verifier.frames.items[at].work, &verifier);
-        var next = verifier.child_count;
+        var next = verifier.children.items.len;
         while (next != 0) {
             next -= 1;
-            try verifier.frames.append(allocator, .{ .work = verifier.children[next] });
+            try verifier.frames.append(allocator, .{ .work = verifier.children.items[next] });
         }
     }
 }

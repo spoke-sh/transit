@@ -67,13 +67,14 @@ pub const max_batch = 16;
 pub const BatchWrite = union(enum) {
     table: c.DirectTableIntent.Work,
     kv: c.DirectKV.Mutation,
-    log: struct { work: c.DirectTransactionLogWork.Work, payload: ?c.DirectTableProtocol.Binary },
+    document: struct { work: c.storage.DocumentTransaction.Change, payload: ?c.DirectTableProtocol.Binary = null },
+    log: struct { work: c.DirectTransactionLogWork.Work, payload: ?c.DirectTableProtocol.Binary = null },
 
     pub fn operation(self: BatchWrite) d.Operation {
         return switch (self) {
             .table => |value| value.binding().identity,
             .kv => |value| value.binding.identity,
-            .log => |value| value.work.operation(),
+            inline .log, .document => |value| value.work.operation(),
         };
     }
     pub fn destinationOperation(self: BatchWrite) ?d.Operation {
@@ -86,6 +87,11 @@ pub const BatchWrite = union(enum) {
                 try connection.binding(value.binding());
             },
             .kv => |value| try connection.binding(value.binding),
+            .document => |value| {
+                try value.work.validate();
+                try connection.owner(value.work.operation());
+                if ((value.work == .mutation) != (value.payload != null)) return error.InvalidTransactionWork;
+            },
             .log => |value| {
                 try value.work.validate();
                 if ((value.work.appendPayload() != null) != (value.payload != null)) return error.InvalidTransactionWork;
@@ -129,7 +135,7 @@ pub fn validateBatchItems(connection: c.DirectTableProtocol.Connection, items: [
             return error.InvalidTransactionWork;
         const primary = switch (item) {
             .state => |request| request.binding.identity,
-            .log => |request| request.work.operation(),
+            inline .log, .document => |request| request.work.operation(),
         };
         try connection.owner(primary);
         if (std.meta.eql(primary, tx_id.begin)) return error.TransactionIdentityConflict;
@@ -233,6 +239,7 @@ pub const BatchRejection = struct {
     reason: union(enum) {
         state: @FieldType(@FieldType(c.storage.TableWorkspace.Outcome, "rejected"), "reason"),
         log: c.DirectTransactionLogWork.Outcome.Reason,
+        document: @FieldType(@FieldType(c.DirectTransactionDocumentWork.Outcome, "rejected"), "reason"),
     },
     pub fn validate(self: BatchRejection) !void {
         try self.statement.validate();
@@ -250,6 +257,7 @@ pub const BatchSummary = struct {
     log_settled_acks: u64,
     log_advanced_offsets: u64,
     log_transfers: u64,
+    document_changes: u64 = 0,
     rejection: ?BatchRejection,
 
     pub fn validate(self: BatchSummary) !void {
@@ -278,9 +286,12 @@ pub const Request = union(enum) {
     inspect: c.DirectClientToken.Key,
     stage: struct { key: c.DirectClientToken.Key, basis: d.Position, sequence: u64, work: c.DirectTableIntent.Work },
     stage_kv: struct { key: c.DirectClientToken.Key, basis: d.Position, sequence: u64, work: c.DirectKV.Mutation },
+    stage_document: struct { key: c.DirectClientToken.Key, basis: d.Position, sequence: u64, work: c.storage.DocumentTransaction.Change, payload: ?c.DirectTableProtocol.Binary },
     stage_log: struct { key: c.DirectClientToken.Key, basis: d.Position, sequence: u64, work: c.DirectTransactionLogWork.Work, payload: ?c.DirectTableProtocol.Binary },
     stage_batch: StageBatch,
+    document_statement: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request, execute: bool },
     log_statement: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionLogWork.Request, execute: bool },
+    document_outcome: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request },
     log_outcome: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionLogWork.Request },
     statement: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionWorkspace.Request, execute: bool },
     statement_outcome: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionWorkspace.Request },
@@ -293,7 +304,7 @@ pub const Request = union(enum) {
         return switch (self) {
             inline .begin, .recover => |value| value.key,
             inline .acquire, .inspect, .call_outcome => |value| value,
-            inline .stage, .stage_kv, .stage_log, .stage_batch, .log_statement, .log_outcome, .statement, .batch, .settle, .advance, .savepoint, .statement_outcome, .savepoint_outcome, .call => |value| value.key,
+            inline .stage, .stage_kv, .stage_log, .stage_document, .stage_batch, .document_statement, .document_outcome, .log_statement, .log_outcome, .statement, .batch, .settle, .advance, .savepoint, .statement_outcome, .savepoint_outcome, .call => |value| value.key,
         };
     }
     pub fn validate(self: Request) !void {
@@ -314,6 +325,12 @@ pub const Request = union(enum) {
                 if (value.basis.next_lsn == 0 or value.sequence == 0) return error.InvalidTransactionWork;
                 try value.key.connection.binding(value.work.binding);
             },
+            .stage_document => |value| {
+                try value.basis.validate();
+                try value.work.validate();
+                if (value.basis.next_lsn == 0 or value.sequence == 0 or (value.work == .mutation) != (value.payload != null)) return error.InvalidTransactionWork;
+                try value.key.connection.owner(value.work.operation());
+            },
             .stage_log => |value| {
                 try value.basis.validate();
                 try value.work.validate();
@@ -322,7 +339,7 @@ pub const Request = union(enum) {
             },
             .stage_batch => |value| try value.validate(),
             .batch => |value| try value.validate(),
-            inline .statement, .statement_outcome, .log_statement, .log_outcome => |value| {
+            inline .statement, .statement_outcome, .document_statement, .document_outcome, .log_statement, .log_outcome => |value| {
                 try value.request.validate();
                 try value.key.connection.owner(value.request.statement.transaction.begin);
             },
@@ -344,10 +361,10 @@ pub const Request = union(enum) {
     }
     pub fn mutation(self: Request) bool {
         if (self == .recover) return self.recover.work != .inspect;
-        return self != .inspect and self != .statement_outcome and self != .log_outcome and self != .savepoint_outcome and self != .call_outcome;
+        return self != .inspect and self != .statement_outcome and self != .document_outcome and self != .log_outcome and self != .savepoint_outcome and self != .call_outcome;
     }
     pub fn control(self: Request) bool {
-        return self == .recover or self == .call_outcome or (self == .call and self.call.control) or self == .inspect or self == .settle or self == .statement_outcome or self == .log_outcome or self == .savepoint_outcome;
+        return self == .recover or self == .call_outcome or (self == .call and self.call.control) or self == .inspect or self == .settle or self == .statement_outcome or self == .document_outcome or self == .log_outcome or self == .savepoint_outcome;
     }
 };
 pub const Result = union(enum) {
@@ -356,11 +373,13 @@ pub const Result = union(enum) {
     begun: c.DirectClientToken.Receipt,
     acquired: c.DirectTransaction.Acquired,
     staged: c.DirectTransactionWorkspace.Request,
+    staged_document: c.DirectTransactionDocumentWork.Request,
     staged_log: c.DirectTransactionLogWork.Request,
     staged_batch: struct {
         pub const json_schema_sequence_bounds = .{ .items = max_batch };
         items: []const c.DirectTransactionWorkspace.StatementWork,
     },
+    document_statement: ?c.DirectTransactionDocumentWork.Outcome,
     log_statement: ?c.DirectTransactionLogWork.Outcome,
     statement: ?c.storage.TableWorkspace.Outcome,
     batch: BatchSummary,
@@ -377,8 +396,10 @@ pub fn validateResult(request: Request, result: Result) !void {
         .acquire => .acquired,
         .inspect, .settle, .advance => .status,
         .stage, .stage_kv => .staged,
+        .stage_document => .staged_document,
         .stage_log => .staged_log,
         .stage_batch => .staged_batch,
+        .document_statement, .document_outcome => .document_statement,
         .log_statement, .log_outcome => .log_statement,
         .statement, .statement_outcome => .statement,
         .batch => .batch,
@@ -426,6 +447,12 @@ pub fn validateResult(request: Request, result: Result) !void {
             if (value.statement.sequence != sequence) return error.InvalidTableResponse;
             try request.key().connection.owner(value.statement.transaction.begin);
         },
+        .staged_document => |value| {
+            try value.validate();
+            if (!std.meta.eql(value.basis, request.stage_document.basis) or value.statement.sequence != request.stage_document.sequence or
+                !std.meta.eql(value.work, request.stage_document.work)) return error.InvalidTableResponse;
+            try request.key().connection.owner(value.statement.transaction.begin);
+        },
         .staged_log => |value| {
             try value.validate();
             if (!std.meta.eql(value.basis, request.stage_log.basis) or value.statement.sequence != request.stage_log.sequence or
@@ -445,6 +472,10 @@ pub fn validateResult(request: Request, result: Result) !void {
                         binding.requireSame(staged.state.binding) catch return error.InvalidTableResponse;
                         if (!std.meta.eql(staged.state.basis, request.stage_batch.basis) or staged.state.statement.sequence != sequence) return error.InvalidTableResponse;
                     },
+                    .document => |doc| {
+                        if (staged != .document or !std.meta.eql(staged.document.basis, request.stage_batch.basis) or
+                            staged.document.statement.sequence != sequence or !std.meta.eql(staged.document.work, doc.work)) return error.InvalidTableResponse;
+                    },
                     .log => |log_input| {
                         if (staged != .log) return error.InvalidTableResponse;
                         if (!std.meta.eql(staged.log.basis, request.stage_batch.basis) or staged.log.statement.sequence != sequence or
@@ -452,6 +483,12 @@ pub fn validateResult(request: Request, result: Result) !void {
                     },
                 }
             }
+        },
+        .document_statement => |outcome| {
+            const original = if (request == .document_statement) request.document_statement.request else request.document_outcome.request;
+            if (outcome) |value| {
+                try (c.DirectTransactionDocumentWork.Completed{ .request = original, .outcome = value }).validate();
+            } else if (request == .document_statement and request.document_statement.execute) return error.InvalidTableResponse;
         },
         .log_statement => |outcome| {
             const original = if (request == .log_statement) request.log_statement.request else request.log_outcome.request;

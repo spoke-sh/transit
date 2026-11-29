@@ -13,6 +13,7 @@ operation: u64,
 work: union(enum) {
     begin: struct { key: c.DirectClientToken.Key, fingerprint: [32]u8, operation: d.Operation, mode: p.Transaction.Mode, deadline: ?p.Transaction.Deadline = null, limits: p.Transaction.Limits, budget: c.DirectClientToken.Budget },
     statement: struct { key: c.DirectClientToken.Key, kv_command: ?KVCommand = null, request: c.DirectTransactionWorkspace.Request },
+    document_statement: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request },
     log_statement: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionLogWork.Request },
     savepoint: struct { key: c.DirectClientToken.Key, request: c.DirectTransactionSavepoint.Request },
     settle: struct { key: c.DirectClientToken.Key, operation: d.Operation, command: c.DirectTransactionControl.Command },
@@ -44,6 +45,11 @@ pub fn validate(self: Self) !void {
             if (value.kv_command != null and value.request.binding.action != .insert) return error.InvalidTransactionWork;
             break :blk value.request.binding.identity;
         },
+        .document_statement => |value| blk: {
+            try value.request.validate();
+            try self.key().connection.owner(value.request.statement.transaction.begin);
+            break :blk value.request.work.operation();
+        },
         .log_statement => |value| blk: {
             try value.request.validate();
             if (value.request.work == .queue_transfer) return error.InvalidTransactionWork;
@@ -73,6 +79,7 @@ pub const Result = union(enum) {
     begun: p.Transaction.Cut,
     statement: c.storage.TableWorkspace.Outcome,
     log_statement: c.DirectTransactionLogWork.Outcome,
+    document_statement: c.DirectTransactionDocumentWork.Outcome,
     savepoint: c.DirectTransactionSavepoint.Result,
     settled: c.DirectTransactionControl.Status,
     pub fn validate(self: Result, connection: c.DirectTableProtocol.Connection) !void {
@@ -92,7 +99,7 @@ pub const Result = union(enum) {
                 }
                 if (outcome == .provisional and outcome.provisional.affected > outcome.provisional.matched) return error.InvalidTableResponse;
             },
-            .log_statement => |outcome| {
+            inline .log_statement, .document_statement => |outcome| {
                 switch (outcome) {
                     inline else => |value| {
                         try value.statement.validate();
@@ -126,6 +133,10 @@ pub const Result = union(enum) {
                     inline else => |value| value.statement,
                 };
                 if (!std.meta.eql(statement, work.request.statement)) return error.InvalidTableResponse;
+            },
+            .document_statement => |work| {
+                if (self != .document_statement) return error.InvalidTableResponse;
+                try (c.DirectTransactionDocumentWork.Completed{ .request = work.request, .outcome = self.document_statement }).validate();
             },
             .log_statement => |work| {
                 if (self != .log_statement) return error.InvalidTableResponse;

@@ -166,7 +166,7 @@ test "transaction admission accepts immutable Document selections for cut acquis
     defer objects.deinit();
     var selected = try c.storage.TransactionDirectory.init(t.allocator, objects.objectStore(), reference.begin.identity, .participants, 2, 1, 1024 * 1024);
     defer selected.deinit();
-    try selected.put(.{ .participant = .{ .document = .{ .access = .read, .guard = .{ .source = .{
+    try selected.put(.{ .participant = .{ .document = .{ .actions = null, .guard = .{ .source = .{
         .target = .{ .definition = p.Growth.current_definition, .interpretation = .{ .object = .{ .scope = reference.connection.scope, .branch = 1, .object = 7 }, .revision = 1, .digest = @splat(3) }, .partition = std.math.maxInt(u32) },
         .observed = .{ .partition = 33, .next_lsn = 1 },
         .changed_next_lsn = 1,

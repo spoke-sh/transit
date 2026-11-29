@@ -340,6 +340,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         const progress = try owner.recoverStep(current.guard, 64);
         if (!progress.complete) return .{ .recovering = progress };
     }
+    if (owner.root.transaction != null) _ = try owner.resolveTransaction(current.guard);
     try owner.adoptDeclaration(current.definition.stored, current.guard);
     const result: Result = switch (request) {
         .original => |work| blk: {
