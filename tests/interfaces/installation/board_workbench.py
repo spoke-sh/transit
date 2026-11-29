@@ -158,7 +158,7 @@ def qualify_documents(fixture, definition, connection, seed, request):
                   lineage=dict(profile='versioned', merge_epoch=1, base_revision=0, parent_revision=None, replica=None, raw_span=None),
                   operations=1, payload=dict(bytes=len(body), sha256=list(hashlib.sha256(body).digest())))
     def apply(work, payload=None):
-        return direct(dict(document_data=dict(apply=dict(work=work, payload=payload))))['document_data']['receipt']
+        return direct(dict(document_data=dict(apply=dict(work=work, payload=payload, cancel_rows=False))))['document_data']['receipt']
     receipt = apply(dict(mutation=change), dict(base64=base64.b64encode(body).decode()))['mutation']
     live = inspect()['live']
     assert live['cut']['accepted_revision'] == '1' and live['unresolved_conflicts'] == 0
