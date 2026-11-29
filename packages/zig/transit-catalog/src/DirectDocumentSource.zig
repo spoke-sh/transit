@@ -54,6 +54,14 @@ pub const Descriptor = struct {
         }
     }
 
+    pub fn profileOriginal(self: Descriptor, allocator: std.mem.Allocator) !c.storage.DocumentProfileTree.Original {
+        const part: p.DocumentProfile.Part = .{ .definition = self.key.definition, .profile = self.profile.digest, .id = self.part, .bytes = self.source.bytes, .sha256 = self.source.sha256, .coverage = .complete, .source = null };
+        var manifest = try p.DocumentProfile.Container.Commitment.init(self.profile.digest, 0);
+        try manifest.addPart(part);
+        const candidate_binding = try (p.DocumentProfile.Candidate.Binding{ .definition = self.key.definition, .target = self.target, .operation = self.operation, .base = if (self.expected) |cut| .{ .target = self.target, .revision = cut.accepted_revision, .manifest = cut.state.sha256 } else null, .interpretation = self.profile, .source = try manifest.finish(), .digest = undefined }).sealed();
+        return .{ .binding = candidate_binding, .part = part, .expected = self.expected, .source_token = (try self.binding(allocator)).fingerprint };
+    }
+
     pub fn encode(self: Descriptor, allocator: std.mem.Allocator) ![]u8 {
         try self.validate();
         const payload = try p.Json.valueAllocBounded(allocator, self, 16 * 1024);

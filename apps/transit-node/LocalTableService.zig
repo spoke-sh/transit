@@ -282,7 +282,12 @@ fn documentSecret(self: *Self, secret: *[32]u8) void {
 fn executeDocumentSource(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentSourceService.Request) !c.DirectDocumentSourceService.Result {
     const self: *Self = @ptrCast(@alignCast(raw));
     const runtime = self.document_sources orelse return error.DocumentServiceUnavailable;
-    return c.DirectDocumentSourceService.apply(output, self.engine.journal.backend.allocator, runtime, catalog, policy, request);
+    var secret: [32]u8 = undefined;
+    self.documentSecret(&secret);
+    defer std.crypto.secureZero(u8, &secret);
+    var temporary: ?c.DirectDocumentData.Cached = null;
+    defer if (temporary) |*cached| cached.deinit();
+    return c.DirectDocumentSourceService.apply(output, self.engine.journal.backend.allocator, runtime, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, request);
 }
 
 fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {

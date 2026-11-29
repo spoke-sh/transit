@@ -447,7 +447,11 @@ creation and publishes readiness separately. Retries recover that original;
 ready retries verify existing data without repair. `documentSourceVerify` checks
 whole-source coverage/hash in steps of at most 4 MiB, with a process-local digest
 continuation. Reopening restarts hashing and spends the accepted work allowance
-again. It establishes no profile validation or Document acceptance.
+again. The signed `attach` operation separately validates JSON, XML or MIME,
+checks the declared base, and accepts an independent ordered Document revision.
+The source original fixes the native operation ID. Use `attached` and the
+original fingerprint to recover a lost attachment reply, including after the
+source closes.
 
 `documentSourceInspect` resolves the original token or scoped operation ID;
 `documentSourceList` scans at most 32 existing token entries and returns at most

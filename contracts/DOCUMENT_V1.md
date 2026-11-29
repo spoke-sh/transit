@@ -439,9 +439,10 @@ The offline profile adapter can supply verified JSON/XML/MIME single-part inputs
 Its [ordered candidate mapping](../packages/zig/transit-document-profiles/README.md#ordered-storage-candidates)
 uses the same generic node kinds and verified raw parts. MIME fields remain
 ordered binary nodes under a header list, with one separate binary body node;
-parser fetch windows do not alter the tree. The descriptor attestation remains
-outside the accepted generic tree. This adds no wire kind, installed route or
-transport authority.
+parser fetch windows do not alter the tree. The signed protected-source attachment records the descriptor and verified part
+in its original mutation payload. The accepted ordered tree owns the retained
+raw bytes independently of the upload. The [direct service contract](DIRECT_TABLE_V1.md#protected-document-sources)
+specifies the original-operation lookup and authorization.
 
 The owner derives the whole candidate before one fenced WAL acceptance. The
 preorder residual tree stores node metadata (`N`), name (`K`) and value (`V`)

@@ -3143,9 +3143,45 @@ pub fn documentSourceUpload(self: *Self, request: Source.Upload, policy: Policy,
 /// Complete chunks are copied into caller-owned memory. On error no buffered
 /// bytes may escape the current-authority disclosure check.
 pub fn documentSourceRead(self: *Self, key: c.DirectClientToken.Key, offset: u64, output: []u8, policy: Policy, authority: Source.Authority) ![]const u8 {
+    var reader = try DocumentSourceReader.init(self, key, policy, authority);
+    defer reader.deinit();
+    return reader.read(offset, output);
+}
+
+pub const DocumentSourceReader = struct {
+    catalog: *Self,
+    key: c.DirectClientToken.Key,
+    policy: Policy,
+    authority: Source.Authority,
+
+    pub fn init(catalog: *Self, key: c.DirectClientToken.Key, policy: Policy, authority: Source.Authority) !DocumentSourceReader {
+        try authority.admission.acquire();
+        return .{ .catalog = catalog, .key = key, .policy = policy, .authority = authority };
+    }
+    pub fn deinit(reader: *DocumentSourceReader) void {
+        reader.authority.admission.release();
+    }
+    /// A crash may leave private immutable pages behind. Charge the complete
+    /// construction attempt before creating any pages, including on retry.
+    pub fn reserveBuild(reader: *DocumentSourceReader, bytes: u64) !void {
+        const self = reader.catalog;
+        var scratch: std.heap.ArenaAllocator = .init(self.allocator);
+        defer scratch.deinit();
+        _ = try self.sourceGuard(scratch.allocator(), reader.key.scope(), null, .mutate, reader.policy, reader.authority);
+        var state = try self.sourceState(reader.key);
+        const source = &state.source.?;
+        const current = try self.sourceGuard(scratch.allocator(), reader.key.scope(), source.descriptor.target, .mutate, reader.policy, reader.authority);
+        if (source.phase != .verified) return error.IncompleteDocumentFrame;
+        try source.charge(try std.math.add(u64, bytes, Source.publication_bytes), 0, Source.publication_bytes);
+        _ = try self.publishSource(state, current, null);
+    }
+    pub fn read(reader: *DocumentSourceReader, offset: u64, output: []u8) ![]const u8 {
+        return reader.catalog.readSourceWindow(reader.key, offset, output, reader.policy, reader.authority);
+    }
+};
+
+fn readSourceWindow(self: *Self, key: c.DirectClientToken.Key, offset: u64, output: []u8, policy: Policy, authority: Source.Authority) ![]const u8 {
     errdefer @memset(output, 0);
-    try authority.admission.acquire();
-    defer authority.admission.release();
     var scratch: std.heap.ArenaAllocator = .init(self.allocator);
     defer scratch.deinit();
     _ = try self.sourceGuard(scratch.allocator(), key.scope(), null, .read, policy, authority);

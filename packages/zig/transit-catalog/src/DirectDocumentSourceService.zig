@@ -7,6 +7,20 @@ const w = c.DirectTableProtocol;
 const Token = c.DirectClientToken;
 const p = c.protocol;
 
+pub const Attachment = struct {
+    key: Token.Key,
+    operation: p.DataLifecycle.Operation,
+    descriptor: [32]u8,
+    pub fn init(allocator: std.mem.Allocator, descriptor: s.Descriptor) !Attachment {
+        return .{ .key = descriptor.key, .operation = descriptor.operation, .descriptor = (try descriptor.binding(allocator)).fingerprint };
+    }
+    pub fn validate(self: Attachment) !void {
+        try self.key.validate();
+        try self.key.connection.owner(self.operation);
+        if (std.mem.allEqual(u8, &self.descriptor, 0)) return error.InvalidDocumentSource;
+    }
+};
+
 pub const Request = union(enum) {
     reserve: s.Descriptor,
     inspect: s.Lookup,
@@ -15,20 +29,26 @@ pub const Request = union(enum) {
     verify: struct { control: s.Control, budget: s.StepBudget },
     read: struct { key: Token.Key, offset: u64 },
     close: s.Control,
+    attach: Attachment,
+    attached: Attachment,
 
     pub fn mutation(self: Request) bool {
         // Reading source bytes also publishes a durable work-budget charge.
-        return self != .inspect and self != .list;
+        return self != .inspect and self != .list and self != .attached;
     }
     pub fn control(self: Request) bool {
-        return self == .inspect or self == .list or self == .close;
+        return self == .inspect or self == .list or self == .close or self == .attached;
     }
     pub fn identity(self: Request) ?p.DataLifecycle.Operation {
-        return if (self == .reserve) self.reserve.operation else null;
+        return switch (self) {
+            .reserve => self.reserve.operation,
+            inline .attach, .attached => |value| value.operation,
+            else => null,
+        };
     }
     pub fn scope(self: Request) c.DirectRecord.Scope {
         return switch (self) {
-            inline .reserve, .read, .close => |v| v.key.scope(),
+            inline .reserve, .read, .close, .attach, .attached => |v| v.key.scope(),
             .inspect => |v| v.scope(),
             .list => |v| v.selection.scope,
             inline .verify, .upload => |v| v.control.key.scope(),
@@ -61,20 +81,41 @@ pub const Request = union(enum) {
                 try v.key.validate();
                 if (v.offset % s.storage.chunk_bytes != 0) return error.InvalidDocumentSourceChunk;
             },
-            .close => |v| try v.validate(),
+            inline .attach, .attached, .close => |v| try v.validate(),
         }
     }
 };
 
 pub const Result = union(enum) {
     observation: ?s.Observation,
+    attachment: struct {
+        descriptor: s.Descriptor,
+        result: union(enum) { recovering: c.storage.DocumentPartition.RecoveryProgress, original: ?p.DocumentOperation.MutationReceipt },
+    },
     page: s.Page,
     chunk: struct { key: Token.Key, offset: u64, content: p.DataLifecycle.Content, payload: w.Binary },
 
     pub fn validate(self: Result, allocator: std.mem.Allocator, request: Request) !void {
         switch (self) {
+            .attachment => |v| {
+                const expected = switch (request) {
+                    inline .attached, .attach => |value| value,
+                    else => return error.InvalidDocumentSource,
+                };
+                if (!std.meta.eql(expected, try Attachment.init(allocator, v.descriptor))) return error.InvalidDocumentSource;
+                switch (v.result) {
+                    .recovering => |progress| {
+                        try progress.position.validate();
+                        if (progress.complete or progress.examined > 64) return error.InvalidDocumentSource;
+                    },
+                    .original => |found| if (found) |receipt| {
+                        const original = try v.descriptor.profileOriginal(allocator);
+                        try receipt.requireMutation(try original.mutation(allocator));
+                    } else if (request == .attach) return error.InvalidDocumentSource,
+                }
+            },
             .observation => |found| {
-                if (request == .list or request == .read) return error.InvalidDocumentSource;
+                if (request == .list or request == .read or request == .attach or request == .attached) return error.InvalidDocumentSource;
                 const value = found orelse return if (request == .inspect) {} else error.InvalidDocumentSource;
                 const descriptor = value.descriptor;
                 try descriptor.validate();
@@ -189,10 +230,11 @@ const Access = struct {
     }
 };
 
-pub fn apply(output: std.mem.Allocator, retained: std.mem.Allocator, runtime: *Runtime, catalog: *c.DirectCatalog, policy: c.DirectCatalog.Policy, request: Request) !Result {
+pub fn apply(output: std.mem.Allocator, retained: std.mem.Allocator, runtime: *Runtime, catalog: *c.DirectCatalog, slot: *?c.DirectDocumentData.Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
     var access: Access = .{ .catalog = catalog, .policy = policy, .historical = request.control() or request == .read, .namespace = if (request == .reserve) request.reserve.namespace else null };
     const authority: s.Authority = .{ .context = &access, .admission = &runtime.admission, .make_guard = Access.guard };
     return switch (request) {
+        inline .attached, .attach => |v, tag| attachment(retained, catalog, slot, secret, policy, authority, v, tag == .attach),
         .reserve => |v| .{ .observation = try catalog.documentSourceReserve(v, policy, authority) },
         .inspect => |v| .{ .observation = try catalog.documentSourceInspect(v, policy, authority) },
         .list => |v| .{ .page = try catalog.documentSourceList(v.selection, v.cursor, policy, authority) },
@@ -221,4 +263,34 @@ pub fn apply(output: std.mem.Allocator, retained: std.mem.Allocator, runtime: *R
             break :blk .{ .observation = observed };
         },
     };
+}
+
+fn attachment(retained: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?c.DirectDocumentData.Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, authority: s.Authority, expected: Attachment, apply_source: bool) !Result {
+    var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
+    defer scratch.deinit();
+    const allocator = scratch.allocator();
+    const observed = (try catalog.documentSourceInspect(.{ .key = expected.key }, policy, authority)) orelse return error.ClientOperationMissing;
+    const descriptor = observed.descriptor;
+    if (!std.meta.eql(expected, try Attachment.init(allocator, descriptor))) return error.ClientTokenConflict;
+    const original = try descriptor.profileOriginal(allocator);
+    const current = try catalog.documentAuthorization(allocator, descriptor.target.partition, if (apply_source) .mutate else .inspect, policy);
+    const owner = switch (try c.DirectDocumentData.openPartition(catalog, descriptor.target.partition, current, slot, secret)) {
+        .recovering => |v| return .{ .attachment = .{ .descriptor = descriptor, .result = .{ .recovering = v } } },
+        .ready => |v| v,
+    };
+    if (try owner.originalOutcome(descriptor.operation, current.guard)) |found| {
+        if (found != .mutation) return error.DocumentOperationConflict;
+        try found.mutation.requireMutation(try original.mutation(allocator));
+        return .{ .attachment = .{ .descriptor = descriptor, .result = .{ .original = found.mutation } } };
+    }
+    if (!apply_source) return .{ .attachment = .{ .descriptor = descriptor, .result = .{ .original = null } } };
+    if (observed.entry.phase != .verified) return if (observed.entry.phase == .closed) error.OwnedRecordClosed else error.IncompleteDocumentFrame;
+    var reader = try c.DirectCatalog.DocumentSourceReader.init(catalog, descriptor.key, policy, authority);
+    defer reader.deinit();
+    const workspace = try retained.alloc(u8, s.resident_bytes);
+    defer retained.free(workspace);
+    var fixed: std.heap.FixedBufferAllocator = .init(workspace);
+    const window = try fixed.allocator().alloc(u8, s.storage.chunk_bytes);
+    const receipt = try owner.applyProfileSource(original, fixed.allocator(), window, &reader, current.guard);
+    return .{ .attachment = .{ .descriptor = descriptor, .result = .{ .original = receipt } } };
 }

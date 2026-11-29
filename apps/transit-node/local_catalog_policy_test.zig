@@ -2222,7 +2222,11 @@ test "signed Document cuts abort provisional writes when the Queue lease expires
     try partitionedPolicyFixture(.document_expire);
 }
 
-fn partitionedPolicyFixture(comptime schedule: enum { logs, document_commit, document_expire }) !void {
+test "signed Document profile source attaches its verified original and survives closure" {
+    try partitionedPolicyFixture(.document_source);
+}
+const PolicySchedule = enum { logs, document_commit, document_expire, document_source };
+fn partitionedPolicyFixture(comptime schedule: PolicySchedule) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
@@ -2252,7 +2256,7 @@ fn partitionedPolicyFixture(comptime schedule: enum { logs, document_commit, doc
     if (schedule != .logs) {
         var service: @import("LocalTableService.zig") = .{ .engine = &engine, .configuration = config, .registrar = .{ .principal = 0, .key = try key(17) }, .options = .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } } };
         (try dispatch(&service, .initialize)).deinit();
-        return documentTreeLifecycleDispatch(&service, role, schedule == .document_expire);
+        return documentTreeLifecycleDispatch(&service, role, schedule);
     }
     var scratch: std.heap.ArenaAllocator = .init(t.allocator);
     defer scratch.deinit();
@@ -2288,7 +2292,7 @@ fn partitionedPolicyFixture(comptime schedule: enum { logs, document_commit, doc
     }
 }
 
-fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64, expire: bool) !void {
+fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64, schedule: PolicySchedule) !void {
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
     const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
@@ -2321,8 +2325,8 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     defer decoded.deinit();
     try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
     try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
-    if (!expire) try documentSourceDispatch(service, value.declaration, role);
-    try documentDataDispatch(service, value.declaration, role, expire);
+    if (schedule == .document_source) return documentSourceDispatch(service, value.declaration, role);
+    try documentDataDispatch(service, value.declaration, role, schedule == .document_expire);
 }
 
 fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, role: u64) !void {
@@ -2336,13 +2340,20 @@ fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: 
     const data = try scratch.allocator().alloc(u8, source.storage.chunk_bytes + 1);
     @memset(data, ' ');
     data[data.len - 1] = '1';
-    const profile: p.DocumentProfile.Descriptor = .{ .definition = g.current_definition, .format = .json, .revision = 1, .grammar = c.storage.LogBatch.content("json"), .schema = null, .segmenter = null, .encoding = .utf8, .framing = .single, .key_collation = .utf8_binary, .value_collation = .utf8_binary, .digest = undefined, .limits = .{ .input_bytes = data.len, .expanded_bytes = data.len, .expansion_ratio = 1, .parts = 1, .nodes = 1, .depth = 1, .token_bytes = 1, .attributes = 1, .diagnostics = 1, .work = data.len + 1 } };
+    const profile = try c.storage.DocumentProfileTree.Profile.descriptor(.json, .{ .input_bytes = data.len, .expanded_bytes = data.len, .expansion_ratio = 1, .parts = 1, .nodes = 4, .depth = 4, .token_bytes = 16, .attributes = 1, .diagnostics = 1, .work = 2 * data.len });
     const connection: c.DirectTableProtocol.Connection = .{ .scope = service.configuration.scope, .branch = 1, .audience = service.configuration.audience, .principal = 101, .role = null };
     const identity: p.DataLifecycle.Operation = .{ .scope = connection.scope, .principal = connection.principal, .operation = 19001 };
-    const descriptor: source.Descriptor = .{ .key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(63), .token = @splat(65) }, .operation = identity, .namespace = 1, .target = .{ .partition = (try declared.genesis(1)).target(), .document = @splat(16) }, .kind = .create, .expected = null, .profile = try profile.sealed(), .part = 1, .source = c.storage.LogBatch.content(data), .budget = .{ .bytes = 4 * 1024 * 1024 }, .limits = .{ .work_bytes = 16 * 1024 * 1024, .work_pages = 4096 } };
+    const descriptor: source.Descriptor = .{ .key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(63), .token = @splat(65) }, .operation = identity, .namespace = 1, .target = .{ .partition = (try declared.genesis(1)).target(), .document = @splat(16) }, .kind = .create, .expected = null, .profile = profile, .part = 1, .source = c.storage.LogBatch.content(data), .budget = .{ .bytes = 4 * 1024 * 1024 }, .limits = .{ .work_bytes = 16 * 1024 * 1024, .work_pages = 4096 } };
     const original = try dispatch(service, .{ .document_source = .{ .reserve = descriptor } });
     defer original.deinit();
     var observed = original.value.result.document_source.observation.?;
+    const attachment = try c.DirectDocumentSourceService.Attachment.init(scratch.allocator(), descriptor);
+    const attach: c.DirectTableProtocol.Action = .{ .document_source = .{ .attach = attachment } };
+    const recover: c.DirectTableProtocol.Action = .{ .document_source = .{ .attached = attachment } };
+    try t.expectError(error.IncompleteDocumentFrame, dispatch(service, attach));
+    const absent = try dispatch(service, recover);
+    defer absent.deinit();
+    try t.expect(absent.value.result.document_source.attachment.result.original == null);
     for ([_]usize{ 0, source.storage.chunk_bytes }) |offset| {
         const bytes = data[offset..][0..@min(source.storage.chunk_bytes, data.len - offset)];
         const uploaded = try dispatch(service, .{ .document_source = .{ .upload = .{ .control = .{ .key = descriptor.key, .expected = observed.entry.revision }, .chunk = .{ .offset = offset, .content = c.storage.LogBatch.content(bytes) }, .payload = try .encode(scratch.allocator(), bytes) } } });
@@ -2389,11 +2400,49 @@ fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: 
     try t.expectError(error.Forbidden, dispatch(service, read));
     service.before_reply = null;
     _ = try change(service.engine, .{ .transfer_object = .{ .object = c.TableAuthority.reference(authorization), .owner = role } });
+    var foreign = attachment;
+    foreign.descriptor[0] ^= 1;
+    try t.expectError(error.ClientTokenConflict, dispatch(service, .{ .document_source = .{ .attach = foreign } }));
+    const accepted = try dispatch(service, attach);
+    defer accepted.deinit();
+    const receipt = accepted.value.result.document_source.attachment.result.original.?;
+    try t.expectEqual(1, receipt.accepted_revision);
+    const head = try dispatch(service, .{ .document_data = .{ .head = descriptor.target } });
+    defer head.deinit();
+    try t.expectEqualDeep(receipt.state, head.value.result.document_data.head.?.live.cut.state);
     const latest = try dispatch(service, lookup);
     defer latest.deinit();
     const closed = try dispatch(service, .{ .document_source = .{ .close = .{ .key = descriptor.key, .expected = latest.value.result.document_source.observation.?.entry.revision } } });
     defer closed.deinit();
     try t.expectEqual(.closed, closed.value.result.document_source.observation.?.entry.phase);
+    runtime.deinit();
+    runtime = .{};
+    const recovered = try dispatch(service, recover);
+    defer recovered.deinit();
+    try t.expectEqualDeep(receipt, recovered.value.result.document_source.attachment.result.original.?);
+    const replay = try dispatch(service, attach);
+    defer replay.deinit();
+    try t.expectEqualDeep(receipt, replay.value.result.document_source.attachment.result.original.?);
+    // The retained revision serves its own raw part after staging is closed.
+    var read_op = descriptor.operation;
+    read_op.operation += 1;
+    const read_work: c.DirectDocumentData.Work = .{ .read = .{ .target = descriptor.target, .operation = read_op, .from_revision = 1, .through_revision = 1, .max_steps = 128, .max_bytes = 8192 } };
+    const held = try dispatch(service, .{ .document_data = .{ .apply = .{ .work = read_work, .payload = null } } });
+    defer held.deinit();
+    const pin = held.value.result.document_data.receipt.?.read;
+    const start = try dispatch(service, .{ .document_data = .{ .ordered_cursor = .{ .receipt = pin, .selection = .{ .kind = .part, .part = descriptor.part } } } });
+    defer start.deinit();
+    const raw = try dispatch(service, .{ .document_data = .{ .ordered_page = .{ .receipt = pin, .cursor = start.value.result.document_data.ordered_cursor } } });
+    defer raw.deinit();
+    const first = raw.value.result.document_data.ordered_page.?;
+    try t.expectEqualDeep(descriptor.source.sha256, first.part.?.digest);
+    try t.expectEqual(data.len, first.total_bytes);
+    try t.expect(first.data.len > 0);
+    try t.expectEqualSlices(u8, data[0..first.data.len], first.data.slice());
+    read_op.operation += 1;
+    const release: c.DirectDocumentData.Work = .{ .read_release = .{ .target = descriptor.target, .operation = read_op, .read = pin.handle() } };
+    const released = try dispatch(service, .{ .document_data = .{ .apply = .{ .work = release, .payload = null } } });
+    defer released.deinit();
 }
 
 fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, role: u64, expire: bool) !void {

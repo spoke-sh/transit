@@ -433,6 +433,54 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), state.conflicts, true, guard);
 }
 
+/// A protected source supplies bounded verified windows. An accepted original
+/// is resolved before opening its source again, including after source closure.
+pub fn applyProfileSource(self: *Self, original: @import("DocumentProfileTree.zig").Original, memory: std.mem.Allocator, window: []u8, source: anytype, guard: Guard) !doc.MutationReceipt {
+    const Profile = @import("DocumentProfileTree.zig");
+    defer _ = self.scratch.reset(.retain_capacity);
+    const payload = try original.encode(memory);
+    const mutation = original.boundMutation(payload);
+    try mutation.validate();
+    try self.requirePartition(mutation.target.partition);
+    try authorize(guard);
+    try self.requireReady();
+    if (try self.findOutcome(mutation.operation)) |existing| {
+        if (existing != .mutation) return error.DocumentOperationConflict;
+        try existing.mutation.requireMutation(mutation);
+        try authorize(guard);
+        return existing.mutation;
+    }
+    try self.requireCurrent(mutation.target.partition);
+    const declaration = self.root.declared.declaration;
+    if (mutation.lineage.profile != declaration.configuration.profile or payload.len > declaration.limits.change_bytes or window.len == 0) return error.DocumentMutationLimitExceeded;
+    const head = try self.getDocumentHead(mutation.target.document);
+    if (original.expected) |cut| {
+        if (head == null or !std.meta.eql(head.?.cut, cut)) return error.DocumentRevisionConflict;
+    } else if (head != null) return error.DocumentRevisionConflict;
+    const workspace = try Profile.allocateWorkspace(memory, original.binding.interpretation, declaration.limits.path_depth);
+    var budget: Ordered.Budget = .{ .remaining = declaration.limits.read_steps };
+    // Every private put consumes a step. A complete pending slab produces
+    // at most one bounded segment, with at most one final partial segment.
+    const segments = try std.math.divCeil(u64, budget.remaining, self.logical_store.pending.len);
+    const segment_bytes = try std.math.mul(u64, segments, self.logical_store.segment.len);
+    try source.reserveBuild(try std.math.add(u64, self.options.index_work_bytes, segment_bytes));
+    var candidate = try Profile.init(&self.logical_store, original.binding, original.part, workspace, self.options.index_work_bytes, &budget);
+    defer candidate.deinit();
+    var offset: u64 = 0;
+    if (original.part.bytes == 0) try candidate.write(0, "");
+    while (offset < original.part.bytes) {
+        try authorize(guard);
+        const bytes = try source.read(offset, window);
+        if (bytes.len == 0 or bytes.len > window.len or bytes.len > original.part.bytes - offset) return error.DocumentProfilePartConflict;
+        try candidate.write(offset, bytes);
+        offset += bytes.len;
+    }
+    const sealed = try candidate.finish();
+    const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = mutation.lineage.merge_epoch, .conflicts = 0, .layout = .ordered, .nodes = sealed.nodes, .parts = sealed.parts, .index = sealed.index };
+    var encoded: [Logical.max_bytes]u8 = undefined;
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, true, guard);
+}
+
 fn acceptCausalAlias(self: *Self, mutation: doc.Mutation, original: doc.MutationReceipt, guard: Guard) !doc.MutationReceipt {
     var receipt = original;
     receipt.mutation = mutation;
