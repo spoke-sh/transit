@@ -10405,6 +10405,20 @@
           "actions": [
             "correct_input"
           ]
+        },
+        "UnsupportedDocumentPrimaryKey": {
+          "code": "document.invalid_declaration",
+          "category": "binding",
+          "actions": [
+            "correct_input"
+          ]
+        },
+        "InvalidDocumentKeyColumn": {
+          "code": "document.invalid_declaration",
+          "category": "binding",
+          "actions": [
+            "correct_input"
+          ]
         }
       },
       "mapping_boundary": "direct-catalog-caller"
