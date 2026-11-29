@@ -2659,17 +2659,12 @@
     "apps/transit-station-http-worker/main.zig": {
       "errors": {
         "AmbiguousHttpRedirect": 1,
-        "DuplicateHttpCredential": 2,
         "ExchangeClosed": 1,
         "ExchangeNotFound": 2,
         "ExpectedConfiguration": 1,
         "ExpiredReconciliation": 6,
         "HttpAdmissionDenied": 3,
         "HttpAdmissionNotConfigured": 2,
-        "HttpCredentialCapacity": 2,
-        "HttpCredentialNotGranted": 5,
-        "HttpCredentialReferenceRequired": 2,
-        "HttpCredentialRequiresTls": 2,
         "HttpEndpointChanged": 3,
         "HttpExplicitTrustRequired": 1,
         "HttpFollowupChanged": 3,
@@ -2716,19 +2711,16 @@
         "Driver.validateAdmission()": "<inferred>",
         "Driver.validateFollowup()": "<inferred>",
         "Driver.validateFollowupDiagnostic()": "<inferred>",
-        "Secrets.resolve()": "<inferred>",
-        "Secrets.validate()": "<inferred>",
-        "Secrets.validateDiagnostic()": "<inferred>",
         "main()": "<inferred>",
         "prepare()": "<inferred>",
         "run()": "<inferred>",
         "trustDigest()": "<inferred>",
-        "validationFailure()": "anyerror"
+        "validateSecrets()": "<inferred>"
       },
-      "open_error_set_uses": 3,
+      "open_error_set_uses": 1,
       "propagation": {
-        "try": 114,
-        "catch": 15
+        "try": 111,
+        "catch": 14
       },
       "imports": [
         "std",
@@ -6483,7 +6475,7 @@
         "InvalidCatalogDescriptor": 2,
         "InvalidClientToken": 8,
         "InvalidDirectCatalogHistory": 8,
-        "InvalidDirectCatalogOperation": 18,
+        "InvalidDirectCatalogOperation": 19,
         "InvalidDirectCatalogTransition": 230,
         "InvalidDocumentSourceTransition": 2,
         "InvalidHistoricalState": 4,
@@ -40666,7 +40658,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 91,
+        "try": 93,
         "catch": 2
       },
       "imports": [
@@ -43722,6 +43714,34 @@
         "transit_grpc"
       ]
     },
+    "packages/zig/transit-station-http/src/Credentials.zig": {
+      "errors": {
+        "DuplicateHttpCredential": 2,
+        "HttpCredentialCapacity": 2,
+        "HttpCredentialNotGranted": 6,
+        "HttpCredentialReferenceRequired": 2,
+        "HttpCredentialRequiresTls": 2,
+        "InvalidHttpCredential": 4
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Resolver.resolve()": "<inferred>",
+        "validateFiles()": "<inferred>",
+        "validateGrants()": "<inferred>",
+        "validateRequest()": "<inferred>",
+        "validationFailure()": "anyerror"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 6,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-station-http/src/Inspection.zig": {
       "errors": {
         "ExchangeUnavailable": 1,
@@ -43926,16 +43946,15 @@
     },
     "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
       "errors": {
+        "HttpCredentialRequiresTls": 1,
         "HttpEndpointChanged": 3,
         "HttpExplicitTrustRequired": 1,
         "HttpRequestTooLarge": 1,
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
-        "InvalidHttpCredential": 1,
         "InvalidHttpEndpoint": 3,
         "InvalidHttpFraming": 5,
-        "InvalidHttpRequest": 7,
-        "MissingHttpCredential": 1
+        "InvalidHttpRequest": 7
       },
       "outcomes": {},
       "error_sets": {},
@@ -43961,7 +43980,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 60,
+        "try": 65,
         "catch": 2
       },
       "imports": [
@@ -44018,6 +44037,7 @@
         "catch": 0
       },
       "imports": [
+        "Credentials.zig",
         "Inspection.zig",
         "Policy.zig",
         "Replay.zig",
