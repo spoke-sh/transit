@@ -203,8 +203,12 @@ pub const Store = struct {
     pub fn seal(self: *Store, index: Self) !Self {
         try self.check(index);
         if (index.generation == 0 or index.pending != self.used) return error.StaleDocumentCandidate;
+        var batch: TreeStore.Batch = .{};
         defer self.abort();
-        return self.sealInner(index);
+        try self.tree.attachBatch(&batch);
+        const sealed = try self.sealInner(index);
+        try self.tree.flush();
+        return sealed;
     }
 
     fn schema(self: *const Store) f.TableSchema.Schema {
@@ -243,23 +247,34 @@ pub const Store = struct {
         var entries: u64 = if (index.root) |root| root.entries else 0;
         const tree: Tree = .{ .store = &self.tree };
         const directory: Ordered = .{ .store = &self.tree };
-        for (self.pending[0..self.used], 0..) |entry, i| {
+        var records_batch: [pages.mutation_batch]pages.Mutation = undefined;
+        var ordered_batch: [pages.mutation_batch]Ordered.Mutation = undefined;
+        var count: usize = 0;
+        for (self.pending[0..self.used], 0..) |*entry, i| {
             // Only the final occurrence needs a directory update.
-            var superseded = false;
-            for (self.pending[i + 1 .. self.used]) |later| if (Key.eql(entry.key, later.key)) {
-                superseded = true;
-                break;
-            };
+            const superseded = for (self.pending[i + 1 .. self.used]) |later| {
+                if (Key.eql(entry.key, later.key)) break true;
+            } else false;
             if (superseded) continue;
             const address = hash(entry.key.slice());
             const key = try pages.Key.init(&address);
+            for (records_batch[0..count]) |pending| {
+                if (std.mem.eql(u8, pending.key.slice(), key.slice())) return error.DocumentKeyCollision;
+            }
             if (try tree.get(records, key)) |prior| {
                 // A hash is an address, never evidence of full-key equality.
                 const old = try self.load(try Locator.decode(prior));
                 if (!Key.eql(old.key, entry.key)) return error.DocumentKeyCollision;
             } else entries = try std.math.add(u64, entries, 1);
-            records = try tree.put(records, key, try (Locator{ .segment = digest, .length = @intCast(encoded.len), .row = @intCast(i) }).encode());
-            ordered = try directory.put(ordered, entry.key.slice(), address);
+            const locator: Locator = .{ .segment = digest, .length = @intCast(encoded.len), .row = @intCast(i) };
+            records_batch[count] = .{ .key = key, .value = try locator.encode() };
+            ordered_batch[count] = .{ .key = entry.key.slice(), .value = address };
+            count += 1;
+            if (count == records_batch.len or i + 1 == self.used) {
+                records = try tree.mutate(records, records_batch[0..count]);
+                ordered = try directory.mutate(ordered, ordered_batch[0..count]);
+                count = 0;
+            }
         }
         return .{ .root = .{ .definition = p.Growth.definition_bytes, .identity = self.identity, .records = records.?, .ordered = ordered.?, .entries = entries } };
     }

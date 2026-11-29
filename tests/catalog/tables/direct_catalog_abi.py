@@ -15,16 +15,17 @@ from query.unified.unified_abi import Failure, Native as QueryNative, Port as Qu
 
 def attach_source(call, target, identity, offset):
     """Attach committed JSON after taking a collection pin, then retain the exact original."""
-    body = b'{"field":"calibration"}'
+    chunk_bytes = 64 << 10
+    body = b' ' * (chunk_bytes if offset else 0) + b'{"field":"calibration"}'
     content = dict(bytes=str(len(body)), sha256=hashlib.sha256(body).hexdigest())
     document = dict(partition=target, document='01' * 16)
     input_value = dict(definition=target['definition'], account='48' * 32, token=bytes([90+offset]).hex()*16,
                        namespace=1, operation=str(int(identity['operation'])-2), target=document,
                        kind='create', expected=None, format='json', part=1, content=content,
                        budget_bytes=str(4 << 20), limits=dict(work_bytes=str(16 << 20), work_pages='4096'),
-                       parser_limits=dict(input_bytes='1024', expanded_bytes='1024', expansion_ratio=1,
+                       parser_limits=dict(input_bytes=str(len(body)), expanded_bytes=str(len(body)), expansion_ratio=1,
                                           parts=1, nodes='64', depth=8, token_bytes=128, attributes=1,
-                                          diagnostics=1, work='4096'))
+                                          diagnostics=1, work=str(max(4096, len(body)*2))))
     prepared = call(dict(prepare_source=input_value))['prepared_source']
     descriptor, attachment = prepared['descriptor'], prepared['attachment']
     assert descriptor['source'] == content and descriptor['target'] == document
@@ -40,13 +41,16 @@ def attach_source(call, target, identity, offset):
     assert observed['descriptor'] == descriptor and observed['entry']['ready_bytes'] == '0'
     assert source(dict(attached=attachment))['attachment']['result']['original'] is None
     control = lambda: dict(key=key, expected=observed['entry']['revision'])
-    observed = source(dict(upload=dict(control=control(), chunk=dict(offset='0', content=content),
-                                       payload=dict(base64=base64.b64encode(body).decode()))))['observation']
+    for start in range(0, len(body), chunk_bytes):
+        part = body[start:start + chunk_bytes]
+        chunk = dict(offset=str(start), content=dict(bytes=str(len(part)), sha256=hashlib.sha256(part).hexdigest()))
+        observed = source(dict(upload=dict(control=control(), chunk=chunk,
+                                           payload=dict(base64=base64.b64encode(part).decode()))))['observation']
     assert observed['entry']['ready_bytes'] == content['bytes']
     for _ in range(4):
         if observed['entry']['phase'] == 'verified':
             break
-        observed = source(dict(verify=dict(control=control(), budget=dict(bytes=1024, pages=128))))['observation']
+        observed = source(dict(verify=dict(control=control(), budget=dict(bytes=chunk_bytes, pages=128))))['observation']
     assert observed['entry']['phase'] == 'verified'
     original = source(dict(attach=attachment))['attachment']
     assert original['descriptor'] == descriptor

@@ -62,10 +62,17 @@ pub fn begin(self: *Self, byte_limit: usize) !void {
 }
 
 pub fn beginBatch(self: *Self, byte_limit: usize, batch: *Batch) !void {
-    if (self.candidate != null) return error.ActiveStorageCandidate;
-    if (byte_limit == 0) return error.InvalidStorageBudget;
+    try self.begin(byte_limit);
+    try self.attachBatch(batch);
+}
+
+/// A record builder may reserve its candidate before it has any pages to stage.
+/// Borrow the physical write buffers only for the flush that seals its roots.
+pub fn attachBatch(self: *Self, batch: *Batch) !void {
+    const candidate = if (self.candidate) |*value| value else return error.NoStorageCandidate;
+    if (candidate.batch != null or candidate.staged != 0) return error.ActiveStorageCandidate;
     batch.count = 0;
-    self.candidate = .{ .limit = byte_limit, .batch = batch };
+    candidate.batch = batch;
 }
 
 pub fn flush(self: *Self) !void {
