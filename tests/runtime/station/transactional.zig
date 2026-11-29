@@ -2025,6 +2025,16 @@ fn withholdBuffered(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient
     try t.expectEqualDeep(prior, cursor.*);
     _ = try admin.change(.{ .transfer_object = .{ .object = authority, .owner = role } });
 }
+fn followupCapture(parent: Capture, offset: u64) !Capture {
+    var child = parent;
+    child.id += offset;
+    child.input.operation = Actor.scopedOperation(parent.state.object.scope, parent.writer, try parent.digest(), parent.id, "notify", 0);
+    child.input.ordinal = 0;
+    return child;
+}
+fn decision(reason: @FieldType(Capture.Decision, "reason")) Capture.Decision {
+    return .{ .reason = reason, .policy = 7, .revision = 11, .context = @splat(83) };
+}
 fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, saved: Saved, path: []const u8, phase: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
@@ -2069,6 +2079,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     }
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
+        if (saved.case == .capture) {
+            try capture.configureAttempts(&arena, client, 4);
+            try capture.configureAttempts(&arena, client, 4);
+            try t.expectError(error.ExchangePolicyChanged, capture.configureAttempts(&arena, client, 5));
+            try t.expectError(error.UnsettledExchange, capture.followup(&arena, client, try followupCapture(capture, 1), decision(.retry)));
+        }
         if (saved.case == .flight) {
             const route = try rpcRoute(init, path);
             var descriptor = try RpcWorker.rpc.transport.Descriptor.parse(init.gpa, try rpcFile(init, path, "descriptor", 65536));
@@ -2434,6 +2450,23 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expectEqual(@as(u32, 13), basis.members);
         try t.expectEqualDeep(basis, try capture.hold(&arena, client, client, descendant, false));
         try t.expectEqualDeep(basis, try capture.hold(&arena, client, client, holder, false));
+        const child = try followupCapture(capture, 1);
+        const link = try capture.followup(&arena, client, child, decision(.retry));
+        try t.expectEqual(@as(u32, 2), link.ordinal);
+        try t.expectEqualDeep(capture.input, link.root_input);
+        try t.expectEqualDeep(link, try capture.followup(&arena, client, child, decision(.retry)));
+        try t.expectError(error.ExchangeIdentityConflict, capture.followup(&arena, client, child, decision(.redirect)));
+        try t.expectError(error.NotRootExchange, child.configureAttempts(&arena, client, 9));
+        var expired = child;
+        expired.deadline_ms -= 1;
+        try t.expectError(error.InvalidExchangeLineage, capture.followup(&arena, client, expired, decision(.cancel)));
+        const sibling = try followupCapture(capture, 2);
+        try t.expectEqual(@as(u32, 3), (try capture.followup(&arena, client, sibling, decision(.redirect))).ordinal);
+        try sibling.abandon(&arena, client);
+        try sibling.abandon(&arena, client);
+        try sibling.retire(&arena, client);
+        try child.stage(&arena, client, 0, 1, "explicit second request");
+        try child.publishMember(&arena, client);
         const receipt = try capture.notifyCaller(&arena, client);
         try t.expectEqualDeep(receipt, try capture.notifyCaller(&arena, client));
         try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
@@ -2465,12 +2498,48 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 const current: *Capture = @ptrCast(@alignCast(ctx));
                 const observed = try current.completeCaller(turn);
                 try turn.put("reply", &observed.coverage.chain);
+                const child = try followupCapture(current.*, 1);
+                try child.freezeRequest(turn);
             }
         };
         var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
         defer runner.deinit();
         try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &capture, .run = Complete.run }));
         try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
+        return;
+    }
+    if (std.mem.eql(u8, phase, "childauthorize") or std.mem.eql(u8, phase, "childrecover")) {
+        const outbox = try Capture.Outbox.init(arena.allocator(), saved.actor);
+        const active = (try outbox.next(&arena, client, 50)) orelse return error.MissingExchange;
+        const child = try Capture.discover(&arena, client, outbox.directory(), active.source);
+        try t.expectEqualDeep(try followupCapture(capture, 1), child);
+        try outbox.acknowledge(&arena, client, active);
+        if (std.mem.eql(u8, phase, "childauthorize")) {
+            try t.expect(try child.authorize(&arena, client) != null);
+            return;
+        }
+        try t.expect(try child.authorize(&arena, client) == null);
+        try t.expectEqual(.closed_unknown, try child.settle(&arena, client));
+        try t.expectEqual(.closed_unknown, try child.settle(&arena, client));
+        const grandchild = try followupCapture(child, 3);
+        const link = try child.followup(&arena, client, grandchild, decision(.reconcile));
+        try t.expectEqualDeep(capture.input, link.root_input);
+        try t.expectEqual(capture.id, link.root);
+        try t.expectEqual(child.id, link.parent);
+        try t.expectEqual(@as(u32, 4), link.ordinal);
+        try t.expectError(error.ExchangeAttemptBudgetExceeded, capture.followup(&arena, client, try followupCapture(capture, 5), decision(.cancel)));
+        try outbox.finish(&arena, client, active);
+        const CompleteChild = struct {
+            fn run(ctx: *anyopaque, turn: *s.Turn) !void {
+                const current: *const Capture = @ptrCast(@alignCast(ctx));
+                try t.expectEqual(.closed_unknown, (try current.completeCaller(turn)).disposition);
+            }
+        };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        var original = child;
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &original, .run = CompleteChild.run }));
+        try t.expectError(error.ExchangeStillHeld, child.retire(&arena, client));
         return;
     }
     if (std.mem.eql(u8, phase, "cleanup")) {
@@ -2480,6 +2549,11 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expectError(error.ExchangeStillHeld, capture.collect(&arena, client));
         try t.expectError(error.ExchangeDependencyReleased, capture.hold(&arena, client, client, holder, false));
         _ = try capture.hold(&arena, client, client, descendant, true);
+        try t.expectError(error.ExchangeStillHeld, capture.retire(&arena, client));
+        const child = try followupCapture(capture, 1);
+        const grandchild = try followupCapture(child, 3);
+        try grandchild.abandon(&arena, client);
+        try t.expectError(error.ExchangeAttemptBudgetExceeded, child.followup(&arena, client, try followupCapture(child, 8), decision(.cancel)));
         try capture.retire(&arena, client);
         var done = false;
         for (0..13) |_| {
@@ -2488,7 +2562,9 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
         try t.expect(done and try capture.collect(&arena, client));
         try t.expectError(error.ExchangeUnavailable, capture.open(&arena, client));
-        try t.expectEqual(@as(u64, 13), (try Stream.apply(&arena, client, .{ .observe = capture.stream })).cut.next);
+        try child.retire(&arena, client);
+        try grandchild.retire(&arena, client);
+        try t.expectEqual(@as(u64, 14), (try Stream.apply(&arena, client, .{ .observe = capture.stream })).cut.next);
         return;
     }
     if (std.mem.eql(u8, phase, "directory")) {
@@ -2520,11 +2596,11 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     if (std.mem.eql(u8, phase, "pages")) {
         const first = try directory.pageAt(&arena, client, 0);
         const second = try directory.pageAt(&arena, client, (try first.next()).?);
-        try t.expect(try second.next() == null and second.keys[1] == null);
-        var keys: [9][32]u8 = undefined;
+        try t.expect(try second.next() == null and second.keys[2] == null);
+        var keys: [10][32]u8 = undefined;
         for (0..keys.len) |i| {
             _ = arena.reset(.retain_capacity);
-            keys[i] = if (i < first.keys.len) first.keys[i].? else second.keys[0].?;
+            keys[i] = if (i < first.keys.len) first.keys[i].? else second.keys[i - first.keys.len].?;
             for (keys[0..i]) |prior| try t.expect(!std.meta.eql(prior, keys[i]));
             const entry = (try directory.lookup(&arena, client, keys[i])).?;
             try t.expectEqual(@as(u64, i), entry.original.source().offset);

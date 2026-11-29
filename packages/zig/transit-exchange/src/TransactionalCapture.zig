@@ -163,7 +163,154 @@ pub fn create(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTable
         _ = try self.decodeHead(arena.allocator(), bytes);
         return;
     }
-    try self.save(arena, client, .{ .row = row, .head = .{ .capture = self, .phase = .preparing, .coverage = Coverage.empty, .pending = null, .request = null, .effect = null, .attempt = null, .source = null, .terminal = null, .failure = null, .disposition = null, .caller_held = false, .holders = 0, .collected = 0 } });
+    try self.save(arena, client, .{ .row = row, .head = self.initial() });
+}
+fn initial(self: Self) Head {
+    return .{ .capture = self, .phase = .preparing, .coverage = Coverage.empty, .pending = null, .request = null, .effect = null, .attempt = null, .source = null, .terminal = null, .failure = null, .disposition = null, .caller_held = false, .holders = 0, .collected = 0 };
+}
+/// A decision identifies the adapter policy and binds the exact routing context
+/// it approved. Credentials are resolved only when the child is dispatched.
+pub const Decision = struct {
+    reason: x.Exchange.FollowupReason,
+    policy: u64,
+    revision: u64,
+    context: Digest,
+};
+pub const Lineage = struct {
+    root: u64,
+    root_digest: Digest,
+    root_input: p.StreamQueue.RecordIdentity,
+    parent: u64,
+    parent_digest: Digest,
+    child_digest: Digest,
+    ordinal: u32,
+    decision: Decision,
+};
+const Budget = struct {
+    root_digest: Digest,
+    attempts: x.Exchange.AttemptBudget,
+    retired: bool,
+};
+const BudgetRow = struct { key: [21]u8, row: KV.Row, value: Budget };
+fn readBudget(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, root: u64, root_digest: Digest) !?BudgetRow {
+    const k = storageKey(root, 'b', 0);
+    const row = try KV.read(self.state, arena, client, &k);
+    const value = try parse(Budget, arena.allocator(), row.bytes orelse return null);
+    try value.attempts.validate();
+    if (!std.meta.eql(value.root_digest, root_digest) or (value.retired and value.attempts.unsettled != 0)) return error.InvalidExchangeBudget;
+    return .{ .key = k, .row = row, .value = value };
+}
+fn readLineage(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !?Lineage {
+    const row = try KV.read(self.state, arena, client, &self.key('l', 0));
+    const link = try parse(Lineage, arena.allocator(), row.bytes orelse return null);
+    if (!std.meta.eql(link.child_digest, try self.digest()) or link.root == 0 or link.root == self.id or link.parent == 0 or
+        link.parent == self.id or link.ordinal < 2 or link.decision.policy == 0 or link.decision.revision == 0) return error.InvalidExchangeLineage;
+    try link.root_input.validate();
+    return link;
+}
+/// Verify the adapter's recomputed commitment to the complete proposed child
+/// request. A subsequent prepare or send cannot substitute another body.
+pub fn requireRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, context: Digest) !void {
+    try self.requireWriter(client);
+    if (try self.readLineage(arena, client)) |link| {
+        if (!std.meta.eql(link.decision.context, context)) return error.ExchangeMemberConflict;
+    }
+}
+pub fn configureAttempts(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, limit: u32) !void {
+    try self.requireWriter(client);
+    const loaded = try self.load(arena, client);
+    const value: Budget = .{ .root_digest = try self.digest(), .attempts = .{ .limit = limit }, .retired = false };
+    try value.attempts.validate();
+    if (try self.readLineage(arena, client) != null) return error.NotRootExchange;
+    const k = self.key('b', 0);
+    const prior = try KV.read(self.state, arena, client, &k);
+    if (prior.bytes) |bytes| {
+        const saved = try parse(Budget, arena.allocator(), bytes);
+        try saved.attempts.validate();
+        if (!std.meta.eql(saved.root_digest, value.root_digest) or saved.attempts.limit != limit) return error.ExchangePolicyChanged;
+        return;
+    }
+    if (loaded.head.phase != .preparing) return error.ExchangePolicyChanged;
+    // Fence request freeze against late policy publication.
+    const head_key = self.key('d', 0);
+    try KV.write(self.state, arena, client, &.{
+        KV.put(&head_key, loaded.row, loaded.row.bytes.?),
+        KV.put(&k, prior, try encode(arena.allocator(), value)),
+    });
+}
+
+/// Called after adapter policy validation. The child's input is the new turn
+/// that will freeze it. Its lineage preserves the first accepted input and deadline.
+pub fn followup(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, child: Self, decision: Decision) !Lineage {
+    try self.requireWriter(client);
+    try child.requireWriter(client);
+    if (self.id == child.id or self.namespace != child.namespace or self.pid != child.pid or self.protocol != child.protocol or
+        self.caller_protocol != child.caller_protocol or self.deadline_ms != child.deadline_ms or !std.meta.eql(self.state, child.state) or
+        !std.meta.eql(self.stream, child.stream) or !std.meta.eql(self.stream_name, child.stream_name) or
+        !std.meta.eql(self.input.target, child.input.target) or decision.policy == 0 or decision.revision == 0 or
+        std.mem.allEqual(u8, &decision.context, 0)) return error.InvalidExchangeLineage;
+    const parent = try self.authorized(arena, client);
+    if (parent.head.disposition == null or parent.head.disposition == .abandoned or parent.head.effect == null) return error.UnsettledExchange;
+    const effect = try self.native(client, parent.head);
+    switch (parent.head.disposition.?) {
+        .observed => if (effect.phase != .observed or effect.result == null or !effect.result.?.eql(try self.resultValue(parent.head))) return error.InvalidExchangeAttempt,
+        .cancelled => if (effect.phase != .cancelled) return error.InvalidExchangeAttempt,
+        .closed_unknown => if (effect.phase != .closed_unknown) return error.InvalidExchangeAttempt,
+        .abandoned => unreachable,
+    }
+    const parent_link = try self.readLineage(arena, client);
+    const parent_digest = try self.digest();
+    var link: Lineage = .{
+        .root = if (parent_link) |v| v.root else self.id,
+        .root_digest = if (parent_link) |v| v.root_digest else parent_digest,
+        .root_input = if (parent_link) |v| v.root_input else self.input,
+        .parent = self.id,
+        .parent_digest = parent_digest,
+        .child_digest = try child.digest(),
+        .ordinal = undefined,
+        .decision = decision,
+    };
+    if (link.root == child.id) return error.ExchangeIdentityConflict;
+    var budget = try self.readBudget(arena, client, link.root, link.root_digest) orelse return error.ExchangeAttemptBudgetExceeded;
+    if (budget.value.retired) return error.ExchangeUnavailable;
+    const child_key = child.key('d', 0);
+    const child_row = try KV.read(self.state, arena, client, &child_key);
+    const link_key = child.key('l', 0);
+    const link_row = try KV.read(self.state, arena, client, &link_key);
+    if (link_row.bytes) |bytes| {
+        const saved = try parse(Lineage, arena.allocator(), bytes);
+        link.ordinal = saved.ordinal;
+        if (link.ordinal < 2 or link.ordinal > budget.value.attempts.used or !std.meta.eql(saved, link)) return error.ExchangeIdentityConflict;
+        const existing = try child.decodeHead(arena.allocator(), child_row.bytes orelse return error.InvalidExchangeLineage);
+        if (existing.phase == .retired) return error.ExchangeUnavailable;
+        return link;
+    }
+    if (child_row.bytes != null) return error.ExchangeIdentityConflict;
+    if (budget.value.attempts.used == budget.value.attempts.limit) return error.ExchangeAttemptBudgetExceeded;
+    budget.value.attempts.used += 1;
+    budget.value.attempts.unsettled += 1;
+    link.ordinal = budget.value.attempts.used;
+    const parent_key = self.key('d', 0);
+    try KV.write(self.state, arena, client, &.{
+        KV.put(&parent_key, parent.row, parent.row.bytes.?),
+        KV.put(&budget.key, budget.row, try encode(arena.allocator(), budget.value)),
+        KV.put(&child_key, child_row, try encode(arena.allocator(), child.initial())),
+        KV.put(&link_key, link_row, try encode(arena.allocator(), link)),
+    });
+    return link;
+}
+/// A retry of settlement observes the already-terminal child. Each allocated
+/// slot stays consumed for the lifetime of the root, including abandoned children.
+fn saveDisposition(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, loaded: Loaded) !void {
+    const link = try self.readLineage(arena, client) orelse return self.save(arena, client, loaded);
+    var budget = try self.readBudget(arena, client, link.root, link.root_digest) orelse return error.InvalidExchangeBudget;
+    if (budget.value.retired or budget.value.attempts.unsettled == 0 or budget.value.attempts.used < link.ordinal) return error.InvalidExchangeBudget;
+    budget.value.attempts.unsettled -= 1;
+    const k = self.key('d', 0);
+    try KV.write(self.state, arena, client, &.{
+        KV.put(&k, loaded.row, try encode(arena.allocator(), loaded.head)),
+        KV.put(&budget.key, budget.row, try encode(arena.allocator(), budget.value)),
+    });
 }
 fn operation(self: Self, client: c.DirectTableClient, ordinal: u32, label: []const u8) !d.Operation {
     return s.Actor.operation(client.connection, try self.digest(), self.id, label, ordinal);
@@ -485,7 +632,7 @@ pub fn settle(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTable
     loaded.head.disposition = outcome;
     loaded.head.attempt = effect.attempt;
     loaded.head.phase = if (outcome == .observed) .complete else .unknown;
-    try self.save(arena, client, loaded);
+    try self.saveDisposition(arena, client, loaded);
     return outcome;
 }
 
@@ -574,7 +721,7 @@ pub fn abandon(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTabl
     if (loaded.head.phase != .preparing or loaded.head.pending != null) return error.InvalidExchangePhase;
     loaded.head.phase = .unknown;
     loaded.head.disposition = .abandoned;
-    try self.save(arena, client, loaded);
+    try self.saveDisposition(arena, client, loaded);
 }
 
 pub const Holder = struct { token: u64, principal: u64, purpose: enum { descendant, source }, object: d.Definition };
@@ -614,8 +761,23 @@ pub fn retire(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTable
     var loaded = try self.load(arena, client);
     if (loaded.head.phase == .retired) return;
     if (loaded.head.disposition == null or loaded.head.holders != 0 or loaded.head.caller_held or loaded.head.pending != null) return error.ExchangeStillHeld;
+    const link = try self.readLineage(arena, client);
+    const root = if (link) |v| v.root else self.id;
+    const digest_value = if (link) |v| v.root_digest else try self.digest();
     loaded.head.phase = .retired;
-    try self.save(arena, client, loaded);
+    if (try self.readBudget(arena, client, root, digest_value)) |found| {
+        var budget = found.value;
+        if (budget.attempts.unsettled != 0 and loaded.head.disposition != .abandoned) return error.ExchangeStillHeld;
+        if (link == null) budget.retired = true;
+        const k = self.key('d', 0);
+        try KV.write(self.state, arena, client, &.{
+            KV.put(&k, loaded.row, try encode(arena.allocator(), loaded.head)),
+            KV.put(&found.key, found.row, try encode(arena.allocator(), budget)),
+        });
+    } else {
+        if (link != null) return error.InvalidExchangeBudget;
+        try self.save(arena, client, loaded);
+    }
 }
 /// Release at most one member's original read. Physical cleanup remains with
 /// Stream retention and collection. A lost release reply repeats the same work.

@@ -543,7 +543,7 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
             outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case, bindings))
             continue
         if case == "capture":
-            phases = ("setup", "stage", "freeze", "attach", "redelivery", "response", "seal", "observe", "replay", "cleanup", "directory", "pages")
+            phases = ("setup", "stage", "freeze", "attach", "redelivery", "response", "seal", "observe", "replay", "childauthorize", "childrecover", "cleanup", "directory", "pages")
             for phase in phases:
                 subprocess.run([caller, url, f"station-transaction-{phase}-capture", str(profile)], check=True, timeout=180)
                 restart(maintenance=phase == "attach")
