@@ -138,6 +138,8 @@ export function UnifiedWorkspace({
   };
   const [authorized, setAuthorized] = useState(false);
   const [working, setWorking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [retryQueued, setRetryQueued] = useState(false);
   const [revision, refresh] = useState(0);
   const [resume, setResume] = useState("");
   const [, render] = useState(0);
@@ -227,13 +229,18 @@ export function UnifiedWorkspace({
   const dispatch = async (signal: AbortSignal) => {
     const pending = work.current.pending;
     if (!pending) return;
-    const response = await query({ submit: pending }, signal);
-    if (!("receipt" in response)) throw new BoardError(0, "InvalidResponse");
-    if (signal.aborted) return;
-    work.current.pending = null;
-    work.current.input = response.receipt.position;
-    retained.release?.();
-    retained.release = null;
+    setSending(true);
+    try {
+      const response = await query({ submit: pending }, signal);
+      if (!("receipt" in response)) throw new BoardError(0, "InvalidResponse");
+      if (signal.aborted) return;
+      work.current.pending = null;
+      work.current.input = response.receipt.position;
+      retained.release?.();
+      retained.release = null;
+    } finally {
+      if (alive.current) setSending(false);
+    }
   };
   const caller = async (signal: AbortSignal) => {
     if (retained.release) return;
@@ -552,6 +559,21 @@ export function UnifiedWorkspace({
     !!work.current.pending ||
     work.current.input !== null ||
     work.current.bundle !== null;
+  const pending = work.current.pending;
+  const retrySubmission = async () => {
+    if (!pending) return;
+    setRetryQueued(true);
+    try {
+      await task(async (signal) => {
+        if (work.current.pending !== pending) return;
+        await caller(signal);
+        await dispatch(signal);
+        refresh((n) => n + 1);
+      }, true);
+    } finally {
+      if (alive.current) setRetryQueued(false);
+    }
+  };
   const controlBusy =
     working ||
     liveQuery.following ||
@@ -644,20 +666,11 @@ export function UnifiedWorkspace({
             </button>
           </div>
         )}
-      {work.current.pending && (
+      {pending && (
         <div className="uncertain">
           <strong>Submission not yet confirmed.</strong>
           <p>The identical signed request is retained across Board navigation in this tab.</p>
-          <button
-            disabled={working}
-            onClick={() =>
-              void task(async (signal) => {
-                await caller(signal);
-                await dispatch(signal);
-                refresh((n) => n + 1);
-              }, true)
-            }
-          >
+          <button disabled={sending || retryQueued} onClick={() => void retrySubmission()}>
             Retry exact submission
           </button>
         </div>

@@ -45,9 +45,15 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
     expect(Date.now()).toBeLessThan(participationDeadline);
     const next = page.getByRole("button", { name: /^Next associations for PID/ });
     await expect(next).toBeVisible();
-    const pending = page.waitForResponse((response) => {
+    const pending = page.waitForResponse(async (response) => {
       const url = new URL(response.url());
-      return url.pathname.endsWith("/participation") && url.searchParams.has("pid");
+      if (!url.pathname.endsWith("/participation") || !url.searchParams.has("pid")) return false;
+      // The observation owner retries this read-only cursor after rate limiting.
+      if (response.status() === 429) {
+        expect((await response.json()).err).toBe("RateLimited");
+        return false;
+      }
+      return true;
     });
     await next.click();
     const response = await pending;
@@ -103,8 +109,16 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
   const dropped = new Map<string, unknown>();
   const recovered = new Set<string>();
   let uncertain: string | null = null;
+  let holdStatus = false;
+  const statusStarted = Promise.withResolvers<void>();
+  const releaseStatus = Promise.withResolvers<void>();
   await page.route("**/api/v1/query", async (route) => {
     const body = route.request().postDataJSON();
+    if (holdStatus && body.status) {
+      holdStatus = false;
+      statusStarted.resolve();
+      await releaseStatus.promise;
+    }
     if (body.submit) {
       const frozen = JSON.stringify(body);
       if (uncertain !== null) expect(frozen).toBe(uncertain);
@@ -192,6 +206,22 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
   await expect(
     page.getByRole("button", { name: "Retry exact submission", exact: true }),
   ).toBeVisible();
+  // Click while an actual status read owns the workspace. The saved upload
+  // must dispatch exactly once when that read returns.
+  holdStatus = true;
+  await statusStarted.promise;
+  const original = uncertain;
+  const queued = page.waitForRequest(
+    (request) => request.url().endsWith("/api/v1/query") && "submit" in request.postDataJSON(),
+  );
+  try {
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(retry).toBeDisabled();
+  } finally {
+    releaseStatus.resolve();
+  }
+  expect(JSON.stringify((await queued).postDataJSON())).toBe(original);
   await recoverUntil(() => page.getByLabel("Verified query result").isVisible());
   expect(dropped.size).toBe(2);
   expect(recovered.size).toBe(2);
