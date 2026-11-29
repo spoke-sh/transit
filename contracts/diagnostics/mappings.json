@@ -5480,6 +5480,14 @@
           "code": "catalog.invalid_command",
           "category": "binding"
         },
+        "UnsupportedDocumentPrimaryKey": {
+          "code": "document.invalid_declaration",
+          "category": "binding"
+        },
+        "InvalidDocumentKeyColumn": {
+          "code": "document.invalid_declaration",
+          "category": "binding"
+        },
         "InvalidCatalogInteger": {
           "code": "catalog.invalid_command",
           "category": "binding"
