@@ -63,6 +63,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     var worker = client;
     worker.connection.principal = 102;
     worker.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
+    if (std.mem.startsWith(u8, stage, "documents-")) return documentJob(init, client, worker, admin, role, profile, stage["documents-".len..]);
     if (std.mem.eql(u8, stage, "setup")) {
         (try client.call(.initialize)).deinit();
         try originalTable(allocator, client, role, tables);
@@ -222,7 +223,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expectError(error.QueryClosed, query.disclose(client, &fields));
         try t.expectError(error.InvalidTableResponse, input.settle(&arena));
     } else if (std.mem.eql(u8, stage, "revoke-result")) {
-        const auth = (try input.receipt(&arena)).retained.authority;
+        const auth = (try input.receipt(&arena)).retained.relational.authority;
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
     } else if (std.mem.eql(u8, stage, "settle")) {
         var fresh = client;
@@ -244,7 +245,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expect(original.value.result.pin_state.released);
         var result = try Result.Reader.init(input);
         defer result.deinit();
-        const auth = (try input.receipt(&arena)).retained.authority;
+        const auth = (try input.receipt(&arena)).retained.relational.authority;
         // The proxy revokes the original Table after it receives the stored
         // first page, before the service client can perform its final check.
         try t.expectError(error.AccessDenied, result.next(fresh, allocator));
@@ -483,6 +484,173 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
         }
     }
     try t.expectEqual(expected.len, count);
+}
+
+const DocumentJob = struct { request: Select.Request, slot: Input.Slot, grant: c.DirectReadDelegation };
+const proof_account: [32]u8 = @splat(47);
+
+fn documentDdl(allocator: std.mem.Allocator, client: c.DirectTableClient, sql: []const u8, original: u64, object: ?u64) !c.DirectDocumentTree.Definition {
+    var ddl = try c.DirectDocumentPreparedDdl.prepare(allocator, client, 1, sql, .transit, null);
+    defer ddl.deinit();
+    var bound = try ddl.bind(allocator, client, original, object);
+    defer bound.deinit();
+    const reference = try bound.document.stage(client, proof_account);
+    (try reference.admit(client)).deinit();
+    const result = try reference.operation(client, .execute, 64);
+    defer result.deinit();
+    return result.value.result.document_tree_operation.operation.resulting.?;
+}
+
+fn documentInsert(allocator: std.mem.Allocator, client: c.DirectTableClient, statement: []const u8, operation: u64, expected: u64) !void {
+    var sql = try c.DirectDocumentPreparedDml.prepare(allocator, client, 1, statement, .transit, null);
+    defer sql.deinit();
+    var rows = try sql.bind(allocator, client, operation, &.{});
+    defer rows.deinit();
+    const work = try rows.stage(client, proof_account);
+    const decision = try work.operation(client, .execute);
+    defer decision.deinit();
+    try t.expectEqual(expected, decision.value.result.document_data.receipt.?.rows.changed);
+}
+
+fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, profile: p.DocumentOperation.Profile, object: u64) !DocumentJob {
+    const allocator = arena.allocator();
+    const ordered = profile == .versioned;
+    const name = if (ordered) "ordered_notes" else "causal_notes";
+    const columns = [_]f.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init(name), .action = .{ .create = .{
+        .owner = role,
+        .schema = .{ .object = object, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} },
+        .configuration = .{ .partitioning = .{ .count = 1, .key_column = 1, .hash = .sha256_64 }, .profile = profile, .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
+        .limits = .{ .change_bytes = 65536, .operations_per_change = 32, .path_depth = 16, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
+    } } };
+    const create: c.DirectDocumentTree.Request = .{ .intent = intent, .binding = .{ .definition = original.definition, .identity = op(caller, object + 1), .target = .{ .scope = caller.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(allocator) } };
+    _ = try c.DirectDocumentTreeClient.apply(arena, caller, .{ .admit = create });
+    const created = (try c.DirectDocumentTreeClient.apply(arena, caller, .{ .operation = .{ .binding = create.binding, .command = .execute, .steps = 16 } })).operation.operation.resulting.?;
+    const target: p.DocumentOperation.Target = .{ .partition = .{ .definition = original.definition, .interpretation = created.stored.declaration.interpretation, .partition = 0 }, .document = @splat(9) };
+    var raw: [2048]u8 = undefined;
+    const bytes = if (ordered) try c.storage.OrderedDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = 0, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .depth = 0, .kind = .string, .value = "ordered" }}, &raw) else try c.storage.LogicalDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 1 }, &.{.{ .field = "name", .value = .{ .kind = .string, .bytes = "causal" } }}, &raw);
+    const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = 1, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
+    _ = try c.DirectDocumentClient.apply(arena, caller, .{ .apply = .{ .work = .{ .mutation = mutation }, .payload = try w.Binary.encode(allocator, bytes) } });
+    const head = (try c.DirectDocumentClient.apply(arena, caller, .{ .head = target })).head.?.live.cut;
+    const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .revision = .{ .target = target, .operation = op(caller, object + 3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 262144 } };
+    const schema: f.Types.Type = .{ .structure = &.{.{ .name = "label", .type = .utf8 }} };
+    var buffer: [1024]u8 = undefined;
+    const selected: Select.Request = .{ .name = name, .sql = try std.fmt.allocPrint(allocator, "SELECT label FROM {s}", .{name}), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = .{ .selector = if (ordered) .{ .ordered_node = 0 } else .{ .causal_path = &.{"name"} }, .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)) } } };
+    var slot = original;
+    slot.job = op(caller, object + 4);
+    slot.request = try selected.commitment(allocator);
+    const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = slot.definition, .connection = caller.connection, .executor = worker.connection.principal, .owner = acquisition.work().identity(), .interpretation = target.partition.interpretation, .expected = head.accepted, .retention = .snapshot, .purpose = try slot.purpose(), .document = try c.DirectReadDelegation.DocumentGrant.init(acquisition.work(), object + 5) });
+    const upload: Upload = .{ .slot = slot, .client = caller, .store = slot.upload.? };
+    _ = try upload.begin(arena, try selected.descriptor());
+    _ = try upload.append(arena, 0, selected.sql);
+    _ = try upload.seal(arena);
+    const input: Input = .{ .slot = slot, .worker = worker };
+    _ = try input.prepareSource(arena, grant, acquisition);
+    _ = try input.acquireSource(arena);
+    return .{ .slot = slot, .request = selected, .grant = grant };
+}
+
+fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(init.gpa);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const file = try std.fmt.allocPrint(allocator, "{s}.document-job", .{profile});
+    const dir = std.Io.Dir.cwd();
+    if (std.mem.eql(u8, stage, "setup")) {
+        (try caller.call(.initialize)).deinit();
+        const store = try declare(&arena, caller, role, 92200, 92201, "document_jobs");
+        const uploads = try declare(&arena, caller, role, 92213, 92214, "document_uploads");
+        const settings = try caller.call(.describe);
+        defer settings.deinit();
+        const policy = settings.value.result.description.authority;
+        const worker_role = (try admin.client.query(.{ .realm = 42, .principal = 102, .kind = .{ .authorization = .{ .kind = .identity } } }, worker.key)).body.authorization.body.identity.login_role;
+        for ([_]u64{ policy.database, policy.initial_schema_authority, uploads.authorization }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage, c.KVAuthority.read }) |id, rights|
+            _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(id), .grantee = worker_role, .privileges = rights } });
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
+        const definition = try documentDdl(init.gpa, caller, "CREATE DOCUMENT history_docs (id BIGINT PRIMARY KEY, word TEXT NOT NULL)", 92202, 92203);
+        try documentInsert(init.gpa, caller, "INSERT INTO history_docs VALUES (1, 'first'), (2, '東京')", 92204, 2);
+        const declared = definition.stored.declaration;
+        const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = declared.interpretation, .partition = 0 };
+        const observed = try c.DirectDocumentClient.apply(&arena, caller, .{ .guard = target });
+        const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .collection = .{ .target = target, .operation = op(caller, 92205), .max_steps = declared.limits.read_steps, .max_bytes = declared.limits.read_bytes, .page_heads = 1, .page_bytes = @min(declared.limits.read_bytes, 65536) } };
+        const selected: Select.Request = .{ .name = "history_docs", .sql = "SELECT id, word FROM history_docs", .document = .{ .acquisition = acquisition, .projection = null }, .limits = .{ .rows = 40, .requests = 256, .result_bytes = 65536 } };
+        const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .upload = uploads.interpretation.interpretation, .job = op(caller, 92206), .source = 0, .request = try selected.commitment(allocator) };
+        const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = slot.definition, .connection = caller.connection, .executor = worker.connection.principal, .interpretation = declared.interpretation, .owner = acquisition.work().identity(), .expected = observed.guard.source.observed, .retention = .snapshot, .purpose = try slot.purpose(), .document = try c.DirectReadDelegation.DocumentGrant.init(acquisition.work(), 92207) });
+        const upload: Upload = .{ .slot = slot, .client = caller, .store = slot.upload.? };
+        _ = try upload.begin(&arena, try selected.descriptor());
+        _ = try upload.append(&arena, 0, selected.sql);
+        _ = try upload.seal(&arena);
+        const saved: DocumentJob = .{ .request = selected, .slot = slot, .grant = grant };
+        try dir.writeFile(init.io, .{ .sub_path = file, .data = try p.Json.valueAlloc(allocator, saved) });
+        const input: Input = .{ .slot = slot, .worker = worker };
+        try t.expectEqual(.acquiring, try input.prepareSource(&arena, grant, acquisition));
+        try t.expectError(error.InvalidTableResponse, input.acquireSource(&arena));
+        return;
+    }
+    const saved = (try p.Json.parseFromSliceOwned(DocumentJob, allocator, try dir.readFileAlloc(init.io, file, allocator, .limited(16384)))).value;
+    const input: Input = .{ .slot = saved.slot, .worker = worker };
+    const logical_file = try std.fmt.allocPrint(allocator, "{s}.logical-jobs", .{profile});
+    if (std.mem.eql(u8, stage, "replace")) {
+        try documentInsert(init.gpa, caller, "INSERT INTO history_docs VALUES (3, 'later')", 92208, 1);
+        _ = try documentDdl(init.gpa, caller, "DROP DOCUMENT history_docs", 92209, null);
+        _ = try documentDdl(init.gpa, caller, "CREATE DOCUMENT history_docs (other BIGINT PRIMARY KEY)", 92210, 92211);
+        const acquired = try input.acquireSource(&arena);
+        try t.expectEqualDeep(saved.grant.binding.expected, acquired.source.document.receipt.position());
+        var writer = try Result.Writer.open(input, saved.request, 1);
+        defer writer.deinit();
+        try writer.prepare();
+        const ref = c.TableAuthority.reference(acquired.source.document.authority.table);
+        _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = 0 } });
+        try t.expectError(error.AccessDenied, writer.commit());
+        _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
+        try t.expect(!try writer.commit());
+        const logical = [_]DocumentJob{
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .causal_crdt, 92300),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .versioned, 92400),
+        };
+        try dir.writeFile(init.io, .{ .sub_path = logical_file, .data = try p.Json.valueAlloc(allocator, logical) });
+        return;
+    }
+    if (!std.mem.eql(u8, stage, "recover")) return error.UnexpectedStage;
+    try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = input.slot, .connection = worker.connection, .page_rows = 1 }, saved.grant));
+    try t.expectEqual(.closed, (try input.inspect(&arena)).?);
+    var result = try Result.Reader.init(input);
+    defer result.deinit();
+    var seen = [_]bool{ false, false };
+    while (true) {
+        const page = try result.next(caller, allocator);
+        var schema = try f.LogicalInspect.infer(allocator, page.arrow, result.workspace);
+        defer schema.deinit();
+        try t.expectEqualStrings("word", schema.descriptor.type.structure[1].name);
+        var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, page.rows, result.workspace);
+        defer records.deinit();
+        for (records.rows) |row| {
+            const key = row.cells[0].value.atom.signed;
+            try t.expect(key == 1 or key == 2);
+            const index: usize = @intCast(key - 1);
+            try t.expect(!seen[index]);
+            seen[index] = true;
+            try t.expectEqualStrings(if (key == 1) "first" else "東京", row.cells[1].value.atom.bytes);
+        }
+        if (page.total) |total| {
+            try t.expectEqual(@as(u64, 2), total);
+            break;
+        }
+    }
+    try t.expect(seen[0] and seen[1]);
+    const jobs = (try p.Json.parseFromSliceOwned([2]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(32768)))).value;
+    for (jobs, [_][]const u8{ "causal", "ordered" }) |job, expected| {
+        try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = job.slot, .connection = worker.connection }, job.grant));
+        var logical = try Result.Reader.init(.{ .slot = job.slot, .worker = worker });
+        defer logical.deinit();
+        const page = try logical.next(caller, allocator);
+        try t.expectEqual(@as(u64, 1), page.total.?);
+        var schema = try f.LogicalInspect.infer(allocator, page.arrow, logical.workspace);
+        defer schema.deinit();
+        var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, 1, logical.workspace);
+        defer records.deinit();
+        try t.expectEqualStrings(expected, records.rows[0].cells[0].value.atom.bytes);
+    }
 }
 
 fn declare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u64, object: u64, operation: u64, name: []const u8) !c.DirectKV.Definition {

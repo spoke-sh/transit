@@ -225,7 +225,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
         query_host, query_server = (str(Path(value).resolve()) for value in artifacts)
         artifacts = ()
         mode = "retained-input"
-    if mode not in ("document-pin-refresh", "retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("retained-documents", "document-pin-refresh", "retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
         assert len(artifacts) in (0, 1, 2, 4)
@@ -249,10 +249,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
             "port": port, "resident_pages": 1, "request_timeout_ms": 60000,
         }
         tier_config = os.environ.get("TRANSIT_TEST_MIXED_OBJECT_STORAGE")
-        if mode == "retained-input":
+        if mode in ("retained-documents", "retained-input"):
             tier_config = os.environ.get("TRANSIT_TEST_RETAINED_OBJECT_STORAGE")
         if tier_config:
-            assert mode in ("mixed-transaction", "retained-input")
+            assert mode in ("mixed-transaction", "retained-documents", "retained-input")
             settings["storage"] = {"object_storage": json.loads(Path(tier_config).read_text())}
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
@@ -626,6 +626,14 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                     parsed["context"][0] ^= 1
                                     data = json.dumps(parsed).encode()
                                     fault["queue_loss"] = None
+                        if mode == "retained-documents" and response.status == 200 and envelope.get("delegation") and not fault.get("document_pin"):
+                            work = envelope["action"].get("document_data", {}).get("apply", {}).get("work", {})
+                            if work.get("collection_read", {}).get("operation", {}).get("operation") in (92205, "92205"):
+                                parsed = json.loads(data)
+                                assert parsed["result"]["document_data"]["receipt"]["collection_read"]["request"] == work["collection_read"]
+                                parsed["context"][0] ^= 1
+                                data = json.dumps(parsed).encode()
+                                fault["document_pin"] = True
                         if retained_host and fault.get("terminal_host") and (("get" in kv and kv["get"]["object"]["object"] == 91703) or "pin" in envelope["action"]):
                             fault["terminal_reread"] = True
                         if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and "get" in kv:
@@ -1377,6 +1385,17 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                 subprocess.run([caller, endpoint, "authorization-lifetime", str(profile)], check=True, timeout=180)
                 print("Direct Table authorization: explicit set-only role, no native resource/process access, SQL-issued future-only defaults, filtered metadata, SELECT-only write/DDL denial and retained-cut recovery after revocation/restoration passed.", flush=True)
                 return
+            if mode == "retained-documents":
+                for stage in ("setup", "replace", "recover"):
+                    subprocess.run([caller, endpoint, "retained-input-documents-" + stage, str(profile)], check=True, timeout=180)
+                    if stage != "recover":
+                        drain_tier()
+                        authority.kill()
+                        authority.wait(timeout=15)
+                        authority = start()
+                assert fault.get("document_pin")
+                print("Retained Document jobs recovered the original row schema, both SQL rows, a causal field and an ordered node after pin reply loss, name replacement and two authority restarts.", flush=True)
+                return
             if mode == "retained-input":
                 for stage in ("setup", "uploaded", "retire", "resultcut", "recover", "settle"):
                     if stage == "settle":
@@ -1730,6 +1749,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
 
 def main_with_callers(peers=None):
     run(*sys.argv[1:], peers=peers)
+    if len(sys.argv) > 3 and sys.argv[3] in ("retained-input", "retained-host"):
+        run(sys.argv[1], sys.argv[2], "retained-documents")
     # The ordinary direct-service gate includes the Queue schedule with a
     # separate physical directory and clock policy. Focused modes stay focused.
     if len(sys.argv) == 3 or sys.argv[3] == "tables":

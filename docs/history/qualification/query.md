@@ -9,6 +9,22 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Retained Document jobs on local disk — 2026-11-29
+
+The signed direct service schedule retained a two-row SQL Document collection
+and dropped the successful acquisition reply. After an authority restart the
+owner inserted a third row, dropped the declaration and created a different
+schema under the same name. The worker recovered the original collection.
+Removing its requester's Document READ privilege after buffering withheld the
+Arrow publication. Restoring access allowed the first page to commit.
+
+A second restart recovered that page, the original two-row result and its
+terminal count. Separate jobs recovered a causal field and an ordered node
+from their signed single-revision reads. Each returned its expected string
+and a terminal count of one. This schedule used a local disk authority.
+[Retained query fixture](../../../tests/query/execution/retained_table_input.zig)
+· [Service schedule](../../../tests/storage/tables/direct_table_service.py)
+
 ## Multi-schema modules, reference table exports and UUID/TIMESTAMPTZ/BINARY scalars — 2026-11-18
 
 This increment delivers Unit `D.1` (`EXPORT REFERENCE TABLE`), multi-schema `C.1`
