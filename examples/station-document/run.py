@@ -1,274 +1,258 @@
-"""Two independent Zig editors, a fenced writer and owned disk-backed recovery."""
+"""Two disconnected editor processes over one installed declarative Document."""
 import argparse
+from contextlib import contextmanager
+import ctypes
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'examples'))
-from server_config import wait_delivered
-sys.path.insert(0, str(ROOT / "launchers"))
-from native_client import Client, public_key
-sys.path.insert(0, str(ROOT / "tests"))
-from harness.installed_server import InstalledServer
-from storage.providers.cold_storage import ColdStore
-from runtime.document.document_contract import encode
-from harness.services import wait_ready
+sys.path.insert(0, str(ROOT / 'tests'))
+from interfaces.installation.server import Fixture
+from interfaces.installation.board_workbench import direct_client
+from interfaces.installation.server_application_faults import ExistingKey, native, post
 
 
-class DocumentSystem(InstalledServer):
-    def native_query(self, kind):
-        return Client(self.cli, self.url).query(self.seed, dict(realm=72, principal=0, kind=kind))
+class Policy:
+    """Public root authorization changes for this isolated installation."""
+    def __init__(self, fixture):
+        self.fixture = fixture
+        self.key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
 
-    def key(self, name):
-        path = self.root / f"{name}.key"
-        path.write_text(os.urandom(32).hex())
-        path.chmod(0o600)
-        return path, public_key(path)
+    def query(self, kind):
+        fixture = self.fixture
+        return post(fixture.config['ports']['node'], '/v1/query',
+                    native(self.key, fixture.config['realm'], 0, kind), retry_unavailable=True)
+
+    def inspect(self, kind):
+        return self.query(dict(authorization=dict(role=None, kind=kind)))['body']['authorization']
+
+    def command(self, action):
+        fixture = self.fixture
+        seq = self.query(dict(capabilities={}))['principal_sequence'] + 1
+        signed = native(self.key, fixture.config['realm'], 0, dict(authorization=action), seq)
+        return post(fixture.config['ports']['node'], '/v1/command', signed, retry_unavailable=True)['position']
+
+    def change(self, action):
+        original = self.command(dict(begin=dict(expected_revision=self.inspect(dict(identity={}))['revision'],
+                                                role=None, action=action)))
+        for _ in range(128):
+            observed = self.inspect(dict(change=original))['body']['change']
+            if observed['status'] == 'ready':
+                self.command(dict(publish=original))
+                assert self.inspect(dict(change=original))['body']['change']['status'] == 'published'
+                return
+            assert observed['status'] == 'preparing', observed
+            self.command(dict(advance=original))
+        raise AssertionError('Authorization change did not finish')
+
+    def grant(self, obj, role, rights):
+        self.change(dict(grant=dict(object=obj, grantee=role, privileges=rights, grant_options=0)))
+
+    def revoke(self, obj, role, rights):
+        self.change(dict(revoke_privileges=dict(object=obj, grantee=role, privileges=rights,
+                                               grant_option_only=False, behavior='restrict')))
 
 
-def run():
-    binaries = {name: ROOT / "zig-out/bin" / name for name in (
-        "transit-board", "transit", "transit-client-host", "transit-station-document-worker", "example-station-document")}
-    started = time.monotonic()
-    with ColdStore() as cold:
-        fixture = DocumentSystem(binaries["transit"], binaries["transit-client-host"])
-        fixture.object_storage = cold.native_config()
-        with fixture as system:
-            env = system.store.env | {"LOG_LEVEL": "warn"}
-            def write(name, value):
-                path = system.root / name
-                path.write_text(json.dumps(value))
-                path.chmod(0o600)
-                return path
-
-            def invoke(argv, *, error=None, timeout=900):
-                result = subprocess.run(list(map(str, argv)), env=env, capture_output=True, timeout=timeout)
-                if error:
-                    assert result.returncode and error.encode() in result.stderr, (result.returncode, result.stderr[-1500:])
-                    return None
-                if result.returncode:
-                    raise RuntimeError(result.stderr.decode()[-4000:])
-                return json.loads(result.stdout)
-
-            def query(kind):
-                return Client(binaries["transit-client-host"], system.url).query(system.seed,
-                    {"realm": 72, "principal": 0, "kind": kind})
-
-            def command(body):
-                sequence = query({"capabilities": {}})["principal_sequence"] + 1
-                path = write(f"command-{sequence}.json", {"realm": 72, "principal": 0, "sequence": sequence, "command": body})
-                for attempt in range(3):
-                    try:
-                        return Client(binaries["transit-client-host"], system.url).submit(system.seed, json.loads(path.read_text()))["position"]
-                    except RuntimeError:
-                        if attempt == 2:
-                            raise
-
-            records = {}
-            for principal, role in enumerate(("writer", "left", "right"), 1):
-                seed, public = system.key(role)
-                pid = command({"spawn": {}})
-                resource = command({"create_resource": {"writer": pid, "owned": False}})
-                command({"grant": {"subject": principal, "public_key": public, "permissions": 4 | 8 | 16 | 64, "pid": pid}})
-                for subject in (0, principal):
-                    command({"grant_resource": {"resource": resource, "subject": subject, "permissions": 7}})
-                command({"associate": {"pid": pid, "name": b"state".hex(), "resource": resource}})
-                directory = system.root / role
-                directory.mkdir(mode=0o700)
-                records[role] = {"pid": pid, "resource": resource, "principal": principal,
-                    "seed_file": str(seed), "generation": 1, "activation_directory": str(directory)}
-            writer = records["writer"]
-            for role in ("left", "right"):
-                command({"associate": {"pid": writer["pid"], "name": ("request-"+role).encode().hex(),
-                    "resource": records[role]["resource"], "required": False}})
-                command({"associate": {"pid": records[role]["pid"], "name": b"document".hex(),
-                    "resource": writer["resource"], "required": False}})
-                command({"grant_resource": {"resource": records[role]["resource"], "subject": writer["principal"], "permissions": 3}})
-                command({"grant_resource": {"resource": writer["resource"], "subject": records[role]["principal"], "permissions": 3}})
-            policies = [{"caller": records[role]["pid"], "resource": records[role]["resource"],
-                "replica": replica, "revision": 1} for replica, role in enumerate(("left", "right"), 1)]
-
-            def own(role):
-                record = records[role]
-                record["generation"] = query({"process": record["pid"]})["body"]["process"]["process"]["generation"]
-                command({"own": {"pid": record["pid"], "expected_generation": record["generation"], "worker": record["principal"]}})
-                record["generation"] += 1
-
-            def deliver():
-                wait_delivered(query, [r['pid'] for r in records.values()])
-
-            # Only the writer uses this proxy. Faults inspect framing/metadata;
-            # no change bytes or keys are emitted in the evidence report.
-            crash = threading.Event()
-            release = threading.Event()
-            fault = {"armed": False, "crashed": False, "accepted": None, "receipt": None, "retried": False,
-                "turns": 0, "max_mutations": 0, "errors": []}
-            class Proxy(BaseHTTPRequestHandler):
-                def log_message(self, *_):
-                    pass
-                def do_POST(self):
-                    body = self.rfile.read(int(self.headers["Content-Length"]))
-                    connection = HTTPConnection("127.0.0.1", system.port, timeout=35)
-                    try:
-                        connection.request("POST", self.path, body, {"Content-Type": "application/json"})
-                        response = connection.getresponse()
-                        data = response.read()
-                        if self.path == "/v1/command" and response.status == 200:
-                            operation = json.loads(body)["request"]["command"]
-                            turn = operation.get("turn", operation.get("turn_with_versions", {}).get("turn", {}))
-                            mutations = [item for item in turn.get("mutations", []) if item]
-                            values = [(bytes.fromhex(item["key"]), bytes.fromhex(item["value"]))
-                                for item in mutations if item["value"]]
-                            assert all(len(key) <= 32 and len(value) <= 256 for key, value in values)
-                            if turn:
-                                fault["turns"] += 1
-                                fault["max_mutations"] = max(fault["max_mutations"], len(mutations))
-                            if body == fault["accepted"]:
-                                assert data == fault["receipt"], "Signed acceptance retry changed its receipt"
-                                fault["retried"] = True
-                            elif fault["accepted"] is None and any(v.startswith(b"SDJ1") and v[12] == 3 for _, v in values):
-                                assert len([o for o in turn["outputs"] if o]) == 1
-                                fault["accepted"], fault["receipt"] = body, data
-                                data = b'{"position":0}'
-                            if fault["armed"] and not fault["crashed"] and any(
-                                v.startswith(b"SPR1") and v[4] == 1 and int.from_bytes(k[11:19], "big") > 1
-                                and int.from_bytes(v[16:20], "little") == 1 for k, v in values):
-                                fault["crashed"] = True
-                                crash.set()
-                                if not release.wait(30):
-                                    raise TimeoutError("Worker crash boundary was not released")
-                        self.send_response(response.status)
-                        self.send_header("Content-Length", str(len(data)))
-                        self.end_headers()
-                        self.wfile.write(data)
-                    except (BrokenPipeError, ConnectionResetError):
-                        if not fault["crashed"]:
-                            fault["errors"].append("unexpected disconnected writer")
-                    except BaseException as error:
-                        fault["errors"].append(type(error).__name__)
-                        raise
-                    finally:
-                        connection.close()
-            proxy = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
-            thread = threading.Thread(target=proxy.serve_forever, daemon=True)
-            thread.start()
-            proxy_url = f"http://127.0.0.1:{proxy.server_port}"
-
-            def worker_config(mode="run", **extra):
-                own("writer")
-                return write("writer.json", {**{k: v for k, v in writer.items() if k != "resource"},
-                    "url": proxy_url, "realm": 72, "document": 17, "mode": mode, "policies": policies, **extra})
-
-            def worker(mode="run", **extra):
-                result = invoke([binaries["transit-station-document-worker"], worker_config(mode, **extra)])
-                assert result["phase"] == "complete", result
-                return result
-
-            common = {"document": "17", "epoch": "1", "type_revision": 1}
-            def dot(counter, replica=1):
-                return {"counter": str(counter), "replica": str(replica)}
-            def assign(text, observed=()):
-                return {"assign": {"field": "title", "observed": list(observed), "value": {"string": text}}}
-            seed = {**common, "replica": "1", "first": "1", "operations": [assign("Notes"),
-                {"assign": {"field": "body", "value": {"text": {}}}},
-                {"insert": {"object": dot(2), "value": {"character": "A"}}}]}
-            left = {**common, "replica": "1", "previous": "3", "first": "4", "operations": [assign("Left", [dot(1)]),
-                {"insert": {"object": dot(2), "after": dot(3), "value": {"character": "a"}}}]}
-            right = {**common, "replica": "2", "first": "4", "operations": [assign("Right", [dot(1)]),
-                {"insert": {"object": dot(2), "after": dot(3), "value": {"character": "🙂"}}}]}
-            resolve = {**common, "replica": "1", "previous": "5", "first": "6", "operations": [assign("Resolved", [dot(4), dot(4, 2)])]}
-            def caller(role, mode, namespace=1, change=seed, *, error=None):
-                record = records[role]
-                if mode in ("publish", "receive"):
-                    own(role)
-                config = {**record, "url": system.url, "realm": 72, "writer": writer["pid"], "resource": writer["resource"],
-                    "document": 17, "replica": 1 if role == "left" else 2, "namespace": namespace,
-                    "change": encode(change).hex(), "mode": mode}
-                return invoke([binaries["example-station-document"], write(role+".json", config)], error=error)
-
-            def submit(role, namespace, change):
-                assert caller(role, "publish", namespace, change)["phase"] == "called"
-                deliver()
-                worker()
-                deliver()
-                return caller(role, "receive", namespace, change)
-
+@contextmanager
+def lost_acceptance(port, operation):
+    """Forward one original apply, then disconnect after the real receipt."""
+    receipts = []
+    class Relay(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            conn = HTTPConnection('127.0.0.1', port, timeout=15)
             try:
-                assert worker("create")["revision"] == "0"
-                invoke([binaries["transit-station-document-worker"], system.root / "writer.json"], error="FreshOwnershipRequired")
-                assert submit("left", 1, seed)["phase"] == "accepted"
-                assert fault["retried"], "Acceptance uncertainty did not retain exact signed bytes"
-                print("Document example: initial structured/text change and exact acceptance retry passed", flush=True)
-                # Both edits are prepared against revision 1. Left stays disconnected
-                # while right publishes and receives its independent result first.
-                assert submit("right", 1, right)["revision"] == "2"
-                assert caller("left", "publish", 2, left)["phase"] == "called"
-                deliver()
-                fault["armed"] = True
-                path = worker_config()
-                child = system.start(binaries["transit-station-document-worker"], path, env=env)
-                deadline = time.monotonic() + 120
-                while not crash.wait(.05):
-                    assert child.poll() is None, "Writer exited before candidate crash boundary"
-                    if time.monotonic() > deadline:
-                        raise TimeoutError("Candidate crash boundary")
-                child.kill()
-                assert child.wait(timeout=10) == -9
-                release.set()
-                system.crash_authority()
-                system.restart_authority()
-                # Revocation blocks a reconstructed candidate without permanently
-                # poisoning the mailbox. Fresh ownership plus restored policy resumes.
-                command({"grant_resource": {"resource": records["left"]["resource"], "subject": writer["principal"], "permissions": 0}})
-                invoke([binaries["transit-station-document-worker"], worker_config()], error="AccessDenied")
-                command({"grant_resource": {"resource": records["left"]["resource"], "subject": writer["principal"], "permissions": 3}})
-                assert worker()["revision"] == "3"
-                deliver()
-                assert caller("left", "receive", 2, left)["phase"] == "accepted"
-                view = caller("right", "inspect", change=right)
-                assert (view["title_status"], view["alternatives"], view["text"]) == ("conflict", 2, "A🙂a"), view
-                assert submit("left", 3, left)["phase"] == "duplicate"
-                assert submit("left", 4, resolve)["revision"] == "4"
-                assert caller("right", "inspect", change=right)["title_status"] == "scalar"
-                print("Document example: disconnected/reordered edits, duplicate, conflict resolution and worker/store recovery passed", flush=True)
-                worker("window", merge_window=2)
-                assert worker("checkpoint", job=90)["epoch"] == "2"
-                rejected = submit("right", 2, right)
-                assert rejected["phase"] == "rejected" and rejected["reason"] == "resynchronize", rejected
-                sync = caller("right", "resynchronize", change=right)
-                assert sync["epoch"] == 2 and sync["floor"] == 4 and sync["previous_counter"] == 5, sync
-                worker("retire")
-                retired = submit("right", 3, right)
-                assert retired["phase"] == "rejected" and retired["reason"] == "retired", retired
-                caller("right", "inspect", change=right, error="DocumentRetired")
-                assert not fault["errors"], fault["errors"]
-                assert fault["max_mutations"] == 4
-                print("Document example evidence:", json.dumps({"profile": "local", "seconds": round(time.monotonic()-started, 2),
-                    "killed_workers": 1, "node_store_restarts": 1, "exact_acceptance_retry": fault["retried"],
-                    "writer_turn_attempts": fault["turns"], "max_mutations": fault["max_mutations"],
-                    "disk_cache_bytes": 32*1024*1024, "cold_objects": cold.native_data_objects(), "cold_bytes": cold.file_bytes()}, sort_keys=True), flush=True)
+                conn.request('POST', self.path, body=body, headers={'Content-Type': 'application/json'})
+                response = conn.getresponse()
+                data = response.read()
+                mutation = json.loads(body).get('action', {}).get('document_data', {}).get('apply', {}).get('work', {}).get('mutation')
+                if mutation and mutation['operation']['operation'] == operation and response.status == 200:
+                    receipt = json.loads(data)['result']['document_data']['receipt']['mutation']
+                    assert receipt['mutation'] == mutation
+                    receipts.append(receipt)
+                    self.close_connection = True
+                    return
+                self.send_response(response.status)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             finally:
-                release.set()
-                proxy.shutdown()
-                proxy.server_close()
-                thread.join(timeout=5)
+                conn.close()
+    with ThreadingHTTPServer(('127.0.0.1', 0), Relay) as proxy:
+        worker = threading.Thread(target=proxy.serve_forever, kwargs={'poll_interval': .05})
+        worker.start()
+        try:
+            yield f'http://127.0.0.1:{proxy.server_port}', receipts
+        finally:
+            proxy.shutdown()
+            worker.join(timeout=5)
+            assert not worker.is_alive()
 
 
-if __name__ == "__main__":
+def dot(replica, sequence, ordinal):
+    return dict(replica=[replica] * 16, sequence=sequence, ordinal=ordinal)
+
+
+def title(value, observed=()):
+    return dict(field='title', observed=list(observed), value=dict(kind='string', bytes=value))
+
+
+def insert(body, value, after=None, offset=0):
+    return dict(object=body, sequence=dict(insert=dict(span=after or dot(0, 0, 0), offset=offset)),
+                value=dict(kind='string', bytes=value))
+
+
+def edit(epoch, base, sequence, *edits):
+    return dict(prepare=dict(epoch=epoch, base_revision=base, sequence=sequence, edits=edits))
+
+
+def schedule(invoke, restart, revoke, restore, lose_reply):
+    def submit(role, op, change):
+        assert invoke(role, op, change)['prepared'] == op
+        return invoke(role, op, 'publish')['receipt']['mutation']
+    def data(value):
+        return bytes(value['data'][:value['len']])
+    body = dot(1, 1, 1)
+    first = dot(1, 1, 2)
+    seed = submit('left', 101, edit(1, 0, 1, title('Notes'), dict(field='body', value=dict(kind='text')),
+                                    insert(body, 'A')))
+    assert seed['accepted_revision'] == 1
+    # Both proposals freeze the same observed title and text before either editor publishes.
+    left = edit(1, 1, 2, title('Left', [dot(1, 1, 0)]), insert(body, 'a', first, 1))
+    right = edit(1, 1, 1, title('Right', [dot(1, 1, 0)]), insert(body, '🙂', first, 1))
+    assert invoke('left', 102, left)['prepared'] == 102
+    assert submit('right', 201, right)['accepted_revision'] == 2
+    with lose_reply(102) as (endpoint, delivered):
+        invoke('left', 102, 'publish', service=endpoint, error=True)
+        assert len(delivered) == 1
+    restart()
+    revoke()
+    invoke('left', 102, 'observe', error=True)
+    restore()
+    receipt = invoke('left', 102, 'observe')['receipt']['mutation']
+    assert receipt == delivered[0] and receipt['accepted_revision'] == 3 and receipt['unresolved_conflicts'] == 1
+    assert invoke('left', 102, 'publish')['receipt']['mutation'] == receipt
+    pin = invoke('right', 202, dict(pin=3))['receipt']['read']
+    pages = invoke('right', 202, dict(field=dict(pin=202, path=['title'])), pages=True)
+    assert all(p['status'] == 'conflict' and p['alternatives'] == 2 for p in pages)
+    assert {data(p['data']).decode() for p in pages} == {'Left', 'Right'} and pages[-1]['cursor']['complete']
+    text = invoke('right', 202, dict(text=dict(pin=202, path=['body'])), pages=True)
+    assert b''.join(data(p['part']['text']) for p in text if 'text' in p['part']).decode() == 'Aa🙂'
+    assert text[-1]['cursor']['complete']
+    accepted = invoke('right', 202, dict(accepted_change=202))['accepted_change']['mutation']
+    assert accepted['receipt'] == receipt and accepted['receipt']['accepted'] == pin['cut']['accepted']
+    changed = submit('left', 103, edit(1, 3, 3, title('Resolved', [dot(1, 2, 0), dot(2, 1, 0)])))
+    assert changed['accepted_revision'] == 4 and changed['unresolved_conflicts'] == 0
+    # Save a disconnected edit in the old epoch before explicitly closing its merge window.
+    assert invoke('right', 203, edit(1, 4, 2, title('late')))['prepared'] == 203
+    head = invoke('left', 103, 'head')['head']['live']['cut']
+    checkpoint = invoke('left', 104, dict(checkpoint=head))['receipt']['checkpoint']['cut']
+    assert checkpoint['merge_epoch'] == 2 and checkpoint['retained_from'] == 4
+    invoke('right', 203, 'publish', error=True)
+    sync = invoke('right', 203, 'resynchronize')['resynchronize']
+    assert sync['head']['live']['cut'] == checkpoint and sync['predecessor'] is None
+    assert invoke('right', 202, dict(accepted_change=202))['accepted_change']['mutation'] == accepted
+    assert invoke('right', 204, dict(release=202))['receipt']['read_release']['release']['read']['owner'] == pin['request']['operation']
+    invoke('right', 202, dict(accepted_change=202), error=True)
+    removed = invoke('left', 105, dict(delete=checkpoint))['receipt']['deletion']
+    assert removed['deleted_revision'] == 5
+    assert invoke('right', 203, 'head')['head']['deleted']['deleted_revision'] == 5
+    assert invoke('left', 102, 'observe')['receipt']['mutation'] == receipt
+    print('Two editors recovered the original accepted edit, concurrent title and Unicode text, checkpoint and deletion.', flush=True)
+
+
+def run(cli, editor):
+    assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
+    fixture = Fixture(cli, cli, cli)
+    fixture.config['executables'] = {}
+    fixture.path.write_text(json.dumps(fixture.config))
+    success = False
+    try:
+        fixture.start()
+        fixture.ready()
+        completion = fixture.console("CREATE DOCUMENT field_notes (id INT64 NOT NULL) WITH (profile='causal_crdt', merge_window_revisions=4);\n")
+        record = fixture.record()
+        assert len(completion) == 1 and 'error' not in completion[0], completion
+        account_dir = fixture.installation / 'sql/accounts' / fixture.console_config()['account']
+        principal = json.loads((account_dir / 'account.json').read_text())['principals']['table']
+        owner = dict(record['default_table']['connection'], principal=principal)
+        signed, _ = direct_client(fixture, record['definition'], owner, account_dir / 'table.seed')
+        selected = signed(dict(document_tree_lookup=dict(namespace=1, name='field_notes')))['document_tree_lookup']
+        assert selected, completion
+        declaration = selected['declaration']
+        obj = dict(kind='domain', id=declaration['properties']['authorization'])
+        policy = Policy(fixture)
+        schema = policy.inspect(dict(object=obj))['body']['object']['parent']
+        database = policy.inspect(dict(object=schema))['body']['object']['parent']
+        port = fixture.config['ports']['node']
+        target = dict(partition=dict(definition=record['definition'], interpretation=declaration['stored']['declaration']['interpretation'],
+                                     partition=0), document=[17]*16)
+        configs, roles = {}, {}
+        for index, name in enumerate(('left', 'right'), 1):
+            directory = fixture.root / name
+            directory.mkdir(mode=0o700)
+            seed = directory / 'editor.seed'
+            with seed.open('x') as file:
+                os.chmod(seed, 0o600)
+                file.write(os.urandom(32).hex())
+            principal = 91000 + index
+            role_name = ('notes_' + name).encode().hex()
+            policy.change(dict(create_role=dict(name=role_name, login=True, create_role=False)))
+            role = policy.inspect(dict(resolve=role_name))['body']['resolve']['id']
+            roles[name] = role
+            policy.change(dict(bind_credential=dict(principal=principal, role=role, public_key=ExistingKey(directory, seed).public, pid=None)))
+            for parent in (database, schema):
+                policy.grant(parent, role, 1)
+            policy.grant(obj, role, 15 if name == 'left' else 7)
+            configs[name] = dict(catalog=dict(url=f'http://127.0.0.1:{port}', connection=dict(owner, principal=principal, role=None)),
+                                 seed_file=str(seed), directory=str(directory), replica=[index]*16, target=target)
+
+        def invoke(role, operation, command, *, service=None, pages=False, error=False):
+            config = dict(configs[role], operation=operation, command={command: {}} if isinstance(command, str) else command)
+            if service: config['catalog'] = dict(config['catalog'], service_url=service)
+            path = Path(config['directory']) / 'editor.json'
+            path.write_text(json.dumps(config))
+            result = subprocess.run([editor, path], capture_output=True, text=True, timeout=60)
+            if error:
+                assert result.returncode != 0 and 'error:' in result.stderr, (command, result.stdout)
+                return
+            assert result.returncode == 0, (command, result.stderr, result.stdout)
+            values = [json.loads(line) for line in result.stdout.splitlines()]
+            if pages: return values
+            value, = values
+            return value
+
+        def restart():
+            fixture.stop()
+            fixture.start()
+            fixture.ready()
+        schedule(invoke, restart, lambda: policy.revoke(obj, roles['left'], 4),
+                 lambda: policy.grant(obj, roles['left'], 4), lambda op: lost_acceptance(port, op))
+        success = True
+    finally:
+        fixture.cleanup()
+        if success: shutil.rmtree(fixture.root)
+        else: print(f'Editor proof retained at {fixture.root}', file=sys.stderr)
+
+
+if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("local", "compose", "reference"), default="local")
+    parser.add_argument('--profile', choices=('local', 'compose', 'reference'), default='local')
+    parser.add_argument('--server', type=Path, default=ROOT / 'zig-out/bin/transit')
+    parser.add_argument('--editor', type=Path, default=ROOT / 'zig-out/bin/example-station-document')
     args = parser.parse_args()
-    if args.profile == "local":
-        if hasattr(os, "sched_getaffinity"):
-            os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-        run()
+    if args.profile == 'local':
+        run(args.server.resolve(), args.editor.resolve())
     else:
         from placed import run as run_placed
         run_placed(args.profile)

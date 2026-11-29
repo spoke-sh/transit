@@ -1,170 +1,199 @@
-//! A non-trading editor caller. Local changes are tentative; publication, calls
-//! and replies become durable only through the shared Station implementation.
+//! A disconnected editor persists a causal change before submitting its original
+//! operation to the catalogued Document. Each invocation owns a bounded session.
 const std = @import("std");
-const doc = @import("transit_station_document");
-const s = doc.station;
-const p = s.protocol;
+const data = @import("transit_data_client");
+const c = data.catalog;
+const p = c.protocol;
+const doc = p.DocumentOperation;
+const logical = @import("transit_document").LogicalChange;
+const Saved = c.DirectDocumentClient.Saved;
+
+const Edit = struct {
+    object: logical.Dot = .root,
+    field: []const u8 = "",
+    sequence: ?logical.SequenceEdit = null,
+    observed: []const logical.Dot = &.{},
+    value: ?logical.Value,
+};
+
+const Change = struct { epoch: u64, base_revision: u64, sequence: u64, edits: []const Edit };
+const Command = union(enum) {
+    prepare: Change,
+    publish,
+    observe,
+    resynchronize,
+    head,
+    pin: u64,
+    release: u64,
+    accepted_change: u64,
+    checkpoint: doc.Cut,
+    delete: doc.Cut,
+    field: struct { pin: u64, path: []const []const u8 },
+    text: struct { pin: u64, path: []const []const u8 },
+};
 const Config = struct {
-    url: []const u8,
-    realm: u64,
-    principal: u64,
-    seed_file: ?[]const u8 = null,
-    bootstrap_timeout_ms: u32 = 120000,
-    park_after_result_ms: u32 = 0,
-    pid: u64 = 0,
-    generation: u64 = 0,
-    activation_directory: ?[]const u8 = null,
-    writer: u64,
-    resource: u64,
-    document: u64 = 17,
-    replica: u64,
-    namespace: u64 = 1,
-    policy_revision: u64 = 1,
-    change: []const u8 = "",
-    mode: enum { publish, receive, inspect, resynchronize },
+    catalog: data.Catalog.Config,
+    seed_file: []const u8,
+    directory: []const u8,
+    target: doc.Target,
+    replica: [16]u8,
+    operation: u64,
+    command: Command,
+    fn identity(self: Config, id: u64) p.DataLifecycle.Operation {
+        return .{ .scope = self.catalog.connection.scope, .principal = self.catalog.connection.principal, .operation = id };
+    }
 };
-const Driver = struct {
-    server: s.GenServer,
-    reader: s.client.ResourceReader,
+
+const Editor = struct {
     config: Config,
-    change: doc.Change,
-    reference: doc.Request.Reference,
-    io: std.Io,
-    fn handle(raw: ?*anyopaque, turn: *s.Turn, frame: s.Frame) !void {
-        const self: *Driver = @ptrCast(@alignCast(raw.?));
-        if (frame.kind == .reply) {
-            _ = try doc.Caller.accept(turn, self.config.namespace);
-            return;
-        }
-        if (frame.kind != .cast or !frame.payload.eql(try self.reference.encode())) return error.UnexpectedDocumentInput;
-        switch (turn.delivery.input.origin) {
-            .external => |origin| if (origin.principal != self.config.principal) return error.UnexpectedDocumentInput,
-            else => return error.UnexpectedDocumentInput,
-        }
-        _ = try doc.Caller.stage(turn, .{ .pid = self.config.writer, .resource = self.config.resource }, self.reference, self.change);
+    context: *data.Context,
+    handle: data.Context.Handle,
+    recovery: data.DocumentRecovery,
+    output: *std.heap.ArenaAllocator,
+    writer: *std.Io.Writer,
+
+    fn print(self: Editor, value: anytype) !void {
+        const bytes = try p.Json.valueAllocBounded(self.output.allocator(), value, c.DirectTableProtocol.max_response_bytes);
+        try self.writer.writeAll(bytes);
+        try self.writer.writeByte('\n');
     }
-    fn drive(self: *Driver) !void {
-        for (0..32) |_| {
-            const result = self.server.step(.{ .context = self, .handle = handle }, @as(u64, @intCast(std.Io.Clock.real.now(self.io).toMilliseconds())) + 30000) catch |err| {
-                if (self.server.pending == null or err == error.AccessDenied or err == error.StaleActivation or err == error.Rejected or err == error.Conflict) return err;
-                continue;
-            };
-            switch (result) {
-                .committed => return,
-                .idle => return error.InputNotDelivered,
-                .blocked => return self.server.handler_error orelse error.DocumentCallerBlocked,
-                .progress => {},
-            }
-        }
-        return error.AuthorityOutcomeUnknown;
+
+    fn record(self: Editor, work: c.DirectDocumentData.Work, payload: ?c.DirectTableProtocol.Binary) !Saved {
+        const saved: Saved = .{ .definition = p.Growth.current_definition, .connection = self.config.catalog.connection, .work = work, .payload = payload };
+        if (!std.meta.eql(work.target(), self.config.target.partition)) return error.ForeignDocumentTarget;
+        return saved;
     }
-    fn tick(self: *Driver) !void {
-        const sequence = (try self.reader.query(.{ .capabilities = {} })).principal_sequence + 1;
-        const signed = try p.Growth.sign(.{ .realm = self.config.realm, .principal = self.config.principal, .sequence = sequence, .command = .{ .send = .{ .pid = self.config.pid, .value = try (s.Frame{ .kind = .cast, .payload = try self.reference.encode() }).encode() } } }, self.reader.key);
-        for (0..3) |_| {
-            _ = self.reader.wire.submit(signed) catch |err| {
-                if (err == error.AccessDenied or err == error.StaleActivation or err == error.Rejected or err == error.Conflict) return err;
-                continue;
-            };
-            return self.drive();
+
+    fn read(self: Editor, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
+        const response = try self.context.callDocument(self.handle, self.output, request);
+        return switch (response.value) {
+            .result => |value| if (value == .recovering) error.DocumentRecovering else value,
+            .failure => |failure| failure.cause,
+        };
+    }
+
+    fn execute(self: Editor, saved: Saved) !void {
+        const execution = try self.recovery.execute(self.context, self.handle, self.output, saved, .refuse);
+        try self.result(execution);
+    }
+
+    fn result(self: Editor, execution: data.DocumentRecovery.Execution) !void {
+        if (execution.persistence_failure) |failure| return failure;
+        switch (execution.outcome.value) {
+            .failure => |failure| {
+                // The original remains on disk even when the reply was lost.
+                if (execution.outcome.mutationAttempted()) try self.print(.{ .unresolved = self.config.operation, .cause = @errorName(failure.cause) });
+                return failure.cause;
+            },
+            .result => |value| try self.print(value),
         }
-        return error.AuthorityOutcomeUnknown;
+    }
+
+    fn pin(self: Editor, id: u64) !doc.Read.Receipt {
+        const key = try data.DocumentRecovery.key(self.config.identity(id));
+        var saved = try self.recovery.load(self.output.child_allocator, key);
+        defer saved.deinit();
+        if (!std.meta.eql(saved.original.value.connection, self.config.catalog.connection)) return error.ForeignDocumentReader;
+        const receipt = saved.receipt orelse return error.DocumentReadPending;
+        if (receipt != .read or !std.meta.eql(receipt.read.request.target, self.config.target)) return error.ForeignDocumentRead;
+        return receipt.read;
+    }
+
+    fn prepare(self: Editor, change: Change) !void {
+        if (change.edits.len == 0 or change.edits.len > 32 or change.sequence == 0) return error.InvalidDocumentEdit;
+        const alloc = self.output.allocator();
+        const edits = try alloc.alloc(logical.Operation, change.edits.len);
+        for (change.edits, edits) |edit, *operation| {
+            const observed = try alloc.alloc(u8, edit.observed.len * 26);
+            for (edit.observed, 0..) |dot, i| observed[i * 26 ..][0..26].* = dot.bytes();
+            operation.* = .{ .object = edit.object, .field = edit.field, .sequence = edit.sequence, .observed = observed, .value = edit.value };
+        }
+        const header: logical.Header = .{ .definition = p.Growth.definition_bytes, .document = self.config.target.document, .epoch = change.epoch, .replica = self.config.replica, .sequence = change.sequence, .preceding_sequence = change.sequence - 1, .operations = @intCast(edits.len) };
+        const encoded = try logical.encode(header, edits, try alloc.alloc(u8, 65536));
+        const saved = try self.record(.{ .mutation = .{ .target = self.config.target, .operation = self.config.identity(self.config.operation), .lineage = .{ .profile = .causal_crdt, .merge_epoch = header.epoch, .base_revision = change.base_revision, .parent_revision = null, .raw_span = null, .replica = .{ .id = header.replica, .epoch = header.epoch, .sequence = header.sequence, .preceding_sequence = header.preceding_sequence } }, .operations = header.operations, .payload = c.storage.LogBatch.content(encoded) } }, try c.DirectTableProtocol.Binary.encode(alloc, encoded));
+        const attempt = try self.recovery.save(alloc, saved);
+        try self.print(.{ .prepared = self.config.operation, .revision = attempt.revision });
+    }
+
+    fn run(self: Editor) !void {
+        const config = self.config;
+        const target = config.target;
+        const op = config.identity(config.operation);
+        const key = try data.DocumentRecovery.key(op);
+        switch (config.command) {
+            .prepare => |change| try self.prepare(change),
+            .publish => {
+                var loaded = try self.recovery.load(self.output.child_allocator, key);
+                defer loaded.deinit();
+                if (loaded.original.value.work != .mutation or !std.meta.eql(loaded.original.value.work.mutation.target, target)) return error.ForeignDocumentChange;
+                try self.execute(loaded.original.value);
+            },
+            .observe => try self.result(try self.recovery.observe(self.context, self.handle, self.output, key, .refuse)),
+            .head => try self.print(try self.read(.{ .head = target })),
+            .resynchronize => try self.print(try self.read(.{ .resynchronize = .{ .target = target, .replica = config.replica } })),
+            .pin => |revision| try self.execute(try self.record(.{ .read = .{ .operation = op, .target = target, .from_revision = revision, .through_revision = revision, .max_steps = 4096, .max_bytes = 65536 } }, null)),
+            .release => |id| try self.execute(try self.record(.{ .read_release = .{ .target = target, .operation = op, .read = (try self.pin(id)).handle() } }, null)),
+            .accepted_change => |id| try self.print(try self.read(.{ .accepted_change = try self.pin(id) })),
+            .checkpoint => |cut| {
+                try target.requireSame(cut.target);
+                const preview = (try self.read(.{ .checkpoint_preview = .{ .target = target, .expected = cut } })).checkpoint_preview;
+                const bytes = try preview.decode(self.output.allocator(), 65536);
+                try self.execute(try self.record(.{ .checkpoint = .{ .operation = op, .target = target, .previous_epoch = cut.merge_epoch, .next_epoch = try std.math.add(u64, cut.merge_epoch, 1), .retained_from = cut.accepted_revision, .checkpoint_revision = cut.accepted_revision, .checkpoint = c.storage.LogBatch.content(bytes) } }, preview));
+            },
+            .delete => |cut| {
+                try target.requireSame(cut.target);
+                try self.execute(try self.record(.{ .deletion = .{ .operation = op, .expected = cut } }, null));
+            },
+            .field => |query| {
+                const receipt = try self.pin(query.pin);
+                var cursor = (try self.read(.{ .causal_cursor = .{ .receipt = receipt, .path = query.path } })).causal_cursor;
+                while (!cursor.complete) {
+                    const page = (try self.read(.{ .causal_page = .{ .receipt = receipt, .path = query.path, .cursor = cursor } })).causal_page orelse return error.DocumentPageMissing;
+                    try self.print(page);
+                    cursor = page.cursor;
+                    _ = self.output.reset(.retain_capacity);
+                }
+            },
+            .text => |query| {
+                const receipt = try self.pin(query.pin);
+                var cursor = (try self.read(.{ .sequence_cursor = .{ .receipt = receipt, .path = query.path, .selected = 0 } })).sequence_cursor;
+                while (!cursor.complete) {
+                    const page = (try self.read(.{ .sequence_page = .{ .receipt = receipt, .cursor = cursor } })).sequence_page orelse return error.DocumentPageMissing;
+                    try self.print(page);
+                    cursor = page.cursor;
+                    _ = self.output.reset(.retain_capacity);
+                }
+            },
+        }
     }
 };
+
 pub fn main(init: std.process.Init) !void {
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const bootstrap = args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
-    if (args.len != 2 and !bootstrap) return error.ExpectedConfiguration;
-    const gpa = init.arena.allocator();
-    const bytes = if (bootstrap) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], gpa, .limited(16384));
-    if (bytes.len > 16384) return error.ConfigurationTooLarge;
-    const config = (try std.json.parseFromSlice(Config, gpa, bytes, .{})).value;
-    if (config.principal == 0 or config.writer == 0 or config.resource == 0 or config.document == 0 or config.replica == 0) return error.InvalidConfiguration;
-    if (config.park_after_result_ms > 300000 or (!bootstrap and config.park_after_result_ms != 0)) return error.InvalidConfiguration;
-    var key = if (bootstrap) key: {
-        if (config.seed_file != null) return error.BootstrapSeedForbidden;
-        var seed: [32]u8 = undefined;
-        defer std.crypto.secureZero(u8, &seed);
-        try init.io.randomSecure(&seed);
-        break :key try p.Ed25519.KeyPair.generateDeterministic(seed);
-    } else try s.client.readKey(gpa, init.io, config.seed_file orelse return error.MissingSeedFile);
+    const alloc = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(alloc);
+    if (args.len != 2) return error.ExpectedEditorConfiguration;
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], alloc, .limited(256 * 1024));
+    const config = (try p.Json.parseFromSlice(Config, alloc, bytes)).value;
+    try config.target.validate();
+    try config.catalog.connection.object(config.target.partition.interpretation.object);
+    var key = try c.client.readKey(init.gpa, init.io, config.seed_file);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-    var wire = s.client.Client.init(init.gpa, init.io, config.url);
-    defer wire.deinit();
-    wire.timeout_ms = 5000;
-    if (bootstrap) try s.client.bootstrap.awaitGrowingOwnership(&wire, .{ .realm = config.realm, .pid = config.pid, .principal = config.principal, .generation = config.generation, .public_key = key.public_key.toBytes() }, key, config.bootstrap_timeout_ms);
-    const reader: s.client.ResourceReader = .{ .wire = &wire, .realm = config.realm, .principal = config.principal, .key = key };
-    const client: doc.Client = .{ .source = reader };
-    const identity: doc.Client.Identity = .{ .resource = config.resource, .document = config.document };
-    var output_buffer: [1024]u8 = undefined;
-    var output = std.Io.File.stdout().writerStreaming(init.io, &output_buffer);
-    if (config.mode == .resynchronize) {
-        const sync = try client.resynchronize(identity, config.replica);
-        try std.json.Stringify.value(sync, .{}, &output.interface);
-    } else if (config.mode == .inspect) {
-        const description = try client.describe(identity);
-        const title = (try client.readPath(description.reference, &.{try doc.Model.Name.init("title")})).value;
-        const body = (try client.readPath(description.reference, &.{try doc.Model.Name.init("body")})).value;
-        var text: [512]u8 = undefined;
-        var used: usize = 0;
-        if (body.status() == .object and body.assignments[0].value == .text) {
-            var cursor: doc.Service.PageCursor = .{ .revision = description.reference.revision, .object = body.assignments[0].id };
-            for (0..128) |_| {
-                const page = (try client.readSequence(description.reference, cursor)).value;
-                for (page.items[0..page.len]) |item| {
-                    if (item.values.len != 1 or item.values.assignments[0].value != .character) return error.UnexpectedTextConflict;
-                    var scalar: [4]u8 = undefined;
-                    const length = try std.unicode.utf8Encode(@intCast(item.values.assignments[0].value.character), &scalar);
-                    if (length > text.len - used) return error.ExampleTextBudget;
-                    @memcpy(text[used..][0..length], scalar[0..length]);
-                    used += length;
-                }
-                cursor = page.next orelse break;
-            } else return error.ExampleReadBudget;
-        }
-        try output.interface.print("{{\"revision\":\"{d}\",\"epoch\":\"{d}\",\"floor\":\"{d}\",\"title_status\":\"{s}\",\"alternatives\":{d},\"text\":", .{ description.reference.revision, description.reference.epoch, description.floor, @tagName(title.status()), title.len });
-        try std.json.Stringify.value(text[0..used], .{}, &output.interface);
-        try output.interface.writeByte('}');
-    } else {
-        if (config.pid == 0 or config.generation == 0 or config.change.len > 8192 or config.change.len % 2 != 0) return error.InvalidConfiguration;
-        var encoded: [4096]u8 = undefined;
-        const change = try doc.codec.decode(try std.fmt.hexToBytes(&encoded, config.change));
-        if (change.document != config.document or change.replica != config.replica) return error.InvalidConfiguration;
-        var server = try s.GenServer.init(.{ .client = &wire, .realm = config.realm, .principal = config.principal, .pid = config.pid, .generation = config.generation, .key = key }, "state");
-        server.failure_policy = .stop;
-        _ = try server.session.receive();
-        const directory = config.activation_directory orelse return error.MissingActivationDirectory;
-        const marker = try std.fmt.allocPrint(gpa, "{s}/{d}-{d}-{d}.activation", .{ directory, config.realm, config.pid, config.generation });
-        const file = std.Io.Dir.cwd().createFile(init.io, marker, .{ .exclusive = true }) catch |err| {
-            if (err == error.PathAlreadyExists) return error.FreshOwnershipRequired;
-            return err;
-        };
-        file.close(init.io);
-        const association = (try server.session.association(try p.Value.init("state"))) orelse return error.MissingStateAssociation;
-        const reference = try doc.Request.prepare(association.resource, config.namespace, config.policy_revision, change);
-        var driver: Driver = .{ .server = server, .reader = reader, .config = config, .reference = reference, .change = change, .io = init.io };
-        if (config.mode == .publish) {
-            for (0..64) |_| {
-                var source = try reader.open(reference.resource);
-                if (try doc.Caller.pending(&source, reference.namespace) != null) break;
-                if (try driver.server.session.receive() != null) try driver.drive() else try driver.tick();
-            } else return error.ExamplePublicationBudget;
-            var source = try reader.open(reference.resource);
-            const saved = (try doc.Caller.pending(&source, reference.namespace)).?;
-            if (!std.meta.eql(saved.request, reference) or saved.target.pid != config.writer or saved.target.resource != config.resource) return error.ChangedCallConfiguration;
-            try output.interface.print("{{\"phase\":\"called\",\"peer\":\"{d}\",\"correlation\":\"{d}\"}}", .{ saved.target.pid, saved.correlation });
-        } else {
-            for (0..64) |_| {
-                var source = try reader.open(reference.resource);
-                if (try doc.Caller.outcome(&source, reference.namespace) != null) break;
-                try driver.drive();
-            } else return error.OutcomeNotDelivered;
-            var source = try reader.open(reference.resource);
-            const result = (try doc.Caller.outcome(&source, reference.namespace)).?;
-            try output.interface.print("{{\"phase\":\"{s}\",\"reason\":\"{s}\",\"job\":\"{d}\",\"revision\":\"{d}\"}}", .{ @tagName(result.status), @tagName(result.reason), result.job, if (result.basis) |basis| basis.revision else 0 });
-        }
+    var context = try data.Context.init(init.gpa, init.io, .{ .catalogs = 2, .active = .{ .data = 1, .control = 1 } });
+    defer {
+        context.close(.none) catch unreachable;
+        context.deinit() catch unreachable;
     }
-    try output.interface.writeByte('\n');
-    try output.interface.flush();
-    if (config.park_after_result_ms != 0) try init.io.sleep(.fromMilliseconds(config.park_after_result_ms), .awake);
+    const handle = try context.openCatalog(config.catalog, key.secret_key.seed());
+    var parent = try std.Io.Dir.cwd().openDir(init.io, config.directory, .{ .follow_symlinks = false });
+    defer parent.close(init.io);
+    var store = try data.LocalRecoveryStore.open(init.gpa, init.io, parent, "originals", .{});
+    defer store.deinit();
+    var output = std.heap.ArenaAllocator.init(init.gpa);
+    defer output.deinit();
+    var buffer: [4096]u8 = undefined;
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &buffer);
+    defer stdout.interface.flush() catch {};
+    const editor: Editor = .{ .config = config, .context = &context, .handle = handle, .recovery = .{ .store = &store }, .output = &output, .writer = &stdout.interface };
+    try editor.run();
+    try stdout.interface.flush();
 }

@@ -17,7 +17,7 @@ run name:
 
 # Two independent Document editors, atomic replies and worker/store recovery.
 document:
-    zig build transit transit-client-host transit-station-document-worker example-station-document
+    zig build transit example-station-document
     python3 -B examples/station-document/run.py
 
 # Finite HTTP call, separate connector, captured replay and worker/store recovery.

@@ -878,7 +878,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     unified_codec_test.stdio = .inherit;
     b.step("test-unified-codec", "Qualify unified source and Arrow values through native and port boundaries").dependOn(&unified_codec_test.step);
     fixtures_step.dependOn(&unified_codec_test.step);
-    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-document/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_document", .module = document.module("transit_station_document") }} }) });
+    const document_caller = b.addExecutable(.{ .name = "example-station-document", .root_module = b.createModule(.{
+        .root_source_file = b.path("examples/station-document/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "transit_document", .module = document_core.module("transit_document") }, .{ .name = "transit_data_client", .module = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client") } },
+    }) });
     const install_document_caller = b.addInstallArtifact(document_caller, .{});
     build_test_step.dependOn(&document_caller.step);
     b.step("example-station-document", "Install the collaborative Document caller").dependOn(&install_document_caller.step);

@@ -1,42 +1,32 @@
 # Collaborative Document example
 
-Two independent Zig editor processes submit structured and Unicode text changes
-to the [Document worker](../../apps/transit-station-document-worker/README.md).
-The synthetic shared note is a non-trading application. Changes use the public
-`Request`/`Caller` API; the example runs no alternate CRDT implementation.
+Two Zig editors share a note in a catalogued causal Document collection. Each
+editor has its own signing key, replica identity and on-disk directory for
+original requests and receipts. The SQL declaration opts into a four-revision
+merge window. The installed server owns the collection and its partitions.
+[Document operations](../../contracts/DOCUMENT_V1.md)
 
-Run `just examples::document` from `nix develop`. It creates isolated the native disk owner,
-a growing Transit node, two caller resources and one Document resource, using
-ephemeral keys and explicit grants. The runner removes only its own temporary
-state after completion. The local schedule passes in 571.4 seconds with an 8 MiB
-hot-store limit; see [evidence](../../docs/history/qualification/runtime.md#m17-qualification).
-Compose/reference tasks and their physical trust boundaries are described in the
-[placement guide](docs/placement.md). Compose passes in 208.78 seconds with bounded
-hot storage and cold spill; reference passes in 497.08 seconds.
+Run `just examples::document` in the development shell. The runner starts an
+isolated installation, declares the collection through the console and grants
+each editor access. It removes the installation after success and prints the
+retained directory if a check fails. [Development tasks](../../tasks/README.md)
 
-The schedule prepares two edits against the same accepted note, keeps one caller
-disconnected, then submits in reverse order. It checks conflicts, Unicode scalar
-ordering, explicit resolution and duplicate acceptance. It kills the actual
-writer during candidate publication, restarts the node and disk store, denies
-then restores request access, and recovers under fresh ownership. The proxy
-withholds one successful acceptance acknowledgement and verifies exact signed
-retry. An opted-in checkpoint window then forces stale-replica resynchronization;
-permanent retirement rejects delayed changes.
+The editors prepare different titles and Unicode text against the same revision.
+One publishes while the other is offline. The runner disconnects the second
+editor after the authority accepts its request and restarts the server with the
+same storage. After the operator restores the editor's revoked grant, it recovers
+the original receipt. An independent reader pins that revision, pages through
+both conflicting titles and reads the merged text `Aa🙂`.
 
-`example-station-document CONFIG.json` also supports `publish`, `receive`,
-`inspect` and `resynchronize` modes. The generated configurations demonstrate
-required identities, seed paths, activation directories and canonical SDC1 input.
-Each executing invocation needs fresh ownership. Inspection uses current read
-grants without executing as the writer. The application view reads the `title`
-and `body` fields, with an explicit 512-byte/128-page display budget; exceeding it
-fails rather than silently truncating text.
+The editors resolve the title and prepare another disconnected edit. An explicit
+checkpoint closes the old merge epoch. The delayed proposal is fenced, the
+editor reads its current replica progress and the earlier pin still identifies
+the original accepted change. The reader releases its pin and the writer deletes
+the note. Both can inspect the resulting tombstone with their current grants.
 
-The Python runner provisions and observes through public signed CLI operations.
-Zig binaries own all caller/service semantics. A completed publication or a sent
-call is not an accepted change; only the recorded correlated outcome establishes
-acceptance. Hosted cost and physical placement require their own measured runs.
-
-Board's installed Document inspection proof provisions a catalogued collection,
-reads absent, live and deleted heads, and revokes the signed catalog reader.
-The browser proof checks that revocation clears the displayed head. The
-[Board guide](../../docs/handbook/reference/board-api.md) describes the read surface.
+`example-station-document CONFIG.json` runs one bounded command. The
+`prepare` command saves canonical change bytes locally. The `publish` and
+`observe` commands use the saved operation identity. The `pin`, `field`,
+`text`, `accepted_change` and `release` commands work with a retained read.
+`head`, `resynchronize`, `checkpoint` and `delete` inspect or advance the
+declared Document. [Editor configuration and commands](main.zig)
