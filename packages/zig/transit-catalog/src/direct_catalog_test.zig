@@ -6691,6 +6691,21 @@ test "catalog Document tree publishes only verified partition genesis and resume
     const finished = (try catalog.documentTreeOperation(request.binding, .execute, policy)).operation;
     try t.expectEqual(.complete, finished.phase);
     const definition = (try catalog.resolveDocumentTree(1, intent.name, policy)).?;
+    // The directory and live grants still govern every access. A warm DDL
+    // receipt must not reread its Catalog WAL frame for each Document page.
+    var observed: ObservedCatalogLog = .{ .inner = wal.log() };
+    catalog.store.log = observed.log();
+    const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = definition.stored.declaration.interpretation, .partition = 0 };
+    var auth_scratch: std.heap.ArenaAllocator = .init(t.allocator);
+    defer auth_scratch.deinit();
+    for (0..3) |_| {
+        _ = auth_scratch.reset(.retain_capacity);
+        _ = try catalog.documentAuthorization(auth_scratch.allocator(), target, .read, policy);
+    }
+    try t.expectEqual(@as(usize, 0), observed.reads);
+    access.denied_privileges = .{ .id = definition.properties.authorization, .mask = c.DocumentAuthority.read };
+    try t.expectError(error.CatalogDenied, catalog.documentAuthorization(auth_scratch.allocator(), target, .read, policy));
+    access.denied_privileges = null;
     try t.expectEqualDeep(definition, (try catalog.listDocumentTrees(1, null, policy)).entries[0].?);
     for (0..3) |ordinal| {
         const genesis = try definition.genesis(@intCast(ordinal));

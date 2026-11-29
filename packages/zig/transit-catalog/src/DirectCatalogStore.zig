@@ -14,8 +14,33 @@ const header_bytes = 40;
 /// This value owns all its fields. It is not a persisted checkpoint, a caller
 /// snapshot, or authorization to skip initial recovery after owner replacement.
 pub const RecoveryState = struct { root: r.Root, chain: [32]u8 };
-const CachedToken = struct { partition: u64, lsn: u64, state: c.DirectClientToken.Progress };
-const CachedLog = struct { partition: u64, lsn: u64, log: c.DirectLog.Operation };
+/// Values are decoded from an accepted WAL record. The current directory
+/// still selects the LSN, including for a historical basis or a reused name.
+fn RecentRecords(comptime T: type, comptime capacity: usize) type {
+    return struct {
+        const Entry = struct { partition: u64, lsn: u64, value: T };
+        entries: [capacity]?Entry = @splat(null),
+        next: usize = 0,
+
+        fn get(self: *const @This(), partition: u64, lsn: u64) ?T {
+            for (&self.entries) |*slot| if (slot.*) |*entry| {
+                if (entry.partition == partition and entry.lsn == lsn) return entry.value;
+            };
+            return null;
+        }
+
+        fn remember(self: *@This(), partition: u64, lsn: u64, value: T) void {
+            for (&self.entries) |*slot| if (slot.*) |*entry| {
+                if (entry.partition == partition and entry.lsn == lsn) {
+                    entry.value = value;
+                    return;
+                }
+            };
+            self.entries[self.next] = .{ .partition = partition, .lsn = lsn, .value = value };
+            self.next = (self.next + 1) % capacity;
+        }
+    };
+}
 
 allocator: std.mem.Allocator,
 log: s.TransitLog.Log,
@@ -25,10 +50,9 @@ root: r.Root,
 chain: [32]u8 = @splat(0),
 recovery_required: bool = true,
 lose_reply: bool = false,
-recent_tokens: [64]?CachedToken = @splat(null),
-recent_token_next: usize = 0,
-recent_logs: [16]?CachedLog = @splat(null),
-recent_log_next: usize = 0,
+recent_tokens: RecentRecords(c.DirectClientToken.Progress, 64) = .{},
+recent_logs: RecentRecords(c.DirectLog.Operation, 16) = .{},
+recent_documents: RecentRecords(c.DirectDocumentTree.Operation, 8) = .{},
 
 pub fn init(allocator: std.mem.Allocator, configuration: r.Configuration, log: s.TransitLog.Log, objects: s.TransitObjectStore.ObjectStore, resident_pages: usize) !Self {
     const root = try r.Root.empty(configuration);
@@ -64,17 +88,15 @@ pub fn recoverSince(self: *Self, prior: ?RecoveryState) !void {
 fn recoverSinceOptions(self: *Self, prior: ?RecoveryState, retain_cache: bool) !void {
     self.recovery_required = true;
     if (!retain_cache) {
-        self.recent_tokens = @splat(null);
-        self.recent_token_next = 0;
-        self.recent_logs = @splat(null);
-        self.recent_log_next = 0;
+        self.recent_tokens = .{};
+        self.recent_logs = .{};
+        self.recent_documents = .{};
         self.index.clearCache();
     }
     errdefer {
-        self.recent_tokens = @splat(null);
-        self.recent_token_next = 0;
-        self.recent_logs = @splat(null);
-        self.recent_log_next = 0;
+        self.recent_tokens = .{};
+        self.recent_logs = .{};
+        self.recent_documents = .{};
         self.index.clearCache();
     }
     const end = try self.log.tail(self.root.configuration.partition);
@@ -96,8 +118,7 @@ fn recoverSinceOptions(self: *Self, prior: ?RecoveryState, retain_cache: bool) !
             const frame = anchor.frames[0];
             const record = try decodeFrame(self.allocator, frame, known.root.configuration.partition, known.root.next_lsn - 1);
             if (!std.meta.eql(record.root, known.root) or !std.mem.eql(u8, &r.hash(frame.payload), &known.chain)) return error.InvalidDirectCatalogHistory;
-            if (record.action == .client_token) self.cacheToken(known.root.configuration.partition, known.root.next_lsn - 1, record.action.client_token);
-            if (record.action == .log) self.cacheLog(known.root.configuration.partition, known.root.next_lsn - 1, record.action.log);
+            self.rememberAction(known.root.configuration.partition, known.root.next_lsn - 1, record.action);
         }
         next = known.root;
         chain = known.chain;
@@ -111,8 +132,7 @@ fn recoverSinceOptions(self: *Self, prior: ?RecoveryState, retain_cache: bool) !
         try successor(next, record.root);
         try self.operationTransition(next, record);
         if (!std.mem.eql(u8, &record.previous, &chain)) return error.InvalidDirectCatalogHistory;
-        if (record.action == .client_token) self.cacheToken(next.configuration.partition, next.next_lsn, record.action.client_token);
-        if (record.action == .log) self.cacheLog(next.configuration.partition, next.next_lsn, record.action.log);
+        self.rememberAction(next.configuration.partition, next.next_lsn, record.action);
         next = record.root;
         chain = r.hash(frame.payload);
     }
@@ -191,31 +211,17 @@ pub fn publish(self: *Self, next: r.Root, action: @FieldType(r.Record, "action")
     };
     self.root = next;
     self.chain = chain;
-    if (action == .client_token) self.cacheToken(next.configuration.partition, before_lsn, action.client_token);
-    if (action == .log) self.cacheLog(next.configuration.partition, before_lsn, action.log);
+    self.rememberAction(next.configuration.partition, before_lsn, action);
     if (self.lose_reply) return error.LostAcknowledgement;
 }
 
-fn cacheToken(self: *Self, partition: u64, lsn: u64, state: c.DirectClientToken.Progress) void {
-    for (&self.recent_tokens) |*slot| if (slot.*) |*cached| {
-        if (cached.partition == partition and cached.lsn == lsn) {
-            cached.state = state;
-            return;
-        }
-    };
-    self.recent_tokens[self.recent_token_next] = .{ .partition = partition, .lsn = lsn, .state = state };
-    self.recent_token_next = (self.recent_token_next + 1) % self.recent_tokens.len;
-}
-
-fn cacheLog(self: *Self, partition: u64, lsn: u64, log_op: c.DirectLog.Operation) void {
-    for (&self.recent_logs) |*slot| if (slot.*) |*cached| {
-        if (cached.partition == partition and cached.lsn == lsn) {
-            cached.log = log_op;
-            return;
-        }
-    };
-    self.recent_logs[self.recent_log_next] = .{ .partition = partition, .lsn = lsn, .log = log_op };
-    self.recent_log_next = (self.recent_log_next + 1) % self.recent_logs.len;
+fn rememberAction(self: *Self, partition: u64, lsn: u64, action: @FieldType(r.Record, "action")) void {
+    switch (action) {
+        .client_token => |token| self.recent_tokens.remember(partition, lsn, token),
+        .log => |op| self.recent_logs.remember(partition, lsn, op),
+        .document => |op| self.recent_documents.remember(partition, lsn, op),
+        else => {},
+    }
 }
 
 pub fn operation(self: *Self, binding: p.DataLifecycle.Binding) !?r.Operation {
@@ -411,15 +417,13 @@ fn tokenRecord(self: *Self, basis: r.Root, value: pages.Value) !c.DirectClientTo
     if (value.len != 8) return error.InvalidClientToken;
     const at = std.mem.readInt(u64, value.data[0..8], .little);
     if (at == 0 or at >= basis.next_lsn) return error.InvalidClientToken;
-    for (self.recent_tokens) |slot| if (slot) |cached| {
-        if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.state;
-    };
+    if (self.recent_tokens.get(basis.configuration.partition, at)) |cached| return cached;
     var batch = try self.log.read(self.allocator, basis.configuration.partition, at, 1);
     defer batch.deinit();
     if (batch.frames.len != 1) return error.CatalogHistoryMissing;
     const record = try decodeFrame(self.allocator, batch.frames[0], basis.configuration.partition, at);
     if (record.action != .client_token or !std.meta.eql(record.root.configuration, basis.configuration)) return error.InvalidClientToken;
-    self.cacheToken(basis.configuration.partition, at, record.action.client_token);
+    self.recent_tokens.remember(basis.configuration.partition, at, record.action.client_token);
     return record.action.client_token;
 }
 fn tokenFromIndexValue(self: *Self, basis: r.Root, value: pages.Value) !c.DirectClientToken.Progress {
@@ -758,11 +762,12 @@ pub fn partitionRecord(self: *Self, comptime Domain: type, at: u64) !Domain.Oper
     return self.partitionRecordAt(Domain, self.root, at);
 }
 fn partitionRecordAt(self: *Self, comptime Domain: type, basis: r.Root, at: u64) !Domain.Operation {
+    if (!std.meta.eql(basis.configuration, self.root.configuration)) return error.InvalidDirectCatalogOperation;
     if (at == 0 or at >= basis.next_lsn) return Domain.Operation.invalid_operation;
     if (Domain == c.DirectLog) {
-        for (self.recent_logs) |slot| if (slot) |cached| {
-            if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.log;
-        };
+        if (self.recent_logs.get(basis.configuration.partition, at)) |op| return op;
+    } else if (Domain == c.DirectDocumentTree) {
+        if (self.recent_documents.get(basis.configuration.partition, at)) |op| return op;
     }
     var batch = try self.log.read(self.allocator, basis.configuration.partition, at, 1);
     defer batch.deinit();
@@ -771,7 +776,7 @@ fn partitionRecordAt(self: *Self, comptime Domain: type, basis: r.Root, at: u64)
     if (record.action != @field(std.meta.Tag(@TypeOf(record.action)), Domain.record_field)) return error.DataIdentityConflict;
     if (!std.meta.eql(record.root.configuration, basis.configuration)) return error.InvalidDirectCatalogOperation;
     const outcome = @field(record.action, Domain.record_field);
-    if (Domain == c.DirectLog) self.cacheLog(basis.configuration.partition, at, outcome);
+    self.rememberAction(basis.configuration.partition, at, record.action);
     return outcome;
 }
 pub fn logOperation(self: *Self, binding: p.DataLifecycle.Binding) !?c.DirectLog.Operation {
