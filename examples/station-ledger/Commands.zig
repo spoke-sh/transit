@@ -66,6 +66,8 @@ pub const Inspect = struct {
     namespace: u64,
     table: p.DataLifecycle.Definition,
     requester_state: p.DataLifecycle.Definition,
+    coordinator_state: p.DataLifecycle.Definition,
+    ledger_pid: u64,
 };
 
 const Observation = struct {
@@ -73,6 +75,8 @@ const Observation = struct {
     position: p.DataLifecycle.Position,
     balance: ?i64,
     answer: ?[]const u8,
+    route: ?station.Registry.Binding,
+    child: ?station.Supervisor.Child,
 };
 
 pub fn inspect(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, config: Inspect) !Observation {
@@ -92,7 +96,16 @@ pub fn inspect(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, con
         defer decoded.deinit();
         break :value try App.amount(decoded.row().cells);
     } else null;
-    const state = (try c.DirectKVClient.apply(arena, client, .{ .get = .{ .object = config.requester_state.object, .key = "answer" } })).value;
-    if (!std.meta.eql(state.interpretation.interpretation, config.requester_state) or state.workspace != null) return error.LedgerDefinitionChanged;
-    return .{ .table = config.table, .position = table.position, .balance = balance, .answer = if (state.value) |v| v.value.atom.bytes else null };
+    const KV = c.DirectKVClient;
+    const answer = try KV.readBinaryRow(arena, client, config.requester_state, "answer");
+    const route = try KV.readBinaryRow(arena, client, config.requester_state, "last-route");
+    const child = try KV.readBinaryRow(arena, client, config.coordinator_state, &station.Supervisor.key(config.ledger_pid));
+    return .{
+        .table = config.table,
+        .position = table.position,
+        .balance = balance,
+        .answer = answer.bytes,
+        .route = if (route.bytes) |bytes| try station.Registry.Binding.decode(bytes) else null,
+        .child = if (child.bytes) |bytes| try station.Supervisor.Child.decode(bytes) else null,
+    };
 }

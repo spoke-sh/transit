@@ -5,6 +5,7 @@ const s = @import("transit_station");
 const c = s.catalog;
 const p = s.protocol;
 const d = p.DataLifecycle;
+const QueryQueue = @import("transit_query_direct").RetainedTableQueue;
 const App = @import("AccountBehavior.zig");
 const Role = @FieldType(App.Binding, "role");
 pub const Worker = struct { pid: u64, principal: u64, role: ?u64 = null };
@@ -18,6 +19,8 @@ pub const Config = struct {
     first_object: u64,
     first_operation: u64,
     workers: Workers,
+    query_worker: struct { principal: u64, role: ?u64 },
+    operator_role: ?u64,
     observer: u64,
     operator: u64,
 };
@@ -32,6 +35,7 @@ pub const Installed = struct {
     declarations: struct { ledger: Configuration, requester: Configuration, coordinator: Configuration },
     resources: struct { ledger: Resources, requester: Resources, coordinator: Resources },
     timers: Log,
+    query: struct { registration: QueryQueue, queue: Log, store: Resource, upload: Resource },
 };
 
 const Self = @This();
@@ -53,17 +57,21 @@ fn kv(self: Self, offset: u64, name: []const u8, owner: u64) !Resource {
     const request = try K.prepareDeclaration(self.arena.allocator(), .{ .binding = self.operationBinding(offset), .namespace = self.config.namespace, .name = try .init(name), .action = .{ .create = .{ .owner = owner, .spec = s.Actor.spec } } });
     _ = try K.apply(self.arena, self.client, .{ .declaration = .{ .declaration = request, .command = .admit, .steps = 1 } });
     if ((try K.apply(self.arena, self.client, .{ .declaration = .{ .declaration = request, .command = .execute, .steps = 64 } })).declaration.operation != .committed) return error.LedgerDeclarationUnresolved;
-    const known = (try K.apply(self.arena, self.client, .{ .observe = request.binding.target })).definition;
+    // The installer can SET each declared owner role. Inspect through that
+    // role, including on reinstallation after worker credentials rotate.
+    var reader = self.client;
+    if (owner != self.owner) reader.connection.role = owner;
+    const known = (try K.apply(self.arena, reader, .{ .observe = request.binding.target })).definition;
     if (known.retired or !std.mem.eql(u8, known.name.slice(), name) or !std.meta.eql(known.spec, s.Actor.spec)) return error.LedgerDefinitionChanged;
     return .{ .definition = known.interpretation.interpretation, .authorization = known.authorization };
 }
 
-fn log(self: Self, offset: u64, name: []const u8, kind: c.DirectLog.Kind) !Log {
+fn log(self: Self, offset: u64, name: []const u8, kind: c.DirectLog.Kind, query: bool) !Log {
     var original = self.operationBinding(offset);
     const intent: c.DirectLog.Intent = .{ .kind = kind, .namespace = self.config.namespace, .name = try .init(name), .action = .{ .create = .{
         .owner = self.owner,
-        .schema = s.Runner.logSchema(original.target.object),
-        .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = if (kind == .stream) .{ .stream = .{ .compact_key_column = null, .timestamp_column = null } } else .{ .queue = .{ .ordering = .key_fifo, .key_column = 1, .lease_ms = 300000, .maximum_lease_ms = 300000, .maximum_attempts = 5, .backoff = .{ .initial_ms = 10, .maximum_ms = 1000, .multiplier = 2 }, .dead_letter = null } } },
+        .schema = if (query) QueryQueue.schema(original.target.object) else s.Runner.logSchema(original.target.object),
+        .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = if (kind == .stream) .{ .stream = .{ .compact_key_column = null, .timestamp_column = null } } else .{ .queue = .{ .ordering = if (query) .unordered else .key_fifo, .key_column = if (query) null else 1, .lease_ms = 300000, .maximum_lease_ms = 300000, .maximum_attempts = 5, .backoff = .{ .initial_ms = 10, .maximum_ms = 1000, .multiplier = 2 }, .dead_letter = null } } },
         .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 64 },
     } } };
     original.intent = try intent.digest(self.arena.allocator());
@@ -110,12 +118,26 @@ pub fn install(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, con
         r.control = try self.kv(offset, role ++ "_control", worker.role orelse self.owner);
         r.state = try self.kv(offset + 1, role ++ "_state", self.owner);
         r.table = try self.table(offset + 2, if (i == 0) "ledger" else role ++ "_rows", i == 0);
-        r.inbox = try self.log(offset + 3, role ++ "_inbox", .queue);
-        r.outbox = try self.log(offset + 4, role ++ "_outbox", .queue);
-        r.journal = try self.log(offset + 5, role ++ "_journal", .stream);
+        r.inbox = try self.log(offset + 3, role ++ "_inbox", .queue, false);
+        r.outbox = try self.log(offset + 4, role ++ "_outbox", .queue, false);
+        r.journal = try self.log(offset + 5, role ++ "_journal", .stream, false);
         @field(binding, role) = .{ .pid = worker.pid, .inbox = r.inbox.target };
     }
-    installed.timers = try self.log(24, "ledger_timers", .queue);
+    installed.timers = try self.log(24, "ledger_timers", .queue, false);
+    try c.Model.nativeId(config.query_worker.principal);
+    const store = try self.kv(25, "ledger_query_results", config.query_worker.role orelse self.owner);
+    const upload = try self.kv(26, "ledger_query_uploads", config.operator_role orelse self.owner);
+    const queue = try self.log(27, "ledger_queries", .queue, true);
+    var query_connection = client.connection;
+    query_connection.principal = config.query_worker.principal;
+    query_connection.role = config.query_worker.role;
+    installed.query = .{
+        .store = store,
+        .upload = upload,
+        .queue = queue,
+        .registration = .{ .connection = query_connection, .store = store.definition, .upload = upload.definition, .queue = queue.target, .lease_ms = 300000, .page_rows = 8 },
+    };
+    try installed.query.registration.validate();
     inline for (.{ "ledger", "requester", "coordinator" }, 0..) |role, i| {
         binding.role = @field(Role, role);
         const r = @field(installed.resources, role);

@@ -31,7 +31,8 @@ def exercise(binary, caller, profile, url, restart):
     roles = dict(zip(("ledger", "requester", "coordinator"), setup["pids"], strict=True))
     workers = {name: dict(pid=pid, principal=connection["principal"]) for name, pid in roles.items()}
     config = dict(**common, namespace=1, first_object=840000, first_operation=841000,
-                  observer=102, operator=connection["principal"], workers=workers)
+                  query_worker=dict(principal=connection["principal"], role=connection["role"]),
+                  operator_role=connection["role"], observer=102, operator=connection["principal"], workers=workers)
     deployed = invoke("--declare-resources", "deployment", config)
     assert invoke("--declare-resources", "deployment", config) == deployed
     actors = {}
@@ -41,7 +42,8 @@ def exercise(binary, caller, profile, url, restart):
                             declaration=declaration)
         invoke("--declare", role, actors[role])
     inspect = dict(**common, namespace=1, table=deployed["resources"]["ledger"]["table"]["definition"],
-                   requester_state=deployed["resources"]["requester"]["state"]["definition"])
+                   requester_state=deployed["resources"]["requester"]["state"]["definition"],
+                   coordinator_state=deployed["resources"]["coordinator"]["state"]["definition"], ledger_pid=roles["ledger"])
 
     def observation(balance, answer):
         value = invoke("--inspect", "inspect", inspect)
@@ -67,12 +69,18 @@ def exercise(binary, caller, profile, url, restart):
     send("ledger", 842002, "5")
     step("ledger")
     observation(12, None)
+    query = dict(**common, namespace=1, endpoint=url, registration=deployed["query"]["registration"],
+                 operation=843000, table=inspect["table"])
+    saved = invoke("--prepare-query", "prepare-query", query)
+    receipt = invoke("--submit-query", "original-query", saved)
+    assert receipt["next"] == receipt["first"] + 1
     send("requester", 842003, "-2")
     step("requester")
     restart()
     step("ledger")
     step("requester")
     observation(10, "10")
+    assert receipt == invoke("--submit-query", "repeat-query", saved)
     invoke("--once", "stale", {**actors["ledger"], "generation": 2}, "Stale")
     send("requester", 842004, "lookup")
     step("requester")
@@ -81,6 +89,8 @@ def exercise(binary, caller, profile, url, restart):
     step("ledger")
     step("requester")
     observation(10, "10")
+    observed = invoke("--inspect", "inspect", inspect)
+    assert observed["route"]["destination"] == roles["ledger"] and observed["child"]["phase"] == "watching"
 
 
 if __name__ == "__main__":

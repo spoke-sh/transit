@@ -116,7 +116,10 @@ fn requester(self: *Self, turn: *station.Turn, frame: station.Envelope) !void {
         },
         .reply => {
             if (std.mem.startsWith(u8, frame.payload, "RGR1")) {
-                _ = try station.Registry.routeCall(turn, self.binding.coordinator.pid, peer.inbox, "0");
+                const routed = try station.Registry.routeCall(turn, self.binding.coordinator.pid, peer.inbox, "0");
+                if (routed.destination != peer.pid) return error.LedgerRouteChanged;
+                // The verified resolution and its fixed-PID call share this commit.
+                try turn.put("last-route", frame.payload);
             } else {
                 try checkPeer(turn, peer);
                 try turn.put("answer", frame.payload);

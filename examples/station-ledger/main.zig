@@ -37,6 +37,10 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if (args.len == 3) {
         if (std.mem.eql(u8, args[1], "--declare-resources")) return Commands.run(init, args[2], Declarations.Config, Declarations.install);
         if (std.mem.eql(u8, args[1], "--enqueue")) return Commands.run(init, args[2], Commands.Enqueue, Commands.enqueue);
+        const Query = @import("Query.zig");
+        if (std.mem.eql(u8, args[1], "--prepare-query")) return Commands.run(init, args[2], Query.Prepare, Query.prepare);
+        if (std.mem.eql(u8, args[1], "--submit-query")) return Commands.run(init, args[2], Query.Saved, Query.submit);
+        if (std.mem.eql(u8, args[1], "--query-result")) return Commands.run(init, args[2], Query.Saved, Query.result);
         if (std.mem.eql(u8, args[1], "--inspect")) return Commands.run(init, args[2], Commands.Inspect, Commands.inspect);
     }
     const once = args.len == 3 and std.mem.eql(u8, args[1], "--once");
