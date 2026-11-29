@@ -28,7 +28,9 @@ const Boundary = struct {
                 .operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .namespace_operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .commit_saved => |value| try self.block(invocation, value.binding),
-                .client_progress => |value| if (value == .update) {
+                .client_progress => |value| if (value == .commit_table) {
+                    if (try self.dropTableReply(invocation, request)) return;
+                } else if (value == .update) {
                     if (value.update.record) |record| if (record.format == 0x53514131) {
                         if (try self.dropActivation(invocation, request)) return;
                     };
@@ -37,6 +39,29 @@ const Boundary = struct {
             }
         }
         return self.endpoint.invoke(self.endpoint.context, invocation);
+    }
+    // A foreground Table token and its rows share one durable decision.
+    // Withhold the actual acknowledgement only after the owner returns it.
+    fn dropTableReply(self: *@This(), invocation: *real.LocalEndpoint.Invocation, request: c.DirectTableProtocol.Request) !bool {
+        const directory = try std.Io.Dir.cwd().openDir(self.io, self.directory, .{});
+        defer directory.close(self.io);
+        directory.access(self.io, "withhold-table-reply", .{}) catch |err| switch (err) {
+            error.FileNotFound => return false,
+            else => return err,
+        };
+        const response = try real.LocalEndpoint.call(self.endpoint, invocation.client, invocation.allocator, c.DirectTableProtocol.Response, invocation.path, request, invocation.deadline);
+        const result = response.result.client_progress.table_commit;
+        if (result.progress.pending or result.outcome == null) return error.MissingCommittedTableDecision;
+        try self.recordBinding(directory, result.progress.receipt.binding.intent.table.binding);
+        const start = std.Io.Clock.awake.now(self.io);
+        while (start.durationTo(std.Io.Clock.awake.now(self.io)).toSeconds() < 30) {
+            directory.access(self.io, "withhold-table-reply", .{}) catch |err| {
+                if (err == error.FileNotFound) break;
+                return err;
+            };
+            try self.io.sleep(.fromMilliseconds(20), .awake);
+        }
+        return invocation.client.reject(.service_unavailable, .AuthorityUnavailable);
     }
     // The SQL owner invokes this endpoint directly; an HTTP proxy cannot
     // interrupt activation. Capture the real committed result before withholding
@@ -79,6 +104,10 @@ const Boundary = struct {
             else => return err,
         };
         flag.close(self.io);
+        try self.recordBinding(directory, binding);
+        return invocation.client.reject(.service_unavailable, .AuthorityUnavailable);
+    }
+    fn recordBinding(self: *@This(), directory: std.Io.Dir, binding: anytype) !void {
         // Serialize only the already accepted operation binding. No payload,
         // signing key, request proof or credential enters the evidence file.
         const bytes = try g.wire.protocol.Json.valueAlloc(self.allocator, binding);
@@ -87,6 +116,5 @@ const Boundary = struct {
         defer self.mutex.unlock(self.io);
         try directory.writeFile(self.io, .{ .sub_path = "observed.pending", .data = bytes });
         try directory.rename("observed.pending", directory, "observed.json", self.io);
-        return invocation.client.reject(.service_unavailable, .AuthorityUnavailable);
     }
 };

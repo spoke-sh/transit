@@ -93,22 +93,25 @@ def run(fixture):
                 attempts = [(action, stamp - started) for action, stamp in state['attempts'] if stamp >= started]
                 assert value.returncode == expected, (time.monotonic() - started, attempts, state['observations'][-8:], value)
                 return value
-            def applied(value):
+            def applied(value, count=1):
                 completion = json.loads(value.stdout)['completion']
                 assert completion['outcome'] == 'applied', completion
-                assert (completion['counts']['matched'], completion['counts']['changed']) == ('1', '1'), completion
+                assert (completion['counts']['matched'], completion['counts']['changed']) == (str(count), str(count)), completion
 
             applied(invoke('INSERT INTO items (id,value) VALUES (-81,810);'))
             applied(invoke('DELETE FROM items WHERE id=-81;'))
-            for mode, key in [('drop_execute', -82), ('drop_status', -83)]:
+            for mode in ('drop_execute', 'drop_status'):
+                # DDL has a separately accepted Catalog operation and a subsequent
+                # status read. Foreground Table DML can finish in the execute reply.
+                sql = 'CREATE TABLE observed_status (id INT64)' if mode == 'drop_status' else 'INSERT INTO items (id,value) VALUES (-82,820)'
                 before = len(state['executions'])
                 state['mode'] = mode
                 try:
-                    completed = invoke(f'INSERT INTO items (id,value) VALUES ({key},820);')
+                    completed = invoke(sql + ';')
                 finally:
                     if mode == 'drop_status':
                         fixture.boundary.resume()
-                applied(completed)
+                applied(completed, 0 if mode == 'drop_status' else 1)
                 assert state['mode'] is None, 'The selected reply-loss boundary was not reached'
                 if mode == 'drop_status':
                     assert fixture.boundary.observed.exists(), 'Direct execution did not reach the fault boundary'
@@ -116,8 +119,12 @@ def run(fixture):
                 token = state['executions'][-1]['token']
                 operation = fixture.sql_session(dict(status=dict(token=token)))['operation']
                 assert operation['outcome'] == 'applied'
-                assert atom(fixture.console(f'SELECT value FROM items WHERE id={key};\n')[-1], 'signed') == '820'
-                applied(invoke(f'DELETE FROM items WHERE id={key};'))
+                if mode == 'drop_status':
+                    assert operation['matched'] == operation['changed'] == 0
+                    applied(invoke('DROP TABLE observed_status;'), 0)
+                else:
+                    assert atom(fixture.console('SELECT value FROM items WHERE id=-82;\n')[-1], 'signed') == '820'
+                    applied(invoke('DELETE FROM items WHERE id=-82;'))
             state['mode'] = 'refuse_execute'
             before = len(state['executions'])
             failed = invoke('INSERT INTO items VALUES (-84,840);', 1)

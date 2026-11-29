@@ -15,10 +15,10 @@ import time
 import uuid
 
 def inside(mount, cli, node, host):
-    from interfaces.cli.table_console import atom
+    from interfaces.cli.table_console import atom, records
     from interfaces.installation.server_faults import response
     from interfaces.installation.server_direct_boundary import FaultFixture
-    from interfaces.installation.server_direct_faults import pending, terminal
+    from interfaces.installation.server_direct_faults import interrupt_write, terminal
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     fixture = FaultFixture(cli, node, host, parent=mount)
     reserve, filler = Path(mount) / "reserve", Path(mount) / "filler"
@@ -30,7 +30,10 @@ def inside(mount, cli, node, host):
         fixture.start()
         fixture.ready()
         original = fixture.record()
-        identity, binding = pending(fixture, fixture.boundary, 1)
+        row_identity, row_binding = interrupt_write(fixture, fixture.boundary,
+            'INSERT INTO items (id,value) VALUES (1,100)', committed=True)
+        fixture.boundary.resume()
+        identity, binding = interrupt_write(fixture, fixture.boundary, 'CREATE TABLE capacity_ddl (id INT64)')
         # Freeze after durable SQL dispatch and direct admission. The independent
         # caller is gone; the server owns the complete original intent/reference.
         stat = os.statvfs(mount)
@@ -70,7 +73,11 @@ def inside(mount, cli, node, host):
         fixture.ready()
         assert fixture.record()["provision"] == original["provision"]
         outcome = terminal(fixture, identity)
-        assert outcome['outcome'] == 'applied' and outcome['matched'] == outcome['changed'] == 1, outcome
+        assert outcome['outcome'] == 'applied' and outcome['matched'] == outcome['changed'] == 0, outcome
+        assert 'capacity_ddl' in {entry['table'] for entry in records(fixture.console('SHOW TABLES;\n')[-1])}
+        committed = terminal(fixture, row_identity)
+        assert committed['outcome'] == 'applied' and committed['matched'] == committed['changed'] == 1, committed
+        assert fixture.sql_progress(row_identity)['operation']['receipt']['binding']['intent']['table']['binding'] == row_binding
         progress = fixture.sql_progress(identity)
         assert progress['operation']['receipt']['binding']['intent']['table']['binding'] == binding
         assert progress['terminal']['operation'] == binding['identity']['operation']

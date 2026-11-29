@@ -365,9 +365,9 @@ def run(cli, node, host, board, gateway, *, bundle=None):
         assert count('writer', protocol='mysql') == '0'
         print('Local SQL: MySQL-only exposure, disabled account, password rotation and DELETE passed.', flush=True)
 
-        # Lose the client response after an operation reaches the durable Catalog.
+        # Lose the client response after the partition accepts the row and token.
         # Observe its identity; never submit this SQL a second time.
-        fixture.boundary.pause()
+        fixture.boundary.withhold_table_reply()
         before = {e['id'] for e in inventory()}
         lost = subprocess.Popen([*mysql_args(), "INSERT INTO shared_rows (id,label) VALUES (2,'retained')"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
@@ -378,7 +378,10 @@ def run(cli, node, host, board, gateway, *, bundle=None):
                 if fresh and fixture.boundary.observed.exists():
                     assert len(fresh) == 1
                     observed = controls('status', fresh[0]['id'])
-                    assert observed['operation']['pending'] and observed['terminal'] is None, 'The proof must interrupt accepted, unfinished work'
+                    durable = observed['terminal']
+                    assert not observed['operation']['pending'] and durable['state'] == 'applied', observed
+                    assert durable['matched'] == durable['changed'] == 1, observed
+                    assert observed['operation']['receipt']['binding']['intent']['table']['binding'] == json.loads(fixture.boundary.observed.read_text())
                     operation = fresh[0]['id']; break
                 assert lost.poll() is None, lost.communicate()
                 time.sleep(.3)

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from harness.processes import joined
 from interfaces.installation.server import Fixture
 
@@ -41,8 +42,13 @@ class Boundary:
         self.observed.unlink(missing_ok=True)
         self.blocked.touch(mode=0o600)
 
+    def withhold_table_reply(self):
+        self.observed.unlink(missing_ok=True)
+        (self.directory / 'withhold-table-reply').touch(mode=0o600)
+
     def resume(self):
         self.blocked.unlink(missing_ok=True)
+        (self.directory / 'withhold-table-reply').unlink(missing_ok=True)
 
     def reap(self):
         # SIGKILL of the manager kills this proxy and its node via PDEATHSIG.
@@ -108,8 +114,10 @@ def run_node(binary, directory, upstream_port):
                 assert 0 <= count <= 8 * 1024 * 1024
                 body = self.rfile.read(count)
                 assert len(body) == count
+                table_commit = None
                 if self.path == '/table/v1':
                     request = json.loads(body)
+                    table_commit = request['action'].get('client_progress', {}).get('commit_table')
                     operation = request['action'].get('operation') or request['action'].get('namespace_operation')
                     if 'commit_saved' in request['action']:
                         operation = dict(command='execute', binding=request['action']['commit_saved']['binding'])
@@ -127,7 +135,22 @@ def run_node(binary, directory, upstream_port):
                                if key.lower() not in ('host', 'connection', 'content-length')}
                     upstream.request(self.command, self.path, body if count else None, headers)
                     response = upstream.getresponse()
-                    self.reply(response.status, response.read())
+                    payload = response.read()
+                    flag = directory / 'withhold-table-reply'
+                    if table_commit and response.status == 200 and flag.exists():
+                        decision = json.loads(payload)['result']['client_progress']['table_commit']
+                        assert not decision['progress']['pending'] and decision['outcome'] is not None
+                        binding = decision['progress']['receipt']['binding']['intent']['table']['binding']
+                        assert binding == table_commit['intent']['table']['binding']
+                        with lock:
+                            temporary = directory / 'observed.pending'
+                            temporary.write_text(json.dumps(binding))
+                            temporary.replace(directory / 'observed.json')
+                        until = time.monotonic() + 30
+                        while flag.exists() and time.monotonic() < until:
+                            time.sleep(.02)
+                        return self.reply(503, b'{"err":"AuthorityUnavailable"}')
+                    self.reply(response.status, payload)
                 finally:
                     upstream.close()
             except (ConnectionError, OSError, TimeoutError) as error:

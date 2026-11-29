@@ -290,38 +290,12 @@ def run(cli, node, host):
         info = subprocess.run([fixture.cli, 'console', '--no-rc', '--config', str(explicit), '--format', 'json'],
                               input='.info\n', capture_output=True, text=True, timeout=30)
         assert info.returncode == 0 and json.loads(info.stdout)['database'] == 'transit', info
-        # Kill a console after its exact direct binding is dispatched while
-        # Table execution is refused. Database recovery controls remain available.
-        prior_operations = {entry['identity']['id'] for entry in fixture.sql_operations()}
-        fixture.boundary.pause()
-        pending = subprocess.Popen([fixture.cli, 'console', '--no-rc', '-c',
-                                    'INSERT INTO items (id, value) VALUES (3, 300)'],
-                                   cwd=fixture.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   env={'PATH': '/unavailable', 'LANG': 'C'})
-        try:
-            deadline = time.monotonic() + 60
-            while True:
-                if not fixture.boundary.observed.exists():
-                    assert pending.poll() is None and time.monotonic() < deadline, 'direct work was not dispatched'
-                    time.sleep(.05)
-                    continue
-                binding = json.loads(fixture.boundary.observed.read_text())
-                inventory = fixture.sql_operations()
-                unfinished = [entry for entry in inventory
-                              if entry['identity']['id'] not in prior_operations
-                              and entry['phase'] not in ('terminal', 'abandoned')]
-                if unfinished:
-                    assert len(unfinished) == 1, unfinished
-                    saved_write = unfinished[-1]
-                    operation = saved_write['identity']['id']
-                    progress = fixture.sql_progress(saved_write['identity'])
-                    assert progress['operation']['receipt']['binding']['intent']['table']['binding'] == binding
-                    break
-                assert pending.poll() is None and time.monotonic() < deadline, 'write was not admitted'
-                time.sleep(.05)
-        finally:
-            pending.kill()
-            pending.communicate(timeout=10)
+        # Restart after the Table owner commits the row and token together
+        # while the submitting console is still waiting for its acknowledgement.
+        from interfaces.installation.server_direct_faults import interrupt_write
+        identity, binding = interrupt_write(fixture, fixture.boundary,
+            'INSERT INTO items (id, value) VALUES (3, 300)', committed=True)
+        fixture.boundary.resume()
         fixture.stop()
         # Same public v1 label cannot reinterpret another contract definition.
         record_path = fixture.installation / "installation.json"
@@ -353,16 +327,10 @@ def run(cli, node, host):
         fixture.start()
         fixture.ready()
         assert fixture.record()["provision"] == original["provision"]
-        observed = fixture.sql_session(dict(status=dict(operation=saved_write['identity'])))['operation']
-        assert observed['identity'] == saved_write['identity']
-        fixture.boundary.resume()
-        resumed = fixture.sql_session(dict(resume=saved_write['identity']))['operation']
-        deadline = time.monotonic() + 90
-        while resumed['phase'] != 'terminal':
-            assert resumed['identity'] == saved_write['identity'] and time.monotonic() < deadline, resumed
-            time.sleep(.1)
-            resumed = fixture.sql_session(dict(status=dict(operation=saved_write['identity'])))['operation']
-        assert resumed['phase'] == 'terminal' and resumed['outcome'] == 'applied' and resumed['matched'] == resumed['changed'] == 1, resumed
+        observed = fixture.sql_session(dict(status=dict(operation=identity)))['operation']
+        assert observed['identity'] == identity and observed['phase'] == 'terminal', observed
+        assert observed['outcome'] == 'applied' and observed['matched'] == observed['changed'] == 1, observed
+        assert fixture.sql_progress(identity)['operation']['receipt']['binding']['intent']['table']['binding'] == binding
         assert atom(fixture.console("SELECT COUNT(*) FROM items;\n.quit\n")[-1], 'unsigned') == "2"
         fixture.stop(kill=True)
         fixture.start()
