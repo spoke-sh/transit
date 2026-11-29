@@ -1857,6 +1857,39 @@
         "transit_http_server"
       ]
     },
+    "apps/transit-cli/server/QueryResults.zig": {
+      "errors": {
+        "AccessDenied": 1,
+        "AuthorityTimeout": 1,
+        "AuthorityUnavailable": 1,
+        "Forbidden": 1,
+        "IncompleteQueryResult": 1,
+        "IncompleteSource": 1,
+        "OutOfMemory": 1,
+        "QueryCancelled": 1,
+        "QueryClosed": 1,
+        "QueryDenied": 1,
+        "QueryNotFound": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Context.handle()": "<inferred>",
+        "failure()": "<inferred>",
+        "serve()": "<inferred>"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 7,
+        "catch": 4
+      },
+      "imports": [
+        "Hosts.zig",
+        "std",
+        "transit_http_server",
+        "transit_query"
+      ]
+    },
     "apps/transit-cli/server/RegisteredSource.zig": {
       "errors": {
         "Canceled": 1,
@@ -2285,7 +2318,7 @@
         "ExpectedConfig": 1,
         "FileNotFound": 1,
         "InvalidClock": 1,
-        "InvalidConfiguration": 2,
+        "InvalidConfiguration": 3,
         "InvalidController": 3,
         "QueryQueueUnresolved": 1,
         "TransactionConflict": 1
@@ -2309,7 +2342,8 @@
         ],
         "runQueue().Task": [
           "work",
-          "control"
+          "control",
+          "results"
         ]
       },
       "error_sets": {},
@@ -2330,13 +2364,14 @@
         "runHttp()": "<inferred>",
         "runQueue()": "<inferred>"
       },
-      "open_error_set_uses": 4,
+      "open_error_set_uses": 5,
       "propagation": {
-        "try": 47,
+        "try": 50,
         "catch": 11
       },
       "imports": [
         "Files.zig",
+        "QueryResults.zig",
         "station_behavior",
         "std",
         "transactional_grpc_internal",
@@ -2346,9 +2381,9 @@
     },
     "apps/transit-cli/server/StationServices.zig": {
       "errors": {
-        "DuplicateStationService": 1,
+        "DuplicateStationService": 2,
         "FileNotFound": 2,
-        "InvalidController": 8,
+        "InvalidController": 9,
         "InvalidStationManifest": 6,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
@@ -8750,7 +8785,7 @@
         "InvalidCatalogConfiguration": 1
       },
       "outcomes": {
-        "readGuard().kind": [
+        "Kind": [
           "table",
           "kv",
           "document"
@@ -14022,6 +14057,7 @@
         "Client.performLocal()": "anyerror",
         "Client.query()": "<inferred>",
         "Client.queryBlocks()": "<inferred>",
+        "Client.querySigned()": "<inferred>",
         "Client.reject()": "anyerror",
         "Client.submit()": "<inferred>",
         "Client.submitWithBlocks()": "<inferred>",
@@ -26668,6 +26704,101 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/RetainedResultAccess.zig": {
+      "errors": {
+        "InvalidQueryCursor": 2,
+        "QueryDenied": 5
+      },
+      "outcomes": {
+        "Action": [
+          "read",
+          "cancel"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Cursor.validate()": "<inferred>",
+        "cancel()": "<inferred>",
+        "cancelGuard()": "<inferred>",
+        "check()": "<inferred>",
+        "context()": "<inferred>",
+        "read()": "<inferred>",
+        "require()": "<inferred>",
+        "sign()": "<inferred>",
+        "subject()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 16,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedResultBridge.zig": {
+      "errors": {
+        "InvalidQueryRequest": 1
+      },
+      "outcomes": {
+        "Action": [
+          "read",
+          "cancel",
+          "send"
+        ],
+        "Result": [
+          "prepared",
+          "page",
+          "phase"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "apply()": "<inferred>",
+        "init()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 16,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedResultService.zig": {
+      "errors": {
+        "IncompleteQueryResult": 4,
+        "InvalidQueryRecord": 1,
+        "QueryDenied": 3,
+        "QueryIdentityMismatch": 4
+      },
+      "outcomes": {
+        "Outcome": [
+          "page",
+          "phase"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Page.decode()": "<inferred>",
+        "Request.execute()": "<inferred>",
+        "Request.requireRequester()": "<inferred>",
+        "Request.send()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 12,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/RetainedSelectUpload.zig": {
       "errors": {
         "IncompleteQueryUpload": 2,
@@ -26855,8 +26986,7 @@
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
         "QueryClosed": 1,
-        "QueryDenied": 1,
-        "QueryIdentityMismatch": 3,
+        "QueryIdentityMismatch": 4,
         "QueryPageBudget": 1,
         "SourceChanged": 3
       },
@@ -26872,11 +27002,12 @@
         "Page.digest()": "<inferred>",
         "Reader.init()": "<inferred>",
         "Reader.next()": "<inferred>",
+        "Reader.nextSigned()": "<inferred>",
         "Writer.commit()": "<inferred>",
         "Writer.open()": "<inferred>",
         "Writer.prepare()": "<inferred>",
-        "caller()": "<inferred>",
         "cancel()": "<inferred>",
+        "cancelSigned()": "<inferred>",
         "headOf()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
@@ -26884,10 +27015,11 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 63,
+        "try": 67,
         "catch": 4
       },
       "imports": [
+        "RetainedResultAccess.zig",
         "root.zig",
         "std"
       ]
@@ -27020,6 +27152,8 @@
         "RelationalBridge.zig",
         "RelationalSpill.zig",
         "RetainedDocumentQuery.zig",
+        "RetainedResultBridge.zig",
+        "RetainedResultService.zig",
         "RetainedSelectUpload.zig",
         "RetainedTableInput.zig",
         "RetainedTableJob.zig",
@@ -27300,6 +27434,7 @@
       "outcomes": {
         "Action": [
           "relational",
+          "retained",
           "capabilities",
           "sql_capabilities",
           "describe",
@@ -27331,6 +27466,7 @@
         ],
         "Result": [
           "relational",
+          "retained",
           "capabilities",
           "sql_capabilities",
           "description",
@@ -42788,12 +42924,13 @@
     },
     "packages/zig/transit-station-bindings/src/QueryAbi.zig": {
       "errors": {
-        "AccessDenied": 1,
+        "AccessDenied": 2,
         "Conflict": 1,
         "InvalidQueryRequest": 1,
         "OutOfMemory": 2,
-        "QueryDenied": 1,
-        "QueryInterfaceUnavailable": 3,
+        "QueryDenied": 2,
+        "QueryInterfaceUnavailable": 4,
+        "QueryOutcomeUnknown": 1,
         "QueryReadConflict": 1,
         "Rejected": 1,
         "RelationalCallerChanged": 1
@@ -42808,7 +42945,7 @@
       "open_error_set_uses": 2,
       "propagation": {
         "try": 5,
-        "catch": 22
+        "catch": 29
       },
       "imports": [
         "Abi.zig",
