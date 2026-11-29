@@ -9,6 +9,7 @@ pub const Config = struct {
     connection: ?q.UnifiedClient.Connection = null,
     timeout_ms: u32 = 5000,
     relational: ?q.RelationalBridge.Config = null,
+    retained: ?q.direct.RetainedResultBridge.Config = null,
     tables: ?struct { url: []const u8, connection: q.Values.DirectConnection } = null,
 };
 const Impl = struct {
@@ -20,6 +21,7 @@ const Impl = struct {
     table_url: ?[]u8 = null,
     table_wire: ?q.wire.Client = null,
     relational: ?*q.RelationalCaller = null,
+    retained: ?q.direct.RetainedResultBridge = null,
     busy: std.atomic.Value(bool) = .init(false),
 };
 fn cast(pointer: *Client) *Impl {
@@ -40,7 +42,16 @@ pub fn create(version: u32, url: [*]const u8, url_len: usize, seed: *const [32]u
     const c = parsed.value;
     if (c.connection) |connection| {
         inline for (.{ "realm", "principal", "source", "resource", "requester", "requests" }) |field| q.UnifiedRecords.identity(@field(connection, field)) catch return .invalid_argument;
-    } else if (c.relational == null) return .invalid_argument;
+    } else if (c.relational == null and c.retained == null) return .invalid_argument;
+    if (c.retained) |retained| {
+        if (!validEndpoint(retained.url)) return .invalid_argument;
+        const conn = retained.connection.native() catch return .invalid_argument;
+        if (c.connection) |other| if (other.realm != conn.scope.realm or other.principal != conn.principal or other.role != conn.role) return .invalid_argument;
+        if (c.relational) |relational| for (relational.catalogs) |other| {
+            const native = other.native() catch return .invalid_argument;
+            if (native.scope.realm != conn.scope.realm or native.principal != conn.principal) return .invalid_argument;
+        };
+    }
     if (c.tables) |tables| {
         const connection = c.connection orelse return .invalid_argument;
         const direct = tables.connection.native() catch return .invalid_argument;
@@ -61,6 +72,10 @@ pub fn create(version: u32, url: [*]const u8, url_len: usize, seed: *const [32]u
         return base.status(err);
     };
     if (c.relational) |config_relational| initializeRelational(client, config_relational) catch |err| {
+        destroy(@ptrCast(client));
+        return base.status(err);
+    };
+    if (c.retained) |retained| client.retained = q.direct.RetainedResultBridge.init(allocator, client.threaded.io(), retained, c.timeout_ms) catch |err| {
         destroy(@ptrCast(client));
         return base.status(err);
     };
@@ -90,6 +105,7 @@ pub fn destroy(pointer: ?*Client) callconv(.c) void {
     }
     std.crypto.secureZero(u8, std.mem.asBytes(&client.key));
     client.wire.deinit();
+    if (client.retained) |*retained| retained.deinit(allocator);
     if (client.table_wire) |*wire| wire.deinit();
     client.threaded.deinit();
     allocator.free(client.url);
@@ -99,6 +115,7 @@ pub fn destroy(pointer: ?*Client) callconv(.c) void {
 pub fn observe(pointer: *Client, observer: *q.wire.observability.telemetry.Runtime) void {
     const client = cast(pointer);
     client.wire.observer = observer;
+    if (client.retained) |*retained| retained.endpoint.observer = observer;
     if (client.table_wire) |*wire| wire.observer = observer;
     if (client.relational) |relational| relational.service.observer = observer;
 }
@@ -123,6 +140,20 @@ pub fn call(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer
         const unified = if (client.client) |*value| value else return localFailure(action.value, error.QueryInterfaceUnavailable, out);
         unified.validate(signed) catch |err| return localFailure(action.value, err, out);
         identity = .{ .domain = .transport, .id = .init(signed.signed.request.sequence), .sequence = .init(signed.signed.request.sequence), .realm = .init(signed.signed.request.realm) };
+    }
+    if (action.value == .retained) {
+        const retained = if (client.retained) |*value| value else return invalidEnvelope(error.QueryInterfaceUnavailable, out);
+        var cancelling = false;
+        retained.endpoint.last_rejection = null;
+        const reply = retained.apply(alloc, &client.wire, client.key, action.value.retained, &cancelling) catch |err| {
+            // A refusal after the guarded cancellation commit can race a
+            // credential change or a lost reply. The original remains authoritative.
+            const diagnostic = q.ApiDiagnostic.attempt(@tagName(action.value.retained), if (cancelling) .submit else .read, null, if (cancelling) error.QueryOutcomeUnknown else err, .{}, cancelling, null) catch null;
+            base.output(.{ .err = @errorName(err), .protocol_error = retained.endpoint.last_rejection orelse client.wire.last_rejection, .diagnostic = diagnostic }, out) catch {};
+            return if (cancelling) .uncertain else if (err == error.QueryDenied or err == error.AccessDenied) .denied else base.status(err);
+        };
+        base.output(@as(bridge.Result, .{ .retained = reply }), out) catch return if (cancelling) .uncertain else .out_of_memory;
+        return .ok;
     }
     var detail: q.fuze.Sql.Binding = .{};
     const result = apply(client, alloc, action.value, &detail) catch |err| {
