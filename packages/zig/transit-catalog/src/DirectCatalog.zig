@@ -1218,7 +1218,7 @@ fn recordResource(self: *Self, operation_input: Resource.Operation, previous: ?R
     const id = try r.idKey(binding.object.object);
     const updates_object = if (binding.action == .create) operation.phase == .admitted or previous != null else operation.phase == .complete;
     if (updates_object) {
-        const target: r.Entry = .{ .object = binding.object.object, .partition = 0, .seed = null, .resource = self.store.root.next_lsn, .log = null, .descriptor = null, .connector = null };
+        const target: r.Entry = .{ .object = binding.object.object, .partition = 0, .seed = null, .resource = self.store.root.next_lsn, .log = null, .document = null, .descriptor = null, .connector = null };
         next.objects = try self.store.tree().put(next.objects, id, try r.pageValue(target));
     }
     if (operation.phase == .admitted and binding.action != .drop) {
@@ -7041,7 +7041,7 @@ pub fn admit(self: *Self, request: Request, policy: Policy) !r.Operation {
         operation.reason = reason;
     } else {
         if (request.intent.action == .create) {
-            const target: r.Entry = .{ .object = object, .partition = next.next_partition, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = null };
+            const target: r.Entry = .{ .object = object, .partition = next.next_partition, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
             next.next_partition = try std.math.add(u64, next.next_partition, 1);
             next.objects = try self.store.tree().put(next.objects, try r.idKey(object), try r.pageValue(target));
             if (request.intent.native_binding) |kind| {
@@ -9253,7 +9253,7 @@ fn recordDescriptor(self: *Self, input: Descriptor.Operation, current: P.Guard) 
     try operation.validate();
     if (operation.phase == .applied) {
         const stored = operation.resulting.?;
-        const target: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .resource = null, .log = null, .descriptor = self.store.root.next_lsn, .connector = null };
+        const target: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = self.store.root.next_lsn, .connector = null };
         next.objects = try self.store.tree().put(next.objects, try r.idKey(target.object), try r.pageValue(target));
         next.descriptor_definitions = try self.store.tree().put(next.descriptor_definitions, try Descriptor.definitionKey(stored.interpretation), try r.pageValue(stored));
         if (operation.binding.action == .create or operation.binding.action == .rename) {
@@ -9652,7 +9652,7 @@ fn recordConnector(self: *Self, input: Connector.Operation, prior_operation: ?Co
     }
     const id = try r.idKey(operation.binding.target.object);
     if (operation.pending() or operation.phase == .applied or (prior_operation != null and prior_operation.?.pending())) {
-        const target: r.Entry = .{ .object = operation.binding.target.object, .partition = 0, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = .{ .at = self.store.root.next_lsn, .state = operation.resulting orelse operation.previous } };
+        const target: r.Entry = .{ .object = operation.binding.target.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = self.store.root.next_lsn, .state = operation.resulting orelse operation.previous } };
         next.objects = try self.store.tree().put(next.objects, id, try r.pageValue(target));
         if (operation.pending()) {
             next.pending = try self.store.tree().put(next.pending, id, try r.pageValue(operation.binding.identity));

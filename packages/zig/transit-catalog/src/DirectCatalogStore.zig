@@ -730,7 +730,7 @@ fn resourceTransition(self: *Self, before: r.Root, record: r.Record) !void {
     const updates_object = if (next.binding.action == .create) next.phase == .admitted or previous != null else next.phase == .complete;
     if (updates_object) {
         const target = try r.fromValue(r.Entry, self.allocator, try self.tree().get(record.root.objects, id) orelse return error.InvalidDirectCatalogTransition);
-        const expected: r.Entry = .{ .object = next.binding.object.object, .partition = 0, .seed = null, .resource = before.next_lsn, .log = null, .descriptor = null, .connector = null };
+        const expected: r.Entry = .{ .object = next.binding.object.object, .partition = 0, .seed = null, .resource = before.next_lsn, .log = null, .document = null, .descriptor = null, .connector = null };
         if (!std.meta.eql(expected, target)) return error.InvalidDirectCatalogTransition;
         if (previous == null and try self.tree().get(before.objects, id) != null) return error.InvalidDirectCatalogTransition;
     } else if (!std.meta.eql(before.objects, record.root.objects)) return error.InvalidDirectCatalogTransition;
@@ -1159,7 +1159,7 @@ fn descriptorTransition(self: *Self, before: r.Root, record: r.Record) !void {
     const stored = outcome.resulting.?;
     const id = try r.idKey(stored.interpretation.object.object);
     const target = try r.fromValue(r.Entry, self.allocator, try self.tree().get(record.root.objects, id) orelse return error.InvalidDirectCatalogTransition);
-    const expected: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .resource = null, .log = null, .descriptor = before.next_lsn, .connector = null };
+    const expected: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = before.next_lsn, .connector = null };
     if (!std.meta.eql(expected, target)) return error.InvalidDirectCatalogTransition;
     const prior = try self.tree().get(before.objects, id);
     if (outcome.binding.action == .create) {
@@ -1257,7 +1257,7 @@ fn connectorTransition(self: *Self, before: r.Root, record: r.Record) !void {
     if (!changes_object) return;
     const id = try r.idKey(outcome.binding.target.object);
     const entry = try r.fromValue(r.Entry, self.allocator, try self.tree().get(record.root.objects, id) orelse return error.InvalidDirectCatalogTransition);
-    const expected: r.Entry = .{ .object = outcome.binding.target.object, .partition = 0, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = .{ .at = before.next_lsn, .state = outcome.resulting orelse outcome.previous } };
+    const expected: r.Entry = .{ .object = outcome.binding.target.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = before.next_lsn, .state = outcome.resulting orelse outcome.previous } };
     try entry.validate(before.configuration);
     if (!std.meta.eql(entry, expected)) return error.InvalidDirectCatalogTransition;
     const old_entry = try self.tree().get(before.objects, id);

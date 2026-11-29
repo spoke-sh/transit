@@ -92,37 +92,15 @@ pub const Entry = struct {
     /// Latest Stream/Queue lifecycle record in this same control log.
     log: ?u64,
     /// Control-log position for a direct Document tree and its reserved partition range.
-    document: ?u64 = null,
+    document: ?u64,
     descriptor: ?u64,
     /// Current state is part of the same paged, WAL-accepted object directory.
     /// Historical operation receipts retain their original log position.
     connector: ?struct { at: u64, state: ?c.DirectSource.State },
     pub fn partitioned(comptime field: []const u8, object: u64, first: u64, at: u64) Entry {
-        var entry: Entry = .{ .object = object, .partition = first, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = null };
+        var entry: Entry = .{ .object = object, .partition = first, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
         @field(entry, field) = at;
         return entry;
-    }
-    pub fn jsonStringify(self: Entry, jws: anytype) !void {
-        try jws.beginObject();
-        try jws.objectField("object");
-        try jws.write(self.object);
-        try jws.objectField("partition");
-        try jws.write(self.partition);
-        try jws.objectField("seed");
-        try jws.write(self.seed);
-        try jws.objectField("resource");
-        try jws.write(self.resource);
-        try jws.objectField("log");
-        try jws.write(self.log);
-        if (self.document) |at| {
-            try jws.objectField("document");
-            try jws.write(at);
-        }
-        try jws.objectField("descriptor");
-        try jws.write(self.descriptor);
-        try jws.objectField("connector");
-        try jws.write(self.connector);
-        try jws.endObject();
     }
     pub fn validate(self: Entry, config: Configuration) !void {
         if (self.object == 0) return error.InvalidDirectCatalogEntry;

@@ -1583,6 +1583,17 @@ test "direct storage observations and original flush cuts survive later writes a
     try t.expectEqual(@as(i128, 42), original.rows[0].?.row().cells[0].value.atom.signed);
 }
 
+test "current catalog pages require the Document partition field on every object" {
+    const r = @import("DirectCatalogRecords.zig");
+    const entry = r.Entry.partitioned("log", 123, 100, 50);
+    const page = try r.pageValue(entry);
+    try t.expectEqualDeep(entry, try r.fromValue(r.Entry, t.allocator, page));
+    const old_page = try s.TreeStore.pages.Value.init(
+        \\{"object":123,"partition":100,"seed":null,"resource":null,"log":50,"descriptor":null,"connector":null}
+    );
+    try t.expectError(error.MissingField, r.fromValue(r.Entry, t.allocator, old_page));
+}
+
 test "maintenance discovery bounds a growing catalog pass and rechecks current authority" {
     const Physical = struct {
         calls: usize = 0,
@@ -2608,7 +2619,7 @@ test "catalog directory walk retains seed declarations across bounded page paths
     try catalog.store.index.begin(64 * 1024 * 1024);
     defer catalog.store.index.end();
     for (100..173) |id| {
-        const entry: r.Entry = .{ .object = id, .partition = id, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = null };
+        const entry: r.Entry = .{ .object = id, .partition = id, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
         reference = try catalog.store.tree().put(reference, try r.idKey(id), try r.pageValue(entry));
     }
     basis.next_partition = 173;
@@ -2641,7 +2652,7 @@ test "catalog directory walk retains seed declarations across bounded page paths
     try t.expect(try skip.next(t.allocator, &index) == null);
 
     // A typed object directory must not reinterpret a mismatched object key.
-    const foreign: r.Entry = .{ .object = 99, .partition = 99, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = null };
+    const foreign: r.Entry = .{ .object = 99, .partition = 99, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
     const invalid = try catalog.store.tree().put(null, try r.idKey(98), try r.pageValue(foreign));
     var corrupt = try c.DirectCatalogWalk.init(basis, .{ .reference = invalid, .kind = .objects });
     try t.expect((try corrupt.next(t.allocator, &index)).? == .page);
@@ -11837,7 +11848,7 @@ test "SOURCE maximum control record stays within the unchanged sixteen KiB WAL b
         defer t.allocator.free(encoded);
         if (encoded.len + 40 > 16 * 1024) std.debug.print("SOURCE {s} maximum record: {d} bytes\n", .{ @tagName(action), encoded.len + 40 });
         try t.expect(encoded.len + 40 <= 16 * 1024);
-        var entry: r.Entry = .{ .object = 1, .partition = 0, .seed = null, .resource = null, .log = null, .descriptor = null, .connector = .{ .at = 1, .state = operation.resulting } };
+        var entry: r.Entry = .{ .object = 1, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = 1, .state = operation.resulting } };
         connectorMaximumWidths(r.Entry, &entry);
         const page = try r.pageValue(entry);
         try t.expectEqualDeep(entry, try r.fromValue(r.Entry, t.allocator, page));
