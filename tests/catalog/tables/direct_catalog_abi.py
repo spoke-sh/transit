@@ -150,7 +150,10 @@ def project_causal_document(client, query, definition, connection, schema, famil
     for path, kind, expected in cases:
         field = dict(name='projected', type=kind if isinstance(kind, dict) else {kind: {}}, nullable=True, optional=True, max_characters=None)
         action = dict(project_document=dict(route=0, receipt=receipt, selector=dict(causal_path=path), field=field))
-        observed = query(action)['document']
+        try:
+            observed = query(action)['document']
+        except Failure as failure:
+            raise AssertionError(f'Document projection failed for {path!r}') from failure
         assert observed['field'] == field and observed['cut'] == receipt['cut']
         assert observed['cell'] == expected and observed['steps'] > 0 and int(observed['requests']) >= 3, observed
     cursor = data(dict(cursor=receipt))['cursor']

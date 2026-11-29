@@ -17,6 +17,7 @@ fn text(tree: *Tree, store: *Index.Store, owner: m.Dot, max_bytes: u32, out: []u
         .element => return error.WrongSequenceKind,
         .text => |part| {
             try t.expect(std.unicode.utf8ValidateSlice(part.slice()));
+            try t.expect(std.mem.allEqual(u8, part.data[part.len..], 0));
             @memcpy(out[end..][0..part.len], part.slice());
             end += part.len;
         },

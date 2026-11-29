@@ -225,6 +225,7 @@ pub fn Sequence(comptime Index: type) type {
             }
             if (count == 0) return error.DocumentReadLimitExceeded;
             output.len = @intCast(count);
+            @memset(output.data[count..], 0);
             if (!std.unicode.utf8ValidateSlice(output.slice())) return error.InvalidLogicalState;
             cursor.offset += count;
             cursor.after = null;
