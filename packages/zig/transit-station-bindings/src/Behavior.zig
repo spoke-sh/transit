@@ -14,6 +14,9 @@ const Self = @This();
 pub const max_bytes = 512 * 1024;
 const Scope = host.Value(Runner.Scope);
 const Partition = host.Value(c.protocol.StreamQueue.Partition);
+const Document = c.protocol.DocumentOperation;
+const DocumentId = host.Value([16]u8);
+const Changes = c.DirectCatalogDocuments.Changes;
 const Bind = struct {
     actor: host.Value(station.Actor.Input),
     activation: host.Value(c.protocol.Transaction.Execution),
@@ -29,6 +32,10 @@ pub const Work = union(enum) {
     journal: Binary,
     emit: Binary,
     read_table: []const Cell,
+    document_head: DocumentId,
+    document_mutation: Changes.Prepared,
+    document_change: Changes.Input,
+    document_delete: host.Value(Document.Cut),
     table: struct { sql: []const u8, parameters: []const ?Parameter },
     cast: Message,
     call: Call,
@@ -72,6 +79,7 @@ pub const Result = union(enum) {
     ready: Event,
     value: ?Binary,
     row: ?[]const Cell,
+    document_head: host.Value(?Document.Read.Collection.Head),
     correlation: []const u8,
     waiting: ?host.Value(station.Wait.Record),
 };
@@ -172,6 +180,27 @@ fn runWork(a: Allocator, turn: *station.Turn, work: Work) !Result {
             for (params, statement.parameters) |*out, param| out.* = if (param) |v| try logical.atomFromForeign(a, v.atom, v.type) else null;
             try turn.table(statement.sql, params);
         },
+        .document_head => |id| {
+            const head = try turn.documentHead(try host.native([16]u8, a, id));
+            return .{ .document_head = try host.foreign(?Document.Read.Collection.Head, a, head) };
+        },
+        .document_change => |input| {
+            var bounded = input;
+            bounded.byte_limit = @min(input.byte_limit, @as(u32, @intCast(limit - turn.bytes)));
+            if (bounded.byte_limit == 0) return error.TurnCapacity;
+            const value = try Changes.compile(a, bounded);
+            try turn.writeDocument(.{ .mutate = .{ .document = value.document, .lineage = value.lineage, .operations = value.operations, .payload = value.payload } });
+        },
+        .document_mutation => |value| {
+            if (value.definition != c.protocol.Growth.current_definition) return error.IncompatibleDefinition;
+            try turn.writeDocument(.{ .mutate = .{
+                .document = try host.native([16]u8, a, value.document),
+                .lineage = try host.native(Document.Lineage, a, value.lineage),
+                .operations = value.operations,
+                .payload = try value.payload.decode(a, limit),
+            } });
+        },
+        .document_delete => |cut| try turn.writeDocument(.{ .delete = try host.native(Document.Cut, a, cut) }),
         .cast => |m| try turn.cast(try host.native(c.protocol.StreamQueue.Partition, a, m.inbox), try c.TableValues.unsigned(m.pid), try m.payload.decode(a, limit)),
         .call => |v| {
             const m = v.message;

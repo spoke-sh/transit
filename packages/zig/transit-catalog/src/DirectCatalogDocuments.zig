@@ -84,7 +84,9 @@ fn prepareSource(scratch: Allocator, a: Allocator, connection: wire.Connection, 
     const attachment = try Attachment.init(scratch, descriptor);
     return .{ .descriptor = try host.foreign(source.Descriptor, a, descriptor), .attachment = try host.foreign(Attachment, a, attachment) };
 }
+pub const Changes = @import("DirectDocumentChange.zig");
 pub const Action = union(enum) {
+    prepare_change: Changes.Input,
     prepare: Prepare,
     preview: Saved,
     admit: Saved,
@@ -145,6 +147,7 @@ pub fn Page(comptime Entry: type) type {
     };
 }
 pub const Result = union(enum) {
+    prepared_change: Changes.Prepared,
     prepared: Saved,
     preview: struct { binding: h.Binding, position: h.Position, current: ?Definition, reason: doc.Reason },
     operation: ?Operation,
@@ -184,6 +187,7 @@ pub fn apply(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, acti
     defer scratch.deinit();
     const a = output.allocator();
     if (action == .prepare) return .{ .prepared = try prepare(&scratch, a, caller.connection, action.prepare) };
+    if (action == .prepare_change) return .{ .prepared_change = try Changes.prepare(&scratch, a, action.prepare_change) };
     if (action == .prepare_source) return .{ .prepared_source = try prepareSource(scratch.allocator(), a, caller.connection, action.prepare_source) };
     if (action == .data) {
         const result = try data.apply(&scratch, caller, try host.native(data.Action, scratch.allocator(), action.data));
@@ -198,7 +202,7 @@ pub fn apply(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, acti
         .operation => |value| .{ .operation = .{ .binding = (try value.original.load(&scratch, caller.connection)).binding, .steps = value.steps, .command = value.command } },
         .lookup => |lookup| .{ .lookup = .{ .namespace = lookup.namespace, .name = lookup.name } },
         inline .list, .pending => |sel, tag| @unionInit(client.Action, @tagName(tag), .{ .namespace = sel.namespace, .after = if (sel.after) |id| try v.unsigned(id) else null }),
-        .prepare, .prepare_source, .data, .source => unreachable,
+        .prepare, .prepare_change, .prepare_source, .data, .source => unreachable,
     };
     return switch (try client.apply(&scratch, caller, request)) {
         .preview => |value| .{ .preview = .{ .binding = try h.Binding.foreign(a, value.binding), .position = try h.Position.foreign(a, value.position), .current = if (value.current) |current| try Definition.from(a, current) else null, .reason = value.reason } },

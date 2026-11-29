@@ -131,6 +131,7 @@ test {
     _ = DirectTableValues;
     _ = DirectTableBridge;
     _ = DirectCatalogDocuments;
+    _ = DirectCatalogDocuments.Changes;
     _ = DirectHostValues;
     _ = DirectCatalogInspection;
     _ = DirectCatalogAdministration;
