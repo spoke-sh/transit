@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 #define STATION_ABI_VERSION 1u
-#define STATION_ABI_DEFINITION "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+#define STATION_ABI_DEFINITION "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
 #define STATION_MINIMUM_STACK_BYTES 8388608u
 typedef struct station_query_client station_query_client;
 typedef struct station_catalog_client station_catalog_client;
@@ -32,6 +32,7 @@ uint32_t station_logical_codec(const uint8_t * arg0, size_t arg1, station_buffer
 uint32_t station_catalog_create(uint32_t arg0, const uint8_t * arg1, size_t arg2, const uint8_t * arg3, const uint8_t * arg4, size_t arg5, station_catalog_client ** arg6);
 void station_catalog_destroy(station_catalog_client * arg0);
 uint32_t station_catalog_call(station_catalog_client * arg0, const uint8_t * arg1, size_t arg2, station_buffer ** arg3);
+uint32_t station_replay_call(station_catalog_client * arg0, const uint8_t * arg1, size_t arg2, station_buffer ** arg3);
 uint32_t station_behavior_call(station_catalog_client * arg0, const uint8_t * arg1, size_t arg2, station_buffer ** arg3);
 uint32_t station_unified_query_create(uint32_t arg0, const uint8_t * arg1, size_t arg2, const uint8_t * arg3, const uint8_t * arg4, size_t arg5, station_query_client ** arg6);
 void station_unified_query_destroy(station_query_client * arg0);

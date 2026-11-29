@@ -2620,14 +2620,15 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 30,
+        "try": 31,
         "catch": 3
       },
       "imports": [
         "client_abi",
         "station_abi",
         "std",
-        "transit_station"
+        "transit_client",
+        "transit_fuze"
       ]
     },
     "apps/transit-station-http-worker/main.zig": {
@@ -9499,8 +9500,9 @@
         "CatalogDenied": 2,
         "InvalidLogGroup": 1,
         "InvalidLogRecoveryBudget": 1,
+        "InvalidPublishedStreamRead": 3,
         "InvalidStreamPayload": 1,
-        "InvalidStreamReadBudget": 1,
+        "InvalidStreamReadBudget": 2,
         "InvalidStreamWait": 1,
         "LogDeclarationConflict": 1,
         "LogGroupFenced": 1,
@@ -9510,6 +9512,7 @@
         "LogPayloadConflict": 1,
         "LogRangeExpired": 1,
         "SourceCaptureOperationRequired": 1,
+        "StreamCursorUnauthenticated": 1,
         "StreamReadConflict": 2,
         "StreamReadMissing": 1,
         "StreamWaitCapacity": 1,
@@ -9533,6 +9536,8 @@
           "group",
           "cursor",
           "page",
+          "publish_read",
+          "published_page",
           "wait"
         ],
         "Result": [
@@ -9542,11 +9547,15 @@
           "group",
           "cursor",
           "page",
+          "published",
           "timed_out"
         ]
       },
       "error_sets": {},
       "error_returns": {
+        "PublishedRead.signature()": "<inferred>",
+        "PublishedRead.validate()": "<inferred>",
+        "PublishedRead.verify()": "<inferred>",
         "Request.validate()": "<inferred>",
         "apply()": "<inferred>",
         "authorize()": "<inferred>",
@@ -9556,7 +9565,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 63,
+        "try": 74,
         "catch": 2
       },
       "imports": [
@@ -9579,6 +9588,8 @@
           "group",
           "cursor",
           "page",
+          "publish_read",
+          "published_page",
           "wait"
         ],
         "Result": [
@@ -9588,6 +9599,7 @@
           "group",
           "cursor",
           "page",
+          "published",
           "timed_out"
         ]
       },
@@ -9626,7 +9638,7 @@
     },
     "packages/zig/transit-catalog/src/DirectStreamResponse.zig": {
       "errors": {
-        "InvalidStreamResponse": 18
+        "InvalidStreamResponse": 19
       },
       "outcomes": {},
       "error_sets": {},
@@ -9637,7 +9649,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 29,
         "catch": 2
       },
       "imports": [
@@ -16352,7 +16364,7 @@
         "InvalidExchangeAttempt": 14,
         "InvalidExchangeCursor": 2,
         "InvalidExchangePhase": 11,
-        "InvalidExchangeRecord": 25,
+        "InvalidExchangeRecord": 26,
         "InvalidExchangeStream": 1,
         "MissingExchange": 7,
         "MissingExchangeEffect": 1,
@@ -23385,7 +23397,7 @@
           "deadline"
         ],
         "Definition": [
-          "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
+          "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
         ],
         "Effect.phase": [
           "pending",
@@ -42200,8 +42212,9 @@
         "QueryAbi.zig",
         "QueryCodec.zig",
         "client_abi",
+        "station_frame",
         "std",
-        "transit_station"
+        "transit_catalog"
       ]
     },
     "packages/zig/transit-station-bindings/src/Actions.zig": {
@@ -42296,32 +42309,41 @@
     },
     "packages/zig/transit-station-bindings/src/CatalogAbi.zig": {
       "errors": {
+        "AccessDenied": 1,
         "ActorIdentityConflict": 1,
         "ActorNotInitialized": 1,
+        "ActorProgressUnresolved": 1,
         "ActorScopeActive": 1,
         "ActorScopeClosed": 1,
         "ActorScopeMismatch": 1,
         "BehaviorAlreadyBound": 2,
         "BehaviorNotBound": 2,
+        "CatalogDenied": 1,
+        "ExchangeMemberConflict": 1,
+        "ExchangeReplayActive": 2,
+        "ExchangeStillOpen": 1,
         "IncompatibleDefinition": 2,
         "InvalidBehaviorRequest": 1,
         "InvalidCatalogPrepared": 1,
+        "InvalidExchangeCursor": 4,
         "OutOfMemory": 2,
         "TurnCapacity": 1
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "runBehavior()": "<inferred>"
+        "runBehavior()": "<inferred>",
+        "runReplay()": "<inferred>"
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 1,
-        "catch": 15
+        "try": 10,
+        "catch": 19
       },
       "imports": [
         "Abi.zig",
         "Behavior.zig",
+        "Replay.zig",
         "std",
         "transit_catalog",
         "transit_data_client"
@@ -42420,6 +42442,7 @@
           "unified_query",
           "catalog",
           "behavior",
+          "replay",
           "grpc_codec",
           "http_codec",
           "arrow_cell",
@@ -42443,8 +42466,7 @@
       "imports": [
         "Abi.zig",
         "client_abi",
-        "std",
-        "transit_station"
+        "std"
       ]
     },
     "packages/zig/transit-station-bindings/src/HttpCodec.zig": {
@@ -42577,6 +42599,64 @@
         "transit_query"
       ]
     },
+    "packages/zig/transit-station-bindings/src/Replay.zig": {
+      "errors": {
+        "ExchangeMemberConflict": 1,
+        "ExchangeReplayComplete": 1,
+        "ExchangeStillOpen": 2,
+        "InvalidExchangeCursor": 1,
+        "InvalidGrpcCapture": 2,
+        "InvalidHttpCapture": 2,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {
+        "Action": [
+          "open",
+          "next",
+          "close"
+        ],
+        "Kind": [
+          "http",
+          "grpc"
+        ],
+        "Open.policy": [
+          "captured",
+          "require_unredacted"
+        ],
+        "Result": [
+          "opened",
+          "member",
+          "complete",
+          "closed"
+        ],
+        "Terminal": [
+          "http",
+          "grpc"
+        ],
+        "validator": [
+          "http",
+          "grpc"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "next()": "<inferred>",
+        "open()": "<inferred>",
+        "opened()": "<inferred>",
+        "requireScope()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 16,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transactional_grpc_internal",
+        "transit_station_grpc",
+        "transit_station_http"
+      ]
+    },
     "packages/zig/transit-station-bindings/src/abi_contract.zig": {
       "errors": {},
       "outcomes": {},
@@ -42591,8 +42671,7 @@
       },
       "imports": [
         "station_abi",
-        "std",
-        "transit_station"
+        "std"
       ]
     },
     "packages/zig/transit-station-bindings/src/c.zig": {
@@ -44033,10 +44112,10 @@
         "catch": 11
       },
       "imports": [
-        "Frame.zig",
         "QueryDelivery.zig",
         "Turn.zig",
         "Waiting.zig",
+        "station_frame",
         "std",
         "transit_client"
       ]
@@ -44152,7 +44231,6 @@
       "imports": [
         "BlockRecord.zig",
         "Controller.zig",
-        "Frame.zig",
         "GenServer.zig",
         "ImmutableIndex.zig",
         "Metadata.zig",
@@ -44179,6 +44257,7 @@
         "Turn.zig",
         "Waiting.zig",
         "builtin",
+        "station_frame",
         "transit_client",
         "transit_fuze"
       ]
@@ -44424,12 +44503,12 @@
         "catch": 3
       },
       "imports": [
-        "Frame.zig",
         "QueryDelivery.zig",
         "QueryPolicy.zig",
         "QueryRecords.zig",
         "TableReader.zig",
         "Turn.zig",
+        "station_frame",
         "std",
         "transit_client",
         "transit_fuze"
@@ -44481,9 +44560,9 @@
         "catch": 1
       },
       "imports": [
-        "Frame.zig",
         "Query.zig",
         "Turn.zig",
+        "station_frame",
         "std",
         "transit_client",
         "transit_fuze"
@@ -44581,7 +44660,7 @@
         "catch": 1
       },
       "imports": [
-        "Frame.zig",
+        "station_frame",
         "std",
         "transit_client",
         "transit_fuze"
@@ -44638,9 +44717,9 @@
         "catch": 3
       },
       "imports": [
-        "Frame.zig",
         "QueryPolicy.zig",
         "Turn.zig",
+        "station_frame",
         "std",
         "transit_client"
       ]
@@ -44692,9 +44771,9 @@
         "catch": 1
       },
       "imports": [
-        "Frame.zig",
         "QueryPolicy.zig",
         "Turn.zig",
+        "station_frame",
         "std",
         "transit_client"
       ]
@@ -45400,7 +45479,7 @@
         "catch": 15
       },
       "imports": [
-        "Frame.zig",
+        "station_frame",
         "std",
         "transit_client"
       ]
@@ -45426,8 +45505,8 @@
         "catch": 0
       },
       "imports": [
-        "Frame.zig",
         "Turn.zig",
+        "station_frame",
         "std",
         "transit_client"
       ]

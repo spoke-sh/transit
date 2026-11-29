@@ -14,7 +14,8 @@ fn custom(comptime T: type) bool {
 }
 const Graph = struct {
     // This bounds contract reflection, not collections in a running system.
-    nodes: [1024]Node = @splat(.{ .T = void, .options = .{} }),
+    // Generator workspace for the reflected catalog request/response types.
+    nodes: [1280]Node = @splat(.{ .T = void, .options = .{} }),
     count: usize = 0,
     fn add(self: *Graph, comptime T: type, comptime options: Options) void {
         for (self.nodes[0..self.count]) |node| if (node.T == T and std.meta.eql(node.options, options)) return;

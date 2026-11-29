@@ -108,7 +108,7 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb`.
+`bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03`.
 
 The native Station host and its callers exchange this definition before working with
 a scoped behavior. The public C interface uses the signed catalog handle for each
