@@ -8161,7 +8161,10 @@ fn commitSavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.Direc
         try check(current);
     }
     try self.claimDataBinding(request.binding);
-    if (try view.table.operationState(request.binding, current) == .not_observed and try self.pendingWithView(target.object, &view, current)) return error.CatalogObjectBusy;
+    // commitOriginal checks the original operation even when the pending DDL
+    // index is empty. Only a populated index needs the earlier distinction.
+    if (self.store.root.pending != null and try view.table.operationState(request.binding, current) == .not_observed and
+        try self.pendingWithView(target.object, &view, current)) return error.CatalogObjectBusy;
     view.table.lose_reply = self.lose_table_reply;
     const result = try view.table.commitOriginal(request, admission, current);
     if (selected) |output| output.* = view.table.root.client_routes;

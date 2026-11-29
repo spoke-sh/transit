@@ -165,11 +165,13 @@ pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, value: p
     const address = try decodeReference(value);
     var name: [96]u8 = undefined;
     const object_key = try key(address, &name);
-    const metadata = try objects.head(object_key) orelse return error.TableEvidenceMissing;
-    if (metadata.size != address.bytes or !std.mem.eql(u8, &metadata.sha256, &address.sha256)) return error.InvalidTableEvidence;
-    const buffer = try allocator.alloc(u8, @intCast(address.bytes));
-    defer allocator.free(buffer);
-    const bytes = try objects.getRange(object_key, 0, @intCast(buffer.len), buffer);
-    if (bytes.len != buffer.len or !std.mem.eql(u8, &r.hash(bytes), &address.sha256)) return error.InvalidTableEvidence;
+    const bytes = try allocator.alloc(u8, @intCast(address.bytes));
+    defer allocator.free(bytes);
+    const metadata = (objects.getObject(object_key, bytes) catch |err| switch (err) {
+        error.BufferTooSmall, error.ObjectTooLarge, error.ObjectSizeMismatch, error.ObjectDigestMismatch => return error.InvalidTableEvidence,
+        else => return err,
+    }) orelse return error.TableEvidenceMissing;
+    if (metadata.size != address.bytes or !std.mem.eql(u8, &metadata.sha256, &address.sha256) or
+        !std.mem.eql(u8, &r.hash(bytes), &address.sha256)) return error.InvalidTableEvidence;
     return decode(allocator, bytes);
 }

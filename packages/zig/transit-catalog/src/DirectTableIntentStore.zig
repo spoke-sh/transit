@@ -49,35 +49,33 @@ pub fn stageSavedWithBinding(allocator: std.mem.Allocator, objects: Objects.Obje
     const reference = try I.referenceFromSaved(saved, namespace, bytes.len, hash);
     return stageBytesWithBinding(objects, bytes, reference, claim_binding);
 }
-pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, reference: I.Reference) !I {
+fn readBytes(allocator: std.mem.Allocator, objects: Objects.ObjectStore, reference: I.Reference) ![]u8 {
     var name: [96]u8 = undefined;
     const path = try key(reference, &name);
-    const metadata = try objects.head(path) orelse return error.TableIntentMissing;
-    if (metadata.size != reference.content.bytes or !std.mem.eql(u8, &metadata.sha256, &reference.content.sha256)) return error.InvalidTableIntent;
     const bytes = try allocator.alloc(u8, @intCast(reference.content.bytes));
-    var keep = false;
-    defer if (!keep) allocator.free(bytes);
-    if ((try objects.getRange(path, 0, @intCast(bytes.len), bytes)).len != bytes.len) return error.InvalidTableIntent;
+    errdefer allocator.free(bytes);
+    const metadata = (objects.getObject(path, bytes) catch |err| switch (err) {
+        error.BufferTooSmall, error.ObjectTooLarge, error.ObjectSizeMismatch, error.ObjectDigestMismatch => return error.InvalidTableIntent,
+        else => return err,
+    }) orelse return error.TableIntentMissing;
+    if (metadata.size != reference.content.bytes or !std.mem.eql(u8, &metadata.sha256, &reference.content.sha256)) return error.InvalidTableIntent;
     var hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
     if (!std.mem.eql(u8, &hash, &reference.content.sha256)) return error.InvalidTableIntent;
-    keep = true;
+    return bytes;
+}
+
+pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, reference: I.Reference) !I {
+    const bytes = try readBytes(allocator, objects, reference);
     var intent = try I.restoreOwned(allocator, bytes);
     errdefer intent.deinit();
-    try reference.requireSame(try I.referenceFromSaved(intent.parsed.value, reference.namespace, intent.bytes.len, hash));
+    try reference.requireSame(try I.referenceFromSaved(intent.parsed.value, reference.namespace, intent.bytes.len, reference.content.sha256));
     return intent;
 }
 pub fn loadRows(output: std.mem.Allocator, scratch: std.mem.Allocator, objects: Objects.ObjectStore, reference: I.Reference) !?c.storage.TableDmlIntent.Request {
-    var name: [96]u8 = undefined;
-    const path = try key(reference, &name);
-    const metadata = try objects.head(path) orelse return error.TableIntentMissing;
-    if (metadata.size != reference.content.bytes or !std.mem.eql(u8, &metadata.sha256, &reference.content.sha256)) return error.InvalidTableIntent;
-    const bytes = try scratch.alloc(u8, @intCast(reference.content.bytes));
-    if ((try objects.getRange(path, 0, @intCast(bytes.len), bytes)).len != bytes.len) return error.InvalidTableIntent;
-    var hash: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
-    if (!std.mem.eql(u8, &hash, &reference.content.sha256)) return error.InvalidTableIntent;
-    const restored = try I.restoreRows(output, scratch, bytes, reference.namespace, hash);
+    const bytes = try readBytes(scratch, objects, reference);
+    defer scratch.free(bytes);
+    const restored = try I.restoreRows(output, scratch, bytes, reference.namespace, reference.content.sha256);
     try reference.requireSame(restored.reference);
     return restored.request;
 }
