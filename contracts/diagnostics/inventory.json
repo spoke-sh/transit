@@ -2620,7 +2620,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 31,
+        "try": 32,
         "catch": 3
       },
       "imports": [
@@ -42268,6 +42268,7 @@
           "value",
           "row",
           "document_head",
+          "outcome",
           "correlation",
           "waiting"
         ],
@@ -42278,6 +42279,8 @@
           "journal",
           "emit",
           "read_table",
+          "freeze_request",
+          "complete_caller",
           "document_head",
           "document_mutation",
           "document_change",
@@ -42298,13 +42301,50 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 80,
+        "try": 85,
         "catch": 0
       },
       "imports": [
+        "Capture.zig",
         "station_behavior",
         "std",
         "transit_catalog"
+      ]
+    },
+    "packages/zig/transit-station-bindings/src/Capture.zig": {
+      "errors": {
+        "InvalidGrpcEndpoint": 1,
+        "InvalidHttpEndpoint": 1
+      },
+      "outcomes": {
+        "Action": [
+          "create",
+          "prepare",
+          "abandon",
+          "retire"
+        ],
+        "Prepare.request": [
+          "http",
+          "grpc"
+        ],
+        "Result": [
+          "done",
+          "prepared"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "apply()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 16,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transactional_grpc_internal",
+        "transactional_http_internal"
       ]
     },
     "packages/zig/transit-station-bindings/src/CatalogAbi.zig": {
@@ -42329,7 +42369,12 @@
         "OutOfMemory": 2,
         "TurnCapacity": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "mutationCall().kind": [
+          "behavior",
+          "capture"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "runBehavior()": "<inferred>",
@@ -42343,6 +42388,7 @@
       "imports": [
         "Abi.zig",
         "Behavior.zig",
+        "Capture.zig",
         "Replay.zig",
         "std",
         "transit_catalog",
@@ -42442,6 +42488,7 @@
           "unified_query",
           "catalog",
           "behavior",
+          "capture",
           "replay",
           "grpc_codec",
           "http_codec",
@@ -43539,7 +43586,7 @@
         "InvalidExchangeAttempt": 1,
         "InvalidGrpcCapture": 10,
         "InvalidGrpcCredential": 3,
-        "InvalidGrpcPolicy": 3,
+        "InvalidGrpcPolicy": 4,
         "MissingGrpcTrust": 2
       },
       "outcomes": {
@@ -43559,6 +43606,7 @@
         "OutboxBinding.validate()": "<inferred>",
         "Replay.next()": "<inferred>",
         "Replay.open()": "<inferred>",
+        "Route.endpointCommitment()": "<inferred>",
         "Route.endpointDigest()": "<inferred>",
         "Route.policyDigest()": "<inferred>",
         "Route.prepared()": "<inferred>",
@@ -43567,13 +43615,14 @@
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "discover()": "<inferred>",
+        "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
         "run()": "<inferred>",
         "validateFiles()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 71,
+        "try": 72,
         "catch": 1
       },
       "imports": [
@@ -43835,7 +43884,7 @@
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
         "InvalidHttpCredential": 1,
-        "InvalidHttpEndpoint": 2,
+        "InvalidHttpEndpoint": 3,
         "InvalidHttpFraming": 5,
         "InvalidHttpRequest": 7,
         "MissingHttpCredential": 1
@@ -43852,9 +43901,11 @@
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "digestWithTrust()": "<inferred>",
+        "endpointCommitment()": "<inferred>",
         "endpointDigest()": "<inferred>",
         "loadTrust()": "<inferred>",
         "policyDigest()": "<inferred>",
+        "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
         "readRequest()": "<inferred>",
         "render()": "<inferred>",
@@ -43862,7 +43913,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 59,
+        "try": 60,
         "catch": 2
       },
       "imports": [

@@ -146,7 +146,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
-    if (case == .large or case == .dispatch or case == .small or case == .decision) {
+    if (case == .large or case == .dispatch or case == .small or case == .decision or case == .rpc or case == .http_success) {
         const binding = .{
             .actor = try c.DirectHostValues.foreign(Actor.Input, allocator, actor.input()),
             .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, allocator, activation),
@@ -1894,6 +1894,39 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, config, arena.allocator(), .limited(8192));
     var capture = (try p.Json.parseFromSliceOwned(Capture, arena.allocator(), bytes)).value;
     try capture.validate();
+    if (std.mem.eql(u8, phase, "proposal")) {
+        const h = c.DirectHostValues;
+        const a = arena.allocator();
+        const output = try std.fmt.allocPrint(a, "{s}.proposal", .{path});
+        if (saved.case == .rpc) {
+            var route = try rpcRoute(init, path);
+            var anchors = try route.trust(a, init.io);
+            defer anchors.deinit(a);
+            var req = try RpcWorker.rpc.Request.parse(a, try rpcFile(init, path, "metadata", 8192));
+            defer req.deinit();
+            route.endpoint.ca_file = null;
+            return save(init, output, .{
+                .capture = try h.foreign(Capture, a, capture),
+                .trust_digest = try h.foreign(?[32]u8, a, if (route.endpoint.tls) anchors.digest() else null),
+                .request = .{ .grpc = .{ .route = try h.foreign(RpcWorker.Route, a, route), .template = try h.foreign(RpcWorker.rpc.Request, a, req.request), .batch = try c.DirectTableProtocol.Binary.encode(a, try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes)) } },
+            });
+        }
+        if (saved.case == .http_success) {
+            var endpoint = try peerEndpoint(init, path, saved.case);
+            var anchors = try HttpWorker.http.Transport.Trust.load(a, init.io, endpoint.ca_file.?);
+            defer anchors.deinit(a);
+            endpoint.ca_file = null;
+            const scope = httpScope(saved.case);
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
+            const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = large_value.len };
+            return save(init, output, .{
+                .capture = try h.foreign(Capture, a, capture),
+                .trust_digest = try h.foreign(?[32]u8, a, anchors.digest()),
+                .request = .{ .http = .{ .route = try h.foreign(HttpWorker.Route, a, route), .template = try h.foreign(HttpWorker.http.Request, a, request), .body = try c.DirectTableProtocol.Binary.encode(a, &large_value) } },
+            });
+        }
+        return error.InvalidExchangeRecord;
+    }
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
         if (saved.case == .flight) {
@@ -2139,7 +2172,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             }
         }
     }
-    if (std.mem.eql(u8, phase, "httpverify")) {
+    const public_http = std.mem.eql(u8, phase, "httpverifypublic");
+    if (public_http or std.mem.eql(u8, phase, "httpverify")) {
         const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_other_outbox or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
@@ -2190,10 +2224,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 try turn.put("http-result", @tagName(observed.disposition));
             }
         };
-        var completion: CompleteHttp = .{ .cap = capture, .expected = expected };
-        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
-        defer runner.deinit();
-        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
+        if (!public_http) {
+            var completion: CompleteHttp = .{ .cap = capture, .expected = expected };
+            var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+            defer runner.deinit();
+            try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
+        }
         try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
         try t.expectEqual(@as(u64, 2), (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
         return;

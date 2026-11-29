@@ -55,6 +55,7 @@ pub const Request = union(enum) {
     unified_query: abi.query_client.bridge.Action,
     catalog: abi.catalog_client.bridge.Action,
     behavior: abi.catalog_client.Behavior.Action,
+    capture: abi.catalog_client.Capture.Action,
     replay: abi.catalog_client.Replay.Action,
     grpc_codec: abi.grpc.Action,
     http_codec: abi.http.Action,

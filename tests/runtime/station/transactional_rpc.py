@@ -14,6 +14,7 @@ import grpc
 
 from runner.paths import ROOT
 from runtime.station.transactional import CapacityProxy, wait_status
+from runtime.station.capture_abi import public_capture
 from storage.tables.direct_table_service import run
 
 
@@ -158,8 +159,14 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                     ca_file=str(file("pem")), timeout_ms=60000), revision=1,
                 scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization"]),
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
-            for name in (("setup", "stage") if outbox else ("setup", "stage", "freeze", "attach")):
-                phase(name)
+            phase("setup")
+            if bindings and not outbox:
+                phase("proposal")
+                public_capture(*bindings, file, url)
+                phase("attach")
+            else:
+                for name in (("stage",) if outbox else ("stage", "freeze", "attach")):
+                    phase(name)
             assert not seen
             restart()
             if outbox:
@@ -196,6 +203,7 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     phase("rpcverify")
     if bindings:
         installed_replay(*bindings, file, url, rx, status.value[0])
+        public_capture(*bindings, file, url, complete=True)
     assert seen == [tx]
     print(f"Transactional RPC {shape} ({status.name}): one authenticated call, exact messages and trailers, offline retained replay passed.", flush=True)
 

@@ -25,6 +25,8 @@ class Native:
         api.station_catalog_call.restype = c.c_uint32
         api.station_behavior_call.argtypes = list(api.station_catalog_call.argtypes)
         api.station_behavior_call.restype = c.c_uint32
+        api.station_capture_call.argtypes = list(api.station_catalog_call.argtypes)
+        api.station_capture_call.restype = c.c_uint32
         api.station_replay_call.argtypes = list(api.station_catalog_call.argtypes)
         api.station_replay_call.restype = c.c_uint32
         api.station_catalog_destroy.argtypes = [c.c_void_p]

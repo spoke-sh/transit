@@ -29,6 +29,11 @@ and activation, bootstrap, and open a turn. Apply private operations using the
 returned scope and explicitly finish or fail the callback. Retain the original
 identities across host replacement. [Scoped behavior operations](../../packages/zig/transit-station-bindings/docs/bindings.md#behavior-turns)
 
+The same catalog connection accepts `capture` actions for original Exchange
+preparation and `replay` actions for retained reads. The behavior callback
+freezes the prepared request and consumes its terminal notification.
+[Capture actions and receipts](../../packages/zig/transit-station-bindings/README.md)
+
 ## Joined shutdown
 
 The independent `query_client` profile supplies `connection` (realm, principal,

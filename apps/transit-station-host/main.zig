@@ -122,6 +122,10 @@ fn process(init: std.process.Init, query_client: ?*abi.query_client.Client, cata
             const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk if (query_client) |pointer| abi.Api.station_unified_query_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
         },
+        .capture => |action| blk: {
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
+            break :blk if (catalog_client) |pointer| abi.Api.station_capture_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
+        },
         .replay => |action| blk: {
             const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk if (catalog_client) |pointer| abi.Api.station_replay_call(pointer, json.ptr, json.len, &buffer) else .not_ready;

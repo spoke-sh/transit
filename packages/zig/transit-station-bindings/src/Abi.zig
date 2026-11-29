@@ -69,6 +69,7 @@ pub const Api = struct {
     pub const station_catalog_create = catalog_client.create;
     pub const station_catalog_destroy = catalog_client.destroy;
     pub const station_catalog_call = catalog_client.call;
+    pub const station_capture_call = catalog_client.captureCall;
     pub const station_replay_call = catalog_client.replayCall;
     pub const station_behavior_call = catalog_client.behaviorCall;
     pub const station_unified_query_create = query_client.create;

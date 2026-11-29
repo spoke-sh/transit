@@ -1608,6 +1608,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_station.addArg("station-transaction");
     transactional_station.addArtifactArg(transit_cli);
     transactional_station.addArtifactArg(http_worker);
+    transactional_station.addArtifactArg(station_bindings.artifact("transit_station"));
+    transactional_station.addArtifactArg(station_host);
     const transactional_rpc = b.addSystemCommand(&.{ "python3", "-B" });
     transactional_rpc.addFileArg(b.path("tests/runner/launch.py"));
     transactional_rpc.addFileArg(b.path("tests/runtime/station/transactional_rpc.py"));
