@@ -54,6 +54,7 @@ pub const Resident = struct {
         self.data.scratch_allocator = self.memory.allocator();
         var cached_options = options;
         cached_options.routing = null;
+        cached_options.routing_gate = null;
         cached_options.table_owner = &self.table;
         cached_options.table_owners = &self.extra_tables;
         self.catalog = D.init(self.memory.allocator(), configuration, self.control.log(), self.control.objects(), self.data.log(), self.data.objects(), cached_options) catch |err| return if (err == error.OutOfMemory and self.memory.exhausted) error.TableResidentCapacity else err;
@@ -184,6 +185,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         resident.catalog.options.queue_recoveries = self.options.queue_recoveries;
         try resident.catalog.store.refreshSince(if (self.recovery_state) |prior| prior.* else null);
         resident.catalog.options.routing = self.options.routing;
+        resident.catalog.options.routing_gate = self.options.routing_gate;
         break :blk &resident.catalog;
     } else blk: {
         request_catalog = try self.openRequestCatalog(arena.child_allocator, control, data);
@@ -191,6 +193,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     };
     defer if (self.resident) |resident| {
         resident.catalog.options.routing = null;
+        resident.catalog.options.routing_gate = null;
     };
     var log_environment: c.DirectTransactionLog.Environment = .{};
     std.debug.assert(catalog.log_environment == null);

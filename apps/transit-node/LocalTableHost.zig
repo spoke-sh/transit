@@ -30,6 +30,7 @@ registrar: @FieldType(Service, "registrar"),
 options: c.DirectCatalog.Options,
 recovery: c.DirectCatalog.RecoveryState,
 routing: c.DirectCatalog.Routing.Coverage = .{},
+routing_mutex: std.Io.Mutex = .init,
 recovery_mutex: std.Io.Mutex = .init,
 directory: std.Io.RwLock = .init,
 tables: [stripe_count]std.Io.Mutex = @splat(.init),
@@ -108,7 +109,9 @@ fn exclusive(action: w.Action) bool {
         .historical_catalog => |value| value.mutation(),
         .kv_declaration => |value| value.mutation(),
         .document_declaration => |value| value.mutation(),
-        .client_token, .client_progress => true,
+        .source => |value| value.mutation(),
+        .client_token => |value| value == .bind,
+        .client_progress => |value| value.mutation(),
         .initialize, .admit_ddl, .log_admit, .document_tree_admit, .check_set, .name_assertion, .name_preview => true,
         inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
         .namespace_operation => |value| value.command != .inspect,
@@ -320,11 +323,9 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         defer self.recovery_mutex.unlock(io);
         if (recovered.root.next_lsn > self.recovery.root.next_lsn) self.recovery = recovered;
     }
-    // Shared readers hold the directory through disclosure. Their recovery
-    // work uses a stable copy and cannot change another lane's cursor.
-    var route_snapshot = self.routing;
     var options = self.options;
-    options.routing = if (write) &self.routing else &route_snapshot;
+    options.routing = &self.routing;
+    options.routing_gate = .{ .io = io, .mutex = &self.routing_mutex, .shared_reader = !write };
     if (write) {
         options.table_recoveries = &self.table_recovery;
         options.stream_recoveries = &self.stream_recovery;
@@ -382,7 +383,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
                 if (options.queue_recovery) |slot| slot.* = saved_queue_recovery;
                 continue;
             }
-            if (err == error.StreamWaitPending or err == error.QueueWaitPending) discard_on_error = false;
+            if (err == error.StreamWaitPending or err == error.QueueWaitPending or err == error.ClientRoutingRecovering) discard_on_error = false;
             // A terminal probe can advance a bounded native replay without reaching
             // its receipt. No publication was attempted: retain that verified owner
             // so the next probe continues instead of replaying the same prefix.

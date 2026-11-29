@@ -1746,6 +1746,16 @@ test "account routing commits one Table frame and merges permanent Catalog and p
         defer objects.deinit();
         var catalog = try owner(&wal, &objects);
         defer catalog.deinit();
+        var coverage: D.Routing.Coverage = .{};
+        catalog.options.routing = &coverage;
+        if (restart == 1) {
+            try t.expect(!try coverage.advance(&catalog, physical.guard(), 1));
+            try t.expect(coverage.phase != .complete);
+            // A replacement writer must rediscover every owner before absence
+            // or a fresh account id is authoritative.
+            coverage.epoch = coverage.epoch.? + 1;
+            try t.expect(!try coverage.advance(&catalog, physical.guard(), 1));
+        }
         if (restart == 0) {
             try catalog.initialize(access.policy());
             try Physical.create(&catalog, &access, 100);

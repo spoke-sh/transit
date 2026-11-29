@@ -126,6 +126,9 @@ the same account and deployment quotas. A receipt's WAL position identifies
 the accepting owner. The directory lock serializes absence checks through
 publication. A replacement verifies accepted originals across all Table
 partitions, including renamed and retired Tables, before admitting new tokens.
+Each request advances at most 64 discovery or verification steps. While more
+work remains, the service returns `AuthorityUnavailable` and keeps the checked
+cursor for the next attempt under the same writer epoch.
 Inspection and pagination recheck current rights against the winning reference.
 The continuation identifies the last examined operation and can advance across
 private SOURCE or capture operations that have their own discovery methods.

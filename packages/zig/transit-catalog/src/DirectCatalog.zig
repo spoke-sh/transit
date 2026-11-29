@@ -31,6 +31,7 @@ pub const Options = struct {
     resident_pages: usize = 16,
     /// All resident request owners share the current fenced routing coverage.
     routing: ?*Routing.Coverage = null,
+    routing_gate: ?Routing.Gate = null,
     index_work_bytes: usize = 64 * 1024 * 1024,
     /// Durable token capacity, independent of the bounded resident page cache.
     /// Exhaustion refuses new bindings; it never forgets accepted identities.
@@ -571,7 +572,16 @@ pub fn routeTree(self: *Self) !pages.Tree(s.TreeStore) {
 }
 fn ensureRoutes(self: *Self, guard_value: P.Guard) !*Routing.Coverage {
     const coverage = self.options.routing orelse &self.local_routes;
-    while (!try coverage.step(self, guard_value)) {}
+    const gate = self.options.routing_gate;
+    if (gate) |lock| try lock.mutex.lock(lock.io);
+    defer if (gate) |lock| lock.mutex.unlock(lock.io);
+    if (!try coverage.advance(self, guard_value, 64)) return error.ClientRoutingRecovering;
+    // A shared reader holds the directory lock through disclosure. Take the
+    // verified snapshot here so another reader can restart epoch verification.
+    if (gate != null and gate.?.shared_reader) {
+        self.local_routes = coverage.*;
+        return &self.local_routes;
+    }
     return coverage;
 }
 

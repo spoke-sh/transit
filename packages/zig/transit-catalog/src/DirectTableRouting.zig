@@ -9,12 +9,23 @@ const routes = s.TableClientRoutes;
 const pages = s.TreeStore.pages;
 const d = c.protocol.DataLifecycle;
 
+pub const Gate = struct {
+    io: std.Io,
+    mutex: *std.Io.Mutex,
+    shared_reader: bool,
+};
+
 pub const Coverage = struct {
     phase: enum { select, verify, complete } = .select,
     cursor: D.ClientRecoveryCursor = .{},
     latest: ?routes.Root = null,
     seen: u64 = 0,
     epoch: ?u64 = null,
+
+    pub fn advance(self: *Coverage, catalog: *D, guard: s.TablePartition.Guard, budget: u8) !bool {
+        for (0..budget) |_| if (try self.step(catalog, guard)) return true;
+        return false;
+    }
 
     /// Select the latest accepted directory, then compare every routed original
     /// to its two entries. A failed read or fence check preserves the cursor.
@@ -26,7 +37,8 @@ pub const Coverage = struct {
             if (epoch != fence.writer_epoch) next = .{};
         }
         next.epoch = fence.writer_epoch;
-        if (next.phase == .complete) return true;
+        if (next.phase == .complete and catalog.store.root.routed_count <= next.seen) return true;
+        if (next.phase == .complete) next = .{ .epoch = fence.writer_epoch };
         const result = try catalog.recoverClientStep(&next.cursor, if (next.phase == .select) c.protocol.max_counter else 0, guard);
         switch (next.phase) {
             .select => {
