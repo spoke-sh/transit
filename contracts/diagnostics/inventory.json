@@ -40567,7 +40567,7 @@
         "DocumentRecoveryRequired": 3,
         "HistoricalRetentionOwned": 2,
         "IncompatibleDefinition": 1,
-        "InvalidSqlReadRecovery": 14,
+        "InvalidSqlReadRecovery": 15,
         "InvalidStreamResponse": 11,
         "InvalidStreamSliceBounds": 1,
         "InvalidTransactionRead": 1,
@@ -40620,7 +40620,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 89,
+        "try": 90,
         "catch": 2
       },
       "imports": [
