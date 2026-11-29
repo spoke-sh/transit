@@ -540,6 +540,12 @@ fn examplePath(init: std.process.Init, profile: []const u8, suffix: []const u8) 
     return std.fmt.allocPrint(init.arena.allocator(), "{s}.example-{s}", .{ profile, suffix });
 }
 
+const LedgerDeployment = struct {
+    definition: p.Growth.Definition,
+    connection: c.DirectTableProtocol.Connection,
+    pids: [3]u64,
+};
+
 fn setupLedger(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
     var pids: [3]u64 = undefined;
     for (&pids) |*pid| {
@@ -547,7 +553,7 @@ fn setupLedger(init: std.process.Init, client: c.DirectTableClient, admin: anyty
         _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid.* }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) } });
         _ = try admin.submit(.{ .own = .{ .pid = pid.*, .expected_generation = 0, .worker = client.connection.principal } });
     }
-    try save(init, try examplePath(init, profile, "ledger-deployment"), .{ .definition = p.Growth.current_definition, .connection = client.connection, .pids = pids });
+    try save(init, try examplePath(init, profile, "ledger-deployment"), LedgerDeployment{ .definition = p.Growth.current_definition, .connection = client.connection, .pids = pids });
 }
 
 fn setupExamples(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
@@ -2935,6 +2941,13 @@ fn captureReplayAccess(init: std.process.Init, client: c.DirectTableClient, admi
 
 pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, command: []const u8) !void {
     if (std.mem.eql(u8, command, "ledger-setup")) return setupLedger(init, client, admin, role, profile);
+    if (std.mem.eql(u8, command, "ledger-retire")) {
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, try examplePath(init, profile, "ledger-deployment"), init.arena.allocator(), .limited(8192));
+        const saved = (try p.Json.parseFromSlice(LedgerDeployment, init.arena.allocator(), bytes)).value;
+        if (saved.definition != p.Growth.current_definition or !std.meta.eql(saved.connection, client.connection)) return error.InvalidLedgerBinding;
+        _ = try admin.submit(.{ .terminate = saved.pids[0] });
+        return;
+    }
     if (std.mem.eql(u8, command, "examples-setup")) return setupExamples(init, client, admin, role, profile);
     if (std.mem.eql(u8, command, "examples-observe")) return observeExamples(init, client, profile);
     if (std.mem.eql(u8, command, "calls")) return exerciseCalls(init, client, admin, role);

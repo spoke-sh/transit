@@ -2174,7 +2174,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const declared_ledger = b.addSystemCommand(&.{ "python3", "-B" });
     declared_ledger.addFileArg(b.path("tests/runner/launch.py"));
     declared_ledger.addFileArg(b.path("tests/runtime/station/declared_ledger.py"));
-    for ([_]*std.Build.Step.Compile{ authority_fixture, direct_table_client, station_ledger }) |artifact| declared_ledger.addArtifactArg(artifact);
+    for ([_]*std.Build.Step.Compile{ authority_fixture, direct_table_client, station_ledger, transit_cli }) |artifact| declared_ledger.addArtifactArg(artifact);
     declared_ledger.has_side_effects = true;
     declared_ledger.stdio = .inherit;
     const station_test = b.addSystemCommand(&.{ "python3", "-B" });

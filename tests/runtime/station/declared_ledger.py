@@ -1,13 +1,17 @@
 """Run the installed Ledger on signed catalog declarations and exact Queue receipts."""
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
+from harness.services import free_port
+from runtime.station.transactional import CapacityProxy, wait_status
 from storage.tables.direct_table_service import run
 
 
-def exercise(binary, caller, profile, url, restart):
+def exercise(binary, server, caller, profile, url, restart):
     root = Path(profile).parent
 
     def invoke(flag, name, value, failure=None):
@@ -26,6 +30,7 @@ def exercise(binary, caller, profile, url, restart):
     setup = json.loads(Path(f"{profile}.example-ledger-deployment").read_text())
     connection = setup["connection"]
     seed = root / "ledger.seed"
+    seed.touch(mode=0o600)
     seed.write_text(bytes([29] * 32).hex())
     common = dict(url=url, seed_file=str(seed), connection=connection, definition=setup["definition"])
     roles = dict(zip(("ledger", "requester", "coordinator"), setup["pids"], strict=True))
@@ -69,18 +74,62 @@ def exercise(binary, caller, profile, url, restart):
     send("ledger", 842002, "5")
     step("ledger")
     observation(12, None)
-    query = dict(**common, namespace=1, endpoint=url, registration=deployed["query"]["registration"],
+    result_port = free_port()
+    status = root / "ledger-query-status.json"
+
+    @contextmanager
+    def query_worker():
+        path = root / "ledger-query-service.json"
+        boot = list(os.urandom(16))
+        path.write_text(json.dumps(dict(mode="query_queue", query_queue=deployed["query"]["registration"],
+                                       query_result_port=result_port, url=url, realm=connection["scope"]["realm"],
+                                       principal=connection["principal"], seed_file=str(seed), interval_ms=250,
+                                       request_timeout_ms=30000, status_file=str(status), boot=boot)))
+        child = subprocess.Popen([server, "__transit_role_v1", "station", str(path)])
+        try:
+            wait_status(status, child, lambda s: s["boot"] == boot and s["ready"], timeout=120)
+            yield child
+        finally:
+            child.kill()
+            child.wait(timeout=15)
+
+    query = dict(**common, namespace=1, endpoint=f"http://127.0.0.1:{result_port}", registration=deployed["query"]["registration"],
                  operation=843000, table=inspect["table"])
     saved = invoke("--prepare-query", "prepare-query", query)
     receipt = invoke("--submit-query", "original-query", saved)
     assert receipt["next"] == receipt["first"] + 1
+    with query_worker() as child:
+        wait_status(status, child, lambda s: s["completed_passes"] == 1, timeout=180)
+        original_result = invoke("--query-result", "initial-result", saved)
+        assert original_result["job"] == saved["request"]["slot"]["job"]
+        assert original_result["rows"] == 1 and original_result["balance"] == 12
     send("requester", 842003, "-2")
     step("requester")
+    restart()
+    def ledger_decided(envelope, reply):
+        action = envelope["action"]
+        if not isinstance(action, dict) or "settle" not in action.get("transaction", {}):
+            return False
+        result = reply["result"]["transaction"]
+        return result.get("status", {}).get("observation", {}).get("decided", {}).get("outcome") == "committed"
+
+    with CapacityProxy(url, hold_direct=ledger_decided) as proxy:
+        path = root / "ledger-interrupted.json"
+        path.write_text(json.dumps({**actors["ledger"], "url": proxy.url}))
+        child = subprocess.Popen([binary, "--once", str(path)])
+        try:
+            assert proxy.stopped.wait(150), "Ledger never reached its committed transaction"
+            observation(10, None)
+        finally:
+            child.kill()
+            child.wait(timeout=15)
     restart()
     step("ledger")
     step("requester")
     observation(10, "10")
     assert receipt == invoke("--submit-query", "repeat-query", saved)
+    with query_worker():
+        assert invoke("--query-result", "reopened-result", saved) == original_result
     invoke("--once", "stale", {**actors["ledger"], "generation": 2}, "Stale")
     send("requester", 842004, "lookup")
     step("requester")
@@ -91,9 +140,18 @@ def exercise(binary, caller, profile, url, restart):
     observation(10, "10")
     observed = invoke("--inspect", "inspect", inspect)
     assert observed["route"]["destination"] == roles["ledger"] and observed["child"]["phase"] == "watching"
+    pending = send("ledger", 842005, "4")
+    subprocess.run([caller, url, "station-transaction-ledger-retire", str(profile)], check=True)
+    for attempt in range(2):
+        invoke("--once", "retired", actors["ledger"], "RetiredProcess")
+        assert send("ledger", 842005, "4") == pending
+        observation(10, "10")
+        if attempt == 0:
+            restart()
+    print("Ledger recovered its original signed Arrow result and preserved the pending Queue input and Table after PID retirement.")
 
 
 if __name__ == "__main__":
-    node, caller, binary = sys.argv[1:]
+    node, caller, binary, server = sys.argv[1:]
     run(node, caller, "station-transaction",
-        station_case=lambda *args: exercise(binary, *args))
+        station_case=lambda *args: exercise(binary, server, *args))

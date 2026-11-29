@@ -46,7 +46,7 @@ pub fn prepare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg
     const slot: q.RetainedTableInput.Slot = .{ .definition = cfg.definition, .store = cfg.registration.store, .upload = cfg.registration.upload, .job = job, .source = 0, .request = try statement.commitment(arena.allocator()) };
     var pin_owner = job;
     pin_owner.operation += 1;
-    const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = cfg.definition, .connection = client.connection, .executor = cfg.registration.connection.principal, .interpretation = cfg.table, .expected = table.position, .selection = .current, .owner = pin_owner, .retention = .snapshot, .purpose = try slot.purpose() });
+    const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = cfg.definition, .connection = client.connection, .executor = cfg.registration.connection.principal, .interpretation = cfg.table, .expected = table.position, .selection = .exact, .owner = pin_owner, .retention = .snapshot, .purpose = try slot.purpose() });
     const description = try client.call(.describe);
     defer description.deinit();
     const policy = description.value.result.description.authority;

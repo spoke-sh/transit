@@ -29,10 +29,11 @@ behavior, PID, peer inboxes, data objects, leases and transaction bounds. The
 worker signs commands with its activation credential. Replacement reopens
 pending work through the [Station API](../../packages/zig/transit-station/README.md).
 
-`--prepare-query` signs the current ledger Table interpretation and position.
+`--prepare-query` signs an exact ledger Table interpretation and position.
 Save its output before `--submit-query`, including on retry. Once admitted,
 the [query worker](../../packages/zig/transit-query-direct/README.md) opens
-the declared source using that grant and stores bounded Arrow pages. The
+the declared source using that grant and stores bounded Arrow pages. Acquisition requires that
+exact position. The
 original operator uses `--query-result` with its own current credential.
 `--inspect` independently reads the direct balance, latest requester reply,
 registry resolution and supervisor child record.
