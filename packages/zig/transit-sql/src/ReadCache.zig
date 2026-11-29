@@ -341,8 +341,8 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
     return record;
 }
 const Vacant = struct { index: usize, state: ?c.DirectClientToken.Progress };
-fn vacate(self: *Self, client: c.DirectTableClient) !Vacant {
-    const index = for (self.entries, 0..) |slot, i| {
+fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
+    const index = replace orelse for (self.entries, 0..) |slot, i| {
         if (slot == null) break i;
     } else for (self.entries, 0..) |slot, i| {
         if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
@@ -405,7 +405,7 @@ pub fn acquireStreamSlice(self: *Self, client: c.DirectTableClient, table: c.Dir
         if (explicit_until > cut.next) return error.LogOffsetBeyondCut;
     }
     errdefer self.requireCleanup();
-    const vacant = try self.vacate(client);
+    const vacant = try self.vacate(client, null);
     const index = vacant.index;
     const state = vacant.state;
     var random: [16]u8 = undefined;
@@ -462,7 +462,20 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     errdefer self.requireCleanup();
-    const vacant = try self.vacate(client);
+    var replace: ?usize = null;
+    for (&self.entries, 0..) |*slot, i| if (slot.*) |*entry| {
+        const pin = entry.record.document orelse continue;
+        if (!std.meta.eql(pin.connection, client.connection) or !std.meta.eql(pin.request.target, target)) continue;
+        const retained = pin.receipt orelse return error.InvalidSqlReadRecovery;
+        // Opening or closing another pin can advance the observed position
+        // without changing the directory. Each result still names its original cut.
+        if (retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
+            entry.users = try std.math.add(u32, entry.users, 1);
+            return entry.record;
+        }
+        if (entry.users == 0) replace = i;
+    };
+    const vacant = try self.vacate(client, replace);
     var random: [16]u8 = undefined;
     try self.io.randomSecure(&random);
     const operation = std.mem.readInt(u64, random[0..8], .little) % p.max_counter + 1;
@@ -494,7 +507,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
-        if (!entry.record.cachedTable() and entry.users == 0) {
+        if (entry.record.stream != null and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;
             closing.record.state = .closing;
