@@ -1,9 +1,9 @@
 """Drive scoped callbacks through both installed bindings and recover with an independent owner."""
+import argparse
 import base64
 import json
 from pathlib import Path
 import subprocess
-import sys
 
 from catalog.tables.catalog_abi import Native, Port
 from query.unified.unified_abi import Failure
@@ -28,19 +28,19 @@ def qualify(library, host, board, caller, profile, url, restart, *, browser=Fals
     seed = root / 'caller.seed'
     seed.touch(mode=0o600)
     seed.write_text('1d' * 32)
-    for case in ('small', 'large', 'dispatch'):
+    for case in ('small', 'large', 'dispatch', 'exception', 'stop', 'poison'):
         def phase(name):
             subprocess.run([caller, url, 'station-transaction-' + name + '-' + case, str(profile)], check=True, timeout=180)
         phase('setup')
         binding = json.loads(Path(f'{profile}.station-{case}.binding').read_text())
         actor = binding['actor']
         conn = actor['connection']
-        client = Native(library, url, conn, seed_byte=29) if case == 'small' else Port(host, root, url, conn)
+        client = Native(library, url, conn, seed_byte=29) if case in ('small', 'exception', 'poison') else Port(host, root, url, conn)
         try:
             call = client.behavior
             assert call(dict(bind=binding)) == {'done': {}}
             assert call({'inspect': {}})['state']['completed'] == '0'
-            event = call(dict(open='block_input'))['ready']
+            event = call(dict(open='stop' if case == 'stop' else 'block_input'))['ready']
             scope = event['scope']
             assert event['claim_turn'] == scope['turn']
             stale = dict(scope, generation=str(int(scope['generation']) + 1))
@@ -67,12 +67,40 @@ def qualify(library, host, board, caller, profile, url, restart, *, browser=Fals
                 assert len(row) == 1 and row[0]['cell'] == key['cell'] and row[0]['field'] == key['field']
                 assert apply(dict(journal=binary(b'handled'))) == {'done': {}}
                 assert apply(dict(emit=binary(body))) == {'done': {}}
-                result = call(dict(finish=scope))['result']
+                if case == 'exception':
+                    # Stage a real Document change before the handler throws.
+                    document = '0d' * 16
+                    root_dot = dict(replica='00' * 16, sequence='0', ordinal=0)
+                    change = dict(definition=actor['definition'], document=document, merge_epoch='1', base_revision='0',
+                                  byte_limit=65536, change=dict(causal=dict(replica='2a' * 16, sequence='1',
+                                      edits=[dict(object=root_dot, field='status', observed=[], value=dict(string='handled'))])))
+                    assert apply(dict(document_change=change)) == {'done': {}}
+                    assert apply(dict(document_head=document))['document_head']['live']['cut']['accepted_revision'] == '1'
+                if case == 'poison':
+                    try:
+                        apply(dict(get=binary(bytes(1025))))
+                    except Failure as error:
+                        assert error.detail == {'err': 'TablePayloadTooLarge', 'protocol_error': None}, error.detail
+                    else:
+                        raise AssertionError('An oversized KV read did not poison the callback')
+                if case == 'stop':
+                    try:
+                        call(dict(fail=scope))
+                    except Failure as error:
+                        assert error.detail['err'] == 'HandlerStopped', error.detail
+                    else:
+                        raise AssertionError('An explicit stop reported completion')
+                    assert call({'inspect': {}})['state']['completed'] == '0'
+                else:
+                    result = call({'fail' if case == 'exception' else 'finish': scope})['result']
+                    for _ in range(16):
+                        if result != 'recovering': break
+                        result = call(dict(open='block_input'))['result']
+                    blocked = case in ('exception', 'poison')
+                    assert result == ('blocked' if blocked else 'committed'), (case, result)
+                    head = call({'inspect': {}})['state']
+                    assert head['completed'] == ('0' if blocked else '1') and head['blocked'] == blocked
                 refusal(call, dict(finish=scope), 13)
-                for _ in range(16):
-                    if result != 'recovering': break
-                    result = call(dict(open='block_input'))['result']
-                assert result == 'committed' and call({'inspect': {}})['state']['completed'] == '1'
                 if case == 'large':
                     release = dict(release_input=event['claim_turn'])
                     closed = call(release)['released']
@@ -88,13 +116,22 @@ def qualify(library, host, board, caller, profile, url, restart, *, browser=Fals
         phase('verify')
         restart()
         phase('verify')
-        if case == 'small':
+        if board is not None and case == 'small':
             from interfaces.board.station_actor import exercise
             phase('viewer')
             exercise(board, root, url, actor, lambda: phase('ungrant'), browser=browser)
-    print('Installed Station C ABI and port: scoped KV/Table writes, original input and output, fenced scope, host loss and node replacement passed.')
+    print('Installed Station C ABI and port: scoped KV/Table/Document work, aborted writes and outputs, poisoned reads, stop, host loss and fenced replacement passed.')
 
 
 if __name__ == '__main__':
-    node, caller, library, host, board = map(lambda path: str(Path(path).resolve()), sys.argv[1:6])
-    run(node, caller, 'station-transaction', station_case=lambda *args: qualify(library, host, board, *args, browser="--browser" in sys.argv[6:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('node', 'caller', 'library', 'host'):
+        parser.add_argument(name, type=Path)
+    parser.add_argument('board', type=Path, nargs='?')
+    parser.add_argument('--browser', action='store_true')
+    args = parser.parse_args()
+    if args.browser and args.board is None:
+        parser.error('--browser requires the Board executable')
+    node, caller, library, host = (str(p.resolve(strict=True)) for p in (args.node, args.caller, args.library, args.host))
+    board = str(args.board.resolve(strict=True)) if args.board is not None else None
+    run(node, caller, 'station-transaction', station_case=lambda *fixture: qualify(library, host, board, *fixture, browser=args.browser))

@@ -146,7 +146,10 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
-    if (case == .large or case == .dispatch or case == .small or case == .decision or case == .rpc or case == .http_success) {
+    if (switch (case) {
+        .small, .large, .dispatch, .decision, .exception, .stop, .poison, .rpc, .http_success => true,
+        else => false,
+    }) {
         const binding = .{
             .actor = try c.DirectHostValues.foreign(Actor.Input, allocator, actor.input()),
             .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, allocator, activation),
