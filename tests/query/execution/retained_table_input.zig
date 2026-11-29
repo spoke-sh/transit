@@ -25,6 +25,7 @@ fn op(client: c.DirectTableClient, id: u64) d.Operation {
 }
 const QueryQueue = q.direct.RetainedTableQueue;
 const Queued = struct { registration: QueryQueue, value: QueryQueue.Request };
+const PublicResult = struct { slot: Input.Slot, authority: c.DirectReadAuthority };
 const Saved = struct { slot: Input.Slot, grant: c.DirectReadDelegation, upload: d.Definition };
 
 const original_rows = 41;
@@ -60,6 +61,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const path = try std.fmt.allocPrint(allocator, "{s}.retained-input", .{profile});
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
+    if (std.mem.eql(u8, stage, "requester-read")) return requesterRead(init, client, profile);
     var worker = client;
     worker.connection.principal = 102;
     worker.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
@@ -249,7 +251,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         // The proxy revokes the original Table after it receives the stored
         // first page, before the service client can perform its final check.
         try t.expectError(error.AccessDenied, result.next(fresh, allocator));
-        try t.expect(result.index == 0 and result.rows == 0 and !result.done);
+        try t.expect(result.cursor.index == 0 and result.cursor.rows == 0 and !result.cursor.done);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
         var n: u64 = 0;
         var pages: usize = 0;
@@ -316,6 +318,11 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             _ = try upload.seal(&arena);
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot);
+                const description = try fresh.call(.describe);
+                defer description.deinit();
+                const policy = description.value.result.description.authority;
+                const published: PublicResult = .{ .slot = job.slot, .authority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = source.authorization } };
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.result", .{profile}), .data = try p.Json.valueAlloc(allocator, published) });
                 const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = .{ .slot = job.slot, .admission = grant } });
                 try dir.writeFile(init.io, .{ .sub_path = queued_path, .data = original });
                 try t.expect(try job.inspect(&arena) == null);
@@ -658,6 +665,64 @@ fn declare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u
     _ = try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .admit, .steps = 1 } });
     try t.expect((try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .execute, .steps = 64 } })).declaration.operation == .committed);
     return (try KV.apply(arena, client, .{ .observe = declaration.binding.target })).definition;
+}
+
+/// Run in a separate process with the original requester and its saved source
+/// policy references. This path opens neither the worker store nor its key.
+fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: []const u8) !void {
+    const allocator = init.arena.allocator();
+    const dir = std.Io.Dir.cwd();
+    const original_path = try std.fmt.allocPrint(allocator, "{s}.result", .{profile});
+    const original = (try p.Json.parseFromSliceOwned(PublicResult, allocator, try dir.readFileAlloc(init.io, original_path, allocator, .limited(8192)))).value;
+    const address = try dir.readFileAlloc(init.io, try std.fmt.allocPrint(allocator, "{s}.result-url", .{profile}), allocator, .limited(128));
+    var service = c.client.Client.init(init.gpa, init.io, address);
+    defer service.deinit();
+    service.timeout_ms = 30000;
+    var viewer = client;
+    viewer.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
+    const API = q.direct.RetainedResultService;
+    var cursor: Result.Access.Cursor = .{};
+    const workspace = try allocator.alloc(u8, f.LogicalArrow.working_bytes);
+    const grant = try Result.Access.read(viewer, original.slot, cursor, original.authority, .table);
+    var request_value: API.Request = .{ .slot = original.slot, .access = grant, .action = .cancel };
+    try t.expectError(error.AccessDenied, request_value.send(&service));
+    request_value.action = .{ .read = cursor };
+    request_value.access.signature[0] ^= 1;
+    if (request_value.send(&service)) |response| {
+        response.deinit();
+        return error.InvalidSignatureAccepted;
+    } else |_| {}
+    var basis: ?[32]u8 = null;
+    while (true) {
+        request_value.action = .{ .read = cursor };
+        request_value.access = try Result.Access.read(viewer, original.slot, cursor, original.authority, .table);
+        const answer = try request_value.send(&service);
+        defer answer.deinit();
+        const page = answer.value.outcome.page;
+        const bytes = try page.decode(allocator, workspace, original.slot, cursor);
+        if (basis) |expected| try t.expectEqual(expected, page.basis);
+        basis = page.basis;
+        if (cursor.done) {
+            try t.expectEqual(@as(usize, 0), bytes.len);
+            try t.expectEqual(@as(u64, 2), page.total.?);
+            break;
+        }
+        try t.expect(page.rows == 1 or (page.rows == 0 and page.total == 2));
+        var inferred = try f.LogicalInspect.infer(allocator, bytes, workspace);
+        defer inferred.deinit();
+        var batch = try f.LogicalInspect.decode(allocator, inferred.descriptor.type, bytes, page.rows, workspace);
+        defer batch.deinit();
+        try t.expectEqual(@as(usize, page.rows), batch.rows.len);
+        for (batch.rows) |row| try t.expectEqual(@as(i128, cursor.rows), row.cells[0].value.atom.signed);
+        cursor = page.cursor;
+    }
+    request_value.access = grant;
+    try t.expectError(error.AccessDenied, request_value.send(&service));
+    request_value.action = .cancel;
+    request_value.access = try Result.Access.cancel(viewer, original.slot, original.authority.database);
+    const already = try request_value.send(&service);
+    defer already.deinit();
+    try t.expectEqual(.complete, already.value.outcome.phase);
 }
 
 fn declareQueryQueue(arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, slot: Input.Slot) !QueryQueue {

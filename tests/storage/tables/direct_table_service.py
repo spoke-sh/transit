@@ -1444,7 +1444,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                     registration = json.loads(Path(str(profile) + ".query-queue").read_text())["registration"]
                     role_path = Path(str(profile) + ".query-role")
                     status_path = Path(str(profile) + ".query-status")
-                    role = dict(mode="query_queue", query_queue=registration, url=endpoint, realm=42, principal=102,
+                    result_port = free_port()
+                    Path(str(profile) + ".result-url").write_text(f"http://127.0.0.1:{result_port}")
+                    role = dict(mode="query_queue", query_queue=registration, query_result_port=result_port, url=endpoint, realm=42, principal=102,
                                 seed_file=original["seed_file"], interval_ms=250, request_timeout_ms=30000, status_file=str(status_path))
                     fault["queue_originals"] = {}
                     for attempt in ("settle", "release", "recover", "idle"):
@@ -1466,6 +1468,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 initial = wait_status(status_path, child, lambda s: s["boot"] == role["boot"] and s["ready"], timeout=60)
                                 wait_status(status_path, child, lambda s: s["ready"] and s["observed_ms"] > initial["observed_ms"]
                                             and s["completed_passes"] == 0, timeout=30)
+                                subprocess.run([caller, endpoint, "retained-input-requester-read", str(profile)], check=True, timeout=180)
                         finally:
                             if child.poll() is None:
                                 child.kill()

@@ -10,6 +10,7 @@ pub const RetainedSelectUpload = @import("RetainedSelectUpload.zig");
 pub const RetainedTableJob = @import("RetainedTableJob.zig");
 pub const RetainedTableQueue = @import("RetainedTableQueue.zig");
 pub const RetainedTableResult = @import("RetainedTableResult.zig");
+pub const RetainedResultService = @import("RetainedResultService.zig");
 pub const RetainedDocumentQuery = @import("RetainedDocumentQuery.zig");
 pub const RetainedTableSelect = @import("RetainedTableSelect.zig");
 pub const DirectDocumentRetention = @import("DirectDocumentRetention.zig");

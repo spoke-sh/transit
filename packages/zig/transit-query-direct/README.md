@@ -351,3 +351,15 @@ Request, work, resident-memory and result-byte limits apply to the entire
 projection. Ordered numeric lexemes and explicit ordered conflict containers
 are available through the ordered reader. Scalar projection refuses them.
 The caller owns the revision pin and its release.
+
+
+A requester can submit a signed `RetainedResultService.Request` to a query
+Queue's configured result endpoint. Create the read proof with
+`RetainedTableResult.Access.read` using the original slot, source authority
+references and cursor. The first cursor is empty. Call `send`, decode the
+returned Arrow page and advance to its verified cursor. Keep the original
+basis and schema throughout the traversal. The terminal page supplies the
+total, and repeating the terminal cursor authenticates that count again.
+`Access.cancel` binds cancellation to the same slot and the original database.
+After a lost reply, repeat the original request. Only the service opens the
+worker-owned result KV.

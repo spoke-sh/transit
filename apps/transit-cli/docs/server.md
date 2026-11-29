@@ -772,6 +772,17 @@ checks readiness on an independent connection while it waits or writes result
 pages. A restarted service resumes its recorded claim and settlement.
 [Retained query caller](../../../packages/zig/transit-query-direct/README.md)
 
+An optional `query_result_port` on this service binds a loopback listener.
+The original requester can read a page or cancel through
+`POST /query/v1/result`. The signed request identifies the exact store, upload,
+job, source ordinal and cursor. Use the native policy object references saved
+with the source. The service checks the current credential and original
+database, schema and source rights before reading and after buffering each
+page, including repeated terminal counts. Cancellation checks database
+connection rights and reports the original terminal decision when it races
+completion. The service holds the result-store credential. See the
+[direct query package](../../../packages/zig/transit-query-direct/README.md).
+
 To run only transactional delivery in a provider-placed installation, set
 `external.delivery` to `actor_outboxes` on first startup. This profile
 provisions the node and maintenance and starts the declared Station services.

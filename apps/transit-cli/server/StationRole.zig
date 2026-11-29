@@ -106,6 +106,7 @@ pub const Config = struct {
     http_outbox: ?Http.OutboxBinding = null,
     rpc_outbox: ?Rpc.OutboxBinding = null,
     query_queue: ?q.direct.RetainedTableQueue = null,
+    query_result_port: ?u16 = null,
     watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
@@ -159,6 +160,8 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         (config.mode == .rpc_outbox) != (config.rpc_outbox != null) or
         (config.mode == .query_queue) != (config.query_queue != null))
         return error.InvalidConfiguration;
+
+    if (config.query_result_port) |port| if (port == 0 or config.query_queue == null) return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
     defer client.deinit();
@@ -310,10 +313,14 @@ fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client:
         _ = scratch.reset(.retain_capacity);
         try init.io.sleep(.fromMilliseconds(@min(config.interval_ms, 1000)), .awake);
     }
-    const Task = union(enum) { work: anyerror!void, control: anyerror!void };
-    var events: [2]Task = undefined;
+    // Bind the result listener before reporting this activation ready.
+    var listener: ?std.Io.net.Server = if (config.query_result_port) |port| try (try std.Io.net.IpAddress.parseIp4("127.0.0.1", port)).listen(init.io, .{ .reuse_address = true }) else null;
+    defer if (listener) |*opened| opened.deinit(init.io);
+    const Task = union(enum) { work: anyerror!void, control: anyerror!void, results: anyerror!void };
+    var events: [3]Task = undefined;
     var tasks: std.Io.Select(Task) = .init(init.io, &events);
     defer tasks.cancelDiscard();
+    if (listener) |*opened| try tasks.concurrent(.results, @import("QueryResults.zig").serve, .{ init, config.query_result_port.?, opened, config.query_queue.?, client });
     try tasks.concurrent(.control, queueControl, .{ init, config, worker, reader, &progress, &scratch, &status });
     try tasks.concurrent(.work, queueWork, .{ init, config, worker, client, &progress });
     switch (try tasks.await()) {
