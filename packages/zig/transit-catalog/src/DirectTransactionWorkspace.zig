@@ -60,6 +60,7 @@ pub const Completed = struct {
 pub const StatementWork = union(enum) {
     state: Request,
     log: c.DirectTransactionLogWork.Request,
+    document: c.DirectTransactionDocumentWork.Request,
     pub fn validate(self: StatementWork) !void {
         switch (self) {
             inline else => |value| try value.validate(),
@@ -74,6 +75,7 @@ pub const StatementWork = union(enum) {
 pub const StatementCompletion = union(enum) {
     state: Completed,
     log: c.DirectTransactionLogWork.Completed,
+    document: c.DirectTransactionDocumentWork.Completed,
     pub fn validate(self: StatementCompletion) !void {
         switch (self) {
             inline else => |value| try value.validate(),
@@ -82,7 +84,7 @@ pub const StatementCompletion = union(enum) {
     pub fn request(self: StatementCompletion) StatementWork {
         return switch (self) {
             .state => |value| .{ .state = value.request },
-            .log => |value| .{ .log = value.request },
+            inline .log, .document => |value, tag| @unionInit(StatementWork, @tagName(tag), value.request),
         };
     }
 };

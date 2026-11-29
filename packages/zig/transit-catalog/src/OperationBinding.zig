@@ -50,6 +50,7 @@ const Stored = union(enum) {
     dependency: c.DirectDependency.Binding,
     resource: c.DirectResource.Binding,
     document_work: c.DirectDocumentData.Work,
+    transaction_document_work: c.DirectTransactionDocumentWork.Request,
     stream: c.DirectStreamMutation.Binding,
     queue: c.DirectQueueMutation.Binding,
     fn validate(self: Stored) !void {
@@ -66,6 +67,7 @@ const Stored = union(enum) {
             .transaction => |value| value.reference.identity(),
             .transaction_statement => |value| value.binding.identity,
             .transaction_log_statement => |value| value.operation,
+            .transaction_document_work => |value| value.work.operation(),
             .external => |value| value.identity(),
             .owned => |value| value.binding.identity,
             .data => |value| value.identity,
@@ -173,7 +175,17 @@ pub fn claimExternalInTree(allocator: std.mem.Allocator, index: *c.storage.TreeS
 pub fn document(allocator: std.mem.Allocator, objects: Objects.ObjectStore, work: c.DirectDocumentData.Work, claim_binding: bool) !void {
     const expected: Stored = .{ .document_work = work };
     if (claim_binding) return claimStored(allocator, objects, expected);
-    if (try lookupStored(allocator, objects, work.identity())) |found| try expected.requireSame(found);
+    if (try lookupStored(allocator, objects, work.identity())) |found| {
+        if (found == .transaction_document_work) {
+            const original: c.DirectDocumentData.Work = switch (found.transaction_document_work.work) {
+                inline else => |v, tag| @unionInit(c.DirectDocumentData.Work, @tagName(tag), v),
+            };
+            if (!std.meta.eql(work, original)) return error.DataIdentityConflict;
+        } else try expected.requireSame(found);
+    }
+}
+pub fn claimDocumentStatement(allocator: std.mem.Allocator, objects: Objects.ObjectStore, request: c.DirectTransactionDocumentWork.Request) !void {
+    return claimStored(allocator, objects, .{ .transaction_document_work = request });
 }
 pub fn claimStream(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.DirectStreamMutation.Binding) !void {
     return claimStored(allocator, objects, .{ .stream = binding });
@@ -182,7 +194,7 @@ pub fn lookupStream(allocator: std.mem.Allocator, objects: Objects.ObjectStore, 
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .stream => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .external, .data, .name_assertion, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .external, .data, .name_assertion, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 pub fn claimQueue(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.DirectQueueMutation.Binding) !void {
@@ -244,7 +256,7 @@ pub fn lookup(allocator: std.mem.Allocator, objects: Objects.ObjectStore, operat
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .data => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .stream, .external, .name_assertion, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .stream, .external, .name_assertion, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 pub fn claimAssertion(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.NameAssertion.Binding) !void {
@@ -257,7 +269,7 @@ pub fn lookupAssertion(allocator: std.mem.Allocator, objects: Objects.ObjectStor
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .name_assertion => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .namespace, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 pub fn claimNamespace(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.DirectNamespace.Binding) !void {
@@ -270,7 +282,7 @@ pub fn lookupNamespace(allocator: std.mem.Allocator, objects: Objects.ObjectStor
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .namespace => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .dependency, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 pub fn claimDependency(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.DirectDependency.Binding) !void {
@@ -283,7 +295,7 @@ pub fn lookupDependency(allocator: std.mem.Allocator, objects: Objects.ObjectSto
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .dependency => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .namespace, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .namespace, .resource, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 pub fn claimResource(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: c.DirectResource.Binding) !void {
@@ -296,7 +308,7 @@ pub fn lookupResource(allocator: std.mem.Allocator, objects: Objects.ObjectStore
     const stored = try lookupStored(allocator, objects, operation) orelse return null;
     return switch (stored) {
         .resource => |value| value,
-        .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .namespace, .dependency, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
+        .transaction_document_work, .document_work, .owned, .history, .branch, .queue, .stream, .external, .data, .name_assertion, .namespace, .dependency, .transaction, .transaction_statement, .transaction_log_statement, .transaction_attempt, .transaction_savepoint, .transaction_call => error.DataIdentityConflict,
     };
 }
 fn claimStored(allocator: std.mem.Allocator, objects: Objects.ObjectStore, binding: Stored) !void {
