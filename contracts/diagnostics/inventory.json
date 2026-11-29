@@ -45548,6 +45548,31 @@
         "transit_protocol"
       ]
     },
+    "packages/zig/transit-storage/src/DocumentCausalCheckpoint.zig": {
+      "errors": {
+        "DocumentEvaluationBudget": 1,
+        "InvalidLogicalState": 13
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Ranks.record()": "<inferred>",
+        "Ranks.rewrite()": "<inferred>",
+        "Ranks.translate()": "<inferred>",
+        "rebuild()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 23,
+        "catch": 0
+      },
+      "imports": [
+        "DocumentIndex.zig",
+        "TreeStore.zig",
+        "std",
+        "transit_document"
+      ]
+    },
     "packages/zig/transit-storage/src/DocumentCollection.zig": {
       "errors": {
         "DocumentReadMissing": 1,
@@ -45852,7 +45877,6 @@
         "DocumentEvaluationBudget": 4,
         "DocumentHistoryUnavailable": 7,
         "DocumentInitializationMissing": 1,
-        "DocumentLogicalCheckpointUnsupported": 1,
         "DocumentLogicalEvaluationRequired": 3,
         "DocumentLogicalLayoutMismatch": 5,
         "DocumentMutationLimitExceeded": 3,
@@ -45983,10 +46007,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 439,
+        "try": 440,
         "catch": 9
       },
       "imports": [
+        "DocumentCausalCheckpoint.zig",
         "DocumentCollection.zig",
         "DocumentDeclaration.zig",
         "DocumentEvidence.zig",

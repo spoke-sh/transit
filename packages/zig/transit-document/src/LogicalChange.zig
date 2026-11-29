@@ -13,7 +13,9 @@ pub const Dot = struct {
     }
     pub fn validate(self: Dot, root_allowed: bool) !void {
         if (root_allowed and self.eql(.root)) return;
-        if (self.sequence == 0 or std.mem.allEqual(u8, &self.replica, 0)) return error.InvalidLogicalDot;
+        // A positive rank with zero replica and ordinal is assigned only by a
+        // checkpoint. Change headers always require a nonzero replica.
+        if (self.sequence == 0 or (std.mem.allEqual(u8, &self.replica, 0) and self.ordinal != 0)) return error.InvalidLogicalDot;
     }
     pub fn bytes(self: Dot) [26]u8 {
         var out: [26]u8 = undefined;

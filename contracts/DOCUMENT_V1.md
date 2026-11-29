@@ -113,7 +113,19 @@ the immutable ordered index. Publication rederives those bytes under the
 current checkpoint privilege before advancing the epoch. Revision pins that
 straddle this change retain the state digest and epoch each observed, including
 when both pins select the same revision. A later ordered edit uses the new
-epoch. Causal map epoch replacement has separate replica and dependency rules.
+epoch.
+
+A causal checkpoint walks the immutable record directory twice. It assigns a
+positive rank to every stored assignment in its original dot order, then rewrites
+object, field, active-assignment and value references into the new epoch. A
+checkpoint dot carries the all-zero replica, its rank as sequence and ordinal
+zero. Actual change headers require a nonzero replica. Applications can observe
+and resolve these checkpoint dots. The same replica may restart at sequence one
+in the new epoch. The owner preserves conflicts, nested values and their order.
+The original operation directory still resolves accepted changes under their
+original identities. The scan must fit the declared read-step allowance and
+the index-work and object-tier budgets. Preparation can stage immutable
+candidate objects. The fenced checkpoint record publishes the selected state.
 
 `DocumentRead.Request` opens a bounded revision-range pin (`from_revision`,
 optional `through_revision`, `max_steps`, `max_bytes`) under a
@@ -371,8 +383,8 @@ heap allocations for the complete storage path.
 
 `DirectStorageGraph` follows logical state descriptors into both directories and
 all referenced `.tseg` segments. Sealed candidates have no acceptance authority;
-unreferenced segments remain collectible. Causal checkpoint/epoch advancement
-refuses until its evaluator and graph semantics are integrated. Retention does not
+unreferenced segments remain collectible. A causal checkpoint retains the new
+logical root and every older state still reachable from a pin or retained history. Retention does not
 expire data to accommodate capacity pressure.
 
 ### Pinned path pages
@@ -396,7 +408,7 @@ terminal results. Successful pages retain no pointer into scratch or caches.
 
 These storage-component cursors do not replace the shared installed caller ABI.
 Collection scans, list/text editing, BP navigation, adaptive shredding, versioned
-merge, logical checkpoints, Document transaction participants and installed
+merge, Document transaction writes and installed
 catalog/client/SQL/Station exposure remain separate gates.
 
 
@@ -487,8 +499,7 @@ It adds no persisted layout, cursor format or installed endpoint.
 
 The existing retained graph follows both layouts into their directories and all
 reachable segments, including raw parts and topology. Opaque mutations and caller
-checkpoints cannot replace either logical layout. Three-way merges, causal
-checkpoints, incremental text edits, adaptive subcolumns and Document transaction
+checkpoints cannot replace either logical layout. Three-way merges, incremental text edits, adaptive subcolumns and Document transaction
 participation remain outside this increment. This component does not replace the
 installed Station Document lifecycle, native/SDK routes or SQL capability.
 
