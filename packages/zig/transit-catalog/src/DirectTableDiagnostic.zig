@@ -63,7 +63,7 @@ fn stage(action: b.Action) d.Stage {
             .data => |operation| if (operation == .apply) .prepare else .read,
             .source => |operation| if (operation == .inspect or operation == .list or operation == .attached) .read else .prepare,
             .operation => |operation| if (operation.command == .inspect) .read else .prepare,
-            .prepare, .prepare_source, .preview, .admit => .prepare,
+            .prepare, .prepare_change, .prepare_source, .preview, .admit => .prepare,
         },
         .dependencies => |value| if (value != .operation or value.operation.command == .inspect) .read else .prepare,
         .resources => |value| switch (value) {
