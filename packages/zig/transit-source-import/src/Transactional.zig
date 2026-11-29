@@ -190,12 +190,12 @@ const Reader = struct {
     pub fn read(replay: *Replay, scratch: *std.heap.ArenaAllocator) !?Replay.Part {
         if (replay.done) return null;
         const origin = replay.origin;
-        const part = try (try replay.capture.buffer(scratch, origin.writer, origin.reader, replay.cursor)).disclose(replay.capture, scratch, origin.reader, &replay.cursor);
+        const part = try (try replay.capture.buffer(scratch, origin.reader, replay.cursor)).disclose(replay.capture, scratch, origin.reader, &replay.cursor);
         if (part != .member) return error.HttpReplayGap;
         const kind = std.enums.fromInt(http.Kind, part.member.evidence.kind) orelse return error.InvalidHttpCapture;
         try replay.validator.push(kind, part.member.bytes);
         if (replay.cursor.through.members == replay.cursor.basis.members) {
-            const end = try (try replay.capture.buffer(scratch, origin.writer, origin.reader, replay.cursor)).disclose(replay.capture, scratch, origin.reader, &replay.cursor);
+            const end = try (try replay.capture.buffer(scratch, origin.reader, replay.cursor)).disclose(replay.capture, scratch, origin.reader, &replay.cursor);
             if (end != .end or end.end.disposition != .observed or kind != .completion) return error.HttpReplayGap;
             _ = try replay.validator.finish();
             replay.done = true;

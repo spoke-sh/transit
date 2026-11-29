@@ -2037,7 +2037,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var rows: u32 = 0;
         var batches: u32 = 0;
         var complete = false;
-        while (try replay.next(&arena, workspace, client, client)) |event| switch (event) {
+        while (try replay.next(&arena, workspace, client)) |event| switch (event) {
             .schema => try t.expectEqual(@as(u32, 0), rows),
             .batch => |captured| {
                 var memory: std.heap.FixedBufferAllocator = .init(workspace);
@@ -2087,12 +2087,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var trailer = false;
         while (true) {
             _ = arena.reset(.retain_capacity);
-            const part = (try replay.next(&arena, client, client)) orelse return error.MissingRpcCompletion;
+            const part = (try replay.next(&arena, client)) orelse return error.MissingRpcCompletion;
             if (part == .complete) {
                 try t.expect(trailer and remaining == 0 and offset == expected.len);
                 try t.expectEqual(messages, part.complete.received_messages);
                 try t.expectEqual(status, part.complete.status);
-                try t.expect(try replay.next(&arena, client, client) == null);
+                try t.expect(try replay.next(&arena, client) == null);
                 return;
             }
             // A redacted metadata value may never be materialized by replay.
@@ -2151,7 +2151,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var returned: usize = 0;
         while (true) {
             _ = arena.reset(.retain_capacity);
-            const part = try (try capture.buffer(&arena, client, client, cursor)).disclose(capture, &arena, client, &cursor);
+            const part = try (try capture.buffer(&arena, client, cursor)).disclose(capture, &arena, client, &cursor);
             if (part == .end) {
                 try t.expectEqual(expected, part.end.disposition.?);
                 if (ok) try t.expectEqual(@as(u32, 200), part.end.terminal.?.code) else try t.expect(part.end.terminal == null);
@@ -2230,7 +2230,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var cursor = try capture.open(&arena, client);
         for (0..13) |i| {
             _ = arena.reset(.retain_capacity);
-            const buffered = try capture.buffer(&arena, client, client, cursor);
+            const buffered = try capture.buffer(&arena, client, cursor);
             if (i == 0) try withholdBuffered(&arena, client, admin, role, capture, buffered, &cursor);
             const part = (try buffered.disclose(capture, &arena, client, &cursor)).member;
             try t.expectEqual(@as(u32, @intCast(i)), part.evidence.ordinal);
@@ -2241,7 +2241,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 else => &sequenceValue(i),
             }, part.bytes);
         }
-        const terminal = try capture.buffer(&arena, client, client, cursor);
+        const terminal = try capture.buffer(&arena, client, cursor);
         try withholdBuffered(&arena, client, admin, role, capture, terminal, &cursor);
         const end = (try terminal.disclose(capture, &arena, client, &cursor)).end;
         try t.expectEqual(Capture.Disposition.observed, end.disposition.?);

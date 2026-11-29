@@ -133,7 +133,7 @@ const Input = struct {
         var cursor = try capture.openRequest(&scratch, client);
         while (true) {
             _ = scratch.reset(.retain_capacity);
-            const part = try (try capture.buffer(&scratch, client, client, cursor)).disclose(capture, &scratch, client, &cursor);
+            const part = try (try capture.buffer(&scratch, client, cursor)).disclose(capture, &scratch, client, &cursor);
             if (part == .end) break;
             const member = part.member;
             const kind = std.enums.fromInt(rpc.Kind, member.evidence.kind) orelse return error.InvalidGrpcCapture;
@@ -335,11 +335,11 @@ pub const Replay = struct {
             cursor.terminal.?.kind != @backingInt(rpc.Kind.completion)) return error.InvalidGrpcCapture;
         return .{ .capture = capture, .cursor = cursor, .validator = .{ .terminal_code = cursor.terminal.?.code, .policy = policy } };
     }
-    pub fn next(self: *Replay, arena: *std.heap.ArenaAllocator, writer: c.DirectTableClient, reader: c.DirectTableClient) !?Part {
+    pub fn next(self: *Replay, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !?Part {
         if (self.failed) return error.GrpcReplayFailed;
         if (self.done) return null;
         errdefer self.failed = true;
-        const buffered = try self.capture.buffer(arena, writer, reader, self.cursor);
+        const buffered = try self.capture.buffer(arena, reader, self.cursor);
         const part = try buffered.disclose(self.capture, arena, reader, &self.cursor);
         if (part == .end) {
             const completion = try self.validator.finish();

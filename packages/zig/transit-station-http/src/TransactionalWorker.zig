@@ -164,7 +164,7 @@ fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectT
     var expected_head: []const u8 = &.{};
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const page = try (try capture.buffer(&scratch, client, client, cursor)).disclose(capture, &scratch, client, &cursor);
+        const page = try (try capture.buffer(&scratch, client, cursor)).disclose(capture, &scratch, client, &cursor);
         if (page == .end) break;
         const member = page.member;
         const kind = std.enums.fromInt(http.Kind, member.evidence.kind) orelse return error.InvalidHttpFraming;

@@ -56,7 +56,8 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
         .observe => .cut,
         .group => .group,
         .cursor => .cursor,
-        .page => .page,
+        .page, .published_page => .page,
+        .publish_read => .published,
     };
     if (std.meta.activeTag(result) != expected) return error.InvalidStreamResponse;
     switch (result) {
@@ -84,8 +85,14 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
             try samePartition(value.coverage.cut.target, request.cursor.target);
             if (!std.meta.eql(value.read, request.cursor.read) or value.coverage.through != value.coverage.from or value.coverage.rows != 0) return error.InvalidStreamResponse;
         },
+        .published => |value| {
+            try value.validate();
+            try value.cursor.coverage.cut.target.requireSame(request.publish_read.target);
+            if (!std.meta.eql(value.cursor.read, request.publish_read.read) or !std.meta.eql(value.purpose, request.publish_read.purpose))
+                return error.InvalidStreamResponse;
+        },
         .page => |page| {
-            const input = request.page;
+            const input = if (request == .published_page) request.published_page.page() else request.page;
             const prior = input.cursor.coverage;
             const next = page.cursor.coverage;
             try page.cursor.validate();
