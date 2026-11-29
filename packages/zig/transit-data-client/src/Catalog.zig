@@ -53,6 +53,20 @@ pub const LogOutcome = struct {
         return self.attempt.mutation != null;
     }
 };
+pub const DocumentTreeOutcome = struct {
+    value: union(enum) { result: c.DirectDocumentTreeClient.Result, failure: Failure },
+    attempt: c.DirectTableClient.Attempt,
+    pub fn mutationAttempted(self: DocumentTreeOutcome) bool {
+        return self.attempt.mutation != null;
+    }
+};
+pub const DocumentOutcome = struct {
+    value: union(enum) { result: c.DirectDocumentClient.Result, failure: Failure },
+    attempt: c.DirectTableClient.Attempt,
+    pub fn mutationAttempted(self: DocumentOutcome) bool {
+        return self.attempt.mutation != null;
+    }
+};
 pub const StreamOutcome = struct {
     value: union(enum) { result: c.DirectStreamClient.Result, failure: Failure },
     attempt: c.DirectTableClient.Attempt,
@@ -179,18 +193,28 @@ pub fn call(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectTable
 
 /// Stream/Queue lifecycle calls share this handle's signing, concurrency and
 /// attempt accounting. Saved requests are explicit DirectLogClient values.
-pub fn callLog(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectLogClient.Action) error{Busy}!LogOutcome {
+fn callDirect(self: *Self, output: *std.heap.ArenaAllocator, comptime Client: type, comptime T: type, action: Client.Action) error{Busy}!T {
     if (self.busy.swap(true, .acquire)) return error.Busy;
     defer self.busy.store(false, .release);
     self.authority.last_rejection = null;
     self.service.last_rejection = null;
     var attempt: c.DirectTableClient.Attempt = .{};
     const caller: c.DirectTableClient = .{ .allocator = self.allocator, .authority = &self.authority, .service = &self.service, .connection = self.connection, .key = self.key, .attempt = &attempt };
-    const result = c.DirectLogClient.apply(output, caller, action) catch |err| {
+    const result = Client.apply(output, caller, action) catch |err| {
         const native = self.service.last_rejection orelse self.authority.last_rejection;
         return .{ .attempt = attempt, .value = .{ .failure = .{ .cause = err, .protocol_error = native, .diagnostic = attempt.failure(err, native) catch null } } };
     };
     return .{ .attempt = attempt, .value = .{ .result = result } };
+}
+
+pub fn callLog(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectLogClient.Action) error{Busy}!LogOutcome {
+    return self.callDirect(output, c.DirectLogClient, LogOutcome, action);
+}
+pub fn callDocumentTree(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectDocumentTreeClient.Action) error{Busy}!DocumentTreeOutcome {
+    return self.callDirect(output, c.DirectDocumentTreeClient, DocumentTreeOutcome, action);
+}
+pub fn callDocument(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Action) error{Busy}!DocumentOutcome {
+    return self.callDirect(output, c.DirectDocumentClient, DocumentOutcome, action);
 }
 
 /// Finite Stream payload/progress calls use the same signed connection and

@@ -339,6 +339,25 @@ pub fn callLogWithAdmission(self: *Self, handle: Handle, output: *std.heap.Arena
     return borrow.slot.caller.?.callLog(output, action);
 }
 
+pub fn callDocumentTree(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentTreeClient.Action) !Catalog.DocumentTreeOutcome {
+    return self.callDocumentTreeWithAdmission(handle, output, action, .refuse);
+}
+pub fn callDocumentTreeWithAdmission(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentTreeClient.Action, options: AdmissionOptions) !Catalog.DocumentTreeOutcome {
+    const control = action == .operation and action.operation.command != .execute;
+    const borrow = try self.acquireWithAdmission(handle, if (control) .control else .data, options);
+    defer self.release(borrow);
+    return borrow.slot.caller.?.callDocumentTree(output, action);
+}
+
+pub fn callDocument(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Action) !Catalog.DocumentOutcome {
+    return self.callDocumentWithAdmission(handle, output, action, .refuse);
+}
+pub fn callDocumentWithAdmission(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Action, options: AdmissionOptions) !Catalog.DocumentOutcome {
+    const borrow = try self.acquireWithAdmission(handle, if (action.control()) .control else .data, options);
+    defer self.release(borrow);
+    return borrow.slot.caller.?.callDocument(output, action);
+}
+
 pub fn callStream(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectStreamClient.Action) !Catalog.StreamOutcome {
     return self.callStreamWithAdmission(handle, output, action, .refuse);
 }
@@ -646,6 +665,8 @@ test "context executes the shared catalog caller and preserves owned results aft
     try t.expectError(error.ClientContextClosed, context.callStream(handle, &output, .{ .observe = partition }));
     try t.expectError(error.ClientContextClosed, context.callQueue(handle, &output, .{ .observe = partition }));
     try t.expectError(error.ClientContextClosed, context.callKV(handle, &output, .{ .observe = partition.interpretation.object }));
+    try t.expectError(error.ClientContextClosed, context.callDocumentTree(handle, &output, .{ .lookup = .{ .namespace = 1, .name = "closed" } }));
+    try t.expectError(error.ClientContextClosed, context.callDocument(handle, &output, .{ .head = .{ .partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = partition.interpretation, .partition = 0 }, .document = @splat(1) } }));
     try context.deinit();
     deinitialized = true;
     try t.expectEqualStrings("18446744073709551615", loaded.value.result.loaded.binding.name_assertion.operation);

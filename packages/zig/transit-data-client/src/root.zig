@@ -8,6 +8,7 @@ pub const Admission = @import("Admission.zig");
 pub const LocalRecoveryStore = @import("LocalRecoveryStore.zig");
 pub const sql = @import("transit_sql_client");
 pub const SqlRecovery = @import("SqlRecovery.zig");
+pub const DocumentRecovery = @import("DocumentRecovery.zig");
 pub const KVRecovery = @import("KVRecovery.zig");
 pub const QueueClaimRelease = @import("QueueClaimRelease.zig");
 pub const Transaction = @import("Transaction.zig");
@@ -23,6 +24,7 @@ test {
     _ = Admission;
     _ = LocalRecoveryStore;
     _ = SqlRecovery;
+    _ = DocumentRecovery;
     _ = KVRecovery;
     _ = QueueClaimRelease;
     _ = Transaction;
