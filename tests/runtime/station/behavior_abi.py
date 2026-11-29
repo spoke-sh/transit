@@ -78,6 +78,9 @@ def qualify(library, host, caller, profile, url, restart):
         phase('recover')
         if case == 'large':
             phase('admit')
+            restart()
+        phase('verify')
+        restart()
         phase('verify')
     print('Installed Station C ABI and port: scoped KV/Table writes, original input and output, fenced scope, host loss and node replacement passed.')
 

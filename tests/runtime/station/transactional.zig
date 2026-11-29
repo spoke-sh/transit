@@ -1817,7 +1817,11 @@ fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorke
         .http_success, .http_pre_dispatch, .http_authorized, .http_unknown => try std.fmt.allocPrint(init.arena.allocator(), "{s}.pem", .{path}),
         else => null,
     };
-    return .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = 30000 };
+    // The server-independence fixture holds this response until the other
+    // Queue finishes its transaction. Keep its transport deadline beyond the
+    // bounded readiness and verification stages of that schedule.
+    const timeout_ms: u32 = if (case == .http_outbox) 300000 else 30000;
+    return .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = timeout_ms };
 }
 fn withholdBuffered(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, admin: anytype, role: u64, capture: Capture, buffered: Capture.Buffered, cursor: *Capture.Cursor) !void {
     const meta = (try c.DirectLogClient.apply(arena, client, .{ .lookup = .{ .namespace = 1, .name = capture.stream_name.slice() } })).lookup.?;

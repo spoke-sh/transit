@@ -39,8 +39,7 @@ def run(transit, caller):
             requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
             if self.path == "/committed":
                 received.set()
-                if not release_peer.wait(timeout=25):
-                    return
+                release_peer.wait()
             elif self.path == "/independent":
                 if not received.wait(timeout=25):
                     return
