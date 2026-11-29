@@ -9736,7 +9736,7 @@
     },
     {
       "source": "tests/station_ledger.py",
-      "destination": "tests/runtime/station/station_ledger.py",
+      "destination": "tests/runtime/station/declared_ledger.py",
       "owner": "runtime",
       "role": "oracle",
       "reference_consumers": [
