@@ -178,7 +178,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         if (std.mem.eql(u8, name, "transit-runtime-controller")) app.root_module.addImport("transit_runtime_substrate", runtime.module("transit_runtime_substrate"));
         if (std.mem.eql(u8, name, "transit-station-host")) {
             station_host = app;
-            app.root_module.addImport("transit_station", station.module("transit_station"));
+            app.root_module.addImport("transit_station", station.module("station_process"));
             app.root_module.addImport("station_abi", station_bindings.module("station_abi"));
             app.root_module.addImport("client_abi", client.module("client_abi"));
         }
@@ -260,7 +260,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transit_cli.root_module.addImport("transactional_source_import_internal", b.dependency("transit_source_import", .{ .target = target, .optimize = optimize }).module("transactional_source_import_internal"));
     transit_cli.root_module.addImport("transactional_http_internal", station_http.module("transactional_http_internal"));
     transit_cli.root_module.addImport("transactional_grpc_internal", station_grpc.module("transactional_grpc_internal"));
-    transit_cli.root_module.addImport("station_transaction_internal", station.module("station_transaction_internal"));
+    transit_cli.root_module.addImport("station_behavior", station.module("transit_station"));
     const flight_gateway = b.dependency("transit_flight_gateway", .{ .target = target, .optimize = optimize }).artifact("transit-flight-gateway");
     b.step("transit-flight-gateway", "Install the finite Flight gateway").dependOn(&b.addInstallArtifact(flight_gateway, .{}).step);
     const install_sql_gateway = b.addInstallArtifact(sql_gateway_app, .{});

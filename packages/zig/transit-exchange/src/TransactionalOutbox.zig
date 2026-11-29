@@ -3,7 +3,7 @@
 //! retains the current source across ACK, release, transport and notification.
 const std = @import("std");
 const Capture = @import("TransactionalCapture.zig");
-const s = @import("station_transaction_internal");
+const s = @import("station_behavior");
 const c = s.catalog;
 const p = c.protocol;
 const Queue = c.DirectQueueClient;

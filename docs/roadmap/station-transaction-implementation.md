@@ -302,7 +302,7 @@ relevant native transaction/authority references. Record executed results in
 source and definition. Keep plans and future public activation in this roadmap.
 ## Implemented ownership and later consumer cutover
 
-The [private package composition](../../packages/zig/transit-station/README.md#private-transactional-behavior-composition)
+The [private package composition](../../packages/zig/transit-station/README.md#transactional-behavior-composition)
 implements the neutral execution condition and one detached Table/KV behavior.
 Its public authority is the current native PID; the declaration and progress row
 are data. No public Station selector or SDK action exposes this composition.

@@ -2,7 +2,7 @@
 //! this runner supplies trusted time, signed access checks and bounded polling.
 const std = @import("std");
 const q = @import("transit_query");
-const tx_station = @import("station_transaction_internal");
+const tx_station = @import("station_behavior");
 const Controller = q.station.Controller;
 const Http = @import("transactional_http_internal");
 const Rpc = @import("transactional_grpc_internal");

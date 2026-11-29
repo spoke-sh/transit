@@ -1,7 +1,7 @@
 //! Installed private behavior proof: signed callers, ordinary data owners and
 //! native PID authority. No backend or node imports are available to this host.
 const std = @import("std");
-const s = @import("station_transaction_internal");
+const s = @import("station_behavior");
 const Capture = @import("exchange_transaction_internal");
 const TxFlight = @import("transactional_flight_internal");
 const RpcWorker = @import("transactional_grpc_internal");

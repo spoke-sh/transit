@@ -3,7 +3,7 @@
 //! the original transaction even if the host drops its handle.
 const std = @import("std");
 const c = @import("transit_catalog");
-const station = @import("station_transaction");
+const station = @import("station_behavior");
 const Runner = station.Runner;
 const host = c.DirectHostValues;
 const Binary = c.DirectTableProtocol.Binary;

@@ -441,7 +441,7 @@ pub const Cache = struct {
                 else => @TypeOf(source),
             };
             if (comptime @hasDecl(Source, "prefetch")) {
-                const p = @import("root.zig").protocol;
+                const p = @import("transit_client").protocol;
                 if (cursor.index % p.Growth.page_size == 0) {
                     var keys: [p.Growth.page_size]p.Value = undefined;
                     const count = @min(p.Growth.page_size, cursor.spec.chunks() - cursor.index);

@@ -127,7 +127,7 @@ transactional Station runner and local-node storage owner add:
 ## Private transactional Station behavior — 2026-11-12
 
 At source `5d7e0fd19264009c91f92ceca7676da4895b3fd2`, the private
-[Station composition](../../../packages/zig/transit-station/README.md#private-transactional-behavior-composition)
+[Station composition](../../../packages/zig/transit-station/README.md#transactional-behavior-composition)
 uses the common database transaction for Table state, direct KV state, one
 original Queue ACK, a journal append and an output intent. The native PID's
 current principal, generation and executable remain the execution authority.

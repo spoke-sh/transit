@@ -2,7 +2,7 @@
 //! handles at most one member. The caller resets its arena between steps.
 const std = @import("std");
 const x = @import("transit_exchange");
-const s = @import("station_transaction_internal");
+const s = @import("station_behavior");
 pub const catalog = s.catalog;
 pub const Directory = s.EffectDirectory;
 pub const Outbox = @import("TransactionalOutbox.zig");
