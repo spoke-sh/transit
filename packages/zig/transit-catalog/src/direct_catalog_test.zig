@@ -1661,6 +1661,31 @@ const RoutedFixture = struct {
     }
 };
 
+test "staging Table work checks all three privileges once and hides lookup failures after revocation" {
+    var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    var access: Access = .{};
+    var physical: Physical = .{};
+    try catalog.initialize(access.policy());
+    try Physical.create(&catalog, &access, 100);
+    const reference = (try RoutedFixture.stage(&catalog, &physical, 100, 20)).intent.table;
+    access.calls = 0;
+    try catalog.checkOperation(reference.binding, reference.namespace, access.policy());
+    try t.expectEqual(@as(usize, 1), access.calls);
+    for ([_]u64{ profile.database, profile.initial_schema_authority, 200 }) |denied| {
+        access.denied_metadata = denied;
+        try t.expectError(error.CatalogDenied, catalog.checkOperation(reference.binding, reference.namespace, access.policy()));
+    }
+    access.denied_metadata = profile.database;
+    try t.expectError(error.CatalogDenied, catalog.checkOperation(reference.binding, 999, access.policy()));
+    access.denied_metadata = null;
+    try t.expectError(error.CatalogNamespaceMissing, catalog.checkOperation(reference.binding, 999, access.policy()));
+}
+
 test "routed Table originals are recovered across renamed and retired partitions under the current fence" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();

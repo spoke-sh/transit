@@ -1854,9 +1854,20 @@ fn operationGuardWithRowState(self: *Self, allocator: std.mem.Allocator, binding
     try self.requireInitialized();
     try self.original(policy, binding);
     try c.Model.nativeId(namespace_id);
-    try check(try self.guard(allocator, policy, null, null, .database));
-    const namespace_value = try self.authorizationSchema(namespace_id);
-    try check(try self.guard(allocator, policy, namespace_value, null, .schema));
+    const namespace_value = self.authorizationSchema(namespace_id) catch |err| {
+        try check(try self.guard(allocator, policy, null, null, .database));
+        return err;
+    };
+    // Every Table guard includes CONNECT and USAGE. Resolve once on the
+    // successful path. Gate lookup failures before exposing their reason.
+    return self.targetOperationGuard(allocator, binding, namespace_value, policy, row_state) catch |err| {
+        try check(try self.guard(allocator, policy, null, null, .database));
+        try check(try self.guard(allocator, policy, namespace_value, null, .schema));
+        return err;
+    };
+}
+fn targetOperationGuard(self: *Self, allocator: std.mem.Allocator, binding: d.Binding, namespace_value: a.Schema, policy: Policy, row_state: ?*?P.OperationState) !P.Guard {
+    const namespace_id = namespace_value.id;
     if (binding.action == .create) {
         const native = try policy.registered(policy.context, .table, binding.target.object);
         const target: ?a.Table = if (native) |value| .{ .id = binding.target.object, .schema = namespace_id, .authorization = value.reference.id } else null;
