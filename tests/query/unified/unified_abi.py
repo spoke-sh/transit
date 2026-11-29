@@ -5,6 +5,7 @@ from pathlib import Path
 import select
 import subprocess
 import time
+from harness.abi_support import negotiate_station
 
 
 class Failure(Exception):
@@ -81,6 +82,11 @@ class Port:
         config.write_text(json.dumps(dict(url=url, seed_file=str(root / 'caller.seed'),
             query_client=dict(connection=connection, relational=relational, tables=tables, timeout_ms=10000))))
         self.child = subprocess.Popen([host, str(config)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            negotiate_station(self.exchange)
+        except BaseException:
+            self.close()
+            raise
         if connection is not None:
             assert self.call({'capabilities': {}})['capabilities']['version'] == 1
         else:
@@ -88,7 +94,10 @@ class Port:
 
     @bounded_read
     def call(self, action):
-        self.child.stdin.write(json.dumps({'unified_query': action})+'\n')
+        return self.exchange({'unified_query': action})
+
+    def exchange(self, request):
+        self.child.stdin.write(json.dumps(request)+'\n')
         self.child.stdin.flush()
         assert select.select([self.child.stdout], [], [], 90)[0], 'query port response timed out'
         value = json.loads(self.child.stdout.readline())

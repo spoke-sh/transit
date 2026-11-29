@@ -1,11 +1,9 @@
-//! Station v1 C exports. A handle owns the same GenServer as native Zig callers.
+//! Station v1 C exports over signed database clients and scoped behavior callbacks.
 const std = @import("std");
 const s = @import("transit_station");
 const p = s.protocol;
 pub const actions = @import("Actions.zig");
 pub const host = @import("HostProtocol.zig");
-pub const growing = @import("GrowingAbi.zig");
-pub const document_bridge = @import("DocumentBridge.zig");
 pub const document = @import("DocumentCodec.zig");
 pub const unified_query = @import("QueryCodec.zig");
 pub const logical_codec = @import("LogicalCodec.zig");
@@ -74,23 +72,9 @@ pub const Api = struct {
     pub const station_unified_query_destroy = query_client.destroy;
     pub const station_unified_query_call = query_client.call;
     pub const station_unified_query_codec = unified_query.codec;
-    pub const station_growing_document_read = growing.documentRead;
     pub const station_document_codec = document.codec;
     pub const station_grpc_codec = grpc.codec;
-    pub const station_growing_grpc_read = growing.grpcRead;
     pub const station_http_codec = http.codec;
-    pub const station_growing_http_read = growing.httpRead;
-    pub const station_growing_capabilities = growing.capabilities;
-    pub const station_growing_create = growing.create;
-    pub const station_growing_destroy = growing.destroy;
-    pub const station_growing_prepare = growing.prepare;
-    pub const station_growing_dispatch = growing.dispatch;
-    pub const station_growing_confirmation = growing.confirmation;
-    pub const station_growing_apply = growing.apply;
-    pub const station_growing_finish = growing.finish;
-    pub const station_growing_finish_result = growing.finishResult;
-    pub const station_growing_discard = growing.discard;
-    pub const station_growing_pending = growing.pending;
     /// Compare the complete contract definition before constructing handles.
     pub fn station_abi_definition_matches(definition: [*]const u8, len: usize) callconv(.c) u32 {
         const expected = @tagName(p.Growth.current_definition);
@@ -126,7 +110,7 @@ pub const Api = struct {
     }
     /// Decodes owned segment bytes; it performs no resource read or authority
     /// check. Obtaining those bytes requires the scoped completed-result API.
-    pub fn station_growing_arrow_cell(bytes: [*]const u8, len: usize, row: u32, column: u32, out: *?*Buffer) callconv(.c) Status {
+    pub fn station_arrow_cell(bytes: [*]const u8, len: usize, row: u32, column: u32, out: *?*Buffer) callconv(.c) Status {
         out.* = null;
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
@@ -143,13 +127,10 @@ pub const Api = struct {
 };
 
 test {
-    _ = @import("table_bridge_test.zig");
     _ = host;
-    _ = growing;
     _ = http;
     _ = grpc;
     _ = document;
-    _ = document_bridge;
     _ = unified_query;
     _ = catalog_client;
     _ = query_client;

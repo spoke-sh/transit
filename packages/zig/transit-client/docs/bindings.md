@@ -44,7 +44,7 @@ Prepare accepts the current native `Growth.Request` or `Growth.Query` from the
 fills canonical defaults and signs the contract definition, realm and operation.
 It uses `/v1/command` or `/v1/query` and validates response identity, revision and
 page coverage. Values use lowercase hex; IDs retain the public 53-bit range.
-The [Station ABI](../../transit-station-bindings/docs/bindings.md#explicit-growing-turns)
+The [Station ABI](../../transit-station-bindings/docs/bindings.md#behavior-turns)
 adds private turns, handler dispatch gates and framework state above this boundary.
 
 Use explicit lengths: buffers are not NUL terminated. Native buffers may be freed

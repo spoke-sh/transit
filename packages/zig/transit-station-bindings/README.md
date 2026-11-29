@@ -9,9 +9,9 @@ used by every language adapter and the [native port](../../../apps/transit-stati
 
 This package composes shared Zig implementations without reversing Station's
 dependency direction. It exports `station_abi`, `libtransit_station`, generated
-C declarations and native-port schemas. HTTP and RPC request commitments,
-publication actions, durable calls, captured replay and explicit release use
-the same scoped turn and dispatch gates as ordinary Station operations.
+C declarations and native-port schemas. The scoped behavior interface uses the
+same signed database runner as native Zig hosts. Finite HTTP and RPC codecs
+produce and validate bounded values.
 All [public language SDKs](../../../docs/handbook/reference/callers.md) use this boundary.
 
 See the [binding guide](docs/bindings.md) for ownership, scoped turns, explicit
@@ -42,17 +42,16 @@ ownership/recovery proofs. `just bindings::generate` regenerates declarations
 from the public Zig exports; generated resources remain separate from idiomatic
 host APIs.
 
-The bridge exports `station_document_codec` and the matching local port action. Shared Zig
-prepares/validates canonical Document changes and exact accepted-state references;
-SDKs receive owned buffers. Full-width counters/integers use decimal strings,
-binary uses hex, and finite float64 uses eight little-endian bytes as hex to
-preserve negative zero. Editable text characters are exactly one Unicode scalar,
-not one byte, UTF-16 code unit or grapheme cluster. Independent SDC1/SDR1 fixtures
-run through native and port surfaces. Scoped owner actions now compose bounded jobs/checkpoints and permanent lifecycle
-operations. `station_growing_document_read` exposes descriptions, path/sequence
-pages, accepted changes and resynchronization through current permissions, without
-writer ownership. Public SDKs expose these shared operations; local capabilities identify the
-loaded native implementation, independently of current authority grants.
+The bridge exports `station_document_codec` and the matching local port action.
+The codec prepares a causal edit, an ordered replacement or a merge of retained
+Document revisions. Decoding checks the payload against the proposal’s exact
+definition, document, lineage and operation count within the caller’s byte
+budget. Full-width integers use decimal strings and binary values use base64.
+Native and port tests compare causal and ordered edits with independently
+constructed wire bytes. Declaration, mutation and retained revision reads use
+the signed catalog handle.
+A callback can also stage Document work inside its actor transaction.
+[Document callers](../../../contracts/DOCUMENT_V1.md)
 
 The bridge exports `station_unified_query_codec` and `unified_query_codec` for typed v1
 KV/Table/Document bundles and owned nested Arrow values. See the

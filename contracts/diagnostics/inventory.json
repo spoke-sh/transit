@@ -2312,7 +2312,7 @@
       },
       "imports": [
         "Files.zig",
-        "station_transaction_internal",
+        "station_behavior",
         "std",
         "transactional_grpc_internal",
         "transactional_http_internal",
@@ -2359,7 +2359,7 @@
         "Installation.zig",
         "Process.zig",
         "StationRole.zig",
-        "station_transaction_internal",
+        "station_behavior",
         "std",
         "transactional_grpc_internal",
         "transactional_http_internal",
@@ -2604,9 +2604,10 @@
     "apps/transit-station-host/main.zig": {
       "errors": {
         "ExpectedHostConfiguration": 1,
+        "IncompatibleDefinition": 1,
         "InvalidArrowResult": 1,
-        "InvalidHostConfiguration": 4,
-        "MissingSeedFile": 3,
+        "InvalidHostConfiguration": 3,
+        "MissingSeedFile": 2,
         "ShutdownRequiresOwner": 1
       },
       "outcomes": {},
@@ -2619,7 +2620,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 36,
+        "try": 30,
         "catch": 3
       },
       "imports": [
@@ -6884,12 +6885,13 @@
     },
     "packages/zig/transit-catalog/src/DirectDocumentChange.zig": {
       "errors": {
-        "IncompatibleDefinition": 1,
-        "InvalidDocumentLimits": 1,
+        "IncompatibleDefinition": 2,
+        "InvalidDocumentLimits": 2,
         "InvalidDocumentMerge": 1,
-        "InvalidLogicalChange": 1,
+        "InvalidDocumentMutation": 1,
+        "InvalidLogicalChange": 4,
         "InvalidLogicalOperation": 1,
-        "InvalidOrderedChange": 1
+        "InvalidOrderedChange": 5
       },
       "outcomes": {
         "Input.change": [
@@ -6914,11 +6916,15 @@
       "error_returns": {
         "Scalar.native()": "<inferred>",
         "compile()": "<inferred>",
+        "decode()": "<inferred>",
+        "decodeCausal()": "<inferred>",
+        "decodeOrdered()": "<inferred>",
+        "decodeScalar()": "<inferred>",
         "prepare()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 35,
+        "try": 69,
         "catch": 0
       },
       "imports": [
@@ -16436,7 +16442,7 @@
       },
       "imports": [
         "TransactionalOutbox.zig",
-        "station_transaction_internal",
+        "station_behavior",
         "std",
         "transit_exchange"
       ]
@@ -16470,7 +16476,7 @@
       },
       "imports": [
         "TransactionalCapture.zig",
-        "station_transaction_internal",
+        "station_behavior",
         "std"
       ]
     },
@@ -23379,7 +23385,7 @@
           "deadline"
         ],
         "Definition": [
-          "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09"
+          "c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb"
         ],
         "Effect.phase": [
           "pending",
@@ -42186,9 +42192,7 @@
       "imports": [
         "Actions.zig",
         "CatalogAbi.zig",
-        "DocumentBridge.zig",
         "DocumentCodec.zig",
-        "GrowingAbi.zig",
         "GrpcCodec.zig",
         "HostProtocol.zig",
         "HttpCodec.zig",
@@ -42202,33 +42206,25 @@
     },
     "packages/zig/transit-station-bindings/src/Actions.zig": {
       "errors": {
-        "EffectBudgetExceeded": 1,
         "InvalidArrowResult": 1,
         "InvalidColumn": 1,
         "InvalidRow": 1
       },
-      "outcomes": {
-        "BasicAction": [
-          "put",
-          "cast",
-          "query_policy"
-        ]
-      },
+      "outcomes": {},
       "error_sets": {},
       "error_returns": {
         "arrowCellBounded()": "<inferred>",
-        "basic()": "<inferred>",
         "decimal()": "<inferred>",
         "hex()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 18,
+        "try": 6,
         "catch": 0
       },
       "imports": [
         "std",
-        "transit_station"
+        "transit_fuze"
       ]
     },
     "packages/zig/transit-station-bindings/src/Behavior.zig": {
@@ -42293,7 +42289,7 @@
         "catch": 0
       },
       "imports": [
-        "station_transaction",
+        "station_behavior",
         "std",
         "transit_catalog"
       ]
@@ -42331,275 +42327,29 @@
         "transit_data_client"
       ]
     },
-    "packages/zig/transit-station-bindings/src/DocumentBridge.zig": {
-      "errors": {
-        "DocumentCheckpointNotFound": 1,
-        "DocumentJobClosed": 1,
-        "DocumentJobNotFound": 1,
-        "InvalidDocumentCursor": 2,
-        "InvalidDocumentIdentity": 1,
-        "InvalidDocumentPath": 1,
-        "InvalidDocumentState": 1
-      },
-      "outcomes": {
-        "Action": [
-          "create",
-          "stage",
-          "checkpoint",
-          "merge_window",
-          "reject",
-          "collect",
-          "retire"
-        ],
-        "Progress.phase": [
-          "progress",
-          "accepted",
-          "duplicate",
-          "checkpoint_complete"
-        ],
-        "ReadAction": [
-          "describe",
-          "path",
-          "sequence",
-          "resynchronize",
-          "accepted_change"
-        ],
-        "ReadResult": [
-          "description",
-          "field",
-          "page",
-          "resynchronization",
-          "change"
-        ],
-        "Result": [
-          "none",
-          "progress",
-          "collected"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Identity.native()": "<inferred>",
-        "Register.fromNative()": "<inferred>",
-        "apply()": "<inferred>",
-        "read()": "<inferred>",
-        "service()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 75,
-        "catch": 2
-      },
-      "imports": [
-        "Actions.zig",
-        "DocumentCodec.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-station-bindings/src/DocumentCodec.zig": {
-      "errors": {
-        "DocumentConflictCapacity": 1,
-        "InvalidDocumentChange": 1,
-        "InvalidDocumentInteger": 1,
-        "InvalidDocumentScalar": 1,
-        "InvalidDocumentUnicode": 2
-      },
+      "errors": {},
       "outcomes": {
         "Action": [
           "prepare",
-          "decode",
-          "reference",
-          "inspect_reference"
-        ],
-        "Operation": [
-          "assign",
-          "remove",
-          "insert",
-          "set_element",
-          "delete_element"
+          "decode"
         ],
         "Result": [
           "prepared",
-          "change",
-          "reference",
-          "inspected_reference"
-        ],
-        "Scalar": [
-          "null_value",
-          "boolean",
-          "signed",
-          "unsigned",
-          "float_bits",
-          "string",
-          "binary",
-          "map",
-          "list",
-          "text",
-          "character"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Change.fromNative()": "<inferred>",
-        "Change.native()": "<inferred>",
-        "Dot.fromNative()": "<inferred>",
-        "Dot.native()": "<inferred>",
-        "Operation.fromNative()": "<inferred>",
-        "Operation.native()": "<inferred>",
-        "Scalar.fromNative()": "<inferred>",
-        "Scalar.native()": "<inferred>",
-        "apply()": "<inferred>",
-        "signed()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 59,
-        "catch": 3
-      },
-      "imports": [
-        "Abi.zig",
-        "Actions.zig",
-        "std",
-        "transit_station_document"
-      ]
-    },
-    "packages/zig/transit-station-bindings/src/GrowingAbi.zig": {
-      "errors": {
-        "AccessDenied": 1,
-        "Conflict": 1,
-        "ForeignHandlerFailure": 1,
-        "Rejected": 1,
-        "UnsupportedQuery": 1
-      },
-      "outcomes": {
-        "Config.profile": [
-          "native_v1"
-        ],
-        "Event.event": [
-          "idle",
-          "progress",
-          "ready",
-          "pending",
-          "committed",
-          "blocked"
+          "change"
         ]
       },
       "error_sets": {},
       "error_returns": {},
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 0,
       "propagation": {
         "try": 0,
-        "catch": 37
+        "catch": 5
       },
       "imports": [
         "Abi.zig",
-        "DocumentBridge.zig",
-        "DocumentCodec.zig",
-        "GrowingActions.zig",
-        "GrpcCodec.zig",
-        "HttpCodec.zig",
-        "TableBridge.zig",
-        "client_abi",
         "std",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-bindings/src/GrowingActions.zig": {
-      "errors": {
-        "InvalidCursor": 2,
-        "InvalidGrpcRequestReference": 3,
-        "InvalidHttpRequestReference": 3,
-        "StaleStateCursor": 1
-      },
-      "outcomes": {
-        "Action": [
-          "table",
-          "document",
-          "budgets",
-          "get",
-          "put",
-          "delete",
-          "cast",
-          "call",
-          "reply",
-          "cancel",
-          "effect",
-          "page",
-          "retain",
-          "release",
-          "version_get",
-          "version_page",
-          "registry_create",
-          "registry_grant",
-          "registry_handle",
-          "registry_route",
-          "supervisor_register",
-          "supervisor_observe",
-          "query_policy",
-          "query_start",
-          "query_close",
-          "query_completed",
-          "query_segment",
-          "publication_create",
-          "publication_begin",
-          "publication_append",
-          "publication_publish",
-          "publication_abandon",
-          "publication_retire",
-          "publication_collect",
-          "http_call",
-          "http_stage",
-          "http_release",
-          "http_followup",
-          "grpc_call",
-          "grpc_stage",
-          "grpc_release",
-          "grpc_followup"
-        ],
-        "Action.query_close.reason": [
-          "cancelled",
-          "denied"
-        ],
-        "Result": [
-          "table",
-          "document",
-          "budgets",
-          "none",
-          "value",
-          "correlation",
-          "cancelled",
-          "publication",
-          "collected",
-          "staged",
-          "page",
-          "version",
-          "query",
-          "manifest",
-          "segment"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "apply()": "<inferred>",
-        "page()": "<inferred>",
-        "parseCursor()": "<inferred>",
-        "publishedGrpcRequest()": "<inferred>",
-        "publishedRequest()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 112,
-        "catch": 0
-      },
-      "imports": [
-        "Actions.zig",
-        "DocumentBridge.zig",
-        "GrpcCodec.zig",
-        "HttpCodec.zig",
-        "TableBridge.zig",
-        "std",
-        "transit_query",
-        "transit_station"
+        "transit_catalog"
       ]
     },
     "packages/zig/transit-station-bindings/src/GrpcCodec.zig": {
@@ -42621,18 +42371,6 @@
         "Metadata.value": [
           "literal",
           "secret"
-        ],
-        "ReadAction": [
-          "diagnostic",
-          "open",
-          "next",
-          "close"
-        ],
-        "ReadResult": [
-          "diagnostic",
-          "opened",
-          "part",
-          "closed"
         ],
         "Result": [
           "descriptor",
@@ -42676,8 +42414,6 @@
         "Request": [
           "hello",
           "shutdown",
-          "growing_capabilities",
-          "growing_document_read",
           "document_codec",
           "unified_query_codec",
           "logical_codec",
@@ -42685,18 +42421,8 @@
           "catalog",
           "behavior",
           "grpc_codec",
-          "growing_grpc_read",
           "http_codec",
-          "growing_http_read",
-          "growing_prepare",
-          "growing_dispatch",
-          "growing_confirmation",
-          "growing_apply",
-          "growing_finish",
-          "growing_finish_result",
-          "growing_discard",
-          "growing_pending",
-          "growing_arrow_cell",
+          "arrow_cell",
           "frame",
           "prepare",
           "call",
@@ -42739,18 +42465,6 @@
           "literal",
           "variable",
           "secret"
-        ],
-        "ReadAction": [
-          "diagnostic",
-          "open",
-          "next",
-          "close"
-        ],
-        "ReadResult": [
-          "diagnostic",
-          "opened",
-          "part",
-          "closed"
         ],
         "Result": [
           "prepared",
@@ -42861,58 +42575,6 @@
         "Abi.zig",
         "std",
         "transit_query"
-      ]
-    },
-    "packages/zig/transit-station-bindings/src/TableBridge.zig": {
-      "errors": {
-        "IncompatibleDefinition": 1,
-        "InvalidCursor": 2,
-        "InvalidPrimaryKey": 1,
-        "InvalidRowIdentity": 1,
-        "OutputBudgetExceeded": 1,
-        "WrongResource": 3
-      },
-      "outcomes": {
-        "Action": [
-          "create",
-          "schema",
-          "get",
-          "get_key",
-          "page",
-          "mutate",
-          "status",
-          "cancel"
-        ],
-        "Result": [
-          "created",
-          "schema",
-          "row",
-          "page",
-          "mutation"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Reference.foreign()": "<inferred>",
-        "Reference.native()": "<inferred>",
-        "Status.foreign()": "<inferred>",
-        "apply()": "<inferred>",
-        "applyInner()": "<inferred>",
-        "definition()": "<inferred>",
-        "identity()": "<inferred>",
-        "read()": "<inferred>",
-        "row()": "<inferred>",
-        "validateResult()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 58,
-        "catch": 0
-      },
-      "imports": [
-        "std",
-        "transit_catalog",
-        "transit_station"
       ]
     },
     "packages/zig/transit-station-bindings/src/abi_contract.zig": {
@@ -44439,7 +44101,6 @@
       "imports": [
         "Publication.zig",
         "Turn.zig",
-        "root.zig",
         "std",
         "transit_client"
       ]
@@ -44476,6 +44137,50 @@
         "Turn.zig",
         "std",
         "transit_client"
+      ]
+    },
+    "packages/zig/transit-station/src/ProcessRuntime.zig": {
+      "errors": {},
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {},
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 0,
+        "catch": 0
+      },
+      "imports": [
+        "BlockRecord.zig",
+        "Controller.zig",
+        "Frame.zig",
+        "GenServer.zig",
+        "ImmutableIndex.zig",
+        "Metadata.zig",
+        "Publication.zig",
+        "PublicationParts.zig",
+        "PublicationReference.zig",
+        "PublicationUpload.zig",
+        "Query.zig",
+        "Registry.zig",
+        "Supervisor.zig",
+        "TableAlter.zig",
+        "TableCandidate.zig",
+        "TableChanges.zig",
+        "TableCleanup.zig",
+        "TableCreation.zig",
+        "TableData.zig",
+        "TableHead.zig",
+        "TableHistory.zig",
+        "TablePages.zig",
+        "TableReader.zig",
+        "TableStatement.zig",
+        "TableWrite.zig",
+        "TestBlocks.zig",
+        "Turn.zig",
+        "Waiting.zig",
+        "builtin",
+        "transit_client",
+        "transit_fuze"
       ]
     },
     "packages/zig/transit-station/src/Publication.zig": {
@@ -45738,37 +45443,22 @@
         "catch": 0
       },
       "imports": [
-        "BlockRecord.zig",
-        "Controller.zig",
-        "Frame.zig",
-        "GenServer.zig",
-        "ImmutableIndex.zig",
-        "Metadata.zig",
-        "Publication.zig",
-        "PublicationParts.zig",
-        "PublicationReference.zig",
-        "PublicationUpload.zig",
-        "Query.zig",
-        "Registry.zig",
-        "Supervisor.zig",
-        "TableAlter.zig",
-        "TableCandidate.zig",
-        "TableChanges.zig",
-        "TableCleanup.zig",
-        "TableCreation.zig",
-        "TableData.zig",
-        "TableHead.zig",
-        "TableHistory.zig",
-        "TablePages.zig",
-        "TableReader.zig",
-        "TableStatement.zig",
-        "TableWrite.zig",
-        "TestBlocks.zig",
-        "Turn.zig",
-        "Waiting.zig",
-        "builtin",
-        "transit_client",
-        "transit_fuze"
+        "transactional/Actor.zig",
+        "transactional/ControlKV.zig",
+        "transactional/Effect.zig",
+        "transactional/EffectDirectory.zig",
+        "transactional/Envelope.zig",
+        "transactional/Observer.zig",
+        "transactional/Pool.zig",
+        "transactional/Registry.zig",
+        "transactional/Runner.zig",
+        "transactional/ServiceController.zig",
+        "transactional/Supervisor.zig",
+        "transactional/Timer.zig",
+        "transactional/Turn.zig",
+        "transactional/Wait.zig",
+        "transit_catalog",
+        "transit_data_client"
       ]
     },
     "packages/zig/transit-station/src/transactional/Actor.zig": {
@@ -45956,6 +45646,21 @@
         "transit_catalog"
       ]
     },
+    "packages/zig/transit-station/src/transactional/Faults.zig": {
+      "errors": {},
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {},
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 0,
+        "catch": 0
+      },
+      "imports": [
+        "builtin",
+        "root"
+      ]
+    },
     "packages/zig/transit-station/src/transactional/Observer.zig": {
       "errors": {
         "AuthorityUnavailable": 2,
@@ -46004,6 +45709,7 @@
       "imports": [
         "Actor.zig",
         "Envelope.zig",
+        "Faults.zig",
         "Runner.zig",
         "Timer.zig",
         "std",
@@ -46222,6 +45928,7 @@
       "imports": [
         "Actor.zig",
         "Envelope.zig",
+        "Faults.zig",
         "Timer.zig",
         "Turn.zig",
         "Wait.zig",
@@ -46281,6 +45988,7 @@
       "imports": [
         "Actor.zig",
         "Envelope.zig",
+        "Faults.zig",
         "Observer.zig",
         "Runner.zig",
         "Supervisor.zig",
@@ -46489,34 +46197,6 @@
       },
       "imports": [
         "std",
-        "transit_catalog"
-      ]
-    },
-    "packages/zig/transit-station/src/transactional/root.zig": {
-      "errors": {},
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {},
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 0,
-        "catch": 0
-      },
-      "imports": [
-        "Actor.zig",
-        "ControlKV.zig",
-        "Effect.zig",
-        "EffectDirectory.zig",
-        "Envelope.zig",
-        "Observer.zig",
-        "Pool.zig",
-        "Registry.zig",
-        "Runner.zig",
-        "ServiceController.zig",
-        "Supervisor.zig",
-        "Timer.zig",
-        "Turn.zig",
-        "Wait.zig",
         "transit_catalog"
       ]
     },

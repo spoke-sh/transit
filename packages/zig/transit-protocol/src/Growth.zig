@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// Identifies frozen SQL Document commands, private read observations and durable read ownership.
+/// Identifies the Station behavior ABI, host negotiation and transaction-backed public runner.
 pub const Definition = enum {
-    bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09,
+    c7383122280829cd43637c50a25b476f27855dbb01900bab938221c1dd96f1eb,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;

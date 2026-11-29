@@ -3,7 +3,7 @@
 The Zig `Query` API captures incremental Fuze results across ordinary paged
 turns. `QueryDelivery` publishes segments, validates receiver completion and
 retains acknowledgements through the same turn boundary. Hosts supply an explicit
-query context. The [binding ABI](../../transit-station-bindings/docs/bindings.md#explicit-growing-turns)
+query context. The [binding ABI](../../transit-station-bindings/docs/bindings.md#behavior-turns)
 owns this context when query results are enabled. The
 [v1 contract](../../../../contracts/STATION_QUERY_V1.md) specifies capture,
 delivery and credit. The public finite KV/Table/Document client composes its

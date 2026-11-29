@@ -14,6 +14,13 @@ class TransitError(Exception):
         super().__init__(f"Transit status {status}: {detail}")
 
 
+def negotiate_station(exchange):
+    definition = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())['definition']
+    assert exchange({'hello': {'definition': definition}}) == {
+        'host_version': 1, 'station_version': 1, 'transit_version': 1, 'definition': definition,
+    }
+
+
 def _json(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -53,7 +60,9 @@ class _Library:
         self.size = getattr(self.lib, f"{prefix}_buffer_size")
         self.destroy = getattr(self.lib, f"{prefix}_buffer_destroy")
         version = self.lib.station_abi_version() if family == "station" else self.lib.transit_client_abi_version()
-        if version != contract["version"]:
+        match = self.lib.station_abi_definition_matches if family == "station" else self.lib.transit_client_abi_definition_matches
+        definition = contract["definition"].encode()
+        if version != contract["version"] or match(definition, len(definition)) != 1:
             raise TransitError(10, "ABI version mismatch")
 
     def take(self, pointer):
