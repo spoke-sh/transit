@@ -35,6 +35,7 @@ pub const Root = struct {
     next_lsn: u64,
     changed_next_lsn: u64,
     documents_root: ?pages.Reference,
+    row_keys: ?pages.Reference,
     revisions_root: ?pages.Reference,
     replicas_root: ?pages.Reference,
     operations_root: ?pages.Reference,
@@ -65,6 +66,7 @@ pub const Root = struct {
         }
         inline for (.{
             self.documents_root,
+            self.row_keys,
             self.revisions_root,
             self.replicas_root,
             self.operations_root,
@@ -76,6 +78,7 @@ pub const Root = struct {
                 }
             }
         }
+        if (self.row_keys != null and (self.documents_root == null or self.declared.declaration.configuration.representation != .sql_row)) return error.InvalidDocumentPartitionRecord;
         if (self.archive) |cov| {
             try cov.validate(self.next_lsn);
         }

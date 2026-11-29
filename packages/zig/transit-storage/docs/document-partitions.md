@@ -16,6 +16,21 @@ The installed [Document service](../../transit-station-document/README.md) retai
 its existing lifecycle. These component APIs do not enable direct Document SQL,
 mixed transactions or Station turns over this owner.
 
+## Typed SQL rows
+
+A collection declared with the `sql_row` representation stores an FTR1 row
+and its exact physical schema for every live Document revision. The partition
+checks the entire canonical primary key using its declared collation. A
+successful mutation publishes the key change, revision, head and original
+receipt in one WAL decision. A key update preserves the Document ID. Deleting
+a row releases its key and leaves a tombstone for that incarnation. A later
+insert receives its own ID even when it claims the same key. A checkpoint
+preserves the exact typed row and key as it advances the merge epoch.
+
+This representation requires one partition and accepts one row per mutation.
+Its key index and transaction workspaces use the same bounded page store as
+the other Document directories.
+
 ## Activation and recovery
 
 The host serializes calls, supplies current scoped authority through
@@ -36,7 +51,7 @@ most its record budget. Checkpoint selection has fixed additional work: up to
 two frame reads and one checkpoint object. Scratch is reset with retained
 capacity after each decoded record. Resident index pages remain controlled by
 `resident_pages` (default 16); the record budget is independent of WAL length.
-Readiness checks the five directory root pages, current authority and a fresh
+Readiness checks the directory root pages, current authority and a fresh
 WAL tail. Child pages and state objects are checked when accessed, so readiness
 is not an exhaustive scrub of retained storage.
 

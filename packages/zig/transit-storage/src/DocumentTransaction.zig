@@ -15,6 +15,7 @@ pub const Source = struct {
     declared: Declaration.Stored,
     guard: x.DocumentGuard,
     heads: ?pages.Reference,
+    row_keys: ?pages.Reference,
     revisions: ?pages.Reference,
     replicas: ?pages.Reference,
     operations: ?pages.Reference,
@@ -31,7 +32,7 @@ pub const Source = struct {
             cut.observed.partition != self.initialization.partition or cut.target.partition != self.initialization.ordinal or
             !std.meta.eql(self.initialization.declared.declaration.interpretation.object, cut.target.interpretation.object) or
             (self.heads == null) != (cut.heads_digest == null) or (self.heads != null and !std.meta.eql(self.heads.?.digest, cut.heads_digest.?))) return error.InvalidDocumentTransaction;
-        inline for (.{ self.heads, self.revisions, self.replicas, self.operations }) |maybe| if (maybe) |ref| {
+        inline for (.{ self.heads, self.row_keys, self.revisions, self.replicas, self.operations }) |maybe| if (maybe) |ref| {
             if (std.mem.allEqual(u8, &ref.location, 0) or std.mem.allEqual(u8, &ref.digest, 0)) return error.InvalidDocumentTransaction;
         };
     }
@@ -91,23 +92,25 @@ pub const Change = union(enum) {
 /// and other transactions' ownership stay with the live partition.
 pub const Roots = struct {
     heads: ?pages.Reference,
+    row_keys: ?pages.Reference,
     revisions: ?pages.Reference,
     replicas: ?pages.Reference,
     operations: ?pages.Reference,
     pub fn fromSource(source: Source) Roots {
-        return .{ .heads = source.heads, .revisions = source.revisions, .replicas = source.replicas, .operations = source.operations };
+        return .{ .heads = source.heads, .row_keys = source.row_keys, .revisions = source.revisions, .replicas = source.replicas, .operations = source.operations };
     }
     pub fn fromPartition(root: anytype) Roots {
-        return .{ .heads = root.documents_root, .revisions = root.revisions_root, .replicas = root.replicas_root, .operations = root.operations_root };
+        return .{ .heads = root.documents_root, .row_keys = root.row_keys, .revisions = root.revisions_root, .replicas = root.replicas_root, .operations = root.operations_root };
     }
     pub fn install(self: Roots, root: anytype) void {
         root.documents_root = self.heads;
+        root.row_keys = self.row_keys;
         root.revisions_root = self.revisions;
         root.replicas_root = self.replicas;
         root.operations_root = self.operations;
     }
     pub fn validate(self: Roots) !void {
-        inline for (.{ self.heads, self.revisions, self.replicas, self.operations }) |maybe| if (maybe) |ref| {
+        inline for (.{ self.heads, self.row_keys, self.revisions, self.replicas, self.operations }) |maybe| if (maybe) |ref| {
             if (std.mem.allEqual(u8, &ref.location, 0) or std.mem.allEqual(u8, &ref.digest, 0)) return error.InvalidDocumentTransaction;
         };
     }

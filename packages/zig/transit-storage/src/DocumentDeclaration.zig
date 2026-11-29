@@ -34,7 +34,7 @@ pub const Definition = struct {
         {
             return error.InvalidDocumentDeclaration;
         }
-        if (self.schema.primary_key.len != 0) return error.UnsupportedDocumentPrimaryKey;
+        if (self.configuration.representation == .tree and self.schema.primary_key.len != 0) return error.UnsupportedDocumentPrimaryKey;
         if (self.configuration.partitioning.key_column) |column| try self.requireKey(column);
     }
 

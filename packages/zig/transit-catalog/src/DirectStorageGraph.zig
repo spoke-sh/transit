@@ -85,7 +85,7 @@ const DocumentContext = struct {
         return identity;
     }
 };
-const DocumentIndexKind = enum { pages_only, documents, revisions, replicas, operations, reads, logical_records, logical_ordered };
+const DocumentIndexKind = enum { pages_only, documents, row_keys, revisions, replicas, operations, reads, logical_records, logical_ordered };
 
 pub const Work = union(enum) {
     catalog_history: c.DirectCatalogRoots,
@@ -151,7 +151,7 @@ pub const Work = union(enum) {
     document_initialization: s.DocumentInitialization.Request,
     document_history: s.DocumentStorageRoots.Cursor,
     document_root: struct { root: s.DocumentPartitionRecord.Root, archive: s.LogHistory.Coverage, slot: u8 = 0 },
-    document_index: struct { context: DocumentContext, reference: s.TreeStore.pages.Reference, kind: DocumentIndexKind, height: ?u8 = null, slot: u8 = 0, marked: bool = false },
+    document_index: struct { context: DocumentContext, reference: s.TreeStore.pages.Reference, kind: DocumentIndexKind, prefix_bytes: u16 = 0, height: ?u8 = null, slot: u8 = 0, marked: bool = false },
     document_read: struct { context: DocumentContext, handle: c.protocol.DocumentOperation.Read.Handle },
     document_collection: struct { context: DocumentContext, handle: c.protocol.DocumentOperation.Read.Handle },
     document_wal: struct { context: DocumentContext, lsn: u64 },
@@ -337,23 +337,35 @@ fn markDocumentBlob(allocator: std.mem.Allocator, context: DocumentContext, stor
     const meta = (try store.head(key)) orelse return error.DocumentStateObjectMissing;
     if (meta.size != content.bytes or !std.mem.eql(u8, &meta.sha256, &content.sha256)) return error.InvalidDocumentStorageGraph;
     try markContent(workspace, key, content);
-    if (std.mem.eql(u8, prefix, "document-states") and try s.DocumentLogicalState.isLogical(store, content)) {
+    if (!std.mem.eql(u8, prefix, "document-states")) return;
+    if (try s.DocumentLogicalState.isLogical(store, content)) {
         const state = try s.DocumentLogicalState.load(allocator, store, content);
         try context.requireTarget(state.target.partition);
         try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = state.index.records, .kind = .logical_records } });
         try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = state.index.ordered, .kind = .logical_ordered } });
+    } else if (try s.DocumentRow.load(allocator, store, content)) |row| {
+        try context.requireTarget(row.target.partition);
+        try workspace.enqueue(.{ .document_declaration = row.declared });
+        const payload_key = try std.fmt.bufPrint(&name, "document-payloads/{x}.data", .{&row.payload.sha256});
+        const payload = try store.head(payload_key) orelse return error.DocumentStateObjectMissing;
+        if (payload.size != row.payload.bytes or !std.meta.eql(payload.sha256, row.payload.sha256)) return error.InvalidDocumentStorageGraph;
+        try markContent(workspace, payload_key, row.payload);
     }
 }
 
 fn enqueueDocumentRoots(workspace: anytype, context: DocumentContext, roots: s.DocumentTransaction.Roots) !void {
-    for ([_]?s.TreeStore.pages.Reference{ roots.heads, roots.revisions, roots.replicas, roots.operations }, [_]DocumentIndexKind{ .documents, .revisions, .replicas, .operations }) |root, kind| {
+    for ([_]?s.TreeStore.pages.Reference{ roots.heads, roots.row_keys, roots.revisions, roots.replicas, roots.operations }, [_]DocumentIndexKind{ .documents, .row_keys, .revisions, .replicas, .operations }) |root, kind| {
         if (root) |ref| try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = ref, .kind = kind } });
     }
 }
 
-fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: anytype, context: DocumentContext, kind: DocumentIndexKind, entry: s.TreeStore.pages.Entry) !void {
+fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: anytype, context: DocumentContext, kind: DocumentIndexKind, prefix_bytes: u16, entry: s.TreeStore.pages.Entry) !void {
     switch (kind) {
         .pages_only => {},
+        .row_keys => {
+            if (try s.OrderedKeyIndex.terminalValue(entry, prefix_bytes)) |value| _ = try s.DocumentRow.indexDocument(value);
+            if (try s.OrderedKeyIndex.childIndex(entry, prefix_bytes)) |child| try workspace.enqueue(.{ .document_index = .{ .context = context, .reference = child, .kind = .row_keys, .prefix_bytes = prefix_bytes + entry.key.len } });
+        },
         .logical_records => {
             if (entry.key.len != 32) return error.InvalidDocumentStorageGraph;
             const locator = try s.DocumentIndex.Locator.decode(entry.value);
@@ -1577,8 +1589,8 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         .document_root => |*value| {
             const root = value.root;
             const archive_dir = if (root.archive) |a| a.directory else null;
-            const directories = [_]?s.TreeStore.pages.Reference{ root.documents_root, root.revisions_root, root.replicas_root, root.operations_root, root.reads_root, archive_dir };
-            const kinds = [_]DocumentIndexKind{ .documents, .revisions, .replicas, .operations, .reads, .pages_only };
+            const directories = [_]?s.TreeStore.pages.Reference{ root.documents_root, root.row_keys, root.revisions_root, root.replicas_root, root.operations_root, root.reads_root, archive_dir };
+            const kinds = [_]DocumentIndexKind{ .documents, .row_keys, .revisions, .replicas, .operations, .reads, .pages_only };
             if (value.slot > directories.len + 1) return error.InvalidDocumentStorageGraph;
             if (value.slot == directories.len + 1) return true;
             const context = try DocumentContext.fromRoot(root, value.archive);
@@ -1599,14 +1611,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             if (!value.marked) {
                 if (value.slot != 0) return error.InvalidDocumentStorageGraph;
                 try markPage(index, workspace, value.reference);
-                if (try workspace.visited(try scope(.{ .document_index = .{ .context = value.context, .reference = value.reference, .kind = value.kind } }))) return true;
+                if (try workspace.visited(try scope(.{ .document_index = .{ .context = value.context, .reference = value.reference, .kind = value.kind, .prefix_bytes = value.prefix_bytes } }))) return true;
                 value.marked = true;
                 return false;
             }
             if (value.slot == page.count) return true;
             switch (page.body) {
-                .branch => |children| try workspace.enqueue(.{ .document_index = .{ .context = value.context, .reference = children[value.slot].?.reference, .kind = value.kind, .height = page.height - 1 } }),
-                .leaf => |entries| try documentEntry(allocator, index, workspace, value.context, value.kind, entries[value.slot].?),
+                .branch => |children| try workspace.enqueue(.{ .document_index = .{ .context = value.context, .reference = children[value.slot].?.reference, .kind = value.kind, .prefix_bytes = value.prefix_bytes, .height = page.height - 1 } }),
+                .leaf => |entries| try documentEntry(allocator, index, workspace, value.context, value.kind, value.prefix_bytes, entries[value.slot].?),
             }
             value.slot += 1;
             return false;
@@ -1632,7 +1644,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             var frozen = value.context;
             frozen.interpretation = cut.target.interpretation;
             frozen.next_lsn = cut.observed.next_lsn;
-            for ([_]?s.TreeStore.pages.Reference{ source.heads, source.revisions, source.replicas, source.operations }, [_]DocumentIndexKind{ .documents, .revisions, .replicas, .operations }) |root, kind| {
+            for ([_]?s.TreeStore.pages.Reference{ source.heads, source.row_keys, source.revisions, source.replicas, source.operations }, [_]DocumentIndexKind{ .documents, .row_keys, .revisions, .replicas, .operations }) |root, kind| {
                 if (root) |ref| try workspace.enqueue(.{ .document_index = .{ .context = frozen, .reference = ref, .kind = kind } });
             }
         },

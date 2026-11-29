@@ -66,6 +66,7 @@ pub const Retention = struct {
 };
 
 pub const Configuration = struct {
+    representation: enum { tree, sql_row } = .tree,
     partitioning: Partitioning,
     profile: Profile,
     shredding: Shredding,
@@ -73,6 +74,7 @@ pub const Configuration = struct {
 
     pub fn validate(self: Configuration) !void {
         try self.partitioning.validate();
+        if (self.representation == .sql_row and (self.partitioning.count != 1 or self.partitioning.key_column != null)) return error.InvalidDocumentPartitioning;
         try self.shredding.validate();
         try self.retention.validate();
     }
@@ -83,7 +85,7 @@ pub const Configuration = struct {
         if (!std.meta.eql(self.partitioning, next.partitioning)) {
             return error.UnsupportedDocumentRepartition;
         }
-        if (self.profile != next.profile or
+        if (self.representation != next.representation or self.profile != next.profile or
             self.shredding.default_collation != next.shredding.default_collation)
         {
             return error.DocumentDeclarationConflict;

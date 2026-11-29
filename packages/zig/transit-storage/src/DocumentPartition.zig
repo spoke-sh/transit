@@ -26,6 +26,9 @@ const pages = TreeStore.pages;
 const Self = @This();
 const Ordered = @import("DocumentOrderedTree.zig");
 const OrderedChange = @import("transit_document").OrderedChange;
+const Row = @import("DocumentRow.zig");
+const OrderedKeys = @import("OrderedKeyIndex.zig");
+const f = @import("transit_fuze");
 const Logical = @import("DocumentLogicalState.zig");
 const LogicalChange = @import("transit_document").LogicalChange;
 const LogicalIndex = @import("DocumentIndex.zig");
@@ -121,6 +124,7 @@ pub fn open(
             .next_lsn = 1,
             .changed_next_lsn = 1,
             .documents_root = null,
+            .row_keys = null,
             .revisions_root = null,
             .replicas_root = null,
             .operations_root = null,
@@ -216,6 +220,7 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
             else => {},
         }
         const changed = !std.meta.eql(self.root.documents_root, decoded.record.root.documents_root);
+        if (!changed and !std.meta.eql(self.root.row_keys, decoded.record.root.row_keys)) return error.InvalidDocumentPartitionRecord;
         if (decoded.record.root.changed_next_lsn != (if (changed) decoded.record.root.next_lsn else self.root.changed_next_lsn))
             return error.InvalidDocumentPartitionRecord;
         if (decoded.record.evidence) |ev| {
@@ -232,6 +237,7 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
     // objects retain their normal integrity checks when accessed.
     for ([_]?pages.Reference{
         self.root.documents_root,
+        self.root.row_keys,
         self.root.revisions_root,
         self.root.replicas_root,
         self.root.operations_root,
@@ -298,6 +304,73 @@ fn requireRecoveryBudget(budget: u16) !void {
     if (budget == 0 or budget > 256) return error.InvalidDocumentRecoveryBudget;
 }
 
+const RowChange = struct { previous: ?[]const u8, next: []const u8 };
+const MutationFormat = union(enum) { raw, tree, row: RowChange };
+
+fn rowDirectory(self: *Self) OrderedKeys {
+    return .{ .store = &self.store };
+}
+
+/// Resolve a canonical SQL key under the same fence as a logical head read.
+/// The ordered index compares the entire key, including multi-page keys.
+pub fn observeRowKey(self: *Self, target: doc.Partition, key: []const u8, guard: Guard) !?DocumentHead {
+    try authorize(guard);
+    try self.requireReady();
+    try self.requirePartition(target);
+    try self.requireCurrent(target);
+    if (self.root.declared.declaration.configuration.representation != .sql_row) return error.InvalidDocumentRow;
+    const value = try self.rowDirectory().get(self.root.row_keys, key);
+    const head = if (value) |encoded| blk: {
+        const found = try self.observeHead(.{ .partition = target, .document = try Row.indexDocument(encoded) }, guard) orelse return error.InvalidDocumentRow;
+        if (found != .live) return error.InvalidDocumentRow;
+        break :blk found;
+    } else null;
+    try authorize(guard);
+    return head;
+}
+
+fn rowKeyAtHead(self: *Self, head: collection.LiveHead, output: []u8) ![]const u8 {
+    const scratch = self.scratch.allocator();
+    const state = try Row.load(scratch, self.objects, head.cut.state) orelse return error.InvalidDocumentRow;
+    try head.cut.target.requireHistorical(state.target);
+    var declared = try Declaration.load(scratch, self.objects, state.declared);
+    defer declared.deinit();
+    const payload = try self.loadBytes(scratch, "document-payloads", state.payload);
+    const row = (try f.TableRow.decodeInto(scratch, declared.definition.schema, payload)).row();
+    if (!std.meta.eql(try Row.documentId(declared.definition.object, row.identity), head.cut.target.document)) return error.InvalidDocumentRow;
+    return row.storageKey(declared.definition.schema, output);
+}
+
+fn applyRow(self: *Self, mutation: doc.Mutation, payload: []const u8, guard: Guard) !doc.MutationReceipt {
+    if (mutation.operations != 1 or mutation.lineage.raw_span != null or mutation.lineage.parent_revision != null) return error.InvalidDocumentRow;
+    const scratch = self.scratch.allocator();
+    const declared = try Declaration.load(scratch, self.objects, self.root.declared);
+    const schema = declared.definition.schema;
+    const row = (try f.TableRow.decodeInto(scratch, schema, payload)).row();
+    try schema.validateWrite(row.cells);
+    const id = try Row.documentId(declared.definition.object, row.identity);
+    if (!std.meta.eql(id, mutation.target.document)) return error.InvalidDocumentRow;
+    var old_key: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    const head = try self.getDocumentHead(id);
+    if (mutation.lineage.base_revision != (if (head) |h| h.cut.accepted_revision else 0)) return error.DocumentRevisionConflict;
+    if (head == null and (row.identity.origin != mutation.operation.principal or row.identity.operation != mutation.operation.operation)) return error.InvalidDocumentRow;
+    const previous = if (head) |h| try self.rowKeyAtHead(h, &old_key) else null;
+    var next_key: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    const next = try row.storageKey(schema, &next_key);
+    const claimed = try self.rowDirectory().get(self.root.row_keys, next);
+    if (claimed) |owner| {
+        if (!std.meta.eql(id, try Row.indexDocument(owner))) return error.DuplicatePrimaryKey;
+        if (previous == null or !std.mem.eql(u8, previous.?, next)) return error.InvalidDocumentRow;
+    }
+    if (previous) |old| {
+        const current = try self.rowDirectory().get(self.root.row_keys, old) orelse return error.InvalidDocumentRow;
+        if (!std.meta.eql(id, try Row.indexDocument(current))) return error.InvalidDocumentRow;
+    }
+    const state: Row = .{ .definition = p.Growth.current_definition, .target = mutation.target, .declared = self.root.declared, .payload = mutation.payload };
+    var encoded: [Row.max_bytes]u8 = undefined;
+    return self.acceptMutation(mutation, payload, try state.encode(&encoded), 0, .{ .row = .{ .previous = previous, .next = next } }, guard);
+}
+
 /// Evaluate a canonical causal map-tree change, seal private .tseg records,
 /// then publish exactly one fenced WAL decision. No supplied state is accepted.
 pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, guard: Guard) !doc.MutationReceipt {
@@ -313,8 +386,13 @@ pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, gua
         try authorize(guard);
         return existing.mutation;
     }
+    if (mutation.lineage.profile != .causal_crdt) return error.InvalidDocumentLineage;
     try self.requireCurrent(mutation.target.partition);
     const limits = self.root.declared.declaration.limits;
+    if (self.root.declared.declaration.configuration.representation == .sql_row) {
+        if (payload.len > limits.change_bytes) return error.DocumentMutationLimitExceeded;
+        return self.applyRow(mutation, payload, guard);
+    }
     if (payload.len > limits.change_bytes or mutation.operations > limits.operations_per_change) return error.DocumentMutationLimitExceeded;
     var decoder = try LogicalChange.Decoder.init(payload);
     const header = decoder.header;
@@ -366,7 +444,7 @@ pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, gua
     const sealed = try self.logical_store.seal(logical_tree.index);
     const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = header.epoch, .conflicts = logical_tree.summary.conflicts, .layout = .causal_map, .nodes = 0, .parts = 0, .index = sealed.root.? };
     var bytes: [Logical.max_bytes]u8 = undefined;
-    return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), logical_tree.summary.conflicts, true, guard);
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), logical_tree.summary.conflicts, .tree, guard);
 }
 
 /// Conditional ordered create/root replacement or ordinal-path subtree replacement.
@@ -384,8 +462,13 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
         try authorize(guard);
         return existing.mutation;
     }
+    if (mutation.lineage.profile != .versioned) return error.InvalidDocumentLineage;
     try self.requireCurrent(mutation.target.partition);
     const limits = self.root.declared.declaration.limits;
+    if (self.root.declared.declaration.configuration.representation == .sql_row) {
+        if (payload.len > limits.change_bytes) return error.DocumentMutationLimitExceeded;
+        return self.applyRow(mutation, payload, guard);
+    }
     if (payload.len > limits.change_bytes or mutation.operations != 1) return error.DocumentMutationLimitExceeded;
     if (mutation.lineage.parent_revision != null) return self.applyOrderedMerge(mutation, payload, guard);
     var decoder = try OrderedChange.Decoder.init(payload);
@@ -439,7 +522,7 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     if (builder.validator.conflicts > limits.unresolved_conflicts) return error.DocumentConflictLimitExceeded;
     const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = header.epoch, .conflicts = @intCast(builder.validator.conflicts), .layout = .ordered, .nodes = builder.count, .parts = builder.parts, .index = sealed.root.? };
     var bytes: [Logical.max_bytes]u8 = undefined;
-    return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), state.conflicts, true, guard);
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), state.conflicts, .tree, guard);
 }
 
 fn applyOrderedMerge(self: *Self, mutation: doc.Mutation, payload: []const u8, guard: Guard) !doc.MutationReceipt {
@@ -469,7 +552,7 @@ fn applyOrderedMerge(self: *Self, mutation: doc.Mutation, payload: []const u8, g
     if (builder.validator.conflicts > limits.unresolved_conflicts) return error.DocumentConflictLimitExceeded;
     const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = merge.expected.merge_epoch, .conflicts = @intCast(builder.validator.conflicts), .layout = .ordered, .nodes = builder.count, .parts = builder.parts, .index = index.root.? };
     var encoded: [Logical.max_bytes]u8 = undefined;
-    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, true, guard);
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, .tree, guard);
 }
 
 /// A protected source supplies bounded verified windows. An accepted original
@@ -491,6 +574,7 @@ pub fn applyProfileSource(self: *Self, original: @import("DocumentProfileTree.zi
     }
     try self.requireCurrent(mutation.target.partition);
     const declaration = self.root.declared.declaration;
+    if (declaration.configuration.representation != .tree) return error.InvalidDocumentRow;
     if (mutation.lineage.profile != declaration.configuration.profile or payload.len > declaration.limits.change_bytes or window.len == 0) return error.DocumentMutationLimitExceeded;
     const head = try self.getDocumentHead(mutation.target.document);
     if (original.expected) |cut| {
@@ -517,7 +601,7 @@ pub fn applyProfileSource(self: *Self, original: @import("DocumentProfileTree.zi
     const sealed = try candidate.finish();
     const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = mutation.lineage.merge_epoch, .conflicts = 0, .layout = .ordered, .nodes = sealed.nodes, .parts = sealed.parts, .index = sealed.index };
     var encoded: [Logical.max_bytes]u8 = undefined;
-    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, true, guard);
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, .tree, guard);
 }
 
 fn acceptCausalAlias(self: *Self, mutation: doc.Mutation, original: doc.MutationReceipt, guard: Guard) !doc.MutationReceipt {
@@ -537,8 +621,8 @@ fn acceptCausalAlias(self: *Self, mutation: doc.Mutation, original: doc.Mutation
 /// Opaque receipt-owner component seam. Logical documents must use applyCausal/applyOrdered;
 /// this seam cannot introduce or replace an integrated logical root.
 pub fn applyMutation(self: *Self, mutation: doc.Mutation, payload_bytes: []const u8, state_bytes: []const u8, unresolved_conflicts: u16, guard: Guard) !doc.MutationReceipt {
-    if (std.mem.startsWith(u8, state_bytes, Logical.magic)) return error.DocumentLogicalEvaluationRequired;
-    return self.acceptMutation(mutation, payload_bytes, state_bytes, unresolved_conflicts, false, guard);
+    if (std.mem.startsWith(u8, state_bytes, Logical.magic) or std.mem.startsWith(u8, state_bytes, Row.magic)) return error.DocumentLogicalEvaluationRequired;
+    return self.acceptMutation(mutation, payload_bytes, state_bytes, unresolved_conflicts, .raw, guard);
 }
 
 fn acceptMutation(
@@ -547,7 +631,7 @@ fn acceptMutation(
     payload_bytes: []const u8,
     state_bytes: []const u8,
     unresolved_conflicts: u16,
-    logical: bool,
+    format: MutationFormat,
     guard: Guard,
 ) !doc.MutationReceipt {
     defer _ = self.scratch.reset(.retain_capacity);
@@ -563,6 +647,7 @@ fn acceptMutation(
         return existing.mutation;
     }
     try self.requireCurrent(mutation.target.partition);
+    if ((format == .row) != (self.root.declared.declaration.configuration.representation == .sql_row)) return error.InvalidDocumentRow;
 
     const limits = self.root.declared.declaration.limits;
     if (mutation.operations > limits.operations_per_change or
@@ -584,7 +669,7 @@ fn acceptMutation(
 
     const current_head = try self.getDocumentHead(mutation.target.document);
     if (current_head) |head| {
-        if (!logical and try Logical.isLogical(self.objects, head.cut.state)) return error.DocumentLogicalEvaluationRequired;
+        if (format == .raw and try Logical.isLogical(self.objects, head.cut.state)) return error.DocumentLogicalEvaluationRequired;
         if (mutation.lineage.merge_epoch != head.cut.merge_epoch) {
             return error.DocumentEpochFenced;
         }
@@ -668,6 +753,13 @@ fn acceptMutation(
     var next_root = self.root;
     next_root.next_lsn = accepted_pos.next_lsn;
     next_root.changed_next_lsn = accepted_pos.next_lsn;
+    if (format == .row) {
+        const keys = format.row;
+        if (keys.previous == null or !std.mem.eql(u8, keys.previous.?, keys.next)) {
+            if (keys.previous) |old| next_root.row_keys = try self.rowDirectory().remove(next_root.row_keys, old);
+            next_root.row_keys = try self.rowDirectory().put(next_root.row_keys, keys.next, try Row.indexValue(mutation.target.document));
+        }
+    }
     next_root.documents_root = try self.tree().put(
         next_root.documents_root,
         try docKey(mutation.target.document),
@@ -742,6 +834,13 @@ fn deleteAt(self: *Self, deletion: doc.Delete, workspace_floor: ?u64, guard: Gua
     var root = self.root;
     root.next_lsn = receipt.accepted.next_lsn;
     root.changed_next_lsn = root.next_lsn;
+    if (root.declared.declaration.configuration.representation == .sql_row) {
+        var key_bytes: [f.Collation.max_sort_key_bytes]u8 = undefined;
+        const key = try self.rowKeyAtHead(head, &key_bytes);
+        const stored = (try self.rowDirectory().get(root.row_keys, key)) orelse return error.InvalidDocumentRow;
+        if (!std.meta.eql(try Row.indexDocument(stored), head.cut.target.document)) return error.InvalidDocumentRow;
+        root.row_keys = try self.rowDirectory().remove(root.row_keys, key);
+    }
     root.documents_root = try self.tree().put(root.documents_root, try docKey(head.cut.target.document), try self.encodeValue(DocumentHead{ .deleted = receipt.tombstone() }));
     root.operations_root = try self.tree().put(root.operations_root, try operationKey(deletion.operation), try self.encodeValue(evidence));
     try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = root, .action = .{ .deletion = receipt }, .evidence = evidence }, .row_delta, guard);
@@ -850,6 +949,11 @@ pub fn previewCheckpoint(self: *Self, target: doc.Target, expected: doc.Cut, out
 }
 
 fn logicalCheckpoint(self: *Self, target: doc.Target, cut: doc.Cut, buffer: *[Logical.max_bytes]u8, guard: Guard) ![]const u8 {
+    if (self.root.declared.declaration.configuration.representation == .sql_row) {
+        const row = try Row.load(self.scratch.allocator(), self.objects, cut.state) orelse return error.InvalidDocumentRow;
+        try target.requireHistorical(row.target);
+        return row.encode(buffer);
+    }
     var state = try Logical.load(self.scratch.allocator(), self.objects, cut.state);
     try target.requireHistorical(state.target);
     if (state.epoch != cut.merge_epoch) return error.InvalidLogicalState;
@@ -882,10 +986,10 @@ pub fn publishCheckpoint(
 
     try self.requireCurrent(checkpoint.target.partition);
     const head = (try self.getDocumentHead(checkpoint.target.document)) orelse return error.DocumentHistoryUnavailable;
-    if (try Logical.isLogical(self.objects, head.cut.state)) {
+    if (self.root.declared.declaration.configuration.representation == .sql_row or try Logical.isLogical(self.objects, head.cut.state)) {
         var buffer: [Logical.max_bytes]u8 = undefined;
         if (!std.mem.eql(u8, checkpoint_bytes, try self.logicalCheckpoint(checkpoint.target, head.cut, &buffer, guard))) return error.InvalidDocumentCheckpoint;
-    } else if (std.mem.startsWith(u8, checkpoint_bytes, Logical.magic)) return error.DocumentLogicalEvaluationRequired;
+    } else if (std.mem.startsWith(u8, checkpoint_bytes, Logical.magic) or std.mem.startsWith(u8, checkpoint_bytes, Row.magic)) return error.DocumentLogicalEvaluationRequired;
     if (checkpoint.previous_epoch != head.cut.merge_epoch or
         checkpoint.checkpoint_revision != head.cut.accepted_revision or
         checkpoint.retained_from < head.cut.retained_from or
@@ -1799,7 +1903,7 @@ pub fn pinTransaction(self: *Self, identity: p.Transaction.Identity, expected: d
     }
     if (self.root.declared.retired or !std.meta.eql(self.root.position(), expected)) return error.TransactionConflict;
     if (try self.findOutcome(identity.begin) != null) return error.DocumentOperationConflict;
-    const source: Transaction.Source = .{ .definition = p.Growth.current_definition, .identity = identity, .initialization = self.root.initialization, .declared = self.root.declared, .guard = .{ .source = self.collectionCut() }, .heads = self.root.documents_root, .revisions = self.root.revisions_root, .replicas = self.root.replicas_root, .operations = self.root.operations_root };
+    const source: Transaction.Source = .{ .definition = p.Growth.current_definition, .identity = identity, .initialization = self.root.initialization, .declared = self.root.declared, .guard = .{ .source = self.collectionCut() }, .heads = self.root.documents_root, .row_keys = self.root.row_keys, .revisions = self.root.revisions_root, .replicas = self.root.replicas_root, .operations = self.root.operations_root };
     const handle = try Transaction.stageSource(self.objects, source);
     try self.publishTransactionPin(handle, false, guard);
     return handle;
