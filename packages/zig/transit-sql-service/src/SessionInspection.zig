@@ -12,6 +12,7 @@ arena: std.heap.ArenaAllocator,
 name: ?c.TableMetadata.Name = null,
 metadata: ?c.DirectTableBinding = null,
 kv_metadata: ?struct { connection: c.DirectTableProtocol.Connection, definition: c.DirectKV.Definition } = null,
+document_metadata: ?struct { connection: c.DirectTableProtocol.Connection, definition: c.DirectDocumentTree.Definition } = null,
 log_metadata: ?struct { connection: c.DirectTableProtocol.Connection, definition: c.DirectLog.Definition } = null,
 statement: ?g.Statement = null,
 managed: ?g.direct.ManagedTable.Declaration = null,
@@ -121,81 +122,102 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
     var arena: std.heap.ArenaAllocator = .init(host.allocator);
     errdefer arena.deinit();
     const a = arena.allocator();
-    var parser = try f.SqlTyped.initDialect(a, selection.statement, null, false, host.dialect);
+    const parser = try f.SqlTyped.initDialect(a, selection.statement, null, false, host.dialect);
     if (try f.LogDdl.inspection(parser)) |inspection| {
         if (selection.snapshot != null) return error.UnsupportedHistoricalKind;
-        const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
-        const name = try c.TableMetadata.Name.init(inspection.name);
-        const response = try host.table.call(.{ .log_lookup = .{ .namespace = target_ns, .name = name.slice() } });
-        defer response.deinit();
-        const metadata = response.value.result.log_lookup orelse return error.CatalogNameNotFound;
-        const definition = metadata.declaration;
-        if (definition.kind() != inspection.kind) return error.CatalogKindMismatch;
-        const rows = if (!inspection.describe) blk: {
-            const rows = try a.alloc([]const f.Types.Values.Cell, 1);
-            rows[0] = try a.dupe(f.Types.Values.Cell, &.{ unsigned(definition.stored.declaration.interpretation.object.object), unsigned(definition.stored.declaration.interpretation.revision), unsigned(definition.count()), text(try c.protocol.Json.valueAlloc(a, definition.stored.declaration.configuration)), text(try c.protocol.Json.valueAlloc(a, definition.stored.declaration.limits)) });
-            break :blk rows;
-        } else blk: {
-            var owned = try f.TableSchema.decode(a, try metadata.schema.decode(a, f.TableSchema.max_bytes));
-            defer owned.deinit();
-            break :blk try describeRows(a, owned.schema);
-        };
-        return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .log_metadata = .{ .connection = host.table.connection, .definition = definition }, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &log_fields };
+        return try prepareLog(host, &arena, inspection);
     }
     if (try f.DocumentDdl.inspection(parser)) |inspection| {
         if (selection.snapshot != null) return error.UnsupportedHistoricalKind;
-        const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
-        const name = try c.TableMetadata.Name.init(inspection.name);
-        const response = try host.table.call(.{ .document_lookup = .{ .namespace = target_ns, .name = name.slice() } });
-        defer response.deinit();
-        const metadata = response.value.result.document_lookup orelse return error.CatalogNameNotFound;
-        const binding = try c.DirectTableBinding.init(host.table.connection, metadata.definition);
-        const rows = if (!inspection.describe) blk: {
-            const rows = try a.alloc([]const f.Types.Values.Cell, 1);
-            const retention_text = if (metadata.policy.retention_max_age_ms) |ms|
-                try std.fmt.allocPrint(a, "{d}ms", .{ms})
-            else
-                "unlimited";
-            rows[0] = try a.dupe(f.Types.Values.Cell, &.{
-                unsigned(metadata.definition.interpretation.interpretation.object.object),
-                unsigned(metadata.definition.interpretation.interpretation.revision),
-                text(@tagName(metadata.policy.profile)),
-                text(retention_text),
-            });
-            break :blk rows;
-        } else blk: {
-            var owned = try f.TableSchema.decode(a, try metadata.definition.schema.decode(a, f.TableSchema.max_bytes));
-            defer owned.deinit();
-            break :blk try describeRows(a, owned.schema);
-        };
-        return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .metadata = binding, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &document_fields };
+        return try prepareDocument(host, &arena, inspection);
     }
     if (try f.KVDdl.inspection(parser)) |inspection| {
         if (selection.snapshot != null) return error.UnsupportedHistoricalKind;
-        const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
-        const name = try c.TableMetadata.Name.init(inspection.name);
-        const response = try host.table.call(.{ .kv_lookup = .{ .namespace = target_ns, .name = name.slice() } });
-        defer response.deinit();
-        const definition = try (response.value.result.kv_lookup orelse return error.CatalogNameNotFound).cloneInto(a);
-        const rows = if (!inspection.describe) blk: {
-            const rows = try a.alloc([]const f.Types.Values.Cell, 1);
-            rows[0] = try a.dupe(f.Types.Values.Cell, &.{
-                unsigned(definition.interpretation.interpretation.object.object),
-                unsigned(definition.interpretation.interpretation.revision),
-                text("UTF8"),
-                text(switch (definition.spec.value_type) {
-                    .int64 => "INT64",
-                    .boolean => "BOOLEAN",
-                    .utf8 => "UTF8",
-                    .binary => "BINARY",
-                    .row => "ROW",
-                }),
-                boolean(definition.spec.nullable),
-            });
-            break :blk rows;
-        } else try kvDescribeRows(a, definition);
-        return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .kv_metadata = .{ .connection = host.table.connection, .definition = definition }, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &kv_fields };
+        return try prepareKV(host, &arena, inspection);
     }
+    return prepareTableInspection(host, &arena, parser, sql, selection);
+}
+
+noinline fn prepareLog(host: *g.Session, arena: *std.heap.ArenaAllocator, inspection: f.LogDdl.Inspection) !Self {
+    const a = arena.allocator();
+    const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
+    const name = try c.TableMetadata.Name.init(inspection.name);
+    const response = try host.table.call(.{ .log_lookup = .{ .namespace = target_ns, .name = name.slice() } });
+    defer response.deinit();
+    const metadata = response.value.result.log_lookup orelse return error.CatalogNameNotFound;
+    const definition = metadata.declaration;
+    if (definition.kind() != inspection.kind) return error.CatalogKindMismatch;
+    const rows = if (!inspection.describe) blk: {
+        const rows = try a.alloc([]const f.Types.Values.Cell, 1);
+        rows[0] = try a.dupe(f.Types.Values.Cell, &.{ unsigned(definition.stored.declaration.interpretation.object.object), unsigned(definition.stored.declaration.interpretation.revision), unsigned(definition.count()), text(try c.protocol.Json.valueAlloc(a, definition.stored.declaration.configuration)), text(try c.protocol.Json.valueAlloc(a, definition.stored.declaration.limits)) });
+        break :blk rows;
+    } else blk: {
+        var owned = try f.TableSchema.decode(a, try metadata.schema.decode(a, f.TableSchema.max_bytes));
+        defer owned.deinit();
+        break :blk try describeRows(a, owned.schema);
+    };
+    return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .log_metadata = .{ .connection = host.table.connection, .definition = definition }, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &log_fields };
+}
+
+noinline fn prepareDocument(host: *g.Session, arena: *std.heap.ArenaAllocator, inspection: f.DocumentDdl.Inspection) !Self {
+    const a = arena.allocator();
+    const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
+    const name = try c.TableMetadata.Name.init(inspection.name);
+    const response = try host.table.call(.{ .document_tree_lookup = .{ .namespace = target_ns, .name = name.slice() } });
+    defer response.deinit();
+    const metadata = response.value.result.document_tree_lookup orelse return error.CatalogNameNotFound;
+    const definition = metadata.declaration.stored.declaration;
+    const rows = if (!inspection.describe) blk: {
+        const rows = try a.alloc([]const f.Types.Values.Cell, 1);
+        const retention_text = if (definition.configuration.retention.max_age_ms) |ms|
+            try std.fmt.allocPrint(a, "{d}ms", .{ms})
+        else
+            "unlimited";
+        rows[0] = try a.dupe(f.Types.Values.Cell, &.{
+            unsigned(definition.interpretation.object.object),
+            unsigned(definition.interpretation.revision),
+            text(@tagName(definition.configuration.profile)),
+            text(retention_text),
+        });
+        break :blk rows;
+    } else blk: {
+        var owned = try f.TableSchema.decode(a, try metadata.schema.decode(a, f.TableSchema.max_bytes));
+        defer owned.deinit();
+        break :blk try describeRows(a, owned.schema);
+    };
+    return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .document_metadata = .{ .connection = host.table.connection, .definition = metadata.declaration }, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &document_fields };
+}
+
+noinline fn prepareKV(host: *g.Session, arena: *std.heap.ArenaAllocator, inspection: f.KVDdl.Inspection) !Self {
+    const a = arena.allocator();
+    const target_ns = try host.table.resolveSchema(inspection.schema_name, host.namespace);
+    const name = try c.TableMetadata.Name.init(inspection.name);
+    const response = try host.table.call(.{ .kv_lookup = .{ .namespace = target_ns, .name = name.slice() } });
+    defer response.deinit();
+    const definition = try (response.value.result.kv_lookup orelse return error.CatalogNameNotFound).cloneInto(a);
+    const rows = if (!inspection.describe) blk: {
+        const rows = try a.alloc([]const f.Types.Values.Cell, 1);
+        rows[0] = try a.dupe(f.Types.Values.Cell, &.{
+            unsigned(definition.interpretation.interpretation.object.object),
+            unsigned(definition.interpretation.interpretation.revision),
+            text("UTF8"),
+            text(switch (definition.spec.value_type) {
+                .int64 => "INT64",
+                .boolean => "BOOLEAN",
+                .utf8 => "UTF8",
+                .binary => "BINARY",
+                .row => "ROW",
+            }),
+            boolean(definition.spec.nullable),
+        });
+        break :blk rows;
+    } else try kvDescribeRows(a, definition);
+    return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .kv_metadata = .{ .connection = host.table.connection, .definition = definition }, .rows = rows, .output = if (inspection.describe) &log_describe_fields else &kv_fields };
+}
+
+noinline fn prepareTableInspection(host: *g.Session, arena: *std.heap.ArenaAllocator, header: f.SqlTyped, sql: []const u8, selection: g.database.HistoricalSql.Selected) !?Self {
+    const a = arena.allocator();
+    var parser = header;
     const selected_namespace = if (selection.snapshot != null) try selection.resolveNamespace(host.table, host.namespace) else host.namespace;
     if (try parser.takeWord("SHOW")) {
         if (selection.projection != null) return error.UnsupportedConstruct;
@@ -206,7 +228,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
             // Preparation retains no list rows or data handles.
             const response = try c.DirectHistory.call(host.table, .{ .list = .{ .snapshot = snapshot, .namespace = selected_namespace, .after = null } });
             defer response.deinit();
-            return .{ .arena = arena, .historical_list = snapshot, .historical_namespace = selected_namespace, .rows = &.{}, .output = &historical_list_fields };
+            return .{ .arena = arena.*, .historical_list = snapshot, .historical_namespace = selected_namespace, .rows = &.{}, .output = &historical_list_fields };
         }
         if (try parser.takeWord("DATAFLOW")) {
             if (!host.native_profile or host.source != null or selection.snapshot != null) return error.UnsupportedManagedTable;
@@ -224,7 +246,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
                 const observed = try application.inspect(declared);
                 const rows = try a.alloc([]const f.Types.Values.Cell, 1);
                 rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try c.protocol.Json.valueAlloc(a, .{ .declaration = declared, .observation = observed }))});
-                return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .program = declared, .rows = rows, .output = &.{.{ .name = "dataflow", .type = .utf8 }} };
+                return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .program = declared, .rows = rows, .output = &.{.{ .name = "dataflow", .type = .utf8 }} };
             }
             const response = host.table.call(.{ .managed_inspection = .{ .namespace = target_ns, .name = try .init(name.slice()), .expected = null, .revision = revision } }) catch |err| return if (err == error.NotFound) (if (revision != null) error.DataflowRevisionNotFound else error.CatalogNameNotFound) else err;
             defer response.deinit();
@@ -235,10 +257,10 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
             if (revision) |number| {
                 const completed = inspected.completed orelse return error.InvalidManagedTableRecord;
                 rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try c.protocol.Json.valueAlloc(a, .{ .revision = completed.revision.metadata, .manifest = completed.manifest, .decision = completed.decision }))});
-                return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .managed = declared, .managed_revision = .{ .revision = number, .root = completed.manifest }, .rows = rows, .output = &.{.{ .name = "dataflow_revision", .type = .utf8 }} };
+                return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .managed = declared, .managed_revision = .{ .revision = number, .root = completed.manifest }, .rows = rows, .output = &.{.{ .name = "dataflow_revision", .type = .utf8 }} };
             }
             rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try c.protocol.Json.valueAlloc(a, .{ .declaration = declared, .observation = inspected.observation.? }))});
-            return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .managed = declared, .rows = rows, .output = &.{.{ .name = "dataflow", .type = .utf8 }} };
+            return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .managed = declared, .rows = rows, .output = &.{.{ .name = "dataflow", .type = .utf8 }} };
         }
         if (!(try parser.takeWord("STORAGE"))) {
             arena.deinit();
@@ -247,7 +269,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
         if (!(try parser.takeWord("FOR"))) {
             try parser.finish();
             try validateNode(host);
-            return .{ .arena = arena, .node_storage = true, .rows = &.{}, .output = &Storage.node_fields };
+            return .{ .arena = arena.*, .node_storage = true, .rows = &.{}, .output = &Storage.node_fields };
         }
         const storage_ref = try parser.qualifiedName();
         const target_ns = try host.table.resolveSchema(storage_ref.schema, host.namespace);
@@ -257,7 +279,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
         defer response.deinit();
         const definition = response.value.result.lookup orelse return error.CatalogNameNotFound;
         const binding = try c.DirectTableBinding.init(host.table.connection, definition);
-        return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .metadata = binding, .storage = true, .rows = &.{}, .output = &Storage.fields };
+        return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .metadata = binding, .storage = true, .rows = &.{}, .output = &Storage.fields };
     }
     if (!host.native_profile) {
         arena.deinit();
@@ -273,11 +295,11 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
             break :blk (res.value.result.historical_catalog.namespace orelse return error.HistoricalObjectNotSelected).id;
         } else try host.table.resolveSchema(s_name, host.namespace)) else selected_namespace;
         const response = if (selection.snapshot) |snapshot| c.DirectHistory.resolve(host.table, snapshot, target_ns, name.slice(), false) catch |err| {
-            if (err == error.HistoricalObjectNotSelected) return try describeView(host, &arena, target_ns, name, selection.snapshot, selection.projection);
+            if (err == error.HistoricalObjectNotSelected) return try describeView(host, arena, target_ns, name, selection.snapshot, selection.projection);
             return err;
         } else try host.table.call(.{ .lookup = .{ .namespace = target_ns, .name = name.slice() } });
         defer response.deinit();
-        const binding = if (selection.snapshot != null) try c.DirectTableBinding.initCatalog(host.table.connection, response.value.result.historical_catalog.source) else try c.DirectTableBinding.init(host.table.connection, response.value.result.lookup orelse return try describeView(host, &arena, target_ns, name, selection.snapshot, selection.projection));
+        const binding = if (selection.snapshot != null) try c.DirectTableBinding.initCatalog(host.table.connection, response.value.result.historical_catalog.source) else try c.DirectTableBinding.init(host.table.connection, response.value.result.lookup orelse return try describeView(host, arena, target_ns, name, selection.snapshot, selection.projection));
         const projected = if (selection.projection) |target| try c.DirectSchemaProjection.resolve(host.table, binding.interpretation, target) else null;
         defer if (projected) |value| value.deinit();
         const projection = if (projected) |value| value.value.result.schema_projection.prepared.target else null;
@@ -285,7 +307,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
         var owned_schema = try f.TableSchema.decode(a, try schema.decode(a, f.TableSchema.max_bytes));
         defer owned_schema.deinit();
         const rows = try describeRows(a, owned_schema.schema);
-        return .{ .arena = arena, .name = name, .inspected_namespace = target_ns, .metadata = binding, .historical_namespace = if (selection.snapshot != null) target_ns else null, .rows = rows, .output = &describe_fields, .projection = projection };
+        return .{ .arena = arena.*, .name = name, .inspected_namespace = target_ns, .metadata = binding, .historical_namespace = if (selection.snapshot != null) target_ns else null, .rows = rows, .output = &describe_fields, .projection = projection };
     }
     if (try parser.takeWord("EXPLAIN")) {
         if (try g.database.ManagedSql.parse(a, sql[parser.lexer.start..], host.dialect)) |parsed_value| {
@@ -301,7 +323,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
                 defer bound.deinit();
                 const rows = try a.alloc([]const f.Types.Values.Cell, 1);
                 rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try c.protocol.Json.valueAlloc(a, .{ .consumer = "queue_program", .resources = declared.resources, .uses = bound.uses, .limits = declared.limits, .executed = false, .basis = @as(?[]const u8, null) }))});
-                return .{ .arena = arena, .program = declared, .kind = .plan, .rows = rows, .output = &explain_fields };
+                return .{ .arena = arena.*, .program = declared, .kind = .plan, .rows = rows, .output = &explain_fields };
             }
             if (parsed.statement != .create) return error.UnsupportedManagedTable;
             const value = parsed.statement.create;
@@ -315,7 +337,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
             declared.sql = try a.dupe(u8, declared.sql);
             const rows = try a.alloc([]const f.Types.Values.Cell, 1);
             rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try c.protocol.Json.valueAlloc(a, .{ .consumer = "finite_recomputation", .sources = .{declared.source}, .output = declared.output, .limits = declared.options, .executed = false, .basis = @as(?[]const u8, null) }))});
-            return .{ .arena = arena, .managed = declared, .kind = .plan, .rows = rows, .output = &explain_fields };
+            return .{ .arena = arena.*, .managed = declared, .kind = .plan, .rows = rows, .output = &explain_fields };
         }
         var statement = try g.Statement.prepare(host.allocator, &host.table, host.namespace, sql[parser.lexer.start..], host.dialect, .inspection, g.Session.read_options);
         errdefer statement.deinit();
@@ -356,7 +378,7 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
         };
         const rows = try a.alloc([]const f.Types.Values.Cell, 1);
         rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(plan)});
-        return .{ .arena = arena, .statement = statement, .historical_namespace = if (selection.snapshot != null) selected_namespace else null, .kind = .plan, .rows = rows, .output = &explain_fields };
+        return .{ .arena = arena.*, .statement = statement, .historical_namespace = if (selection.snapshot != null) selected_namespace else null, .kind = .plan, .rows = rows, .output = &explain_fields };
     }
     arena.deinit();
     return null;
@@ -460,6 +482,10 @@ pub fn validate(self: *Self, host: *g.Session) !void {
     if (self.log_metadata) |binding| {
         if ((self.inspected_namespace orelse host.namespace) != binding.definition.properties.namespace or !std.meta.eql(host.table.connection, binding.connection)) return error.CatalogIdentityConflict;
         try c.DirectLogClient.requireCurrent(host.table, binding.definition);
+    }
+    if (self.document_metadata) |binding| {
+        if ((self.inspected_namespace orelse host.namespace) != binding.definition.properties.namespace or !std.meta.eql(host.table.connection, binding.connection)) return error.CatalogIdentityConflict;
+        try c.DirectDocumentTreeClient.requireCurrent(host.table, binding.definition);
     }
     if (self.statement) |*statement| try statement.validate(&host.table);
 }

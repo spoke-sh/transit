@@ -56,7 +56,7 @@ pub const Read = struct {
     started: bool = false,
     index: usize = 0,
     tables: ?@FieldType(q.catalog.DirectTableProtocol.Result, "list") = null,
-    documents: ?@FieldType(q.catalog.DirectTableProtocol.Result, "document_list") = null,
+    documents: ?q.catalog.DirectDocumentTreeProtocol.Page = null,
     kvs: ?@FieldType(q.catalog.DirectTableProtocol.Result, "kv_list") = null,
     logs: ?q.catalog.DirectLogProtocol.Page = null,
     schemas: ?@FieldType(q.catalog.DirectTableProtocol.Result, "namespaces") = null,
@@ -77,6 +77,34 @@ pub const Read = struct {
         if (self.settings) |*settings| settings.deinit();
         self.arena.deinit();
     }
+    noinline fn partitionName(self: *Read, comptime domain: enum { document, log }, kind: ?q.catalog.DirectLog.Kind) !?[]const f.Types.Values.Cell {
+        const is_document = domain == .document;
+        const stored = if (is_document) &self.documents else &self.logs;
+        const action = if (is_document) "document_tree_list" else "log_list";
+        const Client = if (is_document) q.catalog.DirectDocumentTreeClient else q.catalog.DirectLogClient;
+        while (true) {
+            if (stored.*) |*page| {
+                while (self.index < page.entries.len) {
+                    const slot = &page.entries[self.index];
+                    self.index += 1;
+                    const entry = slot.* orelse continue;
+                    if (!is_document and entry.kind() != kind.?) continue;
+                    try Client.requireCurrent(self.host.table, entry);
+                    self.subject = @unionInit(g.BatchDisclosure.Subject, @tagName(domain), entry);
+                    const a = self.arena.allocator();
+                    return try q.SettingsSql.cells(a, .{ .name = try a.dupe(u8, entry.properties.name.slice()) });
+                }
+                if (page.next == null) return null;
+            }
+            if (self.pages == 10000) return error.ConfigurationReadBudgetExceeded;
+            try self.host.deadline.check(self.host.io);
+            const response = try self.host.table.call(@unionInit(q.catalog.DirectTableProtocol.Action, action, .{ .namespace = self.host.namespace, .after = if (stored.*) |*page| page.next else null }));
+            defer response.deinit();
+            stored.* = @field(response.value.result, action);
+            self.index = 0;
+            self.pages += 1;
+        }
+    }
     pub fn next(self: *Read) !?[]const f.Types.Values.Cell {
         try self.host.deadline.check(self.host.io);
         self.subject = null;
@@ -89,26 +117,7 @@ pub const Read = struct {
             return try q.SettingsSql.cells(a, .{ .operation = id });
         }
         switch (self.plan.statement.catalog) {
-            .documents => while (true) {
-                if (self.documents) |page| while (self.index < page.entries.len) {
-                    const slot = page.entries[self.index];
-                    self.index += 1;
-                    if (slot) |entry| {
-                        _ = try self.host.table.require(.{ .namespace = self.host.namespace, .target = entry.interpretation, .access = .inspect });
-                        self.subject = .{ .table = entry.interpretation };
-                        return try q.SettingsSql.cells(a, .{ .name = try a.dupe(u8, entry.name.slice()) });
-                    }
-                };
-                if (self.started and self.documents.?.next == null) return null;
-                if (self.pages == 10000) return error.ConfigurationReadBudgetExceeded;
-                try self.host.deadline.check(self.host.io);
-                const response = try self.host.table.call(.{ .document_list = .{ .namespace = self.host.namespace, .after = if (self.documents) |page| page.next else null } });
-                defer response.deinit();
-                self.documents = response.value.result.document_list;
-                self.started = true;
-                self.index = 0;
-                self.pages += 1;
-            },
+            .documents => return self.partitionName(.document, null),
             .kvs => while (true) {
                 if (self.kvs) |page| while (self.index < page.entries.len) {
                     const slot = page.entries[self.index];
@@ -130,27 +139,7 @@ pub const Read = struct {
                 self.index = 0;
                 self.pages += 1;
             },
-            .streams, .queues => |kind| while (true) {
-                if (self.logs) |page| while (self.index < page.entries.len) {
-                    const slot = page.entries[self.index];
-                    self.index += 1;
-                    const entry = slot orelse continue;
-                    const selected: q.catalog.DirectLog.Kind = if (kind == .streams) .stream else .queue;
-                    if (entry.kind() != selected) continue;
-                    try q.catalog.DirectLogClient.requireCurrent(self.host.table, entry);
-                    self.subject = .{ .log = entry };
-                    return try q.SettingsSql.cells(a, .{ .name = try a.dupe(u8, entry.properties.name.slice()) });
-                };
-                if (self.started and self.logs.?.next == null) return null;
-                if (self.pages == 10000) return error.ConfigurationReadBudgetExceeded;
-                try self.host.deadline.check(self.host.io);
-                const response = try self.host.table.call(.{ .log_list = .{ .namespace = self.host.namespace, .after = if (self.logs) |page| page.next else null } });
-                defer response.deinit();
-                self.logs = response.value.result.log_list;
-                self.started = true;
-                self.index = 0;
-                self.pages += 1;
-            },
+            .streams, .queues => |kind| return self.partitionName(.log, if (kind == .streams) .stream else .queue),
             .databases => {
                 while (self.index < self.host.account.databases.len) {
                     const database = self.host.account.databases[self.index];

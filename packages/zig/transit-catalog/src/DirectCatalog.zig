@@ -2232,12 +2232,7 @@ fn intentGuardWithRowState(self: *Self, allocator: std.mem.Allocator, reference:
             var intent = try c.DirectDocumentIntent.load(allocator, self.data_objects, value);
             defer intent.deinit();
             const request = try intent.parsed.value.declaration.request(allocator);
-            var existing: ?View = null;
-            defer if (existing) |*view| view.deinit();
-            if (try self.entry(request.binding.target.object)) |target| if (target.seed != null) {
-                existing = try self.open(self.allocator, target, false);
-            };
-            break :blk try self.requestGuard(allocator, policy, request, if (existing) |*view| view else null, false);
+            break :blk try self.partitionGuard(DocumentTree, allocator, request, policy, true, true);
         },
         .name_assertion, .kv_name_assertion, .document_name_assertion => |value| policy.make_guard(policy.context, allocator, try self.assertionRequirements(allocator, value, policy), null),
     };
@@ -2397,7 +2392,7 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
         .document => |document| {
             var intent = try c.DirectDocumentIntent.load(arena.allocator(), self.data_objects, document);
             defer intent.deinit();
-            _ = try self.preview(try intent.parsed.value.declaration.request(arena.allocator()), policy);
+            _ = try self.previewDocumentTree(try intent.parsed.value.declaration.request(arena.allocator()), policy);
             try check(current);
             try c.OperationBinding.claimInTree(self.allocator, &self.store.index, document.binding);
         },
@@ -3555,9 +3550,9 @@ fn requireClientTerminal(self: *Self, reference: c.DirectIntent.Reference, polic
             },
         },
         .name_assertion, .kv_name_assertion, .document_name_assertion => |value| if (try self.assertName(value, .inspect, policy) == .not_observed) return error.ClientOperationPending,
-        .document => |value| switch (try self.status(value.binding, policy)) {
-            .not_observed, .admitted, .finalizing => return error.ClientOperationPending,
-            else => {},
+        .document => |value| switch (try self.documentTreeOperation(value.binding, .inspect, policy)) {
+            .not_observed => return error.ClientOperationPending,
+            .operation => |operation| if (operation.pending()) return error.ClientOperationPending,
         },
         .kv => |value| if (value.kind == .ddl) switch (try self.status(value.binding, policy)) {
             .not_observed, .admitted, .finalizing => return error.ClientOperationPending,
@@ -6888,14 +6883,21 @@ fn assertionRequirements(self: *Self, allocator: std.mem.Allocator, binding: c.N
     try check(try policy.make_guard(policy.context, allocator, required, null));
     if (binding.expected) |expected| {
         const allocated = try self.entry(expected.object.object) orelse return error.CatalogDenied;
-        if (allocated.seed == null) return error.CatalogDenied;
-        var original_view = try self.open(self.allocator, allocated, true);
-        defer original_view.deinit();
-        if (original_view.properties.namespace != binding.namespace or original_view.table.root.next_lsn == 0) return error.CatalogDenied;
-        required = try required.merge(if (original_view.table.root.kind == .kv)
-            try self.kvRequirements(policy, namespace, original_view.properties.target(allocated.object), .inspect)
-        else
-            try self.requirements(policy, namespace, original_view.properties.target(allocated.object), .inspect));
+        if (allocated.document) |at| {
+            const known = try self.store.partitionRecord(DocumentTree, at);
+            const value = known.resulting orelse return error.CatalogDenied;
+            if (value.properties.namespace != binding.namespace or !std.meta.eql(value.stored.declaration.interpretation.object, expected.object)) return error.CatalogDenied;
+            required = try required.merge(try self.inspectPartitionDefinition(DocumentTree, allocator, value, policy));
+        } else {
+            if (allocated.seed == null) return error.CatalogDenied;
+            var original_view = try self.open(self.allocator, allocated, true);
+            defer original_view.deinit();
+            if (original_view.properties.namespace != binding.namespace or original_view.table.root.next_lsn == 0) return error.CatalogDenied;
+            required = try required.merge(if (original_view.table.root.kind == .kv)
+                try self.kvRequirements(policy, namespace, original_view.properties.target(allocated.object), .inspect)
+            else
+                try self.requirements(policy, namespace, original_view.properties.target(allocated.object), .inspect));
+        }
         try check(try policy.make_guard(policy.context, allocator, required, null));
     }
     if (try c.OperationBinding.lookupAssertion(self.allocator, self.store.objects, binding.identity())) |known| try binding.requireSame(known);
@@ -6913,8 +6915,14 @@ fn assertionCondition(self: *Self, allocator: std.mem.Allocator, binding: c.Name
         else
             try self.requirements(policy, try self.schema(binding.namespace), view.properties.target(view.table.root.interpretation.object.object), .inspect));
         result.current = view.table.root.interpretation;
-        result.matches = if (binding.expected) |expected| std.meta.eql(expected, result.current.?) else false;
-    } else result.matches = binding.expected == null and try self.available(binding.namespace, binding.name, 0, try policy.make_guard(policy.context, allocator, required.*, null));
+    } else if (try self.resolveDocumentTree(binding.namespace, binding.name, policy)) |value| {
+        required.* = try required.merge(try self.inspectPartitionDefinition(DocumentTree, allocator, value, policy));
+        result.current = value.stored.declaration.interpretation;
+    }
+    result.matches = if (binding.expected) |expected|
+        result.current != null and std.meta.eql(expected, result.current.?)
+    else
+        result.current == null and try self.available(binding.namespace, binding.name, 0, try policy.make_guard(policy.context, allocator, required.*, null));
     try check(try policy.make_guard(policy.context, allocator, required.*, null));
     return result;
 }

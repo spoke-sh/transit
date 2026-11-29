@@ -279,6 +279,7 @@ pub const Read = struct {
                 }
                 if (prepared.kv_metadata) |binding| metadata.definitions = try allocator.dupe(p.DataLifecycle.Definition, &.{binding.definition.interpretation.interpretation});
                 if (prepared.log_metadata) |binding| metadata.definitions = try allocator.dupe(p.DataLifecycle.Definition, &.{binding.definition.stored.declaration.interpretation});
+                if (prepared.document_metadata) |binding| metadata.definitions = try allocator.dupe(p.DataLifecycle.Definition, &.{binding.definition.stored.declaration.interpretation});
                 if (prepared.statement) |statement| {
                     if (statement.plan == .select) {
                         metadata.definitions = if (statement.plan.select.binding.view) |view| try allocator.dupe(p.DataLifecycle.Definition, &.{ statement.plan.select.binding.interpretation.interpretation, view }) else try allocator.dupe(p.DataLifecycle.Definition, &.{statement.plan.select.binding.interpretation.interpretation});
@@ -414,7 +415,7 @@ pub const Read = struct {
         // Source pulls may reset scratch and run for many rows. Authority is
         // current at this disclosure, not merely when the first row was read.
         if (self.value == .settings) {
-            if (self.value.settings.settings) |settings| self.disclosure.origins = settings.origins orelse false;
+            if (self.value.settings.settings) |*settings| self.disclosure.origins = settings.origins orelse false;
         }
         if (!(was_validated_open and self.value == .workload)) {
             try self.disclosure.validate(self.host, self.prepared);
@@ -431,20 +432,7 @@ pub const Read = struct {
         var result: g.ReadBatch = .{};
         if (self.value == .captured) return self.value.captured.next(maximum);
         if (self.value == .source) return self.value.source.next(maximum);
-        if (self.value == .single) {
-            self.batch = self.value.single.nextBatch(maximum) catch |err| {
-                self.host.execution_diagnostic = q.ApiDiagnostic.attempt("table_select", .read, null, err, .{}, false, null) catch null;
-                if (self.host.execution_diagnostic) |*detail| {
-                    detail.fact(.emitted_rows, .execution, .{ .unsigned = .init(self.emitted_rows) }) catch {};
-                    if (self.value.single.native_rejection) |native| detail.text(.native_cause, .authority, @tagName(native)) catch {};
-                }
-                return err;
-            };
-            result.len = self.batch.?.len;
-            result.complete = self.batch.?.complete;
-            for (self.batch.?.rows[0..result.len], result.rows[0..result.len]) |row, *cells| cells.* = row.?.cells;
-            return result;
-        }
+        if (self.value == .single) return self.pullTable(maximum);
         const cells: ?[]const f.Types.Values.Cell = switch (self.value) {
             .single, .source, .captured => unreachable,
             .workload => |*value| try value.pull(self.host.deadline),
@@ -465,12 +453,27 @@ pub const Read = struct {
         result.rows[0] = cells;
         result.len = @intFromBool(cells != null);
         result.complete = cells == null or switch (self.value) {
-            .inspection => |inspection| inspection.complete(),
-            .kv_get => |kv_get| kv_get.complete(),
+            .inspection => |*inspection| inspection.complete(),
+            .kv_get => |*kv_get| kv_get.complete(),
             .probe => true,
             .workload => |*value| try value.complete(),
             else => false,
         };
+        return result;
+    }
+    noinline fn pullTable(self: *Read, maximum: u8) !g.ReadBatch {
+        var result: g.ReadBatch = .{};
+        self.batch = self.value.single.nextBatch(maximum) catch |err| {
+            self.host.execution_diagnostic = q.ApiDiagnostic.attempt("table_select", .read, null, err, .{}, false, null) catch null;
+            if (self.host.execution_diagnostic) |*detail| {
+                detail.fact(.emitted_rows, .execution, .{ .unsigned = .init(self.emitted_rows) }) catch {};
+                if (self.value.single.native_rejection) |native| detail.text(.native_cause, .authority, @tagName(native)) catch {};
+            }
+            return err;
+        };
+        result.len = self.batch.?.len;
+        result.complete = self.batch.?.complete;
+        for (self.batch.?.rows[0..result.len], result.rows[0..result.len]) |row, *cells| cells.* = row.?.cells;
         return result;
     }
 };
@@ -1212,6 +1215,12 @@ pub fn diagnostic(self: *Self, err: anyerror) struct { state: [5]u8, message: []
                     2, 3 => .{ "40001".*, "Schema identity or definition changed" },
                     4 => .{ "2BP01".*, "A registered dependency blocks the schema change" },
                     else => .{ "55000".*, "Schema declaration rejected" },
+                },
+                .document_declaration => switch (terminal.reason) {
+                    1 => .{ "42P07".*, "Document name already exists" },
+                    2, 3 => .{ "40001".*, "Document identity or definition changed" },
+                    4 => .{ "2BP01".*, "A registered dependency blocks the Document change" },
+                    else => .{ "55000".*, "Document declaration rejected" },
                 },
                 .log_declaration => switch (terminal.reason) {
                     1 => .{ "42P07".*, "Stream or Queue name already exists" },

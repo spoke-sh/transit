@@ -8,7 +8,7 @@ const d = p.DataLifecycle;
 const w = c.DirectTableProtocol;
 const Self = @This();
 pub const magic = "GST1";
-kind: enum(u8) { ddl = 1, dml = 2, catalog_assertion = 3, namespace_change = 4, log_declaration = 5 },
+kind: enum(u8) { ddl = 1, dml = 2, catalog_assertion = 3, namespace_change = 4, log_declaration = 5, document_declaration = 6 },
 identity: [32]u8,
 resource: u64,
 principal: u64,
@@ -30,10 +30,11 @@ pub fn validate(self: Self) !void {
         .dml => std.enums.fromInt(@FieldType(c.storage.TablePartition.Operation, "reason"), self.reason) != null,
         .catalog_assertion => std.enums.fromInt(@FieldType(c.NameAssertion.Outcome, "reason"), self.reason) != null,
         .namespace_change => std.enums.fromInt(c.DirectNamespace.Reason, self.reason) != null,
+        .document_declaration => std.enums.fromInt(c.DirectDocumentTree.Reason, self.reason) != null,
         .log_declaration => std.enums.fromInt(c.DirectLog.Reason, self.reason) != null,
     };
     if (!valid_reason) return error.InvalidGatewayTerminal;
-    if (self.kind == .namespace_change or self.kind == .log_declaration) {
+    if (self.kind == .namespace_change or self.kind == .log_declaration or self.kind == .document_declaration) {
         if (self.state == .unchanged or self.partition == 0 or self.next_lsn == 0 or (self.state == .applied) != (self.resulting_revision != 0) or self.matched != 0 or self.changed != 0) return error.InvalidGatewayTerminal;
         return;
     }
@@ -54,13 +55,6 @@ pub fn fromReference(reference: g.IntentReference.Reference, result: w.Result) !
     if (reference == .external) return error.ExternalOperationOwnerRequired;
     if (reference == .transaction or reference == .transaction_call) return error.TransactionOperationRequired;
     if (reference == .table) return fromResult(reference.table.binding, result);
-    if (reference == .document) {
-        if (result != .document_declaration or result.document_declaration != .operation) return error.InvalidGatewayTerminal;
-        var projected = (try fromResult(reference.document.binding, .{ .ddl = result.document_declaration.operation })) orelse return null;
-        projected.identity = try reference.digest();
-        try projected.validate();
-        return projected;
-    }
     if (reference == .kv) {
         if (reference.kv.kind == .ddl) {
             if (result != .kv_declaration or result.kv_declaration != .operation) return error.InvalidGatewayTerminal;
@@ -76,22 +70,24 @@ pub fn fromReference(reference: g.IntentReference.Reference, result: w.Result) !
         try projected.validate();
         return projected;
     }
-    if (reference == .log) {
+    inline for (.{ "log", "document" }) |kind| if (reference == @field(std.meta.Tag(g.IntentReference.Reference), kind)) {
+        const owner = @field(reference, kind);
+        const is_log = comptime std.mem.eql(u8, kind, "log");
         const evidence = switch (result) {
-            .log_admitted => |value| value,
-            .log_operation => |observed| switch (observed) {
+            @field(std.meta.Tag(w.Result), if (is_log) "log_admitted" else "document_tree_admitted") => |value| value,
+            @field(std.meta.Tag(w.Result), if (is_log) "log_operation" else "document_tree_operation") => |observed| switch (observed) {
                 .not_observed => return null,
                 .operation => |value| value,
             },
             else => return error.InvalidGatewayTerminal,
         };
         try evidence.validate();
-        const binding = reference.log.binding;
+        const binding = owner.binding;
         try binding.requireSame(evidence.binding);
-        if (evidence.kind != reference.log.kind or evidence.namespace != reference.log.namespace) return error.InvalidGatewayTerminal;
+        if ((if (is_log) evidence.kind != owner.kind else evidence.kind != .document) or evidence.namespace != owner.namespace) return error.InvalidGatewayTerminal;
         if (evidence.pending()) return null;
         const value: Self = .{
-            .kind = .log_declaration,
+            .kind = if (is_log) .log_declaration else .document_declaration,
             .identity = try reference.digest(),
             .resource = binding.identity.scope.resource,
             .principal = binding.identity.principal,
@@ -110,7 +106,7 @@ pub fn fromReference(reference: g.IntentReference.Reference, result: w.Result) !
         };
         try value.validate();
         return value;
-    }
+    };
     if (reference == .namespace_change) {
         if (result != .namespace_operation) return error.InvalidGatewayTerminal;
         const evidence = switch (result.namespace_operation) {
@@ -272,8 +268,10 @@ pub fn completion(self: Self, command: g.results.Command, operation: g.results.O
     try self.validate();
     const expected: @FieldType(Self, "kind") = switch (command) {
         .insert, .update, .delete, .truncate, .put => .dml,
-        .create_table, .drop_table, .create_kv, .drop_kv, .create_document, .drop_document => if (self.kind == .catalog_assertion) .catalog_assertion else .ddl,
-        .alter_table, .alter_kv, .alter_document => .ddl,
+        .create_document, .drop_document => if (self.kind == .catalog_assertion) .catalog_assertion else .document_declaration,
+        .alter_document => .document_declaration,
+        .create_table, .drop_table, .create_kv, .drop_kv => if (self.kind == .catalog_assertion) .catalog_assertion else .ddl,
+        .alter_table, .alter_kv => .ddl,
         .create_schema, .alter_schema, .drop_schema => .namespace_change,
         .create_stream, .alter_stream, .drop_stream, .create_queue, .alter_queue, .drop_queue => .log_declaration,
         else => return error.InvalidGatewayTerminal,

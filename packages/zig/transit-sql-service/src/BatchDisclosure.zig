@@ -9,6 +9,7 @@ pub const Subject = union(enum) {
     kv: g.catalog.DirectKV.Definition,
     historical: @FieldType(g.catalog.DirectHistory.Request, "source"),
     log: g.catalog.DirectLog.Definition,
+    document: g.catalog.DirectDocumentTree.Definition,
     namespace: g.catalog.TableAuthority.Schema,
     database: g.DatabaseAccount.Binding,
 };
@@ -24,7 +25,7 @@ pub fn append(self: *Self, subject: ?Subject) !void {
     self.subjects[self.len] = value;
     self.len += 1;
 }
-pub fn validate(self: Self, host: *g.Session, prepared: *g.Session.Prepared) !void {
+pub fn validate(self: *const Self, host: *g.Session, prepared: *g.Session.Prepared) !void {
     try host.validate(prepared);
     if (self.workload) |reference| {
         if (prepared.* != .workload) return error.WorkloadResultConflict;
@@ -59,6 +60,10 @@ pub fn validate(self: Self, host: *g.Session, prepared: *g.Session.Prepared) !vo
         .log => |definition| {
             if (definition.properties.namespace != host.namespace) return error.CatalogIdentityConflict;
             try g.catalog.DirectLogClient.requireCurrent(host.table, definition);
+        },
+        .document => |definition| {
+            if (definition.properties.namespace != host.namespace) return error.CatalogIdentityConflict;
+            try g.catalog.DirectDocumentTreeClient.requireCurrent(host.table, definition);
         },
         .namespace => |namespace| {
             const response = try host.table.call(.{ .namespace = namespace.id });

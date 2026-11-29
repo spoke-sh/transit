@@ -48,6 +48,16 @@ bounds; `null` retains unlimited history. Zero values reject with
 `change_bytes`, `operations_per_change`, `path_depth`, `read_steps`,
 `read_bytes`, and `unresolved_conflicts`.
 
+SQL can publish a named tree collection with an explicit keyless schema and
+`WITH (profile = 'causal_crdt', merge_window_revisions = 4)`. The optional
+window counts revisions. A positive count opts in and `NULL` removes the
+window. The signed declaration binds the collection, namespace, schema and
+policy to the original SQL token. `SHOW DOCUMENTS` pages those declarations.
+`DESCRIBE DOCUMENT` reports the selected definition and checks current
+inspection rights again before disclosing buffered rows. A captured transaction
+resolves the collection name at its catalog cut and checks the current grant.
+
+
 `Declaration.requireSuccessor` verifies that a definition successor retains the
 same `Object`, advances `revision` by one, and preserves `partitioning`,
 `configuration.profile`, and `configuration.shredding.default_collation`.

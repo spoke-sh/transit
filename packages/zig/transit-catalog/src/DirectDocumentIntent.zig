@@ -12,13 +12,13 @@ pub const Saved = struct {
     definition: p.Growth.Definition,
     connection: w.Connection,
     namespace: u64,
-    declaration: c.DirectDocument.Declaration,
+    declaration: c.DirectDocumentTreeProtocol.Ddl,
 
     pub fn validate(self: Saved, allocator: std.mem.Allocator) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.connection.validate();
         try c.Model.nativeId(self.namespace);
-        if (self.declaration.ddl.namespace != self.namespace) return error.InvalidDirectCatalogOperation;
+        if (self.declaration.namespace != self.namespace) return error.InvalidDirectCatalogOperation;
         var scratch = std.heap.ArenaAllocator.init(allocator);
         defer scratch.deinit();
         try self.declaration.validate(scratch.allocator(), self.connection);
@@ -57,30 +57,24 @@ pub const Reference = struct {
         var intent = try restore(client.allocator, bytes);
         defer intent.deinit();
         try self.requireSame(try intent.reference(self.record.scope.account));
-        return client.call(.{ .document_declaration = .{ .declaration = intent.parsed.value.declaration, .command = .admit, .steps = 1 } });
+        return client.call(.{ .document_tree_admit = intent.parsed.value.declaration });
     }
 
     pub fn operation(self: Reference, client: c.DirectTableClient, command: @FieldType(@FieldType(w.Action, "operation"), "command"), steps: u16) !c.DirectTableClient.OwnedResponse {
         try self.validate();
         if (!std.meta.eql(self.connection, client.connection)) return error.CatalogIdentityConflict;
-        const bytes = try c.DirectRecord.read(client.allocator, client, self.record);
-        defer client.allocator.free(bytes);
-        var intent = try restore(client.allocator, bytes);
-        defer intent.deinit();
-        try self.requireSame(try intent.reference(self.record.scope.account));
-        const decl_cmd: @FieldType(c.DirectDocument.DeclarationRequest, "command") = switch (command) {
+        return client.call(.{ .document_tree_operation = .{ .binding = self.binding, .command = switch (command) {
             .inspect => .inspect,
             .execute => .execute,
             .cancel => .cancel,
-        };
-        return client.call(.{ .document_declaration = .{ .declaration = intent.parsed.value.declaration, .command = decl_cmd, .steps = steps } });
+        }, .steps = steps } });
     }
 };
 
 bytes: []u8,
 parsed: std.json.Parsed(Saved),
 
-pub fn create(allocator: std.mem.Allocator, connection: w.Connection, namespace: u64, declaration: c.DirectDocument.Declaration) !Self {
+pub fn create(allocator: std.mem.Allocator, connection: w.Connection, namespace: u64, declaration: c.DirectDocumentTreeProtocol.Ddl) !Self {
     const saved: Saved = .{ .definition = p.Growth.current_definition, .connection = connection, .namespace = namespace, .declaration = declaration };
     try saved.validate(allocator);
     const bytes = try p.Json.valueAlloc(allocator, saved);
@@ -108,7 +102,7 @@ pub fn deinit(self: *Self) void {
 }
 
 pub fn binding(self: *const Self) p.DataLifecycle.Binding {
-    return self.parsed.value.declaration.ddl.binding;
+    return self.parsed.value.declaration.binding;
 }
 
 pub fn reference(self: *const Self, account: [32]u8) !Reference {
@@ -116,7 +110,7 @@ pub fn reference(self: *const Self, account: [32]u8) !Reference {
     const result: Reference = .{
         .connection = saved.connection,
         .namespace = saved.namespace,
-        .binding = saved.declaration.ddl.binding,
+        .binding = saved.declaration.binding,
         .record = try c.DirectRecord.reference(.{ .definition = saved.definition, .connection = saved.connection, .account = account }, format, self.bytes),
     };
     try result.validate();

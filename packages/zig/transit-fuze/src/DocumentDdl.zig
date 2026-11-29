@@ -14,7 +14,9 @@ pub const Profile = p.DocumentDeclaration.Profile;
 pub const Policy = struct {
     profile: Profile = .versioned,
     retention_max_age_ms: ?u64 = null,
+    merge_window_revisions: ?u64 = null,
     pub fn validate(self: Policy) !void {
+        try (p.DocumentDeclaration.Retention{ .max_age_ms = self.retention_max_age_ms, .merge_window_revisions = self.merge_window_revisions }).validate();
         if (self.retention_max_age_ms) |ms| {
             if (ms < 1000 or ms > 315576000000) return error.InvalidDocumentRetention;
         }
@@ -96,10 +98,11 @@ pub fn inspection(parser: Parser) !?Inspection {
     return .{ .schema_name = ref.qualifier, .name = ref.name, .describe = describe };
 }
 
-const OptionTag = enum { profile, retention };
+const OptionTag = enum { profile, retention, merge_window_revisions };
 const Options = PerfectHash.ComptimeMap(OptionTag, true, .{
     .{ "profile", .profile },
     .{ "retention", .retention },
+    .{ "merge_window_revisions", .merge_window_revisions },
 });
 const Option = struct { tag: OptionTag, value: Parser.Literal };
 
@@ -231,6 +234,13 @@ fn bindOptions(basis: ?Policy, parsed: []const Option) !Policy {
                 if (basis) |existing| if (existing.profile != selected) return error.InvalidDocumentPolicyEvolution;
                 result.profile = selected;
             },
+            .merge_window_revisions => {
+                result.merge_window_revisions = switch (value.value) {
+                    .null => null,
+                    .number => |raw| std.fmt.parseUnsigned(u64, raw, 10) catch return error.InvalidDocumentRetention,
+                    else => return error.InvalidDocumentOption,
+                };
+            },
             .retention => {
                 result.retention_max_age_ms = if (value.value == .null or (value.value == .string and std.ascii.eqlIgnoreCase(value.value.string, "unlimited")))
                     null
@@ -239,6 +249,7 @@ fn bindOptions(basis: ?Policy, parsed: []const Option) !Policy {
             },
         }
     }
+    try result.validate();
     return result;
 }
 
@@ -311,4 +322,17 @@ test "Document inspection preserves contextual Table names" {
     const desc = (try inspection(try Parser.init(arena.allocator(), "DESCRIBE DOCUMENT docs", null))).?;
     try t.expect(desc.describe);
     try t.expectEqualStrings("docs", desc.name);
+}
+
+test "checkpoint merge windows require a positive explicit revision count" {
+    const t = std.testing;
+    var plan = try compile(t.allocator, "CREATE DOCUMENT notes (field TEXT) WITH (merge_window_revisions=4)", null, null);
+    defer plan.deinit();
+    const create = plan.statement.create;
+    try t.expectEqual(@as(?u64, 4), create.policy.merge_window_revisions);
+    const basis: Basis = .{ .schema = try create.bind(42), .policy = create.policy };
+    var altered = try compile(t.allocator, "ALTER DOCUMENT notes SET (merge_window_revisions=NULL)", basis, null);
+    defer altered.deinit();
+    try t.expectEqual(@as(?u64, null), altered.statement.alter.policy.merge_window_revisions);
+    try t.expectError(error.InvalidDocumentRetention, compile(t.allocator, "ALTER DOCUMENT notes SET (merge_window_revisions=0)", basis, null));
 }

@@ -9,7 +9,7 @@ const Self = @This();
 connection: w.Connection,
 namespace: u64,
 compiled: f.DocumentDdl.Owned,
-definition: ?c.DirectTableBinding,
+definition: ?c.DirectDocumentTree.Definition,
 policy: ?f.DocumentDdl.Policy,
 schema: ?f.TableSchema.Owned,
 conditional_intent: [32]u8,
@@ -29,17 +29,22 @@ pub fn prepare(allocator: std.mem.Allocator, client: c.DirectTableClient, namesp
     defer arena.deinit();
     const target = try f.DocumentDdl.targetDialect(arena.allocator(), text, location, dialect);
     const target_namespace = try client.resolveSchema(target.schema_name, namespace);
-    var definition: ?c.DirectTableBinding = null;
+    var definition: ?c.DirectDocumentTree.Definition = null;
     var doc_policy: ?f.DocumentDdl.Policy = null;
     var schema: ?f.TableSchema.Owned = null;
     errdefer if (schema) |*value| value.deinit();
     if (target.kind != .create) {
-        const response = try client.call(.{ .document_lookup = .{ .namespace = target_namespace, .name = target.name } });
+        const response = try client.call(.{ .document_tree_lookup = .{ .namespace = target_namespace, .name = target.name } });
         defer response.deinit();
-        if (response.value.result.document_lookup) |metadata| {
-            definition = try c.DirectTableBinding.init(client.connection, metadata.definition);
-            doc_policy = metadata.policy;
-            schema = try f.TableSchema.decode(allocator, try metadata.definition.schema.decode(arena.allocator(), f.TableSchema.max_bytes));
+        if (response.value.result.document_tree_lookup) |metadata| {
+            definition = metadata.declaration;
+            const config = metadata.declaration.stored.declaration.configuration;
+            doc_policy = .{
+                .profile = config.profile,
+                .retention_max_age_ms = config.retention.max_age_ms,
+                .merge_window_revisions = config.retention.merge_window_revisions,
+            };
+            schema = try f.TableSchema.decode(allocator, try metadata.schema.decode(arena.allocator(), f.TableSchema.max_bytes));
         }
     }
     const basis: ?f.DocumentDdl.Basis = if (schema) |value| .{ .schema = value.schema, .policy = doc_policy.? } else null;
@@ -49,7 +54,7 @@ pub fn prepare(allocator: std.mem.Allocator, client: c.DirectTableClient, namesp
     if (target.kind == .create) {
         create_owner = (try client.require(.{ .namespace = target_namespace, .target = null, .access = .create_table })).role;
     } else if (definition) |value| {
-        _ = try value.require(client, if (target.kind == .alter) .alter else .drop);
+        try c.DirectDocumentTreeClient.requireCurrent(client, value);
     }
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
     hash.update("transit.sql.conditional.document.name.v1\x00");
@@ -79,12 +84,12 @@ pub fn validate(self: *const Self, client: c.DirectTableClient) !void {
     if (self.compiled.statement == .create) {
         _ = try client.require(.{ .namespace = self.namespace, .target = null, .access = .create_table });
     } else if (self.definition) |definition| {
-        _ = try definition.require(client, if (self.compiled.statement == .alter) .alter else .drop);
+        try c.DirectDocumentTreeClient.requireCurrent(client, definition);
     } else {
         if (self.compiled.statement != .drop) return error.DocumentNotFound;
-        const response = try client.call(.{ .document_lookup = .{ .namespace = self.namespace, .name = self.compiled.statement.drop.name } });
+        const response = try client.call(.{ .document_tree_lookup = .{ .namespace = self.namespace, .name = self.compiled.statement.drop.name } });
         defer response.deinit();
-        if (response.value.result.document_lookup != null) return error.TableDefinitionChanged;
+        if (response.value.result.document_tree_lookup != null) return error.TableDefinitionChanged;
     }
 }
 
@@ -115,69 +120,70 @@ pub fn bindPrepared(self: *const Self, allocator: std.mem.Allocator, client: c.D
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var ddl: w.Ddl = .{
-        .binding = .{
-            .definition = c.protocol.Growth.current_definition,
-            .identity = .{ .scope = self.connection.scope, .principal = self.connection.principal, .operation = operation },
-            .target = .{ .scope = self.connection.scope, .branch = self.connection.branch, .object = create_object orelse 0 },
-            .action = .create,
-            .expected_definition = null,
-            .expected_data = null,
-            .intent = @splat(0),
-        },
-        .namespace = self.namespace,
-        .name = undefined,
-        .action = undefined,
-    };
-    var selected_policy: f.DocumentDdl.Policy = .{};
-    switch (self.compiled.statement) {
+    const syntax = self.compiled.statement;
+    const object: c.protocol.DataLifecycle.Object = if (self.definition) |value| value.stored.declaration.interpretation.object else .{ .scope = self.connection.scope, .branch = self.connection.branch, .object = create_object orelse 0 };
+    var intent: c.DirectDocumentTree.Intent = undefined;
+    intent.kind = .document;
+    intent.namespace = self.namespace;
+    switch (syntax) {
         .create => |create| {
-            const owner_role = if (fresh_prepared and self.create_owner != null) self.create_owner.? else (try client.require(.{ .namespace = self.namespace, .target = null, .access = .create_table })).role;
+            intent.name = try .init(create.table.name);
             if (create.table.if_not_exists) {
-                const response = try client.call(.{ .document_lookup = .{ .namespace = self.namespace, .name = create.table.name } });
+                const response = try client.call(.{ .document_tree_lookup = .{ .namespace = self.namespace, .name = create.table.name } });
                 defer response.deinit();
-                if (response.value.result.document_lookup) |existing| return self.assertion(operation, create.table.name, existing.definition.interpretation.interpretation);
+                if (response.value.result.document_tree_lookup) |known| return self.assertion(operation, create.table.name, known.declaration.stored.declaration.interpretation);
             }
-            var buffer: [f.TableSchema.max_bytes]u8 = undefined;
-            ddl.name = create.table.name;
-            ddl.action = .{ .create = .{ .owner = owner_role, .schema = try .encode(a, try (try create.bind(create_object.?)).encode(&buffer)) } };
-            selected_policy = create.policy;
+            const schema = try create.bind(object.object);
+            intent.action = .{ .create = .{
+                .schema = schema,
+                .owner = self.create_owner.?,
+                .configuration = .{
+                    .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 },
+                    .profile = create.policy.profile,
+                    .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary },
+                    .retention = .{ .max_age_ms = create.policy.retention_max_age_ms, .merge_window_revisions = create.policy.merge_window_revisions },
+                },
+                .limits = .{ .change_bytes = 65536, .operations_per_change = 256, .path_depth = 64, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 256 },
+            } };
         },
         .alter, .drop => {
-            const definition = self.definition orelse {
-                if (self.compiled.statement == .drop and self.compiled.statement.drop.if_exists) return self.assertion(operation, self.compiled.statement.drop.name, null);
+            const existing = self.definition orelse {
+                if (syntax == .drop and syntax.drop.if_exists) return self.assertion(operation, syntax.drop.name, null);
                 return error.DocumentNotFound;
             };
-            ddl.binding.target = definition.interpretation.interpretation.object;
-            ddl.binding.expected_definition = definition.interpretation.interpretation;
-            ddl.name = definition.name.slice();
-            switch (self.compiled.statement) {
-                .alter => |alter| {
-                    selected_policy = alter.policy;
-                    switch (alter.table.action) {
-                        .columns => |change| {
-                            ddl.binding.action = .alter;
-                            ddl.action = .{ .alter = try c.DirectTablePreparedDdl.encodeChange(a, change, self.schema.?.schema) };
-                        },
-                        .rename_table => |name| {
-                            ddl.binding.action = .rename;
-                            ddl.action = .{ .rename = name };
-                        },
-                    }
+            intent.name = existing.properties.name;
+            switch (syntax) {
+                .alter => |alter| switch (alter.table.action) {
+                    .columns => |change| {
+                        var config = existing.stored.declaration.configuration;
+                        if (config.profile != alter.policy.profile) return error.DocumentDeclarationConflict;
+                        const before = self.schema.?.schema;
+                        const successor = if (change == .integrity and std.mem.eql(u8, &try change.integrity.fingerprint(), &try before.fingerprint()))
+                            null
+                        else blk: {
+                            const columns = try a.create([f.TableSchema.max_columns]f.TableSchema.Column);
+                            const after = (try f.TableEvolution.apply(before, change, columns)).after;
+                            try c.storage.DocumentDeclaration.requireSchemaEvolution(before, after);
+                            break :blk after;
+                        };
+                        config.retention = .{ .max_age_ms = alter.policy.retention_max_age_ms, .merge_window_revisions = alter.policy.merge_window_revisions };
+                        intent.action = .{ .alter = .{ .configuration = config, .limits = existing.stored.declaration.limits, .schema = successor } };
+                    },
+                    .rename_table => |name| intent.action = .{ .rename = try .init(name) },
                 },
-                .drop => {
-                    selected_policy = self.policy.?;
-                    ddl.binding.action = .drop;
-                    ddl.action = .drop;
-                },
+                .drop => intent.action = .drop,
                 .create => unreachable,
             }
         },
     }
-    var decl: c.DirectDocument.Declaration = .{ .ddl = ddl, .policy = selected_policy };
-    decl.ddl.binding.intent = try decl.digest(a);
-    const preview = try client.call(.{ .document_declaration = .{ .declaration = decl, .command = .preview, .steps = 1 } });
+    const work = try c.DirectDocumentTreeProtocol.Ddl.encode(a, .{ .intent = intent, .binding = .{ .definition = c.protocol.Growth.current_definition, .identity = .{ .scope = self.connection.scope, .principal = self.connection.principal, .operation = operation }, .target = object, .action = switch (intent.action) {
+        .create => .create,
+        .rename => .rename,
+        .alter => .alter,
+        .drop => .drop,
+    }, .expected_definition = if (self.definition) |known| known.stored.declaration.interpretation else null, .expected_data = null, .intent = try intent.digest(a) } });
+    const preview = try client.call(.{ .document_tree_preview = work });
     defer preview.deinit();
-    if (preview.value.result.document_declaration.preview.reason == .stale_definition) return error.TableDefinitionChanged;
-    return .{ .document = try c.DirectDocumentIntent.create(allocator, self.connection, self.namespace, decl) };
+    if (preview.value.result.document_tree_preview.reason == .stale_definition) return error.CatalogDefinitionChanged;
+    return .{ .document = try c.DirectDocumentIntent.create(allocator, self.connection, self.namespace, work) };
 }
