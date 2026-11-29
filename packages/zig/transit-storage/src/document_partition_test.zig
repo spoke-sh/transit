@@ -1364,6 +1364,27 @@ fn collectionDisk(comptime ordered: bool) !void {
     policy.deny_at = policy.calls + 2;
     try t.expectError(error.PermissionDenied, owner.readCollectionPage(cursor, 7, policy.guard()));
     policy.deny_at = std.math.maxInt(usize);
+    // Bind a child revision to the head actually present in the original
+    // collection, after replacing that document and inserting another ID.
+    const member_request: doc.Read.Request = .{ .target = original[0].mutation.target, .operation = operation(140), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 262144, .collection = receipt.handle() };
+    const member = try owner.beginRead(member_request, policy.guard());
+    try t.expectEqualDeep(original[0].state, member.cut.state);
+    try t.expectEqual(@as(u64, 1), member.cut.accepted_revision);
+    var wrong_cut = member;
+    wrong_cut.cut.accepted_revision += 1;
+    try t.expectError(error.InvalidDocumentRead, wrong_cut.validate());
+    var mismatch = member_request;
+    mismatch.operation = operation(141);
+    mismatch.through_revision = 2;
+    mismatch.from_revision = 2;
+    try t.expectError(error.DocumentReadConflict, owner.beginRead(mismatch, policy.guard()));
+    mismatch = member_request;
+    mismatch.operation = operation(142);
+    mismatch.target = add.target;
+    try t.expectError(error.DocumentNotFound, owner.beginRead(mismatch, policy.guard()));
+    mismatch = member_request;
+    mismatch.operation.principal += 1;
+    try t.expectError(error.InvalidDocumentRead, owner.beginRead(mismatch, policy.guard()));
     const release: C.Release = .{ .target = request.target, .operation = operation(74), .read = receipt.handle() };
     const release_frontier = owner.root.changed_next_lsn;
     const release_guard = try owner.transactionGuard(policy.guard());
@@ -1381,6 +1402,17 @@ fn collectionDisk(comptime ordered: bool) !void {
     try t.expectError(error.DocumentReadReleased, owner.readCollectionPage(cursor, 7, policy.guard()));
     try t.expectEqualDeep(receipt, try owner.beginCollectionRead(request, policy.guard()));
     try t.expectError(error.DocumentReadReleased, owner.collectionCursor(receipt, 7, policy.guard()));
+
+    // The original acquisition survives parent release. A fresh operation
+    // cannot use the released parent to acquire another revision.
+    try t.expectEqualDeep(member, try owner.beginRead(member_request, policy.guard()));
+    var next_member = member_request;
+    next_member.operation = operation(143);
+    try t.expectError(error.DocumentReadReleased, owner.beginRead(next_member, policy.guard()));
+    var historical = (try owner.readNextRevision(t.allocator, try owner.readCursor(member, policy.guard()), policy.guard())).?;
+    defer historical.deinit(t.allocator);
+    try t.expectEqualDeep(member.cut.state, s.LogBatch.content(historical.state));
+    _ = try owner.releaseRead(.{ .target = member_request.target, .operation = operation(144), .read = member.handle() }, policy.guard());
 
     // A missing retained directory must not be mistaken for an empty cut. Use
     // another live pin and reopen to remove any warm page-cache influence.

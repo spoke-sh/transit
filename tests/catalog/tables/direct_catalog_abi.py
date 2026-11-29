@@ -119,6 +119,37 @@ def recover_document_pin(client, original):
     assert data(dict(original=dict(collection_release=release)))['receipt']['collection_release'] == moved
 
 
+    # Acquire an independently owned value from the collection taken *after*
+    # attachment. Releasing that collection must preserve the exact value pin.
+    def operation(delta):
+        return {**owner, 'operation': str(int(owner['operation']) - delta)}
+
+    def apply(tag, request):
+        return data(dict(apply=dict(work={tag: request}, payload=None)))['receipt'][tag]
+
+    parent_request = {**receipt['request'], 'operation': operation(3)}
+    parent = apply('collection_read', parent_request)
+    start = data(dict(collection_cursor=parent))['collection_cursor']
+    members = data(dict(collection_page=dict(receipt=parent, cursor=start)))['collection_page']
+    assert members['count'] == 1 and members['cursor']['coverage']['complete']
+    basis = members['heads'][0]['live']['cut']
+    assert basis == head['live']['cut']
+    child_request = dict(target=basis['target'], operation=operation(4), from_revision=basis['accepted_revision'],
+                         through_revision=basis['accepted_revision'], max_steps=4096, max_bytes=262144,
+                         collection=start['read'])
+    child = apply('read', child_request)
+    assert child['request'] == child_request and child['cut'] == basis
+    release_parent = dict(target=parent_request['target'], operation=operation(5), read=start['read'])
+    assert apply('collection_release', release_parent)['release'] == release_parent
+    assert data(dict(original=dict(read=child_request)))['receipt']['read'] == child
+    nav = data(dict(ordered_node=dict(receipt=child, ordinal='0')))['ordered_node']
+    assert nav['revision'] == basis['accepted_revision'] and nav['node']['ordinal'] == '0'
+    assert nav['node']['parent'] is None and nav['node']['first_child'] == '1'
+    child_cursor = data(dict(cursor=child))['cursor']
+    release_child = dict(target=basis['target'], operation=operation(6), read=child_cursor['read'])
+    assert apply('read_release', release_child)['release'] == release_child
+
+
 def exercise(library, host, root, authority, service, profile, restart, policy):
     library, host = str(Path(library).resolve()), str(Path(host).resolve())
     definition = CONTRACT['definition']

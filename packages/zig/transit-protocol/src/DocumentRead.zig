@@ -14,14 +14,34 @@ pub const Request = struct {
     max_steps: u32,
     max_bytes: u32,
 
+    /// Acquire the exact live head enumerated by this retained collection.
+    /// A missing handle selects ordinary per-document revision acquisition.
+    collection: ?Handle = null,
+
     pub fn validate(self: Request) !void {
         try self.target.requireOperation(self.operation);
+        if (self.collection) |pin| {
+            try pin.validate();
+            if (!std.meta.eql(pin.owner.scope, self.operation.scope) or pin.owner.principal != self.operation.principal or
+                std.meta.eql(pin.owner, self.operation) or self.through_revision != self.from_revision)
+                return error.InvalidDocumentRead;
+        }
         if (self.from_revision == 0 or self.max_steps == 0 or self.max_bytes == 0) {
             return error.InvalidDocumentRead;
         }
         if (self.through_revision) |through| {
             if (through < self.from_revision) return error.InvalidDocumentRead;
         }
+    }
+
+    pub fn requireRange(self: Request, cut: doc.Cut, through: u64) !void {
+        try self.validate();
+        try self.target.requireHistorical(cut.target);
+        try cut.requireRevision(self.from_revision);
+        try cut.requireRevision(through);
+        if (through < self.from_revision or through != (self.through_revision orelse cut.accepted_revision) or
+            (self.collection != null and through != cut.accepted_revision))
+            return error.InvalidDocumentRead;
     }
 
     pub fn requireSame(self: Request, other: Request) !void {
@@ -74,18 +94,13 @@ pub const Receipt = struct {
     accepted: d.Position,
 
     pub fn validate(self: Receipt) !void {
-        try self.request.validate();
-        try self.request.target.requireHistorical(self.cut.target);
-        try self.cut.requireRevision(self.request.from_revision);
-        try self.cut.requireRevision(self.through_revision);
+        try self.request.requireRange(self.cut, self.through_revision);
         try self.source.validate();
         try self.accepted.validate();
         const next_lsn = std.math.add(u64, self.cut.accepted.next_lsn, 1) catch return error.InvalidDocumentRead;
         if (self.cut.accepted.next_lsn == 0 or
             self.accepted.partition != self.cut.accepted.partition or
-            self.accepted.next_lsn < next_lsn or
-            self.through_revision != (self.request.through_revision orelse self.cut.accepted_revision) or
-            self.through_revision < self.request.from_revision)
+            self.accepted.next_lsn < next_lsn)
         {
             return error.InvalidDocumentRead;
         }

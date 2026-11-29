@@ -151,6 +151,15 @@ including repeated cursors and empty terminal observations.
 
 ## Retained partition membership
 
+A revision read can select a retained collection handle. The authenticated
+principal supplies the collection's partition, document ID and exact enumerated
+revision as both endpoints of the read. The owner resolves the ID in the pinned
+head directory. It binds the child read to the recorded state digest and merge
+epoch, including across later replacement or checkpoint of the same revision.
+A missing member, tombstone, changed revision or released collection refuses a
+new acquisition. Once accepted, the child has its own release and recovery
+identity and remains readable after the parent is released under current grants.
+
 `DocumentRead.Collection` defines a storage-component read of one exact logical
 head directory. Its `Cut` binds the declaration/partition target, observed WAL
 position, `changed_next_lsn`, and nullable head-directory digest. The data frontier

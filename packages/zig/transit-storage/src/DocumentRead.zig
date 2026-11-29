@@ -22,17 +22,8 @@ pub const Source = struct {
     pub fn validate(self: Source) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.limits.validate();
-        try self.request.validate();
+        try self.request.requireRange(self.cut, self.through_revision);
         if (self.request.max_steps > self.limits.read_steps or self.request.max_bytes > self.limits.read_bytes) return error.InvalidDocumentRead;
-        try self.cut.validate();
-        try self.request.target.requireHistorical(self.cut.target);
-        try self.cut.requireRevision(self.request.from_revision);
-        try self.cut.requireRevision(self.through_revision);
-        if (self.through_revision < self.request.from_revision or
-            self.through_revision != (self.request.through_revision orelse self.cut.accepted_revision))
-        {
-            return error.InvalidDocumentRead;
-        }
     }
 };
 

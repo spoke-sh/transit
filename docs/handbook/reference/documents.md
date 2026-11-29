@@ -15,7 +15,11 @@ name becomes visible after the Catalog verifies genesis on every reserved
 partition. Signed `document_data` operations accept canonical causal or
 ordered changes and expose original receipts, logical heads, pinned revision
 and collection reads, exact releases and conditional deletion. A read-only
-principal opens its own pin. A reader can continue after rename or retirement
+principal opens its own pin. To inspect a live member, pass the collection handle,
+document ID and enumerated revision to a revision read. This pins that exact
+state even if the live document has since changed. The revision read stays
+available under its own grant and release identity after collection closure.
+A reader can continue after rename or retirement
 with the same pin and current native Document READ permission.
 [Direct Document data contract](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data)
 

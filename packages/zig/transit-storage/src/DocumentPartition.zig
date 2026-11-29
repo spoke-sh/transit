@@ -851,14 +851,17 @@ pub fn beginRead(
         try authorize(guard);
         return existing.read;
     }
-    try self.requireCurrent(request.target.partition);
+    if (request.collection == null) try self.requireCurrent(request.target.partition);
 
     const limits = self.root.declared.declaration.limits;
     if (request.max_steps > limits.read_steps or request.max_bytes > limits.read_bytes) {
         return error.InvalidDocumentRead;
     }
 
-    const head = (try self.getDocumentHead(request.target.document)) orelse return error.DocumentHistoryUnavailable;
+    const head = if (request.collection) |pin|
+        try self.retainedMember(request, pin)
+    else
+        (try self.getDocumentHead(request.target.document)) orelse return error.DocumentHistoryUnavailable;
     try head.cut.requireRevision(request.from_revision);
     const through_revision = request.through_revision orelse head.cut.accepted_revision;
     try head.cut.requireRevision(through_revision);
@@ -1641,6 +1644,23 @@ const CollectionStore = struct {
         return self.store.load(reference);
     }
 };
+
+/// Resolve a member against the live collection pin before publishing its
+/// independent revision pin. In particular a later checkpoint may have the
+/// same revision number with a different state digest and merge epoch.
+fn retainedMember(self: *Self, request: doc.Read.Request, handle: doc.Read.Handle) !collection.LiveHead {
+    const pin = try self.requirePin(handle, .collection);
+    const source = try Collection.load(self.scratch.allocator(), self.objects, pin.source);
+    if (!std.meta.eql(source.request.operation, handle.owner)) return error.DocumentReadConflict;
+    try request.target.partition.requireSame(source.cut.target);
+    var counted: CollectionStore = .{ .store = &self.store, .steps = 0, .maximum = @min(request.max_steps, source.request.max_steps) };
+    const members: pages.Tree(CollectionStore) = .{ .store = &counted };
+    const value = try members.get(source.heads_root, try docKey(request.target.document)) orelse return error.DocumentNotFound;
+    const member = try self.decodeHeadAt(value, source.cut, request.target.document);
+    if (member == .deleted) return error.DocumentDeleted;
+    if (member.live.cut.accepted_revision != request.from_revision) return error.DocumentReadConflict;
+    return member.live;
+}
 
 /// At most 16 owned heads. Charge every scan and directory-page visit, including
 /// cache hits, against cumulative work. Byte accounting is canonical head JSON.
