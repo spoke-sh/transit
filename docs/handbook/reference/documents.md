@@ -12,9 +12,12 @@ boundary; extracting the evaluator does not change that service's lifecycle.
 A signed Catalog caller can declare a partitioned causal or versioned Document
 tree, inspect its pending initialization and look up the resulting schema. The
 name becomes visible after the Catalog verifies genesis on every reserved
-partition. Restart continues the original operation with the same range. The
-caller needs the Document object's native grants to inspect its definition.
-[Direct Document tree declarations](../../../contracts/DIRECT_TABLE_V1.md#direct-document-tree-declarations).
+partition. Signed `document_data` operations accept canonical causal or
+ordered changes and expose original receipts, logical heads, pinned revision
+and collection reads, exact releases and conditional deletion. A read-only
+principal opens its own pin. A reader can continue after rename or retirement
+with the same pin and current native Document READ permission.
+[Direct Document data contract](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data)
 
 The direct-storage [`DocumentIndex` component](../../../packages/zig/transit-storage/docs/document-index.md)
 stages private candidates over `.tseg` records and paged indexes. It exposes no

@@ -28,6 +28,18 @@ independently of lease `ACK`/`NACK` settlement. See the
 [recovery guide](docs/recovery.md) for ownership, atomic publication, original-token
 observation and qualification limits.
 
+## Direct Document operations
+
+Use `Context.callDocumentTree` for declaration preview, admission, execution and
+lookup. `Context.callDocument` uses the signed Document data API with owned
+results. Original-work observation and pin release use reserved control leases.
+`DocumentRecovery.execute` persists the canonical original in a
+`LocalRecoveryStore` before submitting it. `observe` looks up the same work and
+preserves a validated receipt. Its result distinguishes a local persistence
+failure from the observed database outcome. Closing the caller releases local
+resources while preserving accepted work and its pins.
+[Public contract](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data)
+
 ## Shared transactions
 
 `Transaction` owns a database transaction's original Begin, settlement operation

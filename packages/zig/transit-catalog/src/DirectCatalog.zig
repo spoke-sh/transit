@@ -1151,6 +1151,26 @@ pub fn logAuthorization(self: *Self, scratch: std.mem.Allocator, kind: p.StreamQ
     return .{ .definition = definition, .guard = current, .requirements = required };
 }
 
+pub const DocumentAuthorization = struct { definition: DocumentTree.Definition, guard: P.Guard, requirements: p.Authorization.Guard };
+
+/// Resolve native rights for the stable object before disclosing a head,
+/// an original receipt, or a pin created under an earlier definition.
+pub fn documentAuthorization(self: *Self, scratch: std.mem.Allocator, target: p.DocumentOperation.Partition, access: c.DocumentAuthority.Access, policy: Policy) !DocumentAuthorization {
+    try self.requireInitialized();
+    try target.validate();
+    const object = target.interpretation.object;
+    if (access == .create or !std.meta.eql(object.scope, self.config().scope) or object.branch != self.config().branch) return error.CatalogDenied;
+    const known = try self.partitionRecord(DocumentTree, object.object) orelse return error.DocumentDeclarationConflict;
+    if (known.phase != .complete) return error.DocumentDeclarationConflict;
+    const definition = known.resulting.?;
+    _ = try definition.partition(target.partition);
+    const namespace = try self.authorizationSchema(definition.properties.namespace);
+    const required = try self.documentRequirements(policy, namespace, definition.properties.target(object.object), access);
+    const fence = try policy.make_guard(policy.context, scratch, required, null);
+    try check(fence);
+    return .{ .definition = definition, .guard = fence, .requirements = required };
+}
+
 fn documentRequirements(self: *Self, policy: Policy, namespace: a.Schema, target: ?a.Table, access: c.DocumentAuthority.Access) !p.Authorization.Guard {
     _ = try self.requirements(policy, namespace, null, .schema);
     if (target) |value| try self.verifiedObject(policy, .document, value.id, value.authorization, a.reference(namespace.authorization));

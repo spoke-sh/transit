@@ -130,7 +130,7 @@ fn target(action: w.Action) ?u64 {
             .scan => |input| input.object,
             else => null,
         },
-        .stream => |value| value.target().interpretation.object.object,
+        inline .document_data, .stream => |value| value.target().interpretation.object.object,
         .capture_read => |value| value.reference().destination.object.object,
         .queue => |value| value.target().interpretation.object.object,
         .workload_result => |value| value.target().interpretation.object.object,

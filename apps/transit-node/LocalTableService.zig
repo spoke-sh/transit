@@ -33,6 +33,7 @@ pub const Resident = struct {
     catalog: D,
     table: ?D.CachedTable = null,
     extra_tables: [3]?D.CachedTable = @splat(null),
+    document: ?c.DirectDocumentData.Cached = null,
     stream: ?c.DirectStream.Cached = null,
     extra_streams: [1]?c.DirectStream.Cached = @splat(null),
     queue: ?c.DirectQueue.Cached = null,
@@ -65,6 +66,7 @@ pub const Resident = struct {
     }
     pub fn hasObject(self: *const Resident, object: u64) bool {
         if (self.hasTable(object)) return true;
+        if (self.document) |cached| if (cached.initialization.declared.declaration.interpretation.object.object == object) return true;
         if (self.stream) |cached| if (cached.initialization.declared.declaration.interpretation.object.object == object) return true;
         for (self.extra_streams) |slot| if (slot) |cached| if (cached.initialization.declared.declaration.interpretation.object.object == object) return true;
         if (self.queue) |cached| if (cached.initialization.declared.declaration.interpretation.object.object == object) return true;
@@ -95,6 +97,7 @@ pub const Resident = struct {
         return false;
     }
     pub fn destroy(self: *Resident) void {
+        if (self.document) |*cached| cached.deinit();
         if (self.queue) |*cached| cached.deinit();
         for (&self.extra_queues) |*slot| if (slot.*) |*cached| cached.deinit();
         if (self.stream) |*cached| cached.deinit();
@@ -201,7 +204,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         if (catalog.recoveryState()) |known| prior.* = known else |_| {}
     };
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
-    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .stream = executeStream, .queue = executeQueue };
+    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
     const result = if (request.transaction) |selected|
         try c.DirectTransactionRead.apply(allocator, catalog, policy.policy(), selected, request.action, execution)
     else
@@ -258,6 +261,20 @@ fn streamAuthority(self: *Self, output: *c.storage.LogRead.Authority) void {
     var seed = self.registrar.key.secret_key.seed();
     defer std.crypto.secureZero(u8, &seed);
     std.crypto.auth.hmac.sha2.HmacSha256.create(&output.secret, "transit.catalog.stream.cursor.v1\x00", &seed);
+}
+
+fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
+    const self: *Self = @ptrCast(@alignCast(raw));
+    var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
+    defer scratch.deinit();
+    var seed = self.registrar.key.secret_key.seed();
+    defer std.crypto.secureZero(u8, &seed);
+    var secret: [32]u8 = undefined;
+    defer std.crypto.secureZero(u8, &secret);
+    std.crypto.auth.hmac.sha2.HmacSha256.create(&secret, "transit.catalog.document.cursor.v1\x00", &seed);
+    var temporary: ?c.DirectDocumentData.Cached = null;
+    defer if (temporary) |*cached| cached.deinit();
+    return c.DirectDocumentData.execute(scratch.allocator(), output, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, request);
 }
 
 fn executeStream(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectStream.Request) !c.DirectStream.Result {

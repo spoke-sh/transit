@@ -907,7 +907,7 @@ fn requireCausalPath(path: []const []const u8, limits: p.DocumentDeclaration.Lim
         if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalOperation;
     }
 }
-fn pathHash(path: []const []const u8) ![32]u8 {
+pub fn pathHash(path: []const []const u8) ![32]u8 {
     var hasher = std.crypto.hash.sha2.Sha256.init(.{});
     for (path) |name| {
         var length: [4]u8 = undefined;
@@ -1009,7 +1009,7 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
 pub const OrderedSelection = struct {
     kind: enum { tree, part, topology },
     part: u64 = 0,
-    fn validate(self: OrderedSelection) !void {
+    pub fn validate(self: OrderedSelection) !void {
         if ((self.kind == .part) != (self.part != 0)) return error.InvalidDocumentCursor;
     }
 };
