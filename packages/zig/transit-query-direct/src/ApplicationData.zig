@@ -183,6 +183,20 @@ pub fn selectObserved(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocat
         if (key.type != .int64 or key.nullable or !std.mem.eql(u8, key.name, many.order)) return error.InvalidProgramCollection;
         if (scan.reader.basis.workspace == null or scan.reader.basis.workspace.?.cut.begin.mode != .serializable) return error.InvalidTransactionGuard;
     }
+    return evaluateRows(output, scratch, driver, &scan, schema, query, limits, usage);
+}
+
+pub fn selectDocument(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, driver: *a.Step, client: c.DirectTableClient, binding: q.ApplicationBinding, query: a.Select, limits: SelectLimits) !Value {
+    if (query.many != null or binding.value != .document or client.transaction == null) return error.ProgramResourceKindMismatch;
+    if (limits.requests < 4 or limits.scan_rows == 0 or limits.result_bytes == 0) return error.InvalidQueryBudget;
+    try binding.requireCurrent(client);
+    var scan = try c.DirectDocumentRows.open(client, binding.value.document, null, limits.requests - 2);
+    defer scan.deinit();
+    var usage = SelectUsage.zero;
+    return evaluateRows(output, scratch, driver, &scan, scan.schema.schema, query, limits, &usage);
+}
+
+fn evaluateRows(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, driver: *a.Step, scan: anytype, schema: f.TableSchema.Schema, query: a.Select, limits: SelectLimits, usage: *SelectUsage) !Value {
     const original_native = driver.native;
     const original_scratch = driver.scratch;
     defer {
@@ -213,10 +227,7 @@ pub fn selectObserved(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocat
         if (query.many) |many| {
             if (collection.len == many.bound) return error.ProgramCardinalityMismatch;
         } else if (result != .null) return error.ProgramCardinalityMismatch;
-        const revision = if (expected.document) |policy|
-            try (try documentRevision(scan.reader.basis, policy)).stateFingerprint()
-        else
-            try scan.reader.basis.fingerprint();
+        const revision = try scan.fingerprint();
         const selected = try projectedRow(scratch.allocator(), schema, cells, query.columns, &revision, captures);
         const available = limits.result_bytes - usage.result_bytes;
         const encoded = p.Json.valueAllocBounded(scratch.allocator(), selected, @intCast(@min(available, a.Codec.max_bytes))) catch |err| switch (err) {
@@ -269,14 +280,6 @@ const ManyRows = struct {
     }
 };
 
-fn documentRevision(basis: c.DirectTableReader.Basis, policy: c.DirectDocument.Policy) !c.DirectDocument.Revision {
-    const guard: p.Transaction.StateGuard = if (basis.workspace) |view| blk: {
-        if (view.cut.begin.mode != .serializable) return error.InvalidTransactionGuard;
-        break :blk view.source;
-    } else .{ .source = .{ .interpretation = basis.interpretation.interpretation, .accepted = basis.accepted }, .changed_lsn = basis.changed_lsn };
-    return .{ .definition = p.Growth.current_definition, .policy = policy, .guard = guard };
-}
-
 /// Point lookup over the bound Document's one-column primary key. Inside an
 /// atomic block this observes the same serializable workspace and read guard
 /// as SELECT. Outside a block, a changed basis is a refusal, never a new cut
@@ -288,41 +291,26 @@ pub fn currentRevisionObserved(output: std.mem.Allocator, client: c.DirectTableC
     if (binding.kind() != .document) return error.ProgramResourceKindMismatch;
     if (reads != null and client.transaction != null) return error.InvalidTransactionGuard;
     try key.public();
-    const response = try client.call(.{ .document_lookup = .{ .namespace = binding.namespace(), .name = binding.name().slice() } });
-    defer response.deinit();
-    const metadata = try q.ApplicationTransaction.tableMetadata(response.value.result);
-    if (!std.meta.eql(metadata.interpretation.interpretation, binding.interpretation())) return error.TableDefinitionChanged;
-    const policy = metadata.document orelse return error.ProgramResourceKindMismatch;
-    var schema = try f.TableSchema.decode(output, try metadata.schema.decode(output, f.TableSchema.max_bytes));
-    defer schema.deinit();
-    if (schema.schema.primary_key.len != 1) return error.ProgramTypeMismatch;
-    const column = schema.schema.columns[try schema.schema.index(schema.schema.primary_key[0])];
+    try binding.requireCurrent(client);
+    const metadata = binding.value.document;
+    var decoded = try c.DirectDocumentTreeProtocol.decodeMetadata(client.allocator, client.connection, metadata);
+    defer decoded.deinit();
+    const schema = decoded.definition.schema;
+    if (schema.primary_key.len != 1) return error.ProgramTypeMismatch;
+    const column = schema.columns[try schema.index(schema.primary_key[0])];
     const cell = try intoCell(output, column.field(), key);
-    const key_buffer = try output.alloc(u8, f.Collation.max_sort_key_bytes);
-    const encoded_key = try f.Collation.encodePrimaryKeySortKey(schema.schema, &.{cell}, false, key_buffer);
-    const revision: c.DirectDocument.Revision = if (client.transaction != null) blk: {
-        var reader = try c.DirectTableReader.open(client.allocator, client, try q.ApplicationTransaction.snapshot(metadata));
-        defer reader.deinit();
-        if (!std.meta.eql(reader.basis.interpretation, metadata.interpretation)) return error.TableDefinitionChanged;
-        var row = try reader.readKey(client, encoded_key);
-        defer if (row) |*found| found.deinit();
-        try reader.check(client);
-        if (row == null) return .null;
-        break :blk try documentRevision(reader.basis, policy);
-    } else blk: {
-        const read = try client.call(.{ .read_current = .{
-            .namespace = binding.namespace(),
-            .interpretation = binding.interpretation(),
-            .expected = metadata.position,
-            .selection = .{ .key = try c.DirectTableProtocol.Binary.encode(output, encoded_key) },
-        } });
-        defer read.deinit();
-        const actual = try c.DirectDocument.Revision.fromRead(read.value.result.current_read.definition);
-        if (reads) |set| try set.add(.{ .current_state = .{ .namespace = binding.namespace(), .kind = .table, .guard = actual.guard } }, read.value.policy_revision);
-        if (read.value.result.current_read.selection.key == null) return .null;
-        break :blk actual;
-    };
-    return .{ .binary = try output.dupe(u8, &try revision.stateFingerprint()) };
+    var key_buffer: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    const encoded = try f.Collation.encodePrimaryKeySortKey(schema, &.{cell}, false, &key_buffer);
+    const wire = try c.DirectTableProtocol.Binary.encode(client.allocator, encoded);
+    defer client.allocator.free(wire.base64);
+    const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = binding.interpretation(), .partition = 0 };
+    const read = try client.call(.{ .document_data = .{ .row = .{ .target = target, .selection = .{ .key = wire }, .source = null, .max_bytes = @intCast(@min(f.TableRow.max_bytes, metadata.declaration.stored.declaration.limits.read_bytes)) } } });
+    defer read.deinit();
+    if (read.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    const result = read.value.result.document_data.row;
+    if (reads) |set| try set.add(.{ .current_document = .{ .namespace = binding.namespace(), .guard = .{ .source = result.cut } } }, read.value.policy_revision);
+    const head = result.head orelse return .null;
+    return .{ .binary = try output.dupe(u8, &try c.DirectDocumentRows.revision(head.live)) };
 }
 const RowContext = struct {
     parent: a.Evaluation.Host,

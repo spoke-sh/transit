@@ -56,14 +56,14 @@ values, KV point reads and exact revision-guarded mutations, retained single-row
 SELECTs, Table row assertions and Stream/Queue append preparation. SELECT keeps
 the caller's original snapshot, bounds scanned rows and requests, rejects a
 second matching row and checks current read authority after buffering. A
-Document result carries the native collection state fingerprint; a Table result carries
-its exact source fingerprint. KV revisions remain point-value identities.
-`CURRENT_REVISION` performs a one-key lookup on a versioned row Document. A
-missing key returns NULL. Inside an atomic block its collection revision uses
-the same retained serializable guard as SELECT. Its fingerprint excludes
-acceptance advances caused only by pinning or maintenance; the native decision
-still rechecks the full guard. Outside, the point read refuses a changed basis.
-Neither path silently moves to another data cut.
+Document result carries the fingerprint of the selected logical head, including
+its Document ID, merge epoch, accepted revision and state commitment. A Table
+result carries its source fingerprint. KV revisions remain point-value identities.
+`CURRENT_REVISION` resolves a single primary key directly in the declared
+Document partition. An absent key returns NULL. Inside an atomic block the
+lookup uses the same serializable workspace as SELECT. An external guard
+records the exact collection cut, including for a missing key, and rechecks
+current read authorization and logical changes before the operand is used.
 `DO ASSERT SAME ROW` compares every typed value in a serializable transaction;
 an existing key alone cannot satisfy it. Prepared mutations preserve the original
 operation and use the existing common transaction API. These adapters do not

@@ -1765,6 +1765,43 @@ const ApplicationHost = struct {
     }
 };
 
+fn policyRow(client: c.DirectTableClient, binding: q.ApplicationBinding, id: i64, enabled: ?bool, operation_id: u64) !c.storage.DocumentEvidence.Outcome {
+    const wire = c.DirectTableProtocol;
+    var arena: std.heap.ArenaAllocator = .init(client.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const metadata = binding.value.document;
+    var physical = try c.DirectDocumentTreeProtocol.decodeMetadata(memory, client.connection, metadata);
+    defer physical.deinit();
+    const schema = physical.definition.schema;
+    const cells = [_]q.fuze.Types.Values.Cell{ .{ .value = .{ .atom = .{ .signed = id } } }, .{ .value = .{ .atom = .{ .boolean = enabled orelse false } } } };
+    var key_buffer: [512]u8 = undefined;
+    const key = try q.fuze.Collation.encodePrimaryKeySortKey(schema, cells[0..1], false, &key_buffer);
+    const target: c.protocol.DocumentOperation.Partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = binding.interpretation(), .partition = 0 };
+    const read = try client.call(.{ .document_data = .{ .row = .{ .target = target, .selection = .{ .key = try wire.Binary.encode(memory, key) }, .max_bytes = 4096, .source = null } } });
+    defer read.deinit();
+    const previous = read.value.result.document_data.row;
+    const operation: c.protocol.DataLifecycle.Operation = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = operation_id };
+    const change: @FieldType(c.DirectTransactionRequest.BatchWrite, "document") = if (enabled != null) change: {
+        const identity: q.fuze.TableRow.Identity = if (previous.value) |value| (try q.fuze.TableRow.readHeader(try value.payload.decode(memory, 4096))).identity else .{ .origin = operation.principal, .operation = operation_id, .ordinal = 0 };
+        break :change try c.DirectDocumentRows.mutation(memory, .{ .declaration = metadata.declaration, .schema = schema }, .{ .identity = identity, .cells = &cells }, operation, if (previous.head) |head| head.live.cut else null, null);
+    } else .{ .work = .{ .deletion = .{ .operation = operation, .expected = previous.head.?.live.cut } } };
+    const work: c.DirectDocumentData.Work = switch (change.work) {
+        .mutation => |m| .{ .mutation = m },
+        .deletion => |d| .{ .deletion = d },
+    };
+    for (0..8) |_| {
+        const ack = client.call(.{ .document_data = .{ .apply = .{ .work = work, .payload = change.payload } } }) catch |err| if (err == error.InvalidTableResponse) continue else return err;
+        defer ack.deinit();
+        const result = ack.value.result.document_data;
+        if (result == .recovering) continue;
+        if (result != .receipt or result.receipt == null) return error.InvalidDocumentResponse;
+        try work.requireOutcome(result.receipt.?);
+        return result.receipt.?;
+    }
+    return error.DocumentAppendUncertain;
+}
+
 fn applicationExecution(client: c.DirectTableClient, published: q.ManagedApplication.Declaration, role: u64) !void {
     const p = c.protocol;
     const T = c.DirectClientToken;
@@ -1781,23 +1818,25 @@ fn applicationExecution(client: c.DirectTableClient, published: q.ManagedApplica
     (try document_reference.admit(client)).deinit();
     const document_result = try document_reference.operation(client, .execute, 64);
     defer document_result.deinit();
-    try t.expect(document_result.value.result.document_declaration.operation == .committed);
-    try dml(client, "INSERT INTO application_policy VALUES (1, TRUE)", 733015);
-    const policy = try client.call(.{ .document_lookup = .{ .namespace = 1, .name = "application_policy" } });
+    try t.expectEqual(.complete, document_result.value.result.document_tree_operation.operation.phase);
+    const policy = try client.call(.{ .document_tree_lookup = .{ .namespace = 1, .name = "application_policy" } });
     defer policy.deinit();
-    const policy_binding: q.ApplicationBinding = .table(policy.value.result.document_lookup.?.definition);
+    const policy_binding: q.ApplicationBinding = .{ .value = .{ .document = policy.value.result.document_tree_lookup.? } };
+    const inserted = (try policyRow(client, policy_binding, 1, true, 733015)).mutation;
     const revision = try q.ApplicationData.currentRevision(output.allocator(), client, policy_binding, .{ .integer = 1 });
     try t.expect(revision == .binary);
-    try t.expectEqualSlices(u8, &try (try c.DirectDocument.Revision.fromRead(policy.value.result.document_lookup.?.definition)).stateFingerprint(), revision.binary);
+    const policy_head = try client.call(.{ .document_data = .{ .head = inserted.mutation.target } });
+    defer policy_head.deinit();
+    try t.expectEqualSlices(u8, &try c.DirectDocumentRows.revision(policy_head.value.result.document_data.head.?.live), revision.binary);
     try t.expectEqual(.null, try q.ApplicationData.currentRevision(output.allocator(), client, policy_binding, .{ .integer = 999 }));
     try t.expectError(error.ProgramTypeMismatch, q.ApplicationData.currentRevision(output.allocator(), client, policy_binding, .{ .text = "1" }));
     var absent_reads: q.ApplicationReadSet = .{ .connection = client.connection };
     try t.expectEqual(.null, try q.ApplicationData.currentRevisionObserved(output.allocator(), client, policy_binding, .{ .integer = 999 }, &absent_reads));
     try t.expectEqual(@as(usize, 1), absent_reads.count);
     try absent_reads.verify(client);
-    try dml(client, "INSERT INTO application_policy VALUES (999, TRUE)", 733016);
+    _ = try policyRow(client, policy_binding, 999, true, 733016);
     try t.expectError(error.Conflict, absent_reads.verify(client));
-    try dml(client, "DELETE FROM application_policy WHERE id = 999", 733017);
+    _ = try policyRow(client, policy_binding, 999, null, 733017);
     // Restoring absence does not restore the original logical observation.
     try t.expectError(error.Conflict, absent_reads.verify(client));
     var current_reads: q.ApplicationReadSet = .{ .connection = client.connection };
@@ -2155,9 +2194,7 @@ fn applicationSettleInvalidation(client: c.DirectTableClient, limits: q.Applicat
     for ([_]enum { lease_fenced, table_conflict, ack_log_conflict, many_basis_conflict }{ .lease_fenced, .table_conflict, .ack_log_conflict, .many_basis_conflict }, [_]i64{ 5, 6, 10, 11 }, 0..) |mode, item_id, round| {
         _ = output.reset(.retain_capacity);
         if (mode == .ack_log_conflict) {
-            for (0..8) |_| {
-                if (dml(client, "UPDATE application_policy SET enabled = TRUE WHERE id = 1", 733411)) |_| break else |err| if (err != error.InvalidTableResponse) return err;
-            } else return error.PolicyRestoreIncomplete;
+            _ = try policyRow(client, resources[2], 1, true, 733411);
         }
         const append_operation = if (mode == .many_basis_conflict) 733414 else 733405 + round;
         const append = try q.ApplicationData.prepareAppend(output.allocator(), client.connection, .{ .declaration = resources[0].value.log.declaration, .schema = input_schema }, append_operation, .{ .kind = .queue, .target = "application_input", .values = &.{.{ .integer = item_id }} });
@@ -2196,9 +2233,7 @@ fn applicationSettleInvalidation(client: c.DirectTableClient, limits: q.Applicat
                         } else return error.QueueNackIncomplete;
                     },
                     .table_conflict => {
-                        for (0..8) |_| {
-                            if (dml(client, "UPDATE application_policy SET enabled = FALSE WHERE id = 1", 733410)) |_| break else |err| if (err != error.InvalidTableResponse) return err;
-                        } else return error.PolicyConflictIncomplete;
+                        _ = try policyRow(client, resources[2], 1, false, 733410);
                     },
                     .many_basis_conflict => {
                         // Change the Table observed by MANY after all body

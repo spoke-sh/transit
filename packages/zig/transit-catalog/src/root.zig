@@ -55,6 +55,7 @@ pub const DirectResourceClient = @import("DirectResourceClient.zig");
 pub const TableMetadata = @import("TableMetadata.zig");
 pub const TableAuthority = @import("TableAuthority.zig");
 pub const DirectDocumentTreeProtocol = @import("PartitionCatalogProtocol.zig").For(DirectDocumentTree);
+pub const DirectDocumentRows = @import("DirectDocumentRows.zig");
 pub const DirectDocumentData = @import("DirectDocumentData.zig");
 pub const DirectDocumentTree = @import("DirectDocumentTree.zig");
 pub const DirectLog = @import("DirectLog.zig");

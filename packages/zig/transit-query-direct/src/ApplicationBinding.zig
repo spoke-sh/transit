@@ -29,7 +29,7 @@ pub const Sink = struct {
     }
 };
 schema: ?c.TableAuthority.Name = null,
-value: union(enum) { table: Table, kv: KV, log: c.DirectLogProtocol.Definition, sink: Sink },
+value: union(enum) { table: Table, document: c.DirectDocumentTreeProtocol.Definition, kv: KV, log: c.DirectLogProtocol.Definition, sink: Sink },
 
 pub fn schemaSlice(self: *const Self) ?[]const u8 {
     return if (self.schema) |*s| s.slice() else null;
@@ -55,32 +55,33 @@ pub fn kv(value: c.DirectKV.Definition) Self {
 pub fn interpretation(self: Self) d.Definition {
     return switch (self.value) {
         inline .table, .kv, .sink => |v| v.stored.interpretation,
-        .log => |v| v.declaration.stored.declaration.interpretation,
+        inline .log, .document => |v| v.declaration.stored.declaration.interpretation,
     };
 }
 pub fn name(self: Self) c.TableAuthority.Name {
     return switch (self.value) {
         inline .table, .kv => |v| v.properties.name,
-        .log => |v| v.declaration.properties.name,
+        inline .log, .document => |v| v.declaration.properties.name,
         .sink => |v| v.stored.properties.name,
     };
 }
 pub fn namespace(self: Self) u64 {
     return switch (self.value) {
         inline .table, .kv => |v| v.properties.namespace,
-        .log => |v| v.declaration.properties.namespace,
+        inline .log, .document => |v| v.declaration.properties.namespace,
         .sink => |v| v.stored.properties.namespace,
     };
 }
 pub fn nativeBinding(self: Self) ?f.NativeBinding.Kind {
     return switch (self.value) {
         inline .table, .kv => |v| v.properties.native_binding,
-        .log, .sink => null,
+        .document, .log, .sink => null,
     };
 }
 pub fn kind(self: Self) @FieldType(a.Types.Resource, "kind") {
     return switch (self.value) {
-        .table => |v| if (v.properties.document != null) .document else .table,
+        .table => .table,
+        .document => .document,
         .kv => .kv,
         .log => |v| if (v.declaration.kind() == .queue) .queue else .stream,
         .sink => .sink,
@@ -97,7 +98,7 @@ pub fn validate(self: Self, allocator: std.mem.Allocator, connection: w.Connecti
                 return error.TableDefinitionChanged;
         },
         .table => |v| {
-            if (v.stored.kind != .table or v.stored.retired) return error.TableDefinitionChanged;
+            if (v.stored.kind != .table or v.stored.retired or v.properties.document != null) return error.TableDefinitionChanged;
             const bytes = try v.schema.decode(allocator, f.TableSchema.max_bytes);
             defer allocator.free(bytes);
             var decoded = try f.TableSchema.decode(allocator, bytes);
@@ -130,6 +131,10 @@ pub fn validate(self: Self, allocator: std.mem.Allocator, connection: w.Connecti
             defer prepared.deinit();
             if (!std.meta.eql(v.stored, try prepared.stored())) return error.TableDefinitionChanged;
         },
+        .document => |v| {
+            if (v.declaration.stored.retired or v.declaration.stored.declaration.configuration.representation != .sql_row) return error.ProgramResourceKindMismatch;
+            try c.DirectDocumentTreeProtocol.validateMetadata(allocator, connection, v);
+        },
         .log => |v| {
             if (v.declaration.stored.retired) return error.TableDefinitionChanged;
             try c.DirectLogProtocol.validateMetadata(allocator, connection, v);
@@ -158,8 +163,7 @@ pub fn resource(self: Self, output: std.mem.Allocator, connection: w.Connection)
         return result;
     }
     const encoded = switch (self.value) {
-        .table => |v| v.schema,
-        .log => |v| v.schema,
+        inline .table, .document, .log => |v| v.schema,
         .kv, .sink => unreachable,
     };
     const bytes = try encoded.decode(output, f.TableSchema.max_bytes);
@@ -192,7 +196,8 @@ pub fn privileges(self: Self, use: a.Types.Use) !u64 {
     if ((use.dispatch and self.kind() != .sink) or ((use.consume or use.observe_time) and self.kind() != .queue)) return error.ProgramResourceKindMismatch;
     if (self.kind() == .sink and (use.read or use.write or use.guard)) return error.ProgramResourceKindMismatch;
     return switch (self.kind()) {
-        .table, .document => (if (use.read or use.guard or use.write) @as(u64, c.TableAuthority.select) else 0) |
+        .document => (if (use.read or use.guard or use.write) @as(u64, c.DocumentAuthority.read) else 0) | (if (use.write) @as(u64, c.DocumentAuthority.mutate) else 0),
+        .table => (if (use.read or use.guard or use.write) @as(u64, c.TableAuthority.select) else 0) |
             (if (use.write) @as(u64, c.TableAuthority.insert) else 0),
         .kv => (if (use.read or use.guard or use.write) c.KVAuthority.read |
             @as(u64, if (self.value.kv.properties.native_binding == .secret_references) c.KVAuthority.use_secret else 0) else 0) |
@@ -212,7 +217,7 @@ pub fn requireCurrent(self: Self, client: c.DirectTableClient) !void {
     try self.validate(client.allocator, client.connection);
     const response = try client.call(switch (self.kind()) {
         .table => .{ .lookup = .{ .namespace = self.namespace(), .name = self.name().slice() } },
-        .document => .{ .document_lookup = .{ .namespace = self.namespace(), .name = self.name().slice() } },
+        .document => .{ .document_tree_lookup = .{ .namespace = self.namespace(), .name = self.name().slice() } },
         .kv => .{ .kv_lookup = .{ .namespace = self.namespace(), .name = self.name().slice() } },
         .queue, .stream => .{ .log_lookup = .{ .namespace = self.namespace(), .name = self.name().slice() } },
         .sink => .{ .source = .{ .lookup = .{ .selection = .{ .namespace = self.namespace(), .kind = .sink }, .name = self.name() } } },
@@ -220,7 +225,7 @@ pub fn requireCurrent(self: Self, client: c.DirectTableClient) !void {
     defer response.deinit();
     const current = switch (response.value.result) {
         .lookup => |v| (v orelse return error.TableDefinitionChanged).interpretation.interpretation,
-        .document_lookup => |v| (v orelse return error.TableDefinitionChanged).definition.interpretation.interpretation,
+        .document_tree_lookup => |v| (v orelse return error.TableDefinitionChanged).declaration.stored.declaration.interpretation,
         .kv_lookup => |v| (v orelse return error.TableDefinitionChanged).interpretation.interpretation,
         .log_lookup => |v| (v orelse return error.TableDefinitionChanged).declaration.stored.declaration.interpretation,
         .source => |v| blk: {

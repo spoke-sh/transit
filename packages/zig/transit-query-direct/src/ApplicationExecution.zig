@@ -893,10 +893,16 @@ fn evaluate(self: Self, client: c.DirectTableClient, value: M.Declaration, work:
                 if (work.execution.many_usage.requests > value.limits.requests or value.limits.requests - work.execution.many_usage.requests < 2) return error.QueryPageBudget;
                 work.execution.many_usage.requests += 2;
             }
-            const response = try Native.table(private, binding);
-            defer response.deinit();
-            const metadata = try Native.tableMetadata(response.value.result);
-            outcome = .{ .value = try q.ApplicationData.selectObserved(allocator, &rows, &driver, private, metadata, try Native.snapshot(metadata), select, .{ .requests = value.limits.requests, .scan_rows = value.limits.scan_rows, .result_bytes = value.limits.result_bytes }, &work.execution.many_usage) };
+            const limits: q.ApplicationData.SelectLimits = .{ .requests = value.limits.requests, .scan_rows = value.limits.scan_rows, .result_bytes = value.limits.result_bytes };
+            const selected = if (binding.value == .document)
+                try q.ApplicationData.selectDocument(allocator, &rows, &driver, private, binding, select, limits)
+            else table: {
+                const response = try Native.table(private, binding);
+                defer response.deinit();
+                const metadata = try Native.tableMetadata(response.value.result);
+                break :table try q.ApplicationData.selectObserved(allocator, &rows, &driver, private, metadata, try Native.snapshot(metadata), select, limits, &work.execution.many_usage);
+            };
+            outcome = .{ .value = selected };
             candidate.many_usage = work.execution.many_usage;
         },
         .put => |put| {
@@ -1086,7 +1092,7 @@ fn advance(self: Self, client: c.DirectTableClient, value: M.Declaration, work: 
             const transaction = work.execution.transaction.?;
             _ = try tx.acquire(transaction.key);
             const private = try Native.privateClient(client, transaction.key);
-            for (value.resources) |binding| try binding.requireCurrent(if (binding.value == .table) private else client);
+            for (value.resources) |binding| try binding.requireCurrent(if (binding.value == .table or binding.value == .document) private else client);
             work.execution.phase = .evaluate;
         },
         .stage => {

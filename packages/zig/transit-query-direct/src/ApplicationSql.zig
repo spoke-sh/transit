@@ -72,16 +72,21 @@ fn resource(self: *Self, schema_name: ?[]const u8, name: []const u8, kind: Kind)
     for (self.resources.items) |known| if (a.Types.sameResource(known.schemaSlice(), known.name().slice(), schema_name, name)) return;
     if (self.resources.items.len == q.ApplicationDeclaration.max_resources) return error.ProgramTooComplex;
     const res_ns = try self.client.resolveSchema(schema_name, self.namespace);
-    const response = try self.client.call(switch (kind) {
+    var response = try self.client.call(switch (kind) {
         .table => .{ .lookup = .{ .namespace = res_ns, .name = name } },
-        .document => .{ .document_lookup = .{ .namespace = res_ns, .name = name } },
+        .document => .{ .document_tree_lookup = .{ .namespace = res_ns, .name = name } },
         .kv => .{ .kv_lookup = .{ .namespace = res_ns, .name = name } },
         .log => .{ .log_lookup = .{ .namespace = res_ns, .name = name } },
     });
     defer response.deinit();
+    if (kind == .table and response.value.result.lookup == null) {
+        const document = try self.client.call(.{ .document_tree_lookup = .{ .namespace = res_ns, .name = name } });
+        response.deinit();
+        response = document;
+    }
     var value: q.ApplicationBinding = switch (response.value.result) {
         .lookup => |v| .table(v orelse return error.CatalogNameNotFound),
-        .document_lookup => |v| .table((v orelse return error.CatalogNameNotFound).definition),
+        .document_tree_lookup => |v| .{ .value = .{ .document = v orelse return error.CatalogNameNotFound } },
         .kv_lookup => |v| .kv(v orelse return error.CatalogNameNotFound),
         .log_lookup => |v| .{ .value = .{ .log = v orelse return error.CatalogNameNotFound } },
         else => return error.InvalidTableResponse,

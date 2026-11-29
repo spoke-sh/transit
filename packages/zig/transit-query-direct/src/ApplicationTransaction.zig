@@ -53,9 +53,10 @@ pub fn prepareBegin(output: std.mem.Allocator, value: q.ApplicationDeclaration, 
                 targets[at] = .{ .object = object, .kind = if (log.kind() == .queue) .queue else .stream, .partition = partition };
                 at += 1;
             }
+        } else if (resource.value == .document) {
+            targets[at] = .{ .object = object, .kind = .document, .partition = 0 };
+            at += 1;
         } else {
-            // The current SQL row Document is a TablePartition with an
-            // immutable Document policy. It is not a tree DocumentPartition.
             targets[at] = .{ .object = object, .kind = if (resource.value == .kv) .kv else .table, .partition = null };
             at += 1;
         }
@@ -89,7 +90,7 @@ pub fn privateClient(client: c.DirectTableClient, key: T.Key) !c.DirectTableClie
 /// cannot substitute a new native resource definition after compilation.
 pub fn table(client: c.DirectTableClient, binding: q.ApplicationBinding) !c.DirectTableClient.OwnedResponse {
     if (client.transaction == null or binding.value != .table) return error.InvalidTransactionRead;
-    const response = try client.call(if (binding.kind() == .document) .{ .document_lookup = .{ .namespace = binding.namespace(), .name = binding.name().slice() } } else .{ .lookup = .{ .namespace = binding.namespace(), .name = binding.name().slice() } });
+    const response = try client.call(.{ .lookup = .{ .namespace = binding.namespace(), .name = binding.name().slice() } });
     errdefer response.deinit();
     const metadata = try tableMetadata(response.value.result);
     if (!std.meta.eql(metadata.interpretation.interpretation, binding.interpretation()) or metadata.workspace == null) return error.TableDefinitionChanged;
@@ -98,7 +99,6 @@ pub fn table(client: c.DirectTableClient, binding: q.ApplicationBinding) !c.Dire
 pub fn tableMetadata(result: c.DirectTableProtocol.Result) !c.DirectTableProtocol.Definition {
     return switch (result) {
         .lookup => |value| value orelse error.TableNotFound,
-        .document_lookup => |value| (value orelse return error.TableNotFound).definition,
         else => error.InvalidTableResponse,
     };
 }
