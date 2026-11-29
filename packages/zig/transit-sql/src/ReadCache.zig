@@ -105,6 +105,7 @@ entries: [capacity]?Entry = @splat(null),
 known_slots: ?struct { connection: w.Connection, mask: u64 } = null,
 cleanup_slot: usize = 0,
 dirty: std.atomic.Value(bool) = .init(true),
+retirement_pending: std.atomic.Value(bool) = .init(false),
 wake: ?*g.RecoveryWork = null,
 pub const capacity = 64;
 const format: u32 = c.DirectRecord.read_cache_format;
@@ -515,7 +516,7 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
         const pin = entry.record.document orelse continue;
         if (std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.target, target)) {
             entry.superseded = true;
-            if (entry.users == 0) self.requireCleanup();
+            if (entry.users == 0) self.notifyRetirement();
         }
     };
     self.entries[vacant.index] = .{ .record = record, .state = state, .users = 1 };
@@ -532,7 +533,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
-        if (entry.superseded and entry.users == 0) self.requireCleanup();
+        if (entry.superseded and entry.users == 0) self.notifyRetirement();
         if (entry.record.stream != null and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;
@@ -561,6 +562,40 @@ pub fn drain(self: *Self, client: c.DirectTableClient) !void {
     self.known_slots = null;
     for (0..capacity) |_| _ = try self.tickLocked(client);
 }
+fn notifyRetirement(self: *Self) void {
+    self.retirement_pending.store(true, .release);
+    if (self.wake) |work| work.notify(self.io);
+}
+
+fn releaseSuperseded(self: *Self, client: c.DirectTableClient, slot: *?Entry) !void {
+    const entry = slot.*.?;
+    slot.* = null;
+    // A lost release or slot-update reply can still be reconciled from the
+    // durable record, including after a change of gateway generation.
+    errdefer self.requireCleanup();
+    try releaseDocument(client, entry.record.document.?);
+    _ = try self.write(client, entry.state, null);
+}
+
+/// A live reader already knows which immutable pin it superseded. Retire at
+/// most one such pin per turn. Restart and uncertain writes still enumerate
+/// the durable slots. Never borrow a different route's credentials.
+pub fn retireSuperseded(self: *Self, client: c.DirectTableClient) !enum { idle, released, busy } {
+    if (!self.mutex.tryLock()) return .busy;
+    defer self.mutex.unlock(self.io);
+    var remaining = false;
+    var released = false;
+    for (&self.entries) |*slot| {
+        const entry = slot.* orelse continue;
+        if (!entry.superseded or entry.users != 0) continue;
+        if (!released and std.meta.eql(entry.record.connection(), client.connection)) {
+            try self.releaseSuperseded(client, slot);
+            released = true;
+        } else remaining = true;
+    }
+    self.retirement_pending.store(remaining, .release);
+    return if (released) .released else .idle;
+}
 /// Inspect one fixed recovery slot. Slots bound cache capacity, never durable
 /// collection cardinality; each overwrite preserves the previous WAL evidence.
 pub fn tick(self: *Self, client: c.DirectTableClient) !bool {
@@ -575,12 +610,7 @@ fn tickLocked(self: *Self, client: c.DirectTableClient) !bool {
     errdefer self.known_slots = null;
     if (self.entries[index]) |entry| {
         if (!entry.superseded or entry.users != 0 or !std.meta.eql(entry.record.connection(), client.connection)) return false;
-        self.entries[index] = null;
-        errdefer self.requireCleanup();
-        // A lost release or slot-update reply can still be reconciled from
-        // the durable record, including after a change of gateway generation.
-        try releaseDocument(client, entry.record.document.?);
-        _ = try self.write(client, entry.state, null);
+        try self.releaseSuperseded(client, &self.entries[index]);
         return true;
     }
     if (self.known_slots == null or !std.meta.eql(self.known_slots.?.connection, client.connection)) {

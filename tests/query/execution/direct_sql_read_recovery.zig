@@ -95,9 +95,11 @@ pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir:
     try pins.close(client, warm);
     for (0..sql.ReadCache.capacity) |_| try t.expect(!try pins.tick(client));
     try documentRelease(client, empty.document.?, false);
+    try t.expectEqual(.idle, try pins.retireSuperseded(client));
     try pins.close(client, empty);
-    try t.expect(try pins.tick(client));
-    try documentRelease(client, empty.document.?, true);
+    try t.expect(pins.retirement_pending.load(.acquire));
+    try t.expectEqual(.released, try pins.retireSuperseded(client));
+    try t.expect(!pins.retirement_pending.load(.acquire));
     try t.expect(try pins.inspect(client, 0) == null);
     try documentRelease(client, fresh.document.?, false);
     // The enclosing process exits with the new pin still borrowed.

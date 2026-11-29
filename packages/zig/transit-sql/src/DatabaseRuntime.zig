@@ -403,7 +403,7 @@ pub fn drainReadPins(self: *Self) !void {
     pins.dirty.store(false, .release);
     for (0..route_count) |route| {
         self.cleanup_route = route;
-        const caller = self.cleanupClient() catch |err| {
+        const caller = self.cleanupClient(self.cleanup_route) catch |err| {
             if (err != error.Canceled and err != error.Cancelled) self.read_cleanup_failure.store(@intFromError(err), .release);
             return err;
         };
@@ -482,6 +482,33 @@ pub fn tick(self: *Self) !bool {
     var cleanup_pending = false;
     if (self.read_pins) |*pins| {
         const route_count = self.execution.configuration.bindings.len + self.read_sources.len;
+        if (pins.retirement_pending.load(.acquire)) {
+            for (0..route_count) |route| {
+                const selected = self.cleanupClient(route) catch |err| {
+                    if (err == error.Canceled or err == error.Cancelled) return err;
+                    self.read_cleanup_failure.store(@intFromError(err), .release);
+                    self.retry_pending = true;
+                    continue;
+                };
+                const caller = selected orelse continue;
+                const retirement = pins.retireSuperseded(caller) catch |err| {
+                    if (err == error.StaleGatewayCoordinator or err == error.Canceled or err == error.Cancelled) return err;
+                    self.read_cleanup_failure.store(@intFromError(err), .release);
+                    self.retry_pending = true;
+                    break;
+                };
+                if (retirement == .released) {
+                    progressed = true;
+                    cleanup_pending = pins.retirement_pending.load(.acquire);
+                    break;
+                }
+                if (retirement == .busy) {
+                    self.retry_pending = true;
+                    break;
+                }
+                if (!pins.retirement_pending.load(.acquire)) break;
+            }
+        }
         if (pins.dirty.swap(false, .acq_rel)) self.cleanup_swept_routes = if (pins.cleanup_slot == 0) 1 else 0;
         // A dirty signal can arrive halfway through a route. Include one extra
         // wrap so a successful sweep covers the prefix already passed too.
@@ -489,7 +516,7 @@ pub fn tick(self: *Self) !bool {
             var route_clean = true;
             const previous_slot = pins.cleanup_slot;
             var route_complete = false;
-            if (self.cleanupClient() catch |err| blk: {
+            if (self.cleanupClient(self.cleanup_route) catch |err| blk: {
                 if (err == error.Canceled or err == error.Cancelled) return err;
                 self.read_cleanup_failure.store(@intFromError(err), .release);
                 route_clean = false;
@@ -523,7 +550,7 @@ pub fn tick(self: *Self) !bool {
             // A foreground borrower can own the cache lock. Back off without
             // declaring this unswept slot clean or spinning on a busy mutex.
             if (route_clean and !route_complete and previous_slot == pins.cleanup_slot) self.retry_pending = true;
-            cleanup_pending = route_clean and (route_complete or previous_slot != pins.cleanup_slot) and self.cleanup_swept_routes <= route_count;
+            cleanup_pending = cleanup_pending or (route_clean and (route_complete or previous_slot != pins.cleanup_slot) and self.cleanup_swept_routes <= route_count);
         }
     }
     const was_ready = self.ready.swap(true, .release);
@@ -802,14 +829,14 @@ fn finishSweep(self: *Self, retry: bool) void {
 fn recoverOne(self: *Self, source: *g.Client.Source, id: u64) !bool {
     return self.advance(source, try source.operation(id));
 }
-fn cleanupClient(self: *Self) !?c.DirectTableClient {
+fn cleanupClient(self: *Self, route: usize) !?c.DirectTableClient {
     const bindings = self.execution.configuration.bindings;
-    if (self.cleanup_route < bindings.len) {
-        if (g.Client.isDuplicateBindingConnection(bindings, self.cleanup_route)) return null;
-        return self.private.table(bindings[self.cleanup_route]);
+    if (route < bindings.len) {
+        if (g.Client.isDuplicateBindingConnection(bindings, route)) return null;
+        return self.private.table(bindings[route]);
     }
     const resolve = self.read_sources.resolve orelse return null;
-    return resolve(self.read_sources.context.?, self.cleanup_route - bindings.len, self.allocator, self.io, &self.background);
+    return resolve(self.read_sources.context.?, route - bindings.len, self.allocator, self.io, &self.background);
 }
 
 fn advance(self: *Self, source: *g.Client.Source, state: c.DirectClientToken.Progress) !bool {
