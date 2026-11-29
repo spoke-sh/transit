@@ -746,9 +746,9 @@ def exercise_preparation(caller, profile, url, restart, consumer=None):
     return dict(case="preparation", peer_connections=0, native_effects=0, owner_sigkill_restarts=5, passed=True)
 
 
-def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings):
+def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings, scenarios=None):
     selected = os.environ.get("TRANSIT_STATION_TRANSACTION_CASES")
-    cases = tuple(selected.split(",")) if selected else ALL_CASES
+    cases = scenarios if scenarios is not None else tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:

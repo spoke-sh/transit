@@ -10,7 +10,11 @@ import time
 from harness.processes import children, command, joined
 from interfaces.installation.server_applications import Applications
 from interfaces.installation.server_application_faults import ExistingKey, native, post
-from runtime.station.station import frame
+import struct
+
+
+def frame(payload):
+    return (b"STN1" + bytes([1]) + struct.pack("<Q", 0) + payload).hex()
 
 
 def run(server, worker):

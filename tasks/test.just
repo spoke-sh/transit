@@ -464,9 +464,9 @@ client-abi:
 # Keep Debug Station callers and a ReleaseSafe disk-backed authority, matching
 # the SDK query profile without changing the finite progress deadlines.
 station:
-    zig build test-native-client-fixture test-operation-fixture example-station-ledger
-    zig build transit test-server-fault-fixture -Doptimize=ReleaseSafe
-    python3 -B tests/runner/launch.py tests/runtime/station/station.py zig-out/bin/transit zig-out/tests/native-client-fixture zig-out/bin/example-station-ledger zig-out/tests/operation-fixture zig-out/tests/transit-server-fault-fixture
+    zig build direct-table-proof test-native-client-fixture test-operation-fixture example-station-ledger
+    zig build transit test-native-authority-fixture -Doptimize=ReleaseSafe
+    python3 -B tests/runner/launch.py tests/runtime/station/station.py zig-out/tests/native-authority-fixture zig-out/bin/transit-direct-table-proof zig-out/bin/transit zig-out/tests/native-client-fixture zig-out/bin/example-station-ledger zig-out/tests/operation-fixture
 
 # Check each library using its own declared dependencies.
 packages:

@@ -145,6 +145,35 @@ def run(transit, caller):
         call_while_serving("station-transaction-httpverify-http_other_outbox")
         assert sorted(requests) == [(path, bytes([255]) * 1024) for path in ("/committed", "/independent")]
         host.stop()
+        # Registration is permanent across restarts. Preserve its original
+        # receipt and verify refusal before any service can dispatch again.
+        def refused(cause):
+            host.path.write_text(json.dumps(host.config))
+            host.start()
+            assert host.process.wait(timeout=45) != 0
+            assert cause in Path(host.logs[-1].name).read_text()
+            assert not (host.installation / "server-ready").exists()
+            host.stop()
+
+        accepted = manifest.read_bytes()
+        record_file = host.installation / "installation.json"
+        original_record = record_file.read_bytes()
+        damaged = json.loads(original_record)
+        del damaged["station_manifest"]
+        record_file.write_text(json.dumps(damaged))
+        refused("MissingField")
+        record_file.write_bytes(original_record)
+        edited = json.loads(accepted)
+        edited["services"].pop()
+        manifest.write_text(json.dumps(edited))
+        refused("StationManifestChanged")
+        manifest.write_bytes(accepted)
+        original_station = host.config.pop("station")
+        refused("MissingStationManifest")
+        host.config["station"] = original_station
+        start()
+        assert sorted(requests) == [(path, bytes([255]) * 1024) for path in ("/committed", "/independent")]
+        host.stop()
         host.config["external"]["delivery"] = "native_courier"
         host.path.write_text(json.dumps(host.config))
         host.start()

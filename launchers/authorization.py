@@ -44,46 +44,6 @@ class Changes:
         raise RuntimeError('Authorization change remains pending; repeat the same provisioning')
 
 
-def station(changes, realm, workers, registrar):
-    """Create stable worker login roles and an explicitly selected data role.
-
-    Workers contain principal, pid, resource and initial public_key. They are
-    bound once, before activation; later credential rotation preserves roles.
-    All mutations go through the public native administration protocol.
-    """
-    ledger = workers['ledger']
-    roles = {}
-    for name, worker in workers.items():
-        role = changes.apply(name + '-login', {'create_role': {
-            'name': f'station/{ledger["pid"]}/{name}'.encode().hex(), 'login': True}})
-        roles[name] = role
-        changes.apply(name + '-credential', {'bind_credential': dict(
-            principal=worker['principal'], role=role, public_key=worker['public_key'], pid=worker['pid'])})
-        changes.apply(name + '-native', {'grant': dict(
-            object={'kind': 'process', 'id': worker['pid']}, grantee=role, privileges=88)})
-        changes.command('auth-' + name + '-state', {'grant_resource': dict(
-            resource=worker['resource'], subject=worker['principal'], permissions=7)})
-    data = changes.apply('data-role', {'create_role': {
-        'name': f'station/{ledger["pid"]}/data'.encode().hex(), 'login': False}})
-    for name, role in roles.items():
-        changes.apply(name + '-data-role', {'membership': dict(member=role, role=data, inherit=False, set=True)})
-    registrar_role = changes.apply('registrar-login', {'create_role': dict(name=f'station/{ledger["pid"]}/registrar'.encode().hex(), login=True)})
-    changes.apply('registrar-credential', {'bind_credential': dict(principal=registrar['principal'], role=registrar_role, public_key=registrar['public_key'], pid=None)})
-    catalog = register_catalog(changes.apply, changes.definition, realm=realm, resource=ledger['resource'], owner=roles['ledger'],
-                               registrar=registrar['principal'], audience=ledger['pid'], database_name='ledger')
-    scope, profile = catalog['scope'], catalog['authority']
-    database, schema = profile['database'], profile['initial_schema_authority']
-    for name, identity in (('connect', database), ('usage', schema)):
-        changes.apply(name, {'grant': dict(object={'kind': 'domain', 'id': identity}, grantee=data, privileges=1)})
-    for name, identity, privileges in (('connect', database, 1), ('create', schema, 3)):
-        changes.apply('owner-' + name, {'grant': dict(object={'kind': 'domain', 'id': identity}, grantee=roles['ledger'], privileges=privileges)})
-    changes.apply('table-defaults', {'default_grant': dict(creator=roles['ledger'], schema={'kind': 'domain', 'id': schema},
-        domain=profile['table_domain'], grantee=data, privileges=7)})
-    binding = dict(definition=changes.definition, scope=scope, branch=1, audience=ledger['pid'],
-        namespace=1, object=1, owner_role=roles['ledger'], executor=ledger['principal'])
-    return dict(authorization=dict(role=data, data=binding), catalog=catalog)
-
-
 def declared_station(changes, realm, pids, resource, principals, service_keys):
     """Keep declaration ownership, operator input and worker execution distinct."""
     ledger = pids['ledger']
