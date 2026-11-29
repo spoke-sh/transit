@@ -103,7 +103,7 @@ def qualify_documents(fixture, definition, connection, seed, request):
                   semantics=dict(rounding=None, metric=None, timezone=None, spatial=None))
     schema = dict(object=object_id, revision=1, next_column=2, columns=[column], primary_key=[],
                   integrity=dict(next_id=1, checks=[], foreign_keys=[]))
-    config = dict(partitioning=dict(count=2, key_column=1, hash='sha256_64'), profile='versioned',
+    config = dict(representation='tree', partitioning=dict(count=2, key_column=1, hash='sha256_64'), profile='versioned',
                   shredding=dict(frequent_path_threshold=8, max_shredded_columns=4, default_collation='utf8_binary'),
                   retention=dict(max_age_ms=None, merge_window_revisions=None))
     limits = dict(change_bytes=65536, operations_per_change=32, path_depth=16, read_steps=4096,
