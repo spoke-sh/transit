@@ -66,6 +66,7 @@ pub const KVPartition = @import("KVPartition.zig");
 pub const TableInterpretations = @import("TableInterpretations.zig");
 pub const TableArchive = @import("TableArchive.zig");
 pub const TableRecovery = @import("TableRecovery.zig");
+pub const TableClientRoutes = @import("TableClientRoutes.zig");
 pub const TableEvidence = @import("TableEvidence.zig");
 pub const TableStorageWalk = @import("TableStorageWalk.zig");
 pub const TableStorageRoots = @import("TableStorageRoots.zig");

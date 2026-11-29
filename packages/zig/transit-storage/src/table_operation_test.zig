@@ -405,6 +405,12 @@ test "Table build memory parent failures keep admitted work unresolved" {
     try t.checkAllAllocationFailures(t.allocator, Case.run, .{});
 }
 
+fn routed(table: *P, original: s.TablePartitionRecord.ClientOriginal) !s.TablePartitionRecord.ClientAdmission {
+    var ordered: [32]u8 = @splat(3);
+    std.mem.writeInt(u64, ordered[24..32], original.operation_id, .big);
+    return .{ .original = original, .keys = .{ .token = original.fingerprint, .account = original.account, .operation = try s.TreeStore.pages.Key.init(&ordered) }, .prior = table.root.client_routes };
+}
+
 test "Table client originals survive lost replies, rejection and checkpoint recovery in the decision frame" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -438,16 +444,16 @@ test "Table client originals survive lost replies, rejection and checkpoint reco
         inserted = binding(&table, 2);
         const before = table.root.next_lsn;
         table.lose_reply = true;
-        try t.expectError(error.LostAcknowledgement, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), saved, access.guard()));
+        try t.expectError(error.LostAcknowledgement, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), try routed(&table, saved), access.guard()));
         table.lose_reply = false;
         try table.recover();
         try t.expectEqual(before + 1, table.root.next_lsn);
-        const committed = try table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), saved, access.guard());
+        const committed = try table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), try routed(&table, saved), access.guard());
         try t.expectEqual(1, committed.committed.outcome.affected);
-        try t.expectError(error.DataIdentityConflict, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), duplicate, access.guard()));
+        try t.expectError(error.DataIdentityConflict, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), try routed(&table, duplicate), access.guard()));
         try t.expectEqual(before + 1, table.root.next_lsn);
         rejected = binding(&table, 3);
-        const failed = try table.commitOriginal(request(&table, rejected, &.{change(&cell, 3)}), duplicate, access.guard());
+        const failed = try table.commitOriginal(request(&table, rejected, &.{change(&cell, 3)}), try routed(&table, duplicate), access.guard());
         try t.expectEqual(.duplicate_key, failed.rejected.reason);
         try t.expectEqual(before + 2, table.root.next_lsn);
         _ = try table.flush(access.guard());

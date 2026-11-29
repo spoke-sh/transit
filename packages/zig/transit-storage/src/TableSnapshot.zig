@@ -71,6 +71,7 @@ fn stageWith(allocator: std.mem.Allocator, objects: Objects.ObjectStore, tree: ?
     basis.recovery = null;
     basis.receipts = null;
     basis.client_head = null;
+    basis.client_routes = null;
     basis.operations = null;
     basis.pending = null;
     var writer: std.Io.Writer = .fixed(bytes[header_bytes..][0..r.max_metadata_bytes]);
