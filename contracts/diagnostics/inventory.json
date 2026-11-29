@@ -5907,6 +5907,7 @@
       },
       "outcomes": {
         "Action": [
+          "prepare_change",
           "prepare",
           "preview",
           "admit",
@@ -5925,6 +5926,7 @@
           "drop"
         ],
         "Result": [
+          "prepared_change",
           "prepared",
           "preview",
           "operation",
@@ -5948,10 +5950,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 69,
+        "try": 70,
         "catch": 0
       },
       "imports": [
+        "DirectDocumentChange.zig",
         "root.zig",
         "std"
       ]
@@ -6852,6 +6855,47 @@
       "imports": [
         "root.zig",
         "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectDocumentChange.zig": {
+      "errors": {
+        "IncompatibleDefinition": 1,
+        "InvalidDocumentLimits": 1,
+        "InvalidLogicalChange": 1,
+        "InvalidLogicalOperation": 1,
+        "InvalidOrderedChange": 1
+      },
+      "outcomes": {
+        "Input.change": [
+          "causal",
+          "ordered"
+        ],
+        "Scalar": [
+          "null_value",
+          "map",
+          "boolean",
+          "signed",
+          "unsigned",
+          "float",
+          "string",
+          "binary"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Scalar.native()": "<inferred>",
+        "compile()": "<inferred>",
+        "prepare()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 31,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std",
+        "transit_document"
       ]
     },
     "packages/zig/transit-catalog/src/DirectDocumentClient.zig": {
@@ -15450,9 +15494,10 @@
         "InvalidReadBudget": 1,
         "InvalidReadCursor": 4,
         "InvalidSpanBoundary": 3,
-        "InvalidSpanIdentity": 1,
+        "InvalidSpanIdentity": 2,
         "InvalidUtf8Span": 2,
         "MissingSpanDependency": 2,
+        "OutOfMemory": 2,
         "SpanIdentityConflict": 1
       },
       "outcomes": {
@@ -15479,20 +15524,21 @@
         ]
       },
       "error_returns": {
-        "SpanKey.validate()": "Error",
         "SpanText.apply()": "Error",
         "SpanText.applyDelete()": "Error",
         "SpanText.applyInsert()": "Error",
         "SpanText.ensureSplitAt()": "Error",
         "SpanText.materializeAlloc()": "Error",
-        "SpanText.readBounded()": "Error"
+        "SpanText.readBounded()": "Error",
+        "validateKey()": "Error"
       },
       "open_error_set_uses": 0,
       "propagation": {
         "try": 11,
-        "catch": 0
+        "catch": 2
       },
       "imports": [
+        "LogicalChange.zig",
         "std"
       ]
     },
@@ -23064,7 +23110,7 @@
           "deadline"
         ],
         "Definition": [
-          "ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91"
+          "cfbe4f1740f9ec21920debd3ed570cc9d5d10a0b090abb0d6a04fa4b5927b3b8"
         ],
         "Effect.phase": [
           "pending",
@@ -41849,7 +41895,8 @@
       "errors": {
         "ActorIdentityConflict": 1,
         "BehaviorAlreadyBound": 1,
-        "TurnCapacity": 2
+        "IncompatibleDefinition": 1,
+        "TurnCapacity": 3
       },
       "outcomes": {
         "Action": [
@@ -41871,6 +41918,7 @@
           "ready",
           "value",
           "row",
+          "document_head",
           "correlation",
           "waiting"
         ],
@@ -41881,6 +41929,10 @@
           "journal",
           "emit",
           "read_table",
+          "document_head",
+          "document_mutation",
+          "document_change",
+          "document_delete",
           "table",
           "cast",
           "call",
@@ -41897,7 +41949,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 69,
+        "try": 80,
         "catch": 0
       },
       "imports": [
@@ -45383,7 +45435,7 @@
       "errors": {
         "ActorIdentityConflict": 21,
         "IncompatibleDefinition": 2,
-        "InvalidActorDeclaration": 4,
+        "InvalidActorDeclaration": 5,
         "TurnCapacity": 1
       },
       "outcomes": {
@@ -45413,7 +45465,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 31,
+        "try": 33,
         "catch": 1
       },
       "imports": [
@@ -45735,8 +45787,9 @@
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
-        "TransactionConflict": 5,
+        "TransactionConflict": 6,
         "TurnCapacity": 2,
+        "UndeclaredActorDocument": 2,
         "UnexpectedReplySource": 1,
         "UnexpectedTimeoutSource": 1,
         "UnknownCorrelation": 2
@@ -45781,9 +45834,12 @@
         "Hook.hit()": "anyerror",
         "Journal.save()": "<inferred>",
         "Journal.transaction()": "<inferred>",
+        "Reader.documentHead()": "<inferred>",
+        "Reader.documentWrite()": "<inferred>",
         "Reader.get()": "<inferred>",
         "Reader.row()": "<inferred>",
         "Reader.table()": "<inferred>",
+        "Reader.write()": "<inferred>",
         "abortConflict()": "<inferred>",
         "acceptPoolInput()": "<inferred>",
         "advance()": "<inferred>",
@@ -45820,8 +45876,8 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 148,
-        "catch": 13
+        "try": 153,
+        "catch": 14
       },
       "imports": [
         "Actor.zig",
@@ -45995,21 +46051,29 @@
         "InvalidTimerObserver": 2,
         "InvalidTurnContext": 1,
         "InvalidTurnLimits": 1,
-        "PoisonedTurn": 12,
+        "PoisonedTurn": 14,
         "ReservedFrameworkKey": 1,
         "TimerQueueRequired": 4,
-        "TurnCapacity": 15,
+        "TurnCapacity": 19,
         "UnauthenticatedActorOrigin": 2,
+        "UndeclaredActorDocument": 2,
         "UndeclaredMailboxTarget": 2,
         "UnknownCorrelation": 1,
         "UnsupportedTableRead": 1,
         "UnsupportedTableWrite": 1,
         "WaitAlreadyClosed": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "DocumentWrite": [
+          "mutate",
+          "delete"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Limits.validate()": "<inferred>",
+        "Read.document_head()": "anyerror",
+        "Read.document_write()": "anyerror",
         "Read.get()": "anyerror",
         "Read.row()": "anyerror",
         "Read.table()": "anyerror",
@@ -46020,6 +46084,7 @@
         "cast()": "<inferred>",
         "checkUserKey()": "<inferred>",
         "delete()": "<inferred>",
+        "documentHead()": "<inferred>",
         "emit()": "<inferred>",
         "finish()": "<inferred>",
         "get()": "<inferred>",
@@ -46038,11 +46103,12 @@
         "sendEnvelope()": "<inferred>",
         "table()": "<inferred>",
         "waiting()": "<inferred>",
+        "writeDocument()": "<inferred>",
         "writeInternal()": "<inferred>"
       },
-      "open_error_set_uses": 3,
+      "open_error_set_uses": 5,
       "propagation": {
-        "try": 51,
+        "try": 53,
         "catch": 0
       },
       "imports": [

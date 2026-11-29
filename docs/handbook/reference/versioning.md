@@ -108,10 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91`.
+`cfbe4f1740f9ec21920debd3ed570cc9d5d10a0b090abb0d6a04fa4b5927b3b8`.
 
-This revision binds transactional Station activation and the original input
-claim at release. It also binds retained Document membership, authenticated
+This revision binds a Station declaration to its optional direct Document
+partition, the typed change input, and the original transaction that decides
+its edits and deletions. It also binds activation and the input claim at release. The definition covers retained Document membership, authenticated
 ordered-node reads and the full causal assignment identity in Fuze cells.
 Earlier saved requests, cursors, result envelopes and stores require their
 matching runtime for recovery.
