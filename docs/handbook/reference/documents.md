@@ -80,10 +80,9 @@ catalog identity to an actual initialized Document. Its explicit allocation,
 reservation, service creation and publication steps remain separately observable.
 The catalog marker does not replace current Document access or merge authority.
 
-## Protected source staging component
+## Protected source staging
 
-The catalog's [`DirectDocumentSource`](../../../packages/zig/transit-catalog/README.md#protected-document-sources)
-component reserves one source part against an exact original operation, Document
+The signed `document_source` operation reserves one source part against an exact original operation, Document
 target, expected base, profile descriptor and source length/hash. Uploads use
 sequential immutable chunks of at most 64 KiB. A paged inventory records the
 acknowledged prefix and one pending chunk, allowing the original owner to recover
@@ -103,9 +102,10 @@ ceiling. Durable byte reservations and cumulative work limits are separate.
 Inspection and explicit closure remain available at active-admission exhaustion.
 Closure permanently fences further writes and makes source payloads collectible
 after storage fences, while preserving the original commitment and account
-charge. No timeout or budget pressure expires an original. This component has
-no installed endpoint, SQL syntax, SDK upload method or Document attachment
-transition; the installed service described below retains its existing limits.
+charge. No timeout or budget pressure expires an original. Use `Context.callDocumentSource` in the shared data client to reserve, upload,
+verify, read and close the original. The host retains bounded verification state
+and recomputes the hash from the first chunk after replacement.
+[Source operations and limits](../../../packages/zig/transit-catalog/README.md#protected-document-sources)
 
 ## Identities and merge rules
 

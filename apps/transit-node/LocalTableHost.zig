@@ -44,11 +44,13 @@ control_residents: [2]ResidentSlot = @splat(.{}),
 /// requests/responses. Data exhaustion cannot consume the control reserve.
 resident_memory: @import("DirectRequestMemory.zig") = .{},
 admission: ?*@import("DirectStorageMemory.zig") = null,
+document_sources: c.DirectDocumentSourceService.Runtime = .{},
 log_waits: ?*LogWaits = null,
 queue_transfers: ?@import("LocalQueueTransfers.zig").Identity = null,
 
 /// The embedding owner joins every request before closing retained workspaces.
 pub fn deinit(self: *Self) void {
+    self.document_sources.deinit();
     if (self.log_waits) |waits| waits.destroy();
     for (&self.residents) |*slot| if (slot.value) |resident| resident.destroy();
     for (&self.control_residents) |*slot| if (slot.value) |resident| resident.destroy();
@@ -100,7 +102,7 @@ fn ownerAdapter(self: *Self, control: bool) ?*@import("transit_memory").Quota.Al
 }
 fn exclusive(action: w.Action) bool {
     return switch (action) {
-        .branch, .transaction, .descriptor => true,
+        .branch, .transaction, .descriptor, .document_source => true,
         .record => |value| value == .stage_transaction,
         .historical_catalog => |value| value.mutation(),
         .kv_declaration => |value| value.mutation(),
@@ -357,7 +359,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
                 resident.value = Service.Resident.create(engine.journal.backend.allocator, self.ownerAdapter(control), self.resident_memory.request(engine.journal.backend.allocator, control), engine.journal.backend, self.configuration, options, recovered) catch |err| return if (err == error.TableResidentCapacity) (if (control) error.ControlCapacity else error.StorageQuota) else err;
             }
         }
-        var service: Service = .{ .engine = engine, .configuration = self.configuration, .registrar = self.registrar, .options = options, .recovery_state = &recovered, .resident = resident.value, .waiting = waiting };
+        var service: Service = .{ .engine = engine, .configuration = self.configuration, .registrar = self.registrar, .options = options, .recovery_state = &recovered, .resident = resident.value, .document_sources = &self.document_sources, .waiting = waiting };
         if (parent) |cap| try cap.check(io);
         const attempt_arena = if (attempt == 0) arena else &scratch;
         const can_retry = attempt + 1 < 16;

@@ -67,6 +67,13 @@ pub const DocumentOutcome = struct {
         return self.attempt.mutation != null;
     }
 };
+pub const DocumentSourceOutcome = struct {
+    value: union(enum) { result: c.DirectDocumentClient.Source.Result, failure: Failure },
+    attempt: c.DirectTableClient.Attempt,
+    pub fn mutationAttempted(self: DocumentSourceOutcome) bool {
+        return self.attempt.mutation != null;
+    }
+};
 pub const StreamOutcome = struct {
     value: union(enum) { result: c.DirectStreamClient.Result, failure: Failure },
     attempt: c.DirectTableClient.Attempt,
@@ -215,6 +222,9 @@ pub fn callDocumentTree(self: *Self, output: *std.heap.ArenaAllocator, action: c
 }
 pub fn callDocument(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Action) error{Busy}!DocumentOutcome {
     return self.callDirect(output, c.DirectDocumentClient, DocumentOutcome, action);
+}
+pub fn callDocumentSource(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Source.Action) error{Busy}!DocumentSourceOutcome {
+    return self.callDirect(output, c.DirectDocumentClient.Source, DocumentSourceOutcome, action);
 }
 
 /// Finite Stream payload/progress calls use the same signed connection and

@@ -358,6 +358,15 @@ pub fn callDocumentWithAdmission(self: *Self, handle: Handle, output: *std.heap.
     return borrow.slot.caller.?.callDocument(output, action);
 }
 
+pub fn callDocumentSource(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Source.Action) !Catalog.DocumentSourceOutcome {
+    return self.callDocumentSourceWithAdmission(handle, output, action, .refuse);
+}
+pub fn callDocumentSourceWithAdmission(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectDocumentClient.Source.Action, options: AdmissionOptions) !Catalog.DocumentSourceOutcome {
+    const borrow = try self.acquireWithAdmission(handle, if (action.control()) .control else .data, options);
+    defer self.release(borrow);
+    return borrow.slot.caller.?.callDocumentSource(output, action);
+}
+
 pub fn callStream(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectStreamClient.Action) !Catalog.StreamOutcome {
     return self.callStreamWithAdmission(handle, output, action, .refuse);
 }

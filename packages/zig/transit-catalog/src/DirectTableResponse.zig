@@ -162,6 +162,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         !std.mem.eql(u8, &subject.context, &original.context)) return error.InvalidTableResponse;
     if (!std.mem.eql(u8, &response.context, &try w.Request.context(request.input(), allocator))) return error.InvalidTableResponse;
     const expected: std.meta.Tag(w.Result) = switch (request.action) {
+        .document_source => .document_source,
         .document_data => .document_data,
         .stream => .stream,
         .capture_read => .capture_read,
@@ -245,6 +246,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
     };
     if (std.meta.activeTag(response.result) != expected) return error.InvalidTableResponse;
     switch (response.result) {
+        .document_source => |value| try value.validate(allocator, request.action.document_source),
         .document_data => |value| try value.validate(allocator, request.action.document_data),
         .stream => |value| try c.DirectStreamResponse.validate(allocator, request.connection, request.action.stream, value),
         .capture_read => |value| {

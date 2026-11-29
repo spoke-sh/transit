@@ -160,7 +160,7 @@ pub const Attempt = struct {
             .identity = switch (request.action) {
                 .source => |value| if (value == .declaration) value.declaration.request.binding.identity else null,
                 .descriptor => |value| if (value == .declaration) value.declaration.request.binding.identity else null,
-                inline .document_data, .stream => |value| value.identity(),
+                inline .document_data, .document_source, .stream => |value| value.identity(),
                 .capture_read => |value| value.identity(),
                 .queue => |value| if (value == .admit_effect) null else value.identity(),
                 .kv => |value| value.identity(),

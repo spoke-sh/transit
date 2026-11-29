@@ -13,6 +13,17 @@ pub fn apply(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, acti
     return c.client.LocalEndpoint.clone(output.allocator(), response.value.result.document_data);
 }
 
+pub const Source = struct {
+    pub const Action = c.DirectDocumentSourceService.Request;
+    pub const Result = c.DirectDocumentSourceService.Result;
+
+    pub fn apply(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: Source.Action) !Source.Result {
+        const response = try client.call(.{ .document_source = action });
+        defer response.deinit();
+        return c.client.LocalEndpoint.clone(output.allocator(), response.value.result.document_source);
+    }
+};
+
 pub const Saved = struct {
     definition: p.Growth.Definition,
     connection: w.Connection,

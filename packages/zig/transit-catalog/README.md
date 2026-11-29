@@ -471,8 +471,9 @@ publications, pending writes and repeated reads/verification. Initial admission
 charges 256 KiB for the descriptor and reservation/readiness/close publications;
 the reserved close step remains available after work exhaustion. Provider quotas
 separately bound failed unpublished allocations. Permanent account
-reservations are not refunded by collection. These component operations enable
-no installed Document domain, route or attachment. See the
+reservations are not refunded by collection. The signed `document_source` operation uses the installed Document
+domain and the original account and token. The caller sends its last observed
+revision with each verification step. A stale step observes the current progress. See the
 [source contract](../../../contracts/DIRECT_TABLE_V1.md#protected-document-sources).
 
 ### Owned SOURCE capture staging
