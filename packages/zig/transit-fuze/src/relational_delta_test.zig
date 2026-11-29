@@ -82,3 +82,54 @@ test "paired update carries both complete bases and ignores changing output ordi
     try t.expectEqual(.lt, try Delta.identityOrder(a, b, grouped));
     try t.expectError(error.InvalidRelationalDelta, Delta.identityOrder(a, before.row.identity, plan));
 }
+
+test "unchanged exceptional cells do not produce a maintained delta" {
+    const Cell = @import("transit_sql_frontend").Types.Values.Cell;
+    const Alternative = @import("transit_sql_frontend").Types.Values.Alternative;
+    const old_cuts = try cuts(1);
+    const new_cuts = try cuts(2);
+    const old: r.Bound = .{ .plan = plan, .cuts = &old_cuts };
+    const next: r.Bound = .{ .plan = plan, .cuts = &new_cuts };
+    const right: r.RowIdentity = .{ .origin = 3, .operation = 4, .ordinal = 0 };
+    var before = try row(old, 0, right, null);
+    var after = try row(next, 0, right, null);
+    const alternatives = [_]Alternative{
+        .{ .counter = 1, .replica = 7, .value = .{ .value = .{ .atom = .{ .signed = 42 } } } },
+        .{ .counter = 2, .replica = 8, .value = .{ .type_error = .utf8 } },
+    };
+    var independent = alternatives;
+
+    before.row.cells[0] = .missing;
+    after.row.cells[0] = .missing;
+    try t.expect(Delta.sameValues(before.row, after.row));
+    after.row.cells[0] = .null;
+    try t.expect(!Delta.sameValues(before.row, after.row));
+    before.row.cells[0] = .{ .type_error = .boolean };
+    after.row.cells[0] = .{ .type_error = .binary };
+    try t.expect(!Delta.sameValues(before.row, after.row));
+
+    for ([_]Cell{ .{ .type_error = .binary }, .{ .conflict = &alternatives } }) |cell| {
+        before.row.cells[0] = cell;
+        after.row.cells[0] = if (cell == .conflict) .{ .conflict = &independent } else cell;
+        try t.expect(Delta.sameValues(before.row, after.row));
+        const delta: Delta = .{ .ordinal = 0, .before = before, .after = after };
+        try t.expectError(error.InvalidRelationalDelta, delta.encodeAlloc(t.allocator, old, next));
+    }
+    independent[0].value.value.atom.signed = 43;
+    try t.expect(!Delta.sameValues(before.row, after.row));
+    independent = alternatives;
+    independent[1].value.type_error = .boolean;
+    try t.expect(!Delta.sameValues(before.row, after.row));
+    independent = alternatives;
+    independent[1].counter += 1;
+    try t.expect(!Delta.sameValues(before.row, after.row));
+    independent = alternatives;
+    independent[1].replica += 1;
+    const change: Delta = .{ .ordinal = 0, .before = before, .after = after };
+    const encoded = try change.encodeAlloc(t.allocator, old, next);
+    defer t.allocator.free(encoded);
+    var restored = try Delta.decode(t.allocator, old, next, encoded);
+    defer restored.deinit();
+    try t.expect(Delta.sameValues(before.row, restored.before.?.row));
+    try t.expect(Delta.sameValues(after.row, restored.after.?.row));
+}
