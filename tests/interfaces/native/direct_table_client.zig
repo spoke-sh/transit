@@ -735,8 +735,8 @@ pub fn main(init: std.process.Init) !void {
             try otherPhase(init, client, args, &admin, profile, &output.interface);
         }
     }
-    try output.interface.print("Direct Table {s}: passed\n", .{args[2]});
     try output.interface.flush();
+    std.debug.print("Direct Table {s}: passed\n", .{args[2]});
 }
 
 noinline fn managedPhase(init: std.process.Init, client: c.DirectTableClient, args: []const [:0]const u8, admin: *Admin, role: u64) !void {
