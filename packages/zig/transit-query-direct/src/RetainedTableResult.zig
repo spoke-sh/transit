@@ -88,7 +88,7 @@ fn evidence(input: Input, vector: ?Input.Vector, arena: *std.heap.ArenaAllocator
 
 const VectorRows = struct {
     query: *q.DirectRelationalQuery,
-    buffer: [q.DirectTableQuery.Batch.max_rows]f.RelationalExecution.Output = undefined,
+    buffer: []f.RelationalExecution.Output,
     count: u8 = 0,
     complete: bool = false,
 
@@ -108,8 +108,9 @@ const VectorRows = struct {
         self.count = 0;
     }
 
-    fn deinit(self: *VectorRows) void {
+    fn deinit(self: *VectorRows, allocator: std.mem.Allocator) void {
         self.clear();
+        allocator.free(self.buffer);
         self.query.deinit();
     }
 };
@@ -117,7 +118,7 @@ const VectorRows = struct {
 pub const Writer = struct {
     input: Input,
     vector: ?Input.Vector,
-    stream: union(enum) { single: Select, vector: VectorRows },
+    stream: union(enum) { single: *Select, vector: VectorRows },
     sequence: u64 = 0,
     consumed: u64 = 0,
     scratch: std.heap.ArenaAllocator,
@@ -131,16 +132,22 @@ pub const Writer = struct {
 
     pub fn open(input: Input, request: Select.Request, page_rows: u8) !Writer {
         if (page_rows == 0 or page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryBudget;
-        var single = try Select.open(input, request, .{});
+        const allocator = input.worker.allocator;
+        const single = try allocator.create(Select);
+        errdefer allocator.destroy(single);
+        single.* = try Select.open(input, request, .{});
         errdefer single.deinit();
-        return init(input, null, .{ .single = single }, page_rows);
+        return try init(input, null, .{ .single = single }, page_rows);
     }
 
     pub fn openVector(io: std.Io, directory: std.Io.Dir, spill_name: []const u8, vector: Input.Vector, request: q.DirectRelationalQuery.VectorRequest, page_rows: u8) !Writer {
         if (page_rows == 0 or page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryBudget;
-        const query = try q.DirectRelationalQuery.openVector(vector.first.worker.allocator, io, directory, spill_name, vector, request, null);
+        const allocator = vector.first.worker.allocator;
+        const query = try q.DirectRelationalQuery.openVector(allocator, io, directory, spill_name, vector, request, null);
         errdefer query.deinit();
-        return init(vector.first, vector, .{ .vector = .{ .query = query } }, page_rows);
+        const buffer = try allocator.alloc(f.RelationalExecution.Output, page_rows);
+        errdefer allocator.free(buffer);
+        return try init(vector.first, vector, .{ .vector = .{ .query = query, .buffer = buffer } }, page_rows);
     }
 
     fn init(input: Input, vector: ?Input.Vector, stream: @FieldType(Writer, "stream"), page_rows: u8) !Writer {
@@ -174,7 +181,7 @@ pub const Writer = struct {
         var count: u8 = 0;
         var complete = false;
         const schema = switch (self.stream) {
-            .single => |*select| blk: {
+            .single => |select| blk: {
                 if (!std.meta.eql(basis, select.fingerprint)) return error.SourceChanged;
                 if (select.buffer == null or select.disclosed) try select.fill(self.page_rows);
                 const batch = &select.buffer.?;
@@ -248,7 +255,7 @@ pub const Writer = struct {
         self.consumed += candidate.rows;
         self.sequence += 1;
         switch (self.stream) {
-            .single => |*select| select.disclosed = true,
+            .single => |select| select.disclosed = true,
             .vector => |*stream| stream.clear(),
         }
         self.previous = candidate.digest;
@@ -262,7 +269,11 @@ pub const Writer = struct {
         allocator.free(self.workspace);
         allocator.free(self.output);
         switch (self.stream) {
-            inline else => |*stream| stream.deinit(),
+            .single => |select| {
+                select.deinit();
+                allocator.destroy(select);
+            },
+            .vector => |*stream| stream.deinit(allocator),
         }
         self.scratch.deinit();
         self.write_scratch.deinit();
