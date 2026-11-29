@@ -134,7 +134,7 @@ def project_causal_document(client, query, definition, connection, schema, famil
              (['price'], 'utf8', {'type_error': 'int64'}), (['currency'], 'utf8', {'conflict': alternatives})]
     for path, kind, expected in cases:
         field = dict(name='projected', type={kind: {}}, nullable=True, optional=True, max_characters=None)
-        action = dict(project_document=dict(route=0, receipt=receipt, path=path, field=field))
+        action = dict(project_document=dict(route=0, receipt=receipt, selector=dict(causal_path=path), field=field))
         observed = query(action)['document']
         assert observed['field'] == field and observed['cut'] == receipt['cut']
         assert observed['cell'] == expected and observed['steps'] > 0 and int(observed['requests']) >= 3, observed
@@ -144,7 +144,7 @@ def project_causal_document(client, query, definition, connection, schema, famil
     assert query(action, 'Conflict')['protocol_error'] == 'QueryExpired'
 
 
-def recover_document_pin(client, original):
+def recover_document_pin(client, query, original):
     saved, receipt, cursor, (attachment, accepted) = original
     def call(action):
         return client.call(dict(documents=action))['documents']
@@ -193,6 +193,10 @@ def recover_document_pin(client, original):
     nav = data(dict(ordered_node=dict(receipt=child, ordinal='0')))['ordered_node']
     assert nav['revision'] == basis['accepted_revision'] and nav['node']['ordinal'] == '0'
     assert nav['node']['parent'] is None and nav['node']['first_child'] == '1'
+    field = dict(name='field', type={'utf8': {}}, nullable=False, optional=False, max_characters=None)
+    value = query(dict(project_document=dict(route=0, receipt=child, selector=dict(ordered_node='1'), field=field)))['document']
+    assert value['cut'] == basis and value['field'] == field
+    assert value['cell'] == {'value': {'atom': {'utf8': 'calibration'}}}, value
     child_cursor = data(dict(cursor=child))['cursor']
     release_child = dict(target=basis['target'], operation=operation(6), read=child_cursor['read'])
     assert apply('read_release', release_child)['release'] == release_child
@@ -334,7 +338,7 @@ def exercise(library, host, root, authority, service, profile, restart, policy):
                 client.close()
             restart()
             client = open_client()
-            recover_document_pin(client, json.loads(document_pin.read_bytes()))
+            recover_document_pin(client, query_call, json.loads(document_pin.read_bytes()))
             acquisition = json.loads(pin_path.read_bytes())
             retained = client.call(dict(retention=dict(status=acquisition['owner'])))['retention']['status']
             assert not retained['released'] and retained['snapshot'] is not None

@@ -332,10 +332,14 @@ completion or cleanup authority. See the [measurement semantics](../../../docs/h
 ### Retained Document scalar reads
 
 The relational bridge's `project_document` action accepts a route, an exact
-single-revision receipt, a causal map path and a Fuze field descriptor. It uses
+single-revision receipt, a selector and a Fuze field descriptor. A selector
+identifies either a causal map path or a preorder ordinal in an ordered tree.
+An ordinal identifies one node even when sibling names repeat. It uses
 the signed cursor to assemble one cell in a bounded arena and checks the live
 pin again after assembly. Paths can return boolean, int64, uint64, float64,
 UTF-8 or binary values. Traversal through a scalar reports its observed kind.
 An ancestor conflict retains the identities of the competing assignments.
 Request, work, resident-memory and result-byte limits apply to the entire
-projection. The caller owns the revision pin and its release.
+projection. Ordered numeric lexemes and explicit ordered conflict containers
+are available through the ordered reader. Scalar projection refuses them.
+The caller owns the revision pin and its release.

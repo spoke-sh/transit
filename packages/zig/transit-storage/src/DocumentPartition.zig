@@ -1113,10 +1113,11 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
 }
 
 pub const OrderedSelection = struct {
-    kind: enum { tree, part, topology },
+    kind: enum { tree, part, topology, node },
     part: u64 = 0,
+    ordinal: ?u64 = null,
     pub fn validate(self: OrderedSelection) !void {
-        if ((self.kind == .part) != (self.part != 0)) return error.InvalidDocumentCursor;
+        if ((self.kind == .part) != (self.part != 0) or (self.kind == .node) != (self.ordinal != null)) return error.InvalidDocumentCursor;
     }
 };
 pub const OrderedSection = enum { node, name, value, raw, topology };
@@ -1193,8 +1194,8 @@ pub fn orderedCursor(self: *Self, receipt: doc.Read.Receipt, selection: OrderedS
     _ = try self.readCursor(receipt, guard);
     if (receipt.request.from_revision != receipt.through_revision) return error.DocumentSingleRevisionRequired;
     try selection.validate();
-    const cursor = try self.signOrdered(.{ .read = receipt.handle(), .revision = receipt.through_revision, .selection = selection, .section = switch (selection.kind) {
-        .tree => .node,
+    const cursor = try self.signOrdered(.{ .read = receipt.handle(), .revision = receipt.through_revision, .selection = selection, .ordinal = selection.ordinal orelse 0, .section = switch (selection.kind) {
+        .tree, .node => .node,
         .part => .raw,
         .topology => .topology,
     } });
@@ -1205,7 +1206,7 @@ fn advanceOrdered(cursor: *OrderedCursor, count: u64) void {
     cursor.ordinal += 1;
     cursor.offset = 0;
     cursor.section = .node;
-    cursor.complete = cursor.ordinal == count;
+    cursor.complete = cursor.selection.kind == .node or cursor.ordinal == count;
 }
 /// Owned, bounded pages over one retained revision. Node metadata, names and
 /// values are distinct sections; raw parts and BP bytes use the same pin gates.
@@ -1242,7 +1243,8 @@ fn readOrderedPageInner(self: *Self, cursor: OrderedCursor, guard: Guard) !?Orde
     var tag: u8 = undefined;
     var id: u64 = 0;
     switch (cursor.selection.kind) {
-        .tree => {
+        .tree, .node => {
+            if (cursor.selection.ordinal) |ordinal| if (cursor.ordinal != ordinal) return error.InvalidDocumentCursor;
             if (cursor.ordinal >= state.nodes) return error.InvalidDocumentCursor;
             const node = try Ordered.node(index, &self.logical_store, cursor.ordinal, &budget);
             switch (cursor.section) {
@@ -1286,7 +1288,7 @@ fn readOrderedPageInner(self: *Self, cursor: OrderedCursor, guard: Guard) !?Orde
         page.cursor.offset += length;
         if (page.cursor.offset == page.total_bytes) {
             page.cursor.offset = 0;
-            if (cursor.selection.kind != .tree) page.cursor.complete = true else {
+            if (cursor.selection.kind == .part or cursor.selection.kind == .topology) page.cursor.complete = true else {
                 const node = try Ordered.node(index, &self.logical_store, cursor.ordinal, &budget);
                 if (cursor.section == .name and node.value_bytes != 0) page.cursor.section = .value else advanceOrdered(&page.cursor, state.nodes);
             }

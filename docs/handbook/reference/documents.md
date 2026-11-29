@@ -85,8 +85,9 @@ reservation, service creation and publication steps remain separately observable
 The catalog marker does not replace current Document access or merge authority.
 
 The relational query bridge can project a typed scalar path from a retained
-causal Document revision. Supply the exact revision receipt, path and field
-descriptor. The result carries the original cut and distinguishes a missing
+Document revision. Supply the receipt, field descriptor and either a causal
+map path or the preorder ordinal of an ordered node. An ordinal preserves the
+identity of duplicate members in JSON and repeated XML elements. The result carries the original cut and distinguishes a missing
 field, explicit null, a type error, an ordinary value and conflicting
 assignments. A conflict retains each assignment's 16-byte replica ID, sequence
 and operation ordinal. A terminal read checks the current grant and live pin

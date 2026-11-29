@@ -262,11 +262,11 @@ pub const Result = union(enum) {
                 const got = self.ordered_cursor;
                 try checkRead(v.receipt, got);
                 const section: P.OrderedSection = switch (v.selection.kind) {
-                    .tree => .node,
+                    .tree, .node => .node,
                     .part => .raw,
                     .topology => .topology,
                 };
-                if (!std.meta.eql(v.selection, got.selection) or got.section != section or got.ordinal != 0 or got.complete or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
+                if (!std.meta.eql(v.selection, got.selection) or got.section != section or got.ordinal != (v.selection.ordinal orelse 0) or got.complete or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
             },
             inline .causal_page, .ordered_page => |v, tag| {
                 if (!std.mem.eql(u8, @tagName(self), @tagName(tag))) return error.InvalidDocumentResponse;

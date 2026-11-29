@@ -62,9 +62,8 @@ const host = c.DirectHostValues;
 pub const DocumentProjection = struct {
     route: u8,
     receipt: host.Value(document.Read.Receipt),
-    path: []const []const u8,
+    selector: union(enum) { causal_path: []const []const u8, ordered_node: []const u8 },
     field: f.Types.Field,
-    pub const json_schema_sequence_bounds = .{ .path = 65535 };
 };
 pub const DocumentValue = struct {
     definition: q.protocol.Growth.Definition = q.protocol.Growth.current_definition,
@@ -270,7 +269,10 @@ pub const Session = struct {
         var scratch: std.heap.ArenaAllocator = .init(memory.allocator());
         defer scratch.deinit();
         const receipt = try host.native(document.Read.Receipt, retained.allocator(), input.receipt);
-        const selection: q.DirectDocumentProjection.Selection = .{ .receipt = receipt, .path = input.path, .field = input.field };
+        const selection: q.DirectDocumentProjection.Selection = .{ .receipt = receipt, .selector = switch (input.selector) {
+            .causal_path => |path| .{ .causal_path = path },
+            .ordered_node => |ordinal| .{ .ordered_node = try v.unsigned(ordinal) },
+        }, .field = input.field };
         const basis = try q.protocol.Json.hashBounded("transit.query.document.scalar.v1\x00", selection, c.DirectTableProtocol.max_request_bytes);
         var client = self.clients[input.route];
         client.allocator = memory.allocator();
