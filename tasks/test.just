@@ -163,6 +163,10 @@ server-object-tier:
 tier-mixed-transaction:
     python3 -B tests/runner/launch.py tests/storage/providers/tier_mixed_transaction.py
 
+# Read a retained Table and its persisted Arrow result after native MinIO restart recovery.
+tier-retained-table-input:
+    python3 -B tests/runner/launch.py tests/storage/providers/tier_mixed_transaction.py --retained-input
+
 # Real MinIO retained-graph traversal, collection, cold reopen and original outcomes.
 tier-data-collection:
     zig build test-tier-data-collection -Doptimize=ReleaseSafe

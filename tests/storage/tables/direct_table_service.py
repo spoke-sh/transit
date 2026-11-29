@@ -249,8 +249,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
             "port": port, "resident_pages": 1, "request_timeout_ms": 60000,
         }
         tier_config = os.environ.get("TRANSIT_TEST_MIXED_OBJECT_STORAGE")
+        if mode == "retained-input":
+            tier_config = os.environ.get("TRANSIT_TEST_RETAINED_OBJECT_STORAGE")
         if tier_config:
-            assert mode == "mixed-transaction", 'The explicit tier profile owns only the mixed transaction proof'
+            assert mode in ("mixed-transaction", "retained-input")
             settings["storage"] = {"object_storage": json.loads(Path(tier_config).read_text())}
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
@@ -298,7 +300,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                 assert tier is not None and not tier['recovery_required'], tier
                 if tier['pending_objects'] == 0:
                     assert tier['pending_upload_bytes'] == 0
-                    return
+                    return tier
                 assert time.monotonic() < until, tier
                 time.sleep(.05)
 
@@ -1381,11 +1383,19 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                         fault["buffer_armed"] = True
                     subprocess.run([caller, endpoint, "retained-input-" + stage, str(profile)], check=True, timeout=180)
                     if stage in ("setup", "uploaded", "resultcut", "recover"):
+                        drained = drain_tier()
+                        if drained:
+                            assert drained["uploads_completed"] > 0, (stage, drained)
                         assert fault[{"setup": "upload_reply", "uploaded": "delegated_pin", "resultcut": "result_reply", "recover": "delegated_release"}[stage]]
                         authority.kill()
                         authority.wait(timeout=15)
                         authority = start()
                 assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
+                from query.arrow.retained_table_result import verify
+                verify(profile)
+                if tier_config:
+                    drained = drain_tier()
+                    assert drained["cache_misses"] > 0, "Reopened owner did not fetch the retained result from its object tier"
                 if retained_host:
                     subprocess.run([caller, endpoint, "retained-input-host-setup", str(profile)], check=True, timeout=180)
                     original = json.loads(Path(str(profile) + ".host").read_bytes())
@@ -1450,7 +1460,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                     print("Installed query host recovered its original result after publication reply loss and completed pin cleanup.", flush=True)
                 assert fault["buffer_revoked"] and not fault["buffer_armed"]
                 print("Retained SELECT resumed the original three-page upload, reconciled four lost replies, "
-                      "and reopened five exact Arrow rows after name reuse, pin release and key rotation. "
+                      "and reopened 41 exact Arrow rows in six batches after name reuse, pin release and key rotation. "
                       "Publication, cancellation and buffered disclosure retained their authorization fences.")
                 return
             if mode == "prepared":

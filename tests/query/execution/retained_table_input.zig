@@ -10,7 +10,7 @@ const Upload = q.direct.RetainedSelectUpload;
 const Result = q.direct.RetainedTableResult;
 const f = q.fuze;
 const padded_sql = blk: {
-    const statement = "SELECT id FROM samples";
+    const statement = "SELECT * FROM samples";
     var sql: [2 * Upload.page_bytes + statement.len]u8 = @splat(' ');
     @memcpy(sql[2 * Upload.page_bytes ..], statement);
     break :blk sql;
@@ -27,7 +27,34 @@ const QueryQueue = q.direct.RetainedTableQueue;
 const Queued = struct { registration: QueryQueue, value: QueryQueue.Request };
 const Saved = struct { slot: Input.Slot, grant: c.DirectReadDelegation, upload: d.Definition };
 
-pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8, comptime createTable: anytype) !void {
+const original_rows = 41;
+
+fn sampleId(index: usize) i128 {
+    return if (index == 0) std.math.minInt(i64) else @intCast(index);
+}
+
+fn originalTable(allocator: std.mem.Allocator, client: c.DirectTableClient, role: u64, comptime tables: type) !void {
+    var ddl = try f.TableDdl.compile(allocator, "CREATE TABLE samples (id BIGINT PRIMARY KEY, value BIGINT, label TEXT NOT NULL DEFAULT 'query', names LIST(UTF8) NOT NULL)", null, null);
+    defer ddl.deinit();
+    const schema = try ddl.statement.create.bind(91700);
+    const names = [_]f.Types.Values.Cell{ .{ .value = .{ .atom = .{ .bytes = "東京" } } }, .{ .value = .{ .atom = .{ .bytes = "Ada" } } } };
+    const buffer = try allocator.alloc(u8, f.TableRow.max_bytes);
+    defer allocator.free(buffer);
+    var changes: [original_rows]w.RowChange = undefined;
+    for (&changes, 0..) |*change, i| {
+        const cells = [_]f.Types.Values.Cell{
+            .{ .value = .{ .atom = .{ .signed = sampleId(i) } } },
+            if (i % 5 == 0) .null else .{ .value = .{ .atom = .{ .signed = if (i == 1) std.math.maxInt(i64) else 9007199254740993 } } },
+            .{ .value = .{ .atom = .{ .bytes = "query" } } },
+            .{ .value = .{ .list = &names } },
+        };
+        const row: f.TableRow.Row = .{ .identity = try w.Rows.insertIdentity(op(client, 91801), @intCast(i)), .cells = &cells };
+        change.* = .{ .insert = try w.Binary.encode(allocator, try row.encode(schema, buffer)) };
+    }
+    try tables.tableRows(allocator, client, role, "samples", 91800, schema, &changes);
+}
+
+pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8, comptime tables: type) !void {
     const allocator = init.arena.allocator();
     const dir = std.Io.Dir.cwd();
     const path = try std.fmt.allocPrint(allocator, "{s}.retained-input", .{profile});
@@ -38,7 +65,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     worker.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
     if (std.mem.eql(u8, stage, "setup")) {
         (try client.call(.initialize)).deinit();
-        try createTable(allocator, client, role, 91700, "samples", 91800, 5);
+        try originalTable(allocator, client, role, tables);
         const found = try client.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
         defer found.deinit();
         const source = found.value.result.lookup.?;
@@ -115,11 +142,11 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         const dropped = try client.call(.{ .operation = .{ .binding = statement.binding, .command = .execute, .steps = 32 } });
         defer dropped.deinit();
         try t.expect(dropped.value.result.ddl.committed.resulting.retired);
-        try createTable(allocator, client, role, 91702, "samples", 91820, 2);
+        try tables.table(allocator, client, role, 91702, "samples", 91820, 2);
     } else if (std.mem.eql(u8, stage, "resultcut")) {
         const basis = try input.acquire(&arena);
         upload.client = worker;
-        var writer = try Result.Writer.open(input, try upload.request(&arena), 2);
+        var writer = try Result.Writer.open(input, try upload.request(&arena), 8);
         defer writer.deinit();
         try writer.prepare();
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
@@ -132,7 +159,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     } else if (std.mem.eql(u8, stage, "recover")) {
         const basis = try input.acquire(&arena);
         try t.expectEqualDeep(saved.grant.binding.interpretation, basis.interpretation.interpretation);
-        try t.expectEqual(@as(u64, 5), basis.row_count);
+        try t.expectEqual(@as(u64, original_rows), basis.row_count);
         var reader = try c.DirectTableReader.open(init.gpa, delegated, basis.snapshot);
         defer reader.deinit();
         var n: usize = 0;
@@ -140,11 +167,11 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             var owned = batch;
             defer owned.deinit();
             for (owned.rows[0..owned.count]) |item| {
-                try t.expectEqual(@as(i128, n), item.?.row().cells[0].value.atom.signed);
+                try t.expectEqual(sampleId(n), item.?.row().cells[0].value.atom.signed);
                 n += 1;
             }
         }
-        try t.expectEqual(@as(usize, 5), n);
+        try t.expectEqual(@as(usize, original_rows), n);
         var changed = request;
         changed.limits.rows = 101;
         try t.expectError(error.QueryIdentityMismatch, Select.open(input, changed, .{}));
@@ -153,7 +180,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             const recovered = try upload.request(&arena);
             try t.expectError(error.QueryPageBudget, Result.Writer.open(input, recovered, 1));
             var writer = try Result.Writer.open(input, recovered, 8);
-            try t.expectEqual(@as(u8, 2), writer.page_rows);
+            try t.expectEqual(@as(u8, 8), writer.page_rows);
             defer writer.deinit();
             while (true) {
                 try writer.prepare();
@@ -177,16 +204,16 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             const view = try query.disclose(client, &fields);
             try t.expectEqualStrings("id", view.schema.structure[0].name);
             for (view.batch.rows[0..view.batch.len]) |item| {
-                try t.expectEqual(@as(i128, count), item.?.cells[0].value.atom.signed);
+                try t.expectEqual(sampleId(count), item.?.cells[0].value.atom.signed);
                 count += 1;
             }
             if (view.total) |total| {
-                try t.expectEqual(@as(u64, 5), total);
+                try t.expectEqual(@as(u64, original_rows), total);
                 break;
             }
             try query.fill(2);
         }
-        try t.expectEqual(@as(usize, 5), count);
+        try t.expectEqual(@as(usize, original_rows), count);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = 0 } });
         try t.expectError(error.AccessDenied, query.disclose(client, &fields));
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(basis.authority.table), .owner = role } });
@@ -224,27 +251,33 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expect(result.index == 0 and result.rows == 0 and !result.done);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
         var n: u64 = 0;
+        var pages: usize = 0;
         while (true) {
             const page = try result.next(fresh, allocator);
+            try t.expectEqual(@min(8, original_rows - n), page.rows);
+            const page_file = try std.fmt.allocPrint(allocator, "{s}.retained-{d}.arrow", .{ profile, pages });
+            try dir.writeFile(init.io, .{ .sub_path = page_file, .data = page.arrow });
+            pages += 1;
             var inferred = try f.LogicalInspect.infer(allocator, page.arrow, result.workspace);
             defer inferred.deinit();
             var decoded = try f.LogicalInspect.decode(allocator, inferred.descriptor.type, page.arrow, page.rows, result.workspace);
             defer decoded.deinit();
             for (decoded.rows) |item| {
-                try t.expectEqual(@as(i128, n), item.cells[0].value.atom.signed);
+                try t.expectEqual(sampleId(@intCast(n)), item.cells[0].value.atom.signed);
                 n += 1;
             }
             if (page.total) |total| {
-                try t.expectEqual(@as(u64, 5), total);
+                try t.expectEqual(@as(u64, original_rows), total);
                 break;
             }
         }
-        try t.expectEqual(@as(u64, 5), n);
+        try t.expectEqual(@as(u64, original_rows), n);
+        try t.expectEqual(@as(usize, 6), pages);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
         try t.expectError(error.AccessDenied, result.next(fresh, allocator));
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
         const repeated = try result.next(fresh, allocator);
-        try t.expectEqual(@as(?u64, 5), repeated.total);
+        try t.expectEqual(@as(?u64, original_rows), repeated.total);
         try t.expectEqual(@as(usize, 0), repeated.arrow.len);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .complete);
         try verifyEmpty(&arena, input, saved.grant.binding, fresh, admin, role, .cancel_pending);

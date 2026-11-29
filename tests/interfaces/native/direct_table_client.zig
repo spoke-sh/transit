@@ -755,7 +755,7 @@ noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args
     const directory = try std.Io.Dir.cwd().openDir(init.io, std.fs.path.dirname(args[3]) orelse ".", .{});
     defer directory.close(init.io);
     if (std.mem.startsWith(u8, args[2], "retained-input-"))
-        return Captured.RetainedTableInput.run(init, client, admin, profile.role, args[3], args[2]["retained-input-".len..], Captured.table);
+        return Captured.RetainedTableInput.run(init, client, admin, profile.role, args[3], args[2]["retained-input-".len..], Captured);
     if (std.mem.startsWith(u8, args[2], "station-transaction-")) {
         @import("fixture_transactional_station").run(init, client, admin, profile.role, args[3], args[2]["station-transaction-".len..]) catch |err| {
             std.debug.print("Private Station {s}: {s}; native={any} data={any}\n", .{ args[2], @errorName(err), client.authority.last_rejection, client.service.last_rejection });
