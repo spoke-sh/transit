@@ -439,9 +439,10 @@ The offline profile adapter can supply verified JSON/XML/MIME single-part inputs
 Its [ordered candidate mapping](../packages/zig/transit-document-profiles/README.md#ordered-storage-candidates)
 uses the same generic node kinds and verified raw parts. MIME fields remain
 ordered binary nodes under a header list, with one separate binary body node;
-parser fetch windows do not alter the tree. The descriptor attestation remains
-outside the accepted generic tree. This adds no wire kind, installed route or
-transport authority.
+parser fetch windows do not alter the tree. The signed protected-source attachment records the descriptor and verified part
+in its original mutation payload. The accepted ordered tree owns the retained
+raw bytes independently of the upload. The [direct service contract](DIRECT_TABLE_V1.md#protected-document-sources)
+specifies the original-operation lookup and authorization.
 
 The owner derives the whole candidate before one fenced WAL acceptance. The
 preorder residual tree stores node metadata (`N`), name (`K`) and value (`V`)
@@ -452,7 +453,13 @@ private ordered-tree builder accepts raw-part windows of arbitrary length.
 It retains one partial 240-byte chunk and a running SHA-256. The part becomes
 available to node spans after its declared size and digest agree. An unfinished
 part prevents sealing the tree. Reusing a part ID requires the original size
-and digest and verifies the bytes again. BP uses an open
+and digest and verifies the bytes again. A private profile
+candidate writes each raw window and consumes its parser events before accepting
+the next window. JSON preserves duplicate keys and number lexemes. XML preserves
+the ordered envelope and closes each container span when its end event arrives.
+MIME preserves the ordered header list and one binary body value across any
+number of input windows. The tree seals only after the parser verifies the
+complete part and all events have been consumed. BP uses an open
 bit of one, close bit of zero, least-significant bit first, and zero tail padding.
 Topology is persisted; rank/select directories and constant-time navigation are
 not implemented on this path. Ordinal path resolution scans bounded residual

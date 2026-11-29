@@ -35,19 +35,19 @@
               "$ref": "#/$defs/Request/$defs/T8"
             },
             "delegation": {
-              "$ref": "#/$defs/Request/$defs/T824"
+              "$ref": "#/$defs/Request/$defs/T825"
             },
             "closure": {
-              "$ref": "#/$defs/Request/$defs/T828"
+              "$ref": "#/$defs/Request/$defs/T829"
             },
             "borrow": {
-              "$ref": "#/$defs/Request/$defs/T830"
+              "$ref": "#/$defs/Request/$defs/T831"
             },
             "lease": {
-              "$ref": "#/$defs/Request/$defs/T834"
+              "$ref": "#/$defs/Request/$defs/T835"
             },
             "transaction": {
-              "$ref": "#/$defs/Request/$defs/T838"
+              "$ref": "#/$defs/Request/$defs/T839"
             },
             "execution": {
               "$ref": "#/$defs/Request/$defs/T214"
@@ -1070,7 +1070,7 @@
               ],
               "properties": {
                 "document_data": {
-                  "$ref": "#/$defs/Request/$defs/T716"
+                  "$ref": "#/$defs/Request/$defs/T717"
                 }
               }
             },
@@ -1082,7 +1082,7 @@
               ],
               "properties": {
                 "stream": {
-                  "$ref": "#/$defs/Request/$defs/T748"
+                  "$ref": "#/$defs/Request/$defs/T749"
                 }
               }
             },
@@ -1094,7 +1094,7 @@
               ],
               "properties": {
                 "capture_read": {
-                  "$ref": "#/$defs/Request/$defs/T760"
+                  "$ref": "#/$defs/Request/$defs/T761"
                 }
               }
             },
@@ -1106,7 +1106,7 @@
               ],
               "properties": {
                 "queue": {
-                  "$ref": "#/$defs/Request/$defs/T773"
+                  "$ref": "#/$defs/Request/$defs/T774"
                 }
               }
             },
@@ -1118,7 +1118,7 @@
               ],
               "properties": {
                 "kv": {
-                  "$ref": "#/$defs/Request/$defs/T782"
+                  "$ref": "#/$defs/Request/$defs/T783"
                 }
               }
             },
@@ -1130,7 +1130,7 @@
               ],
               "properties": {
                 "kv_declaration": {
-                  "$ref": "#/$defs/Request/$defs/T791"
+                  "$ref": "#/$defs/Request/$defs/T792"
                 }
               }
             },
@@ -1142,7 +1142,7 @@
               ],
               "properties": {
                 "native_binding": {
-                  "$ref": "#/$defs/Request/$defs/T815"
+                  "$ref": "#/$defs/Request/$defs/T816"
                 }
               }
             },
@@ -1154,7 +1154,7 @@
               ],
               "properties": {
                 "kv_lookup": {
-                  "$ref": "#/$defs/Request/$defs/T816"
+                  "$ref": "#/$defs/Request/$defs/T817"
                 }
               }
             },
@@ -1166,7 +1166,7 @@
               ],
               "properties": {
                 "kv_list": {
-                  "$ref": "#/$defs/Request/$defs/T817"
+                  "$ref": "#/$defs/Request/$defs/T818"
                 }
               }
             },
@@ -1178,7 +1178,7 @@
               ],
               "properties": {
                 "document_declaration": {
-                  "$ref": "#/$defs/Request/$defs/T818"
+                  "$ref": "#/$defs/Request/$defs/T819"
                 }
               }
             },
@@ -1190,7 +1190,7 @@
               ],
               "properties": {
                 "document_lookup": {
-                  "$ref": "#/$defs/Request/$defs/T822"
+                  "$ref": "#/$defs/Request/$defs/T823"
                 }
               }
             },
@@ -1202,7 +1202,7 @@
               ],
               "properties": {
                 "document_list": {
-                  "$ref": "#/$defs/Request/$defs/T823"
+                  "$ref": "#/$defs/Request/$defs/T824"
                 }
               }
             }
@@ -18476,6 +18476,30 @@
                   "$ref": "#/$defs/Request/$defs/T551"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "attach"
+              ],
+              "properties": {
+                "attach": {
+                  "$ref": "#/$defs/Request/$defs/T716"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "attached"
+              ],
+              "properties": {
+                "attached": {
+                  "$ref": "#/$defs/Request/$defs/T716"
+                }
+              }
             }
           ]
         },
@@ -19023,6 +19047,32 @@
           "x-transit-defaults": {}
         },
         "T716": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "key",
+            "operation",
+            "descriptor"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/Request/$defs/T11"
+            },
+            "operation": {
+              "$ref": "#/$defs/Request/$defs/T43"
+            },
+            "descriptor": {
+              "$ref": "#/$defs/Request/$defs/T12"
+            }
+          },
+          "required": [
+            "key",
+            "operation",
+            "descriptor"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T717": {
           "oneOf": [
             {
               "type": "object",
@@ -19032,7 +19082,7 @@
               ],
               "properties": {
                 "apply": {
-                  "$ref": "#/$defs/Request/$defs/T717"
+                  "$ref": "#/$defs/Request/$defs/T718"
                 }
               }
             },
@@ -19044,7 +19094,7 @@
               ],
               "properties": {
                 "original": {
-                  "$ref": "#/$defs/Request/$defs/T718"
+                  "$ref": "#/$defs/Request/$defs/T719"
                 }
               }
             },
@@ -19068,7 +19118,7 @@
               ],
               "properties": {
                 "transaction_view": {
-                  "$ref": "#/$defs/Request/$defs/T725"
+                  "$ref": "#/$defs/Request/$defs/T726"
                 }
               }
             },
@@ -19080,7 +19130,7 @@
               ],
               "properties": {
                 "checkpoint_preview": {
-                  "$ref": "#/$defs/Request/$defs/T730"
+                  "$ref": "#/$defs/Request/$defs/T731"
                 }
               }
             },
@@ -19092,7 +19142,7 @@
               ],
               "properties": {
                 "cursor": {
-                  "$ref": "#/$defs/Request/$defs/T731"
+                  "$ref": "#/$defs/Request/$defs/T732"
                 }
               }
             },
@@ -19104,7 +19154,7 @@
               ],
               "properties": {
                 "revision": {
-                  "$ref": "#/$defs/Request/$defs/T732"
+                  "$ref": "#/$defs/Request/$defs/T733"
                 }
               }
             },
@@ -19116,7 +19166,7 @@
               ],
               "properties": {
                 "causal_cursor": {
-                  "$ref": "#/$defs/Request/$defs/T734"
+                  "$ref": "#/$defs/Request/$defs/T735"
                 }
               }
             },
@@ -19128,7 +19178,7 @@
               ],
               "properties": {
                 "causal_page": {
-                  "$ref": "#/$defs/Request/$defs/T735"
+                  "$ref": "#/$defs/Request/$defs/T736"
                 }
               }
             },
@@ -19140,7 +19190,7 @@
               ],
               "properties": {
                 "ordered_cursor": {
-                  "$ref": "#/$defs/Request/$defs/T737"
+                  "$ref": "#/$defs/Request/$defs/T738"
                 }
               }
             },
@@ -19152,7 +19202,7 @@
               ],
               "properties": {
                 "ordered_page": {
-                  "$ref": "#/$defs/Request/$defs/T740"
+                  "$ref": "#/$defs/Request/$defs/T741"
                 }
               }
             },
@@ -19164,7 +19214,7 @@
               ],
               "properties": {
                 "ordered_node": {
-                  "$ref": "#/$defs/Request/$defs/T743"
+                  "$ref": "#/$defs/Request/$defs/T744"
                 }
               }
             },
@@ -19176,7 +19226,7 @@
               ],
               "properties": {
                 "collection_cursor": {
-                  "$ref": "#/$defs/Request/$defs/T744"
+                  "$ref": "#/$defs/Request/$defs/T745"
                 }
               }
             },
@@ -19188,13 +19238,13 @@
               ],
               "properties": {
                 "collection_page": {
-                  "$ref": "#/$defs/Request/$defs/T745"
+                  "$ref": "#/$defs/Request/$defs/T746"
                 }
               }
             }
           ]
         },
-        "T717": {
+        "T718": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19203,7 +19253,7 @@
           ],
           "properties": {
             "work": {
-              "$ref": "#/$defs/Request/$defs/T718"
+              "$ref": "#/$defs/Request/$defs/T719"
             },
             "payload": {
               "$ref": "#/$defs/Request/$defs/T250"
@@ -19215,7 +19265,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T718": {
+        "T719": {
           "oneOf": [
             {
               "type": "object",
@@ -19249,7 +19299,7 @@
               ],
               "properties": {
                 "checkpoint": {
-                  "$ref": "#/$defs/Request/$defs/T719"
+                  "$ref": "#/$defs/Request/$defs/T720"
                 }
               }
             },
@@ -19261,7 +19311,7 @@
               ],
               "properties": {
                 "read": {
-                  "$ref": "#/$defs/Request/$defs/T720"
+                  "$ref": "#/$defs/Request/$defs/T721"
                 }
               }
             },
@@ -19273,7 +19323,7 @@
               ],
               "properties": {
                 "read_release": {
-                  "$ref": "#/$defs/Request/$defs/T721"
+                  "$ref": "#/$defs/Request/$defs/T722"
                 }
               }
             },
@@ -19285,7 +19335,7 @@
               ],
               "properties": {
                 "collection_read": {
-                  "$ref": "#/$defs/Request/$defs/T723"
+                  "$ref": "#/$defs/Request/$defs/T724"
                 }
               }
             },
@@ -19297,13 +19347,13 @@
               ],
               "properties": {
                 "collection_release": {
-                  "$ref": "#/$defs/Request/$defs/T724"
+                  "$ref": "#/$defs/Request/$defs/T725"
                 }
               }
             }
           ]
         },
-        "T719": {
+        "T720": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19349,7 +19399,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T720": {
+        "T721": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19390,7 +19440,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T721": {
+        "T722": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19406,7 +19456,7 @@
               "$ref": "#/$defs/Request/$defs/T43"
             },
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             }
           },
           "required": [
@@ -19416,7 +19466,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T722": {
+        "T723": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19437,7 +19487,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T723": {
+        "T724": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19478,7 +19528,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T724": {
+        "T725": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19494,7 +19544,7 @@
               "$ref": "#/$defs/Request/$defs/T43"
             },
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             }
           },
           "required": [
@@ -19504,7 +19554,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T725": {
+        "T726": {
           "oneOf": [
             {
               "type": "object",
@@ -19526,7 +19576,7 @@
               ],
               "properties": {
                 "members": {
-                  "$ref": "#/$defs/Request/$defs/T726"
+                  "$ref": "#/$defs/Request/$defs/T727"
                 }
               }
             },
@@ -19538,13 +19588,13 @@
               ],
               "properties": {
                 "causal_path": {
-                  "$ref": "#/$defs/Request/$defs/T728"
+                  "$ref": "#/$defs/Request/$defs/T729"
                 }
               }
             }
           ]
         },
-        "T726": {
+        "T727": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19557,7 +19607,7 @@
               "$ref": "#/$defs/Request/$defs/T296"
             },
             "after": {
-              "$ref": "#/$defs/Request/$defs/T727"
+              "$ref": "#/$defs/Request/$defs/T728"
             },
             "limit": {
               "$ref": "#/$defs/Request/$defs/T7"
@@ -19570,7 +19620,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T727": {
+        "T728": {
           "anyOf": [
             {
               "$ref": "#/$defs/Request/$defs/T6"
@@ -19580,7 +19630,7 @@
             }
           ]
         },
-        "T728": {
+        "T729": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19592,7 +19642,7 @@
               "$ref": "#/$defs/Request/$defs/T295"
             },
             "path": {
-              "$ref": "#/$defs/Request/$defs/T729"
+              "$ref": "#/$defs/Request/$defs/T730"
             }
           },
           "required": [
@@ -19601,14 +19651,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T729": {
+        "T730": {
           "type": "array",
           "maxItems": 128,
           "items": {
             "$ref": "#/$defs/Request/$defs/T119"
           }
         },
-        "T730": {
+        "T731": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19629,7 +19679,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T731": {
+        "T732": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19641,7 +19691,7 @@
           ],
           "properties": {
             "request": {
-              "$ref": "#/$defs/Request/$defs/T720"
+              "$ref": "#/$defs/Request/$defs/T721"
             },
             "cut": {
               "$ref": "#/$defs/Request/$defs/T304"
@@ -19665,7 +19715,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T732": {
+        "T733": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19675,10 +19725,10 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             },
             "coverage": {
-              "$ref": "#/$defs/Request/$defs/T733"
+              "$ref": "#/$defs/Request/$defs/T734"
             },
             "authentication": {
               "$ref": "#/$defs/Request/$defs/T12"
@@ -19691,7 +19741,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T733": {
+        "T734": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19737,44 +19787,44 @@
           ],
           "x-transit-defaults": {}
         },
-        "T734": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "receipt",
-            "path"
-          ],
-          "properties": {
-            "receipt": {
-              "$ref": "#/$defs/Request/$defs/T731"
-            },
-            "path": {
-              "$ref": "#/$defs/Request/$defs/T729"
-            }
-          },
-          "required": [
-            "receipt",
-            "path"
-          ],
-          "x-transit-defaults": {}
-        },
         "T735": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
             "receipt",
+            "path"
+          ],
+          "properties": {
+            "receipt": {
+              "$ref": "#/$defs/Request/$defs/T732"
+            },
+            "path": {
+              "$ref": "#/$defs/Request/$defs/T730"
+            }
+          },
+          "required": [
+            "receipt",
+            "path"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T736": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "receipt",
             "path",
             "cursor"
           ],
           "properties": {
             "receipt": {
-              "$ref": "#/$defs/Request/$defs/T731"
+              "$ref": "#/$defs/Request/$defs/T732"
             },
             "path": {
-              "$ref": "#/$defs/Request/$defs/T729"
+              "$ref": "#/$defs/Request/$defs/T730"
             },
             "cursor": {
-              "$ref": "#/$defs/Request/$defs/T736"
+              "$ref": "#/$defs/Request/$defs/T737"
             }
           },
           "required": [
@@ -19784,7 +19834,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T736": {
+        "T737": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19800,7 +19850,7 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             },
             "revision": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -19841,7 +19891,7 @@
             "authentication": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
           }
         },
-        "T737": {
+        "T738": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19850,10 +19900,10 @@
           ],
           "properties": {
             "receipt": {
-              "$ref": "#/$defs/Request/$defs/T731"
+              "$ref": "#/$defs/Request/$defs/T732"
             },
             "selection": {
-              "$ref": "#/$defs/Request/$defs/T738"
+              "$ref": "#/$defs/Request/$defs/T739"
             }
           },
           "required": [
@@ -19862,7 +19912,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T738": {
+        "T739": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19871,7 +19921,7 @@
           ],
           "properties": {
             "kind": {
-              "$ref": "#/$defs/Request/$defs/T739"
+              "$ref": "#/$defs/Request/$defs/T740"
             },
             "part": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -19884,7 +19934,7 @@
             "part": 0
           }
         },
-        "T739": {
+        "T740": {
           "type": "string",
           "enum": [
             "tree",
@@ -19892,7 +19942,7 @@
             "topology"
           ]
         },
-        "T740": {
+        "T741": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19901,10 +19951,10 @@
           ],
           "properties": {
             "receipt": {
-              "$ref": "#/$defs/Request/$defs/T731"
+              "$ref": "#/$defs/Request/$defs/T732"
             },
             "cursor": {
-              "$ref": "#/$defs/Request/$defs/T741"
+              "$ref": "#/$defs/Request/$defs/T742"
             }
           },
           "required": [
@@ -19913,7 +19963,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T741": {
+        "T742": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19930,19 +19980,19 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             },
             "revision": {
               "$ref": "#/$defs/Request/$defs/T4"
             },
             "selection": {
-              "$ref": "#/$defs/Request/$defs/T738"
+              "$ref": "#/$defs/Request/$defs/T739"
             },
             "ordinal": {
               "$ref": "#/$defs/Request/$defs/T4"
             },
             "section": {
-              "$ref": "#/$defs/Request/$defs/T742"
+              "$ref": "#/$defs/Request/$defs/T743"
             },
             "offset": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -19975,7 +20025,7 @@
             "authentication": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
           }
         },
-        "T742": {
+        "T743": {
           "type": "string",
           "enum": [
             "node",
@@ -19985,7 +20035,7 @@
             "topology"
           ]
         },
-        "T743": {
+        "T744": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -19994,7 +20044,7 @@
           ],
           "properties": {
             "receipt": {
-              "$ref": "#/$defs/Request/$defs/T731"
+              "$ref": "#/$defs/Request/$defs/T732"
             },
             "ordinal": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -20006,7 +20056,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T744": {
+        "T745": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20017,7 +20067,7 @@
           ],
           "properties": {
             "request": {
-              "$ref": "#/$defs/Request/$defs/T723"
+              "$ref": "#/$defs/Request/$defs/T724"
             },
             "cut": {
               "$ref": "#/$defs/Request/$defs/T462"
@@ -20037,7 +20087,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T745": {
+        "T746": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20046,10 +20096,10 @@
           ],
           "properties": {
             "receipt": {
-              "$ref": "#/$defs/Request/$defs/T744"
+              "$ref": "#/$defs/Request/$defs/T745"
             },
             "cursor": {
-              "$ref": "#/$defs/Request/$defs/T746"
+              "$ref": "#/$defs/Request/$defs/T747"
             }
           },
           "required": [
@@ -20058,7 +20108,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T746": {
+        "T747": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20068,10 +20118,10 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Request/$defs/T722"
+              "$ref": "#/$defs/Request/$defs/T723"
             },
             "coverage": {
-              "$ref": "#/$defs/Request/$defs/T747"
+              "$ref": "#/$defs/Request/$defs/T748"
             },
             "authentication": {
               "$ref": "#/$defs/Request/$defs/T12"
@@ -20084,7 +20134,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T747": {
+        "T748": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20096,7 +20146,7 @@
           ],
           "properties": {
             "after": {
-              "$ref": "#/$defs/Request/$defs/T727"
+              "$ref": "#/$defs/Request/$defs/T728"
             },
             "heads": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -20120,7 +20170,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T748": {
+        "T749": {
           "oneOf": [
             {
               "type": "object",
@@ -20142,7 +20192,7 @@
               ],
               "properties": {
                 "mutate": {
-                  "$ref": "#/$defs/Request/$defs/T749"
+                  "$ref": "#/$defs/Request/$defs/T750"
                 }
               }
             },
@@ -20154,7 +20204,7 @@
               ],
               "properties": {
                 "operation": {
-                  "$ref": "#/$defs/Request/$defs/T750"
+                  "$ref": "#/$defs/Request/$defs/T751"
                 }
               }
             },
@@ -20166,7 +20216,7 @@
               ],
               "properties": {
                 "cancel": {
-                  "$ref": "#/$defs/Request/$defs/T750"
+                  "$ref": "#/$defs/Request/$defs/T751"
                 }
               }
             },
@@ -20178,7 +20228,7 @@
               ],
               "properties": {
                 "group": {
-                  "$ref": "#/$defs/Request/$defs/T755"
+                  "$ref": "#/$defs/Request/$defs/T756"
                 }
               }
             },
@@ -20190,7 +20240,7 @@
               ],
               "properties": {
                 "cursor": {
-                  "$ref": "#/$defs/Request/$defs/T756"
+                  "$ref": "#/$defs/Request/$defs/T757"
                 }
               }
             },
@@ -20202,7 +20252,7 @@
               ],
               "properties": {
                 "page": {
-                  "$ref": "#/$defs/Request/$defs/T757"
+                  "$ref": "#/$defs/Request/$defs/T758"
                 }
               }
             },
@@ -20214,13 +20264,13 @@
               ],
               "properties": {
                 "wait": {
-                  "$ref": "#/$defs/Request/$defs/T759"
+                  "$ref": "#/$defs/Request/$defs/T760"
                 }
               }
             }
           ]
         },
-        "T749": {
+        "T750": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20229,7 +20279,7 @@
           ],
           "properties": {
             "work": {
-              "$ref": "#/$defs/Request/$defs/T750"
+              "$ref": "#/$defs/Request/$defs/T751"
             },
             "payload": {
               "$ref": "#/$defs/Request/$defs/T250"
@@ -20241,7 +20291,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T750": {
+        "T751": {
           "oneOf": [
             {
               "type": "object",
@@ -20263,7 +20313,7 @@
               ],
               "properties": {
                 "assign": {
-                  "$ref": "#/$defs/Request/$defs/T751"
+                  "$ref": "#/$defs/Request/$defs/T752"
                 }
               }
             },
@@ -20287,7 +20337,7 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/Request/$defs/T754"
+                  "$ref": "#/$defs/Request/$defs/T755"
                 }
               }
             },
@@ -20305,7 +20355,7 @@
             }
           ]
         },
-        "T751": {
+        "T752": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20323,7 +20373,7 @@
               "$ref": "#/$defs/Request/$defs/T319"
             },
             "expected": {
-              "$ref": "#/$defs/Request/$defs/T752"
+              "$ref": "#/$defs/Request/$defs/T753"
             },
             "group": {
               "$ref": "#/$defs/Request/$defs/T317"
@@ -20341,17 +20391,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T752": {
+        "T753": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T753"
+              "$ref": "#/$defs/Request/$defs/T754"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T753": {
+        "T754": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20377,7 +20427,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T754": {
+        "T755": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20403,7 +20453,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T755": {
+        "T756": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20424,7 +20474,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T756": {
+        "T757": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20445,7 +20495,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T757": {
+        "T758": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20457,7 +20507,7 @@
               "$ref": "#/$defs/Request/$defs/T321"
             },
             "limits": {
-              "$ref": "#/$defs/Request/$defs/T758"
+              "$ref": "#/$defs/Request/$defs/T759"
             }
           },
           "required": [
@@ -20466,7 +20516,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T758": {
+        "T759": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20493,7 +20543,7 @@
             "scanned_rows": 4096
           }
         },
-        "T759": {
+        "T760": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20514,7 +20564,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T760": {
+        "T761": {
           "oneOf": [
             {
               "type": "object",
@@ -20536,7 +20586,7 @@
               ],
               "properties": {
                 "open": {
-                  "$ref": "#/$defs/Request/$defs/T761"
+                  "$ref": "#/$defs/Request/$defs/T762"
                 }
               }
             },
@@ -20548,7 +20598,7 @@
               ],
               "properties": {
                 "inspect_open": {
-                  "$ref": "#/$defs/Request/$defs/T761"
+                  "$ref": "#/$defs/Request/$defs/T762"
                 }
               }
             },
@@ -20560,7 +20610,7 @@
               ],
               "properties": {
                 "cancel_open": {
-                  "$ref": "#/$defs/Request/$defs/T761"
+                  "$ref": "#/$defs/Request/$defs/T762"
                 }
               }
             },
@@ -20572,7 +20622,7 @@
               ],
               "properties": {
                 "next": {
-                  "$ref": "#/$defs/Request/$defs/T762"
+                  "$ref": "#/$defs/Request/$defs/T763"
                 }
               }
             },
@@ -20584,13 +20634,13 @@
               ],
               "properties": {
                 "close": {
-                  "$ref": "#/$defs/Request/$defs/T772"
+                  "$ref": "#/$defs/Request/$defs/T773"
                 }
               }
             }
           ]
         },
-        "T761": {
+        "T762": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20611,7 +20661,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T762": {
+        "T763": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20621,7 +20671,7 @@
           ],
           "properties": {
             "handle": {
-              "$ref": "#/$defs/Request/$defs/T763"
+              "$ref": "#/$defs/Request/$defs/T764"
             },
             "offset": {
               "$ref": "#/$defs/Request/$defs/T4"
@@ -20637,7 +20687,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T763": {
+        "T764": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20658,7 +20708,7 @@
               "$ref": "#/$defs/Request/$defs/T5"
             },
             "publication": {
-              "$ref": "#/$defs/Request/$defs/T764"
+              "$ref": "#/$defs/Request/$defs/T765"
             },
             "read": {
               "$ref": "#/$defs/Request/$defs/T564"
@@ -20673,7 +20723,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T764": {
+        "T765": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20687,10 +20737,10 @@
               "$ref": "#/$defs/Request/$defs/T313"
             },
             "evidence": {
-              "$ref": "#/$defs/Request/$defs/T765"
+              "$ref": "#/$defs/Request/$defs/T766"
             },
             "decision": {
-              "$ref": "#/$defs/Request/$defs/T769"
+              "$ref": "#/$defs/Request/$defs/T770"
             },
             "append": {
               "$ref": "#/$defs/Request/$defs/T563"
@@ -20704,7 +20754,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T765": {
+        "T766": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20726,7 +20776,7 @@
               "$ref": "#/$defs/Request/$defs/T1"
             },
             "poll": {
-              "$ref": "#/$defs/Request/$defs/T766"
+              "$ref": "#/$defs/Request/$defs/T767"
             },
             "connection": {
               "$ref": "#/$defs/Request/$defs/T17"
@@ -20756,7 +20806,7 @@
               "$ref": "#/$defs/Request/$defs/T141"
             },
             "body": {
-              "$ref": "#/$defs/Request/$defs/T768"
+              "$ref": "#/$defs/Request/$defs/T769"
             }
           },
           "required": [
@@ -20775,7 +20825,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T766": {
+        "T767": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20811,7 +20861,7 @@
               "$ref": "#/$defs/Request/$defs/T4"
             },
             "state": {
-              "$ref": "#/$defs/Request/$defs/T767"
+              "$ref": "#/$defs/Request/$defs/T768"
             }
           },
           "required": [
@@ -20826,7 +20876,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T767": {
+        "T768": {
           "type": "string",
           "enum": [
             "scheduled",
@@ -20839,7 +20889,7 @@
             "retired"
           ]
         },
-        "T768": {
+        "T769": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20860,7 +20910,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T769": {
+        "T770": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20873,10 +20923,10 @@
           ],
           "properties": {
             "attempt": {
-              "$ref": "#/$defs/Request/$defs/T770"
+              "$ref": "#/$defs/Request/$defs/T771"
             },
             "outcome": {
-              "$ref": "#/$defs/Request/$defs/T771"
+              "$ref": "#/$defs/Request/$defs/T772"
             },
             "prepared": {
               "$ref": "#/$defs/Request/$defs/T497"
@@ -20901,7 +20951,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T770": {
+        "T771": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20952,14 +21002,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T771": {
+        "T772": {
           "type": "string",
           "enum": [
             "committed",
             "aborted"
           ]
         },
-        "T772": {
+        "T773": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -20968,7 +21018,7 @@
           ],
           "properties": {
             "handle": {
-              "$ref": "#/$defs/Request/$defs/T763"
+              "$ref": "#/$defs/Request/$defs/T764"
             },
             "operation": {
               "$ref": "#/$defs/Request/$defs/T43"
@@ -20980,7 +21030,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T773": {
+        "T774": {
           "oneOf": [
             {
               "type": "object",
@@ -21014,7 +21064,7 @@
               ],
               "properties": {
                 "mutate": {
-                  "$ref": "#/$defs/Request/$defs/T774"
+                  "$ref": "#/$defs/Request/$defs/T775"
                 }
               }
             },
@@ -21026,7 +21076,7 @@
               ],
               "properties": {
                 "operation": {
-                  "$ref": "#/$defs/Request/$defs/T775"
+                  "$ref": "#/$defs/Request/$defs/T776"
                 }
               }
             },
@@ -21038,7 +21088,7 @@
               ],
               "properties": {
                 "cancel": {
-                  "$ref": "#/$defs/Request/$defs/T775"
+                  "$ref": "#/$defs/Request/$defs/T776"
                 }
               }
             },
@@ -21050,7 +21100,7 @@
               ],
               "properties": {
                 "page": {
-                  "$ref": "#/$defs/Request/$defs/T777"
+                  "$ref": "#/$defs/Request/$defs/T778"
                 }
               }
             },
@@ -21062,7 +21112,7 @@
               ],
               "properties": {
                 "wait": {
-                  "$ref": "#/$defs/Request/$defs/T779"
+                  "$ref": "#/$defs/Request/$defs/T780"
                 }
               }
             },
@@ -21074,13 +21124,13 @@
               ],
               "properties": {
                 "admit_effect": {
-                  "$ref": "#/$defs/Request/$defs/T780"
+                  "$ref": "#/$defs/Request/$defs/T781"
                 }
               }
             }
           ]
         },
-        "T774": {
+        "T775": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21089,7 +21139,7 @@
           ],
           "properties": {
             "work": {
-              "$ref": "#/$defs/Request/$defs/T775"
+              "$ref": "#/$defs/Request/$defs/T776"
             },
             "payload": {
               "$ref": "#/$defs/Request/$defs/T250"
@@ -21101,7 +21151,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T775": {
+        "T776": {
           "oneOf": [
             {
               "type": "object",
@@ -21147,13 +21197,13 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/Request/$defs/T776"
+                  "$ref": "#/$defs/Request/$defs/T777"
                 }
               }
             }
           ]
         },
-        "T776": {
+        "T777": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21174,7 +21224,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T777": {
+        "T778": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21186,7 +21236,7 @@
               "$ref": "#/$defs/Request/$defs/T573"
             },
             "limits": {
-              "$ref": "#/$defs/Request/$defs/T778"
+              "$ref": "#/$defs/Request/$defs/T779"
             }
           },
           "required": [
@@ -21195,7 +21245,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T778": {
+        "T779": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21216,7 +21266,7 @@
             "encoded_bytes": 1048576
           }
         },
-        "T779": {
+        "T780": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21237,7 +21287,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T780": {
+        "T781": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -21249,7 +21299,7 @@
               "$ref": "#/$defs/Request/$defs/T573"
             },
             "signed": {
-              "$ref": "#/$defs/Request/$defs/T781"
+              "$ref": "#/$defs/Request/$defs/T782"
             }
           },
           "required": [
@@ -21258,7 +21308,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T781": {
+        "T782": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26537,7 +26587,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T782": {
+        "T783": {
           "oneOf": [
             {
               "type": "object",
@@ -26547,7 +26597,7 @@
               ],
               "properties": {
                 "prefix": {
-                  "$ref": "#/$defs/Request/$defs/T783"
+                  "$ref": "#/$defs/Request/$defs/T784"
                 }
               }
             },
@@ -26559,7 +26609,7 @@
               ],
               "properties": {
                 "retained": {
-                  "$ref": "#/$defs/Request/$defs/T784"
+                  "$ref": "#/$defs/Request/$defs/T785"
                 }
               }
             },
@@ -26607,7 +26657,7 @@
               ],
               "properties": {
                 "get": {
-                  "$ref": "#/$defs/Request/$defs/T785"
+                  "$ref": "#/$defs/Request/$defs/T786"
                 }
               }
             },
@@ -26619,7 +26669,7 @@
               ],
               "properties": {
                 "pin": {
-                  "$ref": "#/$defs/Request/$defs/T787"
+                  "$ref": "#/$defs/Request/$defs/T788"
                 }
               }
             },
@@ -26631,7 +26681,7 @@
               ],
               "properties": {
                 "pin_status": {
-                  "$ref": "#/$defs/Request/$defs/T788"
+                  "$ref": "#/$defs/Request/$defs/T789"
                 }
               }
             },
@@ -26643,7 +26693,7 @@
               ],
               "properties": {
                 "hold": {
-                  "$ref": "#/$defs/Request/$defs/T789"
+                  "$ref": "#/$defs/Request/$defs/T790"
                 }
               }
             },
@@ -26655,13 +26705,13 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/Request/$defs/T790"
+                  "$ref": "#/$defs/Request/$defs/T791"
                 }
               }
             }
           ]
         },
-        "T783": {
+        "T784": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26697,7 +26747,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T784": {
+        "T785": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26718,7 +26768,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T785": {
+        "T786": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26734,7 +26784,7 @@
               "$ref": "#/$defs/Request/$defs/T92"
             },
             "source": {
-              "$ref": "#/$defs/Request/$defs/T786"
+              "$ref": "#/$defs/Request/$defs/T787"
             }
           },
           "required": [
@@ -26744,7 +26794,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T786": {
+        "T787": {
           "anyOf": [
             {
               "$ref": "#/$defs/Request/$defs/T186"
@@ -26754,7 +26804,7 @@
             }
           ]
         },
-        "T787": {
+        "T788": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26780,7 +26830,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T788": {
+        "T789": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26801,7 +26851,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T789": {
+        "T790": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26832,7 +26882,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T790": {
+        "T791": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26853,7 +26903,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T791": {
+        "T792": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26863,10 +26913,10 @@
           ],
           "properties": {
             "declaration": {
-              "$ref": "#/$defs/Request/$defs/T792"
+              "$ref": "#/$defs/Request/$defs/T793"
             },
             "command": {
-              "$ref": "#/$defs/Request/$defs/T814"
+              "$ref": "#/$defs/Request/$defs/T815"
             },
             "steps": {
               "$ref": "#/$defs/Request/$defs/T141"
@@ -26879,7 +26929,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T792": {
+        "T793": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26903,7 +26953,7 @@
               "$ref": "#/$defs/Request/$defs/T14"
             },
             "action": {
-              "$ref": "#/$defs/Request/$defs/T793"
+              "$ref": "#/$defs/Request/$defs/T794"
             }
           },
           "required": [
@@ -26916,7 +26966,7 @@
             "native_binding": null
           }
         },
-        "T793": {
+        "T794": {
           "oneOf": [
             {
               "type": "object",
@@ -26926,7 +26976,7 @@
               ],
               "properties": {
                 "create": {
-                  "$ref": "#/$defs/Request/$defs/T794"
+                  "$ref": "#/$defs/Request/$defs/T795"
                 }
               }
             },
@@ -26956,7 +27006,7 @@
             }
           ]
         },
-        "T794": {
+        "T795": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26968,7 +27018,7 @@
               "$ref": "#/$defs/Request/$defs/T4"
             },
             "spec": {
-              "$ref": "#/$defs/Request/$defs/T795"
+              "$ref": "#/$defs/Request/$defs/T796"
             }
           },
           "required": [
@@ -26977,7 +27027,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T795": {
+        "T796": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -26987,13 +27037,13 @@
           ],
           "properties": {
             "value_type": {
-              "$ref": "#/$defs/Request/$defs/T796"
+              "$ref": "#/$defs/Request/$defs/T797"
             },
             "nullable": {
               "$ref": "#/$defs/Request/$defs/T55"
             },
             "fields": {
-              "$ref": "#/$defs/Request/$defs/T797"
+              "$ref": "#/$defs/Request/$defs/T798"
             }
           },
           "required": [
@@ -27004,7 +27054,7 @@
             "fields": []
           }
         },
-        "T796": {
+        "T797": {
           "type": "string",
           "enum": [
             "int64",
@@ -27014,14 +27064,14 @@
             "row"
           ]
         },
-        "T797": {
+        "T798": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/Request/$defs/T798"
+            "$ref": "#/$defs/Request/$defs/T799"
           }
         },
-        "T798": {
+        "T799": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27033,19 +27083,19 @@
           ],
           "properties": {
             "name": {
-              "$ref": "#/$defs/Request/$defs/T799"
-            },
-            "type": {
               "$ref": "#/$defs/Request/$defs/T800"
             },
+            "type": {
+              "$ref": "#/$defs/Request/$defs/T801"
+            },
             "nullable": {
-              "$ref": "#/$defs/Request/$defs/T807"
+              "$ref": "#/$defs/Request/$defs/T808"
             },
             "optional": {
-              "$ref": "#/$defs/Request/$defs/T807"
+              "$ref": "#/$defs/Request/$defs/T808"
             },
             "max_characters": {
-              "$ref": "#/$defs/Request/$defs/T813"
+              "$ref": "#/$defs/Request/$defs/T814"
             }
           },
           "required": [
@@ -27058,11 +27108,11 @@
             "max_characters": null
           }
         },
-        "T799": {
+        "T800": {
           "type": "string",
           "maxLength": 256
         },
-        "T800": {
+        "T801": {
           "oneOf": [
             {
               "type": "object",
@@ -27072,7 +27122,7 @@
               ],
               "properties": {
                 "int64": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27084,7 +27134,7 @@
               ],
               "properties": {
                 "uint64": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27096,7 +27146,7 @@
               ],
               "properties": {
                 "float64": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27108,7 +27158,7 @@
               ],
               "properties": {
                 "boolean": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27120,7 +27170,7 @@
               ],
               "properties": {
                 "utf8": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27132,7 +27182,7 @@
               ],
               "properties": {
                 "binary": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27144,7 +27194,7 @@
               ],
               "properties": {
                 "int8": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27156,7 +27206,7 @@
               ],
               "properties": {
                 "int16": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27168,7 +27218,7 @@
               ],
               "properties": {
                 "int32": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27180,7 +27230,7 @@
               ],
               "properties": {
                 "int128": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27192,7 +27242,7 @@
               ],
               "properties": {
                 "uint8": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27204,7 +27254,7 @@
               ],
               "properties": {
                 "uint16": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27216,7 +27266,7 @@
               ],
               "properties": {
                 "uint32": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27228,7 +27278,7 @@
               ],
               "properties": {
                 "uint128": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27240,7 +27290,7 @@
               ],
               "properties": {
                 "float32": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27252,7 +27302,7 @@
               ],
               "properties": {
                 "decimal": {
-                  "$ref": "#/$defs/Request/$defs/T802"
+                  "$ref": "#/$defs/Request/$defs/T803"
                 }
               }
             },
@@ -27264,7 +27314,7 @@
               ],
               "properties": {
                 "date": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27276,7 +27326,7 @@
               ],
               "properties": {
                 "time": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27288,7 +27338,7 @@
               ],
               "properties": {
                 "timestamp": {
-                  "$ref": "#/$defs/Request/$defs/T804"
+                  "$ref": "#/$defs/Request/$defs/T805"
                 }
               }
             },
@@ -27300,7 +27350,7 @@
               ],
               "properties": {
                 "interval": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27312,7 +27362,7 @@
               ],
               "properties": {
                 "uuid": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27336,7 +27386,7 @@
               ],
               "properties": {
                 "list": {
-                  "$ref": "#/$defs/Request/$defs/T805"
+                  "$ref": "#/$defs/Request/$defs/T806"
                 }
               }
             },
@@ -27348,7 +27398,7 @@
               ],
               "properties": {
                 "array": {
-                  "$ref": "#/$defs/Request/$defs/T808"
+                  "$ref": "#/$defs/Request/$defs/T809"
                 }
               }
             },
@@ -27360,7 +27410,7 @@
               ],
               "properties": {
                 "map": {
-                  "$ref": "#/$defs/Request/$defs/T810"
+                  "$ref": "#/$defs/Request/$defs/T811"
                 }
               }
             },
@@ -27384,7 +27434,7 @@
               ],
               "properties": {
                 "json": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             },
@@ -27396,7 +27446,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/Request/$defs/T806"
+                  "$ref": "#/$defs/Request/$defs/T807"
                 }
               }
             },
@@ -27408,7 +27458,7 @@
               ],
               "properties": {
                 "multirange": {
-                  "$ref": "#/$defs/Request/$defs/T806"
+                  "$ref": "#/$defs/Request/$defs/T807"
                 }
               }
             },
@@ -27420,7 +27470,7 @@
               ],
               "properties": {
                 "vector": {
-                  "$ref": "#/$defs/Request/$defs/T811"
+                  "$ref": "#/$defs/Request/$defs/T812"
                 }
               }
             },
@@ -27432,17 +27482,17 @@
               ],
               "properties": {
                 "capability": {
-                  "$ref": "#/$defs/Request/$defs/T801"
+                  "$ref": "#/$defs/Request/$defs/T802"
                 }
               }
             }
           ]
         },
-        "T801": {
+        "T802": {
           "type": "object",
           "maxProperties": 0
         },
-        "T802": {
+        "T803": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27451,10 +27501,10 @@
           ],
           "properties": {
             "precision": {
-              "$ref": "#/$defs/Request/$defs/T803"
+              "$ref": "#/$defs/Request/$defs/T804"
             },
             "scale": {
-              "$ref": "#/$defs/Request/$defs/T803"
+              "$ref": "#/$defs/Request/$defs/T804"
             }
           },
           "required": [
@@ -27463,21 +27513,21 @@
           ],
           "x-transit-defaults": {}
         },
-        "T803": {
+        "T804": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T804": {
+        "T805": {
           "type": "string",
           "enum": [
             "civil",
             "utc"
           ]
         },
-        "T805": {
+        "T806": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27486,10 +27536,10 @@
           ],
           "properties": {
             "type": {
-              "$ref": "#/$defs/Request/$defs/T806"
+              "$ref": "#/$defs/Request/$defs/T807"
             },
             "nullable": {
-              "$ref": "#/$defs/Request/$defs/T807"
+              "$ref": "#/$defs/Request/$defs/T808"
             }
           },
           "required": [
@@ -27499,13 +27549,13 @@
             "nullable": false
           }
         },
-        "T806": {
-          "$ref": "#/$defs/Request/$defs/T800"
-        },
         "T807": {
-          "type": "boolean"
+          "$ref": "#/$defs/Request/$defs/T801"
         },
         "T808": {
+          "type": "boolean"
+        },
+        "T809": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27514,10 +27564,10 @@
           ],
           "properties": {
             "element": {
-              "$ref": "#/$defs/Request/$defs/T805"
+              "$ref": "#/$defs/Request/$defs/T806"
             },
             "length": {
-              "$ref": "#/$defs/Request/$defs/T809"
+              "$ref": "#/$defs/Request/$defs/T810"
             }
           },
           "required": [
@@ -27526,14 +27576,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T809": {
+        "T810": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
           "x-transit-bits": 32,
           "x-transit-signed": false
         },
-        "T810": {
+        "T811": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27542,10 +27592,10 @@
           ],
           "properties": {
             "key": {
-              "$ref": "#/$defs/Request/$defs/T806"
+              "$ref": "#/$defs/Request/$defs/T807"
             },
             "value": {
-              "$ref": "#/$defs/Request/$defs/T805"
+              "$ref": "#/$defs/Request/$defs/T806"
             }
           },
           "required": [
@@ -27554,7 +27604,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T811": {
+        "T812": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27563,10 +27613,10 @@
           ],
           "properties": {
             "dimensions": {
-              "$ref": "#/$defs/Request/$defs/T809"
+              "$ref": "#/$defs/Request/$defs/T810"
             },
             "element": {
-              "$ref": "#/$defs/Request/$defs/T812"
+              "$ref": "#/$defs/Request/$defs/T813"
             }
           },
           "required": [
@@ -27575,7 +27625,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T812": {
+        "T813": {
           "type": "string",
           "enum": [
             "float32",
@@ -27585,17 +27635,17 @@
             "binary"
           ]
         },
-        "T813": {
+        "T814": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T809"
+              "$ref": "#/$defs/Request/$defs/T810"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T814": {
+        "T815": {
           "type": "string",
           "enum": [
             "preview",
@@ -27605,7 +27655,7 @@
             "cancel"
           ]
         },
-        "T815": {
+        "T816": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27626,7 +27676,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T816": {
+        "T817": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27647,7 +27697,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T817": {
+        "T818": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27668,7 +27718,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T818": {
+        "T819": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27678,10 +27728,10 @@
           ],
           "properties": {
             "declaration": {
-              "$ref": "#/$defs/Request/$defs/T819"
+              "$ref": "#/$defs/Request/$defs/T820"
             },
             "command": {
-              "$ref": "#/$defs/Request/$defs/T821"
+              "$ref": "#/$defs/Request/$defs/T822"
             },
             "steps": {
               "$ref": "#/$defs/Request/$defs/T141"
@@ -27695,7 +27745,7 @@
             "steps": 16
           }
         },
-        "T819": {
+        "T820": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27707,7 +27757,7 @@
               "$ref": "#/$defs/Request/$defs/T217"
             },
             "policy": {
-              "$ref": "#/$defs/Request/$defs/T820"
+              "$ref": "#/$defs/Request/$defs/T821"
             }
           },
           "required": [
@@ -27716,7 +27766,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T820": {
+        "T821": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27737,7 +27787,7 @@
             "retention_max_age_ms": null
           }
         },
-        "T821": {
+        "T822": {
           "type": "string",
           "enum": [
             "preview",
@@ -27747,7 +27797,7 @@
             "cancel"
           ]
         },
-        "T822": {
+        "T823": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27768,7 +27818,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T823": {
+        "T824": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27789,17 +27839,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T824": {
+        "T825": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T825"
+              "$ref": "#/$defs/Request/$defs/T826"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T825": {
+        "T826": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27808,7 +27858,7 @@
           ],
           "properties": {
             "binding": {
-              "$ref": "#/$defs/Request/$defs/T826"
+              "$ref": "#/$defs/Request/$defs/T827"
             },
             "proof": {
               "$ref": "#/$defs/Request/$defs/T77"
@@ -27820,7 +27870,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T826": {
+        "T827": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27860,13 +27910,13 @@
               "$ref": "#/$defs/Request/$defs/T43"
             },
             "retention": {
-              "$ref": "#/$defs/Request/$defs/T827"
+              "$ref": "#/$defs/Request/$defs/T828"
             },
             "purpose": {
               "$ref": "#/$defs/Request/$defs/T12"
             },
             "copied_from": {
-              "$ref": "#/$defs/Request/$defs/T786"
+              "$ref": "#/$defs/Request/$defs/T787"
             },
             "projection": {
               "$ref": "#/$defs/Request/$defs/T72"
@@ -27892,24 +27942,24 @@
             "kv_prefix": null
           }
         },
-        "T827": {
+        "T828": {
           "type": "string",
           "enum": [
             "snapshot",
             "history"
           ]
         },
-        "T828": {
+        "T829": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T829"
+              "$ref": "#/$defs/Request/$defs/T830"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T829": {
+        "T830": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27930,17 +27980,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T830": {
+        "T831": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T831"
+              "$ref": "#/$defs/Request/$defs/T832"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T831": {
+        "T832": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27949,7 +27999,7 @@
           ],
           "properties": {
             "binding": {
-              "$ref": "#/$defs/Request/$defs/T832"
+              "$ref": "#/$defs/Request/$defs/T833"
             },
             "signature": {
               "$ref": "#/$defs/Request/$defs/T79"
@@ -27961,7 +28011,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T832": {
+        "T833": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -27974,7 +28024,7 @@
               "$ref": "#/$defs/Request/$defs/T4"
             },
             "target": {
-              "$ref": "#/$defs/Request/$defs/T833"
+              "$ref": "#/$defs/Request/$defs/T834"
             },
             "purpose": {
               "$ref": "#/$defs/Request/$defs/T12"
@@ -27987,7 +28037,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T833": {
+        "T834": {
           "oneOf": [
             {
               "type": "object",
@@ -28015,17 +28065,17 @@
             }
           ]
         },
-        "T834": {
+        "T835": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T835"
+              "$ref": "#/$defs/Request/$defs/T836"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T835": {
+        "T836": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -28041,7 +28091,7 @@
               "$ref": "#/$defs/Request/$defs/T21"
             },
             "additional": {
-              "$ref": "#/$defs/Request/$defs/T836"
+              "$ref": "#/$defs/Request/$defs/T837"
             }
           },
           "required": [
@@ -28051,17 +28101,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T836": {
+        "T837": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T837"
+              "$ref": "#/$defs/Request/$defs/T838"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T837": {
+        "T838": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -28082,17 +28132,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T838": {
+        "T839": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request/$defs/T839"
+              "$ref": "#/$defs/Request/$defs/T840"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T839": {
+        "T840": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -29013,7 +29063,7 @@
               ],
               "properties": {
                 "document_data": {
-                  "$ref": "#/$defs/Response/$defs/T848"
+                  "$ref": "#/$defs/Response/$defs/T853"
                 }
               }
             },
@@ -29025,7 +29075,7 @@
               ],
               "properties": {
                 "stream": {
-                  "$ref": "#/$defs/Response/$defs/T908"
+                  "$ref": "#/$defs/Response/$defs/T911"
                 }
               }
             },
@@ -29037,7 +29087,7 @@
               ],
               "properties": {
                 "capture_read": {
-                  "$ref": "#/$defs/Response/$defs/T919"
+                  "$ref": "#/$defs/Response/$defs/T922"
                 }
               }
             },
@@ -29049,7 +29099,7 @@
               ],
               "properties": {
                 "queue": {
-                  "$ref": "#/$defs/Response/$defs/T926"
+                  "$ref": "#/$defs/Response/$defs/T929"
                 }
               }
             },
@@ -29061,7 +29111,7 @@
               ],
               "properties": {
                 "kv": {
-                  "$ref": "#/$defs/Response/$defs/T940"
+                  "$ref": "#/$defs/Response/$defs/T943"
                 }
               }
             },
@@ -29073,7 +29123,7 @@
               ],
               "properties": {
                 "kv_declaration": {
-                  "$ref": "#/$defs/Response/$defs/T983"
+                  "$ref": "#/$defs/Response/$defs/T986"
                 }
               }
             },
@@ -29097,7 +29147,7 @@
               ],
               "properties": {
                 "kv_lookup": {
-                  "$ref": "#/$defs/Response/$defs/T984"
+                  "$ref": "#/$defs/Response/$defs/T987"
                 }
               }
             },
@@ -29121,7 +29171,7 @@
               ],
               "properties": {
                 "document_declaration": {
-                  "$ref": "#/$defs/Response/$defs/T983"
+                  "$ref": "#/$defs/Response/$defs/T986"
                 }
               }
             },
@@ -29133,7 +29183,7 @@
               ],
               "properties": {
                 "document_lookup": {
-                  "$ref": "#/$defs/Response/$defs/T985"
+                  "$ref": "#/$defs/Response/$defs/T988"
                 }
               }
             },
@@ -49041,11 +49091,23 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "attachment"
+              ],
+              "properties": {
+                "attachment": {
+                  "$ref": "#/$defs/Response/$defs/T840"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
                 "page"
               ],
               "properties": {
                 "page": {
-                  "$ref": "#/$defs/Response/$defs/T840"
+                  "$ref": "#/$defs/Response/$defs/T845"
                 }
               }
             },
@@ -49057,7 +49119,7 @@
               ],
               "properties": {
                 "chunk": {
-                  "$ref": "#/$defs/Response/$defs/T847"
+                  "$ref": "#/$defs/Response/$defs/T852"
                 }
               }
             }
@@ -49174,158 +49236,24 @@
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
-            "entries",
-            "next",
-            "examined"
+            "descriptor",
+            "result"
           ],
           "properties": {
-            "entries": {
+            "descriptor": {
+              "$ref": "#/$defs/Response/$defs/T629"
+            },
+            "result": {
               "$ref": "#/$defs/Response/$defs/T841"
-            },
-            "next": {
-              "$ref": "#/$defs/Response/$defs/T843"
-            },
-            "examined": {
-              "$ref": "#/$defs/Response/$defs/T3"
             }
           },
           "required": [
-            "entries",
-            "next",
-            "examined"
+            "descriptor",
+            "result"
           ],
-          "x-transit-defaults": {
-            "entries": [
-              null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              null
-            ],
-            "next": null,
-            "examined": 0
-          }
+          "x-transit-defaults": {}
         },
         "T841": {
-          "type": "array",
-          "minItems": 8,
-          "maxItems": 8,
-          "items": {
-            "$ref": "#/$defs/Response/$defs/T842"
-          }
-        },
-        "T842": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Response/$defs/T838"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "T843": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Response/$defs/T844"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "T844": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "selection",
-            "after"
-          ],
-          "properties": {
-            "selection": {
-              "$ref": "#/$defs/Response/$defs/T845"
-            },
-            "after": {
-              "$ref": "#/$defs/Response/$defs/T4"
-            }
-          },
-          "required": [
-            "selection",
-            "after"
-          ],
-          "x-transit-defaults": {}
-        },
-        "T845": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "scope",
-            "target",
-            "pending"
-          ],
-          "properties": {
-            "scope": {
-              "$ref": "#/$defs/Response/$defs/T59"
-            },
-            "target": {
-              "$ref": "#/$defs/Response/$defs/T846"
-            },
-            "pending": {
-              "$ref": "#/$defs/Response/$defs/T121"
-            }
-          },
-          "required": [
-            "scope",
-            "target",
-            "pending"
-          ],
-          "x-transit-defaults": {}
-        },
-        "T846": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Response/$defs/T94"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "T847": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "key",
-            "offset",
-            "content",
-            "payload"
-          ],
-          "properties": {
-            "key": {
-              "$ref": "#/$defs/Response/$defs/T12"
-            },
-            "offset": {
-              "$ref": "#/$defs/Response/$defs/T4"
-            },
-            "content": {
-              "$ref": "#/$defs/Response/$defs/T20"
-            },
-            "payload": {
-              "$ref": "#/$defs/Response/$defs/T177"
-            }
-          },
-          "required": [
-            "key",
-            "offset",
-            "content",
-            "payload"
-          ],
-          "x-transit-defaults": {}
-        },
-        "T848": {
           "oneOf": [
             {
               "type": "object",
@@ -49335,7 +49263,7 @@
               ],
               "properties": {
                 "recovering": {
-                  "$ref": "#/$defs/Response/$defs/T849"
+                  "$ref": "#/$defs/Response/$defs/T842"
                 }
               }
             },
@@ -49343,161 +49271,17 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "receipt"
+                "original"
               ],
               "properties": {
-                "receipt": {
-                  "$ref": "#/$defs/Response/$defs/T850"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "head"
-              ],
-              "properties": {
-                "head": {
-                  "$ref": "#/$defs/Response/$defs/T865"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "transaction_view"
-              ],
-              "properties": {
-                "transaction_view": {
-                  "$ref": "#/$defs/Response/$defs/T869"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "checkpoint_preview"
-              ],
-              "properties": {
-                "checkpoint_preview": {
-                  "$ref": "#/$defs/Response/$defs/T177"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "cursor"
-              ],
-              "properties": {
-                "cursor": {
-                  "$ref": "#/$defs/Response/$defs/T875"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "revision"
-              ],
-              "properties": {
-                "revision": {
-                  "$ref": "#/$defs/Response/$defs/T877"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "causal_cursor"
-              ],
-              "properties": {
-                "causal_cursor": {
-                  "$ref": "#/$defs/Response/$defs/T879"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "causal_page"
-              ],
-              "properties": {
-                "causal_page": {
-                  "$ref": "#/$defs/Response/$defs/T880"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "ordered_cursor"
-              ],
-              "properties": {
-                "ordered_cursor": {
-                  "$ref": "#/$defs/Response/$defs/T888"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "ordered_page"
-              ],
-              "properties": {
-                "ordered_page": {
-                  "$ref": "#/$defs/Response/$defs/T892"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "ordered_node"
-              ],
-              "properties": {
-                "ordered_node": {
-                  "$ref": "#/$defs/Response/$defs/T901"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection_cursor"
-              ],
-              "properties": {
-                "collection_cursor": {
-                  "$ref": "#/$defs/Response/$defs/T903"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection_page"
-              ],
-              "properties": {
-                "collection_page": {
-                  "$ref": "#/$defs/Response/$defs/T906"
+                "original": {
+                  "$ref": "#/$defs/Response/$defs/T843"
                 }
               }
             }
           ]
         },
-        "T849": {
+        "T842": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49523,105 +49307,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T850": {
+        "T843": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T851"
+              "$ref": "#/$defs/Response/$defs/T844"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T851": {
-          "oneOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "mutation"
-              ],
-              "properties": {
-                "mutation": {
-                  "$ref": "#/$defs/Response/$defs/T852"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "deletion"
-              ],
-              "properties": {
-                "deletion": {
-                  "$ref": "#/$defs/Response/$defs/T853"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "checkpoint"
-              ],
-              "properties": {
-                "checkpoint": {
-                  "$ref": "#/$defs/Response/$defs/T854"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "read"
-              ],
-              "properties": {
-                "read": {
-                  "$ref": "#/$defs/Response/$defs/T856"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "read_release"
-              ],
-              "properties": {
-                "read_release": {
-                  "$ref": "#/$defs/Response/$defs/T858"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection_read"
-              ],
-              "properties": {
-                "collection_read": {
-                  "$ref": "#/$defs/Response/$defs/T861"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection_release"
-              ],
-              "properties": {
-                "collection_release": {
-                  "$ref": "#/$defs/Response/$defs/T863"
-                }
-              }
-            }
-          ]
-        },
-        "T852": {
+        "T844": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49657,7 +49353,432 @@
           ],
           "x-transit-defaults": {}
         },
+        "T845": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "entries",
+            "next",
+            "examined"
+          ],
+          "properties": {
+            "entries": {
+              "$ref": "#/$defs/Response/$defs/T846"
+            },
+            "next": {
+              "$ref": "#/$defs/Response/$defs/T848"
+            },
+            "examined": {
+              "$ref": "#/$defs/Response/$defs/T3"
+            }
+          },
+          "required": [
+            "entries",
+            "next",
+            "examined"
+          ],
+          "x-transit-defaults": {
+            "entries": [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "next": null,
+            "examined": 0
+          }
+        },
+        "T846": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/Response/$defs/T847"
+          }
+        },
+        "T847": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Response/$defs/T838"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "T848": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Response/$defs/T849"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "T849": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "selection",
+            "after"
+          ],
+          "properties": {
+            "selection": {
+              "$ref": "#/$defs/Response/$defs/T850"
+            },
+            "after": {
+              "$ref": "#/$defs/Response/$defs/T4"
+            }
+          },
+          "required": [
+            "selection",
+            "after"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T850": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "scope",
+            "target",
+            "pending"
+          ],
+          "properties": {
+            "scope": {
+              "$ref": "#/$defs/Response/$defs/T59"
+            },
+            "target": {
+              "$ref": "#/$defs/Response/$defs/T851"
+            },
+            "pending": {
+              "$ref": "#/$defs/Response/$defs/T121"
+            }
+          },
+          "required": [
+            "scope",
+            "target",
+            "pending"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T851": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Response/$defs/T94"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "T852": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "key",
+            "offset",
+            "content",
+            "payload"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/Response/$defs/T12"
+            },
+            "offset": {
+              "$ref": "#/$defs/Response/$defs/T4"
+            },
+            "content": {
+              "$ref": "#/$defs/Response/$defs/T20"
+            },
+            "payload": {
+              "$ref": "#/$defs/Response/$defs/T177"
+            }
+          },
+          "required": [
+            "key",
+            "offset",
+            "content",
+            "payload"
+          ],
+          "x-transit-defaults": {}
+        },
         "T853": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "recovering"
+              ],
+              "properties": {
+                "recovering": {
+                  "$ref": "#/$defs/Response/$defs/T842"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "receipt"
+              ],
+              "properties": {
+                "receipt": {
+                  "$ref": "#/$defs/Response/$defs/T854"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head"
+              ],
+              "properties": {
+                "head": {
+                  "$ref": "#/$defs/Response/$defs/T868"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "transaction_view"
+              ],
+              "properties": {
+                "transaction_view": {
+                  "$ref": "#/$defs/Response/$defs/T872"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "checkpoint_preview"
+              ],
+              "properties": {
+                "checkpoint_preview": {
+                  "$ref": "#/$defs/Response/$defs/T177"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cursor"
+              ],
+              "properties": {
+                "cursor": {
+                  "$ref": "#/$defs/Response/$defs/T878"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "revision"
+              ],
+              "properties": {
+                "revision": {
+                  "$ref": "#/$defs/Response/$defs/T880"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "causal_cursor"
+              ],
+              "properties": {
+                "causal_cursor": {
+                  "$ref": "#/$defs/Response/$defs/T882"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "causal_page"
+              ],
+              "properties": {
+                "causal_page": {
+                  "$ref": "#/$defs/Response/$defs/T883"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ordered_cursor"
+              ],
+              "properties": {
+                "ordered_cursor": {
+                  "$ref": "#/$defs/Response/$defs/T891"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ordered_page"
+              ],
+              "properties": {
+                "ordered_page": {
+                  "$ref": "#/$defs/Response/$defs/T895"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ordered_node"
+              ],
+              "properties": {
+                "ordered_node": {
+                  "$ref": "#/$defs/Response/$defs/T904"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection_cursor"
+              ],
+              "properties": {
+                "collection_cursor": {
+                  "$ref": "#/$defs/Response/$defs/T906"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection_page"
+              ],
+              "properties": {
+                "collection_page": {
+                  "$ref": "#/$defs/Response/$defs/T909"
+                }
+              }
+            }
+          ]
+        },
+        "T854": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Response/$defs/T855"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "T855": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mutation"
+              ],
+              "properties": {
+                "mutation": {
+                  "$ref": "#/$defs/Response/$defs/T844"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "deletion"
+              ],
+              "properties": {
+                "deletion": {
+                  "$ref": "#/$defs/Response/$defs/T856"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "checkpoint"
+              ],
+              "properties": {
+                "checkpoint": {
+                  "$ref": "#/$defs/Response/$defs/T857"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "read"
+              ],
+              "properties": {
+                "read": {
+                  "$ref": "#/$defs/Response/$defs/T859"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "read_release"
+              ],
+              "properties": {
+                "read_release": {
+                  "$ref": "#/$defs/Response/$defs/T861"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection_read"
+              ],
+              "properties": {
+                "collection_read": {
+                  "$ref": "#/$defs/Response/$defs/T864"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection_release"
+              ],
+              "properties": {
+                "collection_release": {
+                  "$ref": "#/$defs/Response/$defs/T866"
+                }
+              }
+            }
+          ]
+        },
+        "T856": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49690,7 +49811,7 @@
             "previous": null
           }
         },
-        "T854": {
+        "T857": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49699,7 +49820,7 @@
           ],
           "properties": {
             "checkpoint": {
-              "$ref": "#/$defs/Response/$defs/T855"
+              "$ref": "#/$defs/Response/$defs/T858"
             },
             "cut": {
               "$ref": "#/$defs/Response/$defs/T103"
@@ -49711,7 +49832,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T855": {
+        "T858": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49757,7 +49878,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T856": {
+        "T859": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49769,7 +49890,7 @@
           ],
           "properties": {
             "request": {
-              "$ref": "#/$defs/Response/$defs/T857"
+              "$ref": "#/$defs/Response/$defs/T860"
             },
             "cut": {
               "$ref": "#/$defs/Response/$defs/T103"
@@ -49793,7 +49914,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T857": {
+        "T860": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49834,7 +49955,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T858": {
+        "T861": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49843,7 +49964,7 @@
           ],
           "properties": {
             "release": {
-              "$ref": "#/$defs/Response/$defs/T859"
+              "$ref": "#/$defs/Response/$defs/T862"
             },
             "accepted": {
               "$ref": "#/$defs/Response/$defs/T25"
@@ -49855,7 +49976,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T859": {
+        "T862": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49871,7 +49992,7 @@
               "$ref": "#/$defs/Response/$defs/T24"
             },
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             }
           },
           "required": [
@@ -49881,7 +50002,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T860": {
+        "T863": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49902,7 +50023,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T861": {
+        "T864": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49913,7 +50034,7 @@
           ],
           "properties": {
             "request": {
-              "$ref": "#/$defs/Response/$defs/T862"
+              "$ref": "#/$defs/Response/$defs/T865"
             },
             "cut": {
               "$ref": "#/$defs/Response/$defs/T90"
@@ -49933,7 +50054,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T862": {
+        "T865": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49974,7 +50095,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T863": {
+        "T866": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -49983,7 +50104,7 @@
           ],
           "properties": {
             "release": {
-              "$ref": "#/$defs/Response/$defs/T864"
+              "$ref": "#/$defs/Response/$defs/T867"
             },
             "accepted": {
               "$ref": "#/$defs/Response/$defs/T25"
@@ -49995,7 +50116,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T864": {
+        "T867": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50011,7 +50132,7 @@
               "$ref": "#/$defs/Response/$defs/T24"
             },
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             }
           },
           "required": [
@@ -50021,17 +50142,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T865": {
+        "T868": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T866"
+              "$ref": "#/$defs/Response/$defs/T869"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T866": {
+        "T869": {
           "oneOf": [
             {
               "type": "object",
@@ -50041,7 +50162,7 @@
               ],
               "properties": {
                 "live": {
-                  "$ref": "#/$defs/Response/$defs/T867"
+                  "$ref": "#/$defs/Response/$defs/T870"
                 }
               }
             },
@@ -50053,13 +50174,13 @@
               ],
               "properties": {
                 "deleted": {
-                  "$ref": "#/$defs/Response/$defs/T868"
+                  "$ref": "#/$defs/Response/$defs/T871"
                 }
               }
             }
           ]
         },
-        "T867": {
+        "T870": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50080,7 +50201,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T868": {
+        "T871": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50106,7 +50227,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T869": {
+        "T872": {
           "oneOf": [
             {
               "type": "object",
@@ -50116,7 +50237,7 @@
               ],
               "properties": {
                 "head": {
-                  "$ref": "#/$defs/Response/$defs/T865"
+                  "$ref": "#/$defs/Response/$defs/T868"
                 }
               }
             },
@@ -50128,7 +50249,7 @@
               ],
               "properties": {
                 "members": {
-                  "$ref": "#/$defs/Response/$defs/T870"
+                  "$ref": "#/$defs/Response/$defs/T873"
                 }
               }
             },
@@ -50140,13 +50261,13 @@
               ],
               "properties": {
                 "causal_path": {
-                  "$ref": "#/$defs/Response/$defs/T872"
+                  "$ref": "#/$defs/Response/$defs/T875"
                 }
               }
             }
           ]
         },
-        "T870": {
+        "T873": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50156,7 +50277,7 @@
           ],
           "properties": {
             "heads": {
-              "$ref": "#/$defs/Response/$defs/T871"
+              "$ref": "#/$defs/Response/$defs/T874"
             },
             "count": {
               "$ref": "#/$defs/Response/$defs/T3"
@@ -50185,15 +50306,15 @@
             "complete": false
           }
         },
-        "T871": {
+        "T874": {
           "type": "array",
           "minItems": 8,
           "maxItems": 8,
           "items": {
-            "$ref": "#/$defs/Response/$defs/T865"
+            "$ref": "#/$defs/Response/$defs/T868"
           }
         },
-        "T872": {
+        "T875": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50204,13 +50325,13 @@
           ],
           "properties": {
             "head": {
-              "$ref": "#/$defs/Response/$defs/T865"
+              "$ref": "#/$defs/Response/$defs/T868"
             },
             "path": {
               "$ref": "#/$defs/Response/$defs/T2"
             },
             "status": {
-              "$ref": "#/$defs/Response/$defs/T873"
+              "$ref": "#/$defs/Response/$defs/T876"
             },
             "alternatives": {
               "$ref": "#/$defs/Response/$defs/T45"
@@ -50224,17 +50345,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T873": {
+        "T876": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T874"
+              "$ref": "#/$defs/Response/$defs/T877"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T874": {
+        "T877": {
           "type": "string",
           "enum": [
             "value",
@@ -50244,7 +50365,7 @@
             "conflict"
           ]
         },
-        "T875": {
+        "T878": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50254,10 +50375,10 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             },
             "coverage": {
-              "$ref": "#/$defs/Response/$defs/T876"
+              "$ref": "#/$defs/Response/$defs/T879"
             },
             "authentication": {
               "$ref": "#/$defs/Response/$defs/T2"
@@ -50270,7 +50391,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T876": {
+        "T879": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50316,17 +50437,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T877": {
+        "T880": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T878"
+              "$ref": "#/$defs/Response/$defs/T881"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T878": {
+        "T881": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50342,7 +50463,7 @@
               "$ref": "#/$defs/Response/$defs/T177"
             },
             "cursor": {
-              "$ref": "#/$defs/Response/$defs/T875"
+              "$ref": "#/$defs/Response/$defs/T878"
             }
           },
           "required": [
@@ -50352,7 +50473,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T879": {
+        "T882": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50368,7 +50489,7 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             },
             "revision": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -50415,17 +50536,17 @@
             "authentication": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
           }
         },
-        "T880": {
+        "T883": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T881"
+              "$ref": "#/$defs/Response/$defs/T884"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T881": {
+        "T884": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50440,16 +50561,16 @@
           ],
           "properties": {
             "status": {
-              "$ref": "#/$defs/Response/$defs/T874"
+              "$ref": "#/$defs/Response/$defs/T877"
             },
             "alternatives": {
               "$ref": "#/$defs/Response/$defs/T45"
             },
             "dot": {
-              "$ref": "#/$defs/Response/$defs/T882"
+              "$ref": "#/$defs/Response/$defs/T885"
             },
             "kind": {
-              "$ref": "#/$defs/Response/$defs/T884"
+              "$ref": "#/$defs/Response/$defs/T887"
             },
             "total_bytes": {
               "$ref": "#/$defs/Response/$defs/T45"
@@ -50458,10 +50579,10 @@
               "$ref": "#/$defs/Response/$defs/T45"
             },
             "data": {
-              "$ref": "#/$defs/Response/$defs/T886"
+              "$ref": "#/$defs/Response/$defs/T889"
             },
             "cursor": {
-              "$ref": "#/$defs/Response/$defs/T879"
+              "$ref": "#/$defs/Response/$defs/T882"
             }
           },
           "required": [
@@ -50485,17 +50606,17 @@
             }
           }
         },
-        "T882": {
+        "T885": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T883"
+              "$ref": "#/$defs/Response/$defs/T886"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T883": {
+        "T886": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50525,17 +50646,17 @@
             "ordinal": 0
           }
         },
-        "T884": {
+        "T887": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T885"
+              "$ref": "#/$defs/Response/$defs/T888"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T885": {
+        "T888": {
           "type": "string",
           "enum": [
             "null_value",
@@ -50548,7 +50669,7 @@
             "map"
           ]
         },
-        "T886": {
+        "T889": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50560,7 +50681,7 @@
               "$ref": "#/$defs/Response/$defs/T101"
             },
             "data": {
-              "$ref": "#/$defs/Response/$defs/T887"
+              "$ref": "#/$defs/Response/$defs/T890"
             }
           },
           "required": [
@@ -50572,7 +50693,7 @@
             "data": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
           }
         },
-        "T887": {
+        "T890": {
           "type": "array",
           "minItems": 256,
           "maxItems": 256,
@@ -50580,7 +50701,7 @@
             "$ref": "#/$defs/Response/$defs/T3"
           }
         },
-        "T888": {
+        "T891": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50597,19 +50718,19 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             },
             "revision": {
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "selection": {
-              "$ref": "#/$defs/Response/$defs/T889"
+              "$ref": "#/$defs/Response/$defs/T892"
             },
             "ordinal": {
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "section": {
-              "$ref": "#/$defs/Response/$defs/T891"
+              "$ref": "#/$defs/Response/$defs/T894"
             },
             "offset": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -50649,7 +50770,7 @@
             "authentication": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
           }
         },
-        "T889": {
+        "T892": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50658,7 +50779,7 @@
           ],
           "properties": {
             "kind": {
-              "$ref": "#/$defs/Response/$defs/T890"
+              "$ref": "#/$defs/Response/$defs/T893"
             },
             "part": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -50672,7 +50793,7 @@
             "part": 0
           }
         },
-        "T890": {
+        "T893": {
           "type": "string",
           "enum": [
             "tree",
@@ -50680,7 +50801,7 @@
             "topology"
           ]
         },
-        "T891": {
+        "T894": {
           "type": "string",
           "enum": [
             "node",
@@ -50690,17 +50811,17 @@
             "topology"
           ]
         },
-        "T892": {
+        "T895": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T893"
+              "$ref": "#/$defs/Response/$defs/T896"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T893": {
+        "T896": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50718,13 +50839,13 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "section": {
-              "$ref": "#/$defs/Response/$defs/T891"
-            },
-            "node": {
               "$ref": "#/$defs/Response/$defs/T894"
             },
+            "node": {
+              "$ref": "#/$defs/Response/$defs/T897"
+            },
             "part": {
-              "$ref": "#/$defs/Response/$defs/T899"
+              "$ref": "#/$defs/Response/$defs/T902"
             },
             "total_bytes": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -50733,10 +50854,10 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "data": {
-              "$ref": "#/$defs/Response/$defs/T886"
+              "$ref": "#/$defs/Response/$defs/T889"
             },
             "cursor": {
-              "$ref": "#/$defs/Response/$defs/T888"
+              "$ref": "#/$defs/Response/$defs/T891"
             }
           },
           "required": [
@@ -50759,17 +50880,17 @@
             }
           }
         },
-        "T894": {
+        "T897": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T895"
+              "$ref": "#/$defs/Response/$defs/T898"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T895": {
+        "T898": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50784,7 +50905,7 @@
               "$ref": "#/$defs/Response/$defs/T45"
             },
             "kind": {
-              "$ref": "#/$defs/Response/$defs/T896"
+              "$ref": "#/$defs/Response/$defs/T899"
             },
             "name_bytes": {
               "$ref": "#/$defs/Response/$defs/T45"
@@ -50793,7 +50914,7 @@
               "$ref": "#/$defs/Response/$defs/T45"
             },
             "span": {
-              "$ref": "#/$defs/Response/$defs/T897"
+              "$ref": "#/$defs/Response/$defs/T900"
             }
           },
           "required": [
@@ -50805,7 +50926,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T896": {
+        "T899": {
           "type": "string",
           "enum": [
             "map",
@@ -50828,17 +50949,17 @@
             "processing_instruction"
           ]
         },
-        "T897": {
+        "T900": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T898"
+              "$ref": "#/$defs/Response/$defs/T901"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T898": {
+        "T901": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50864,17 +50985,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T899": {
+        "T902": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T900"
+              "$ref": "#/$defs/Response/$defs/T903"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T900": {
+        "T903": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50895,7 +51016,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T901": {
+        "T904": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50908,7 +51029,7 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "node": {
-              "$ref": "#/$defs/Response/$defs/T902"
+              "$ref": "#/$defs/Response/$defs/T905"
             },
             "steps": {
               "$ref": "#/$defs/Response/$defs/T45"
@@ -50921,7 +51042,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T902": {
+        "T905": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50967,7 +51088,7 @@
             "subtree_end": 0
           }
         },
-        "T903": {
+        "T906": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -50977,10 +51098,10 @@
           ],
           "properties": {
             "read": {
-              "$ref": "#/$defs/Response/$defs/T860"
+              "$ref": "#/$defs/Response/$defs/T863"
             },
             "coverage": {
-              "$ref": "#/$defs/Response/$defs/T904"
+              "$ref": "#/$defs/Response/$defs/T907"
             },
             "authentication": {
               "$ref": "#/$defs/Response/$defs/T2"
@@ -50993,7 +51114,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T904": {
+        "T907": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51005,7 +51126,7 @@
           ],
           "properties": {
             "after": {
-              "$ref": "#/$defs/Response/$defs/T905"
+              "$ref": "#/$defs/Response/$defs/T908"
             },
             "heads": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -51029,7 +51150,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T905": {
+        "T908": {
           "anyOf": [
             {
               "$ref": "#/$defs/Response/$defs/T16"
@@ -51039,7 +51160,7 @@
             }
           ]
         },
-        "T906": {
+        "T909": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51049,13 +51170,13 @@
           ],
           "properties": {
             "heads": {
-              "$ref": "#/$defs/Response/$defs/T907"
+              "$ref": "#/$defs/Response/$defs/T910"
             },
             "count": {
               "$ref": "#/$defs/Response/$defs/T3"
             },
             "cursor": {
-              "$ref": "#/$defs/Response/$defs/T903"
+              "$ref": "#/$defs/Response/$defs/T906"
             }
           },
           "required": [
@@ -51065,15 +51186,15 @@
           ],
           "x-transit-defaults": {}
         },
-        "T907": {
+        "T910": {
           "type": "array",
           "minItems": 16,
           "maxItems": 16,
           "items": {
-            "$ref": "#/$defs/Response/$defs/T865"
+            "$ref": "#/$defs/Response/$defs/T868"
           }
         },
-        "T908": {
+        "T911": {
           "oneOf": [
             {
               "type": "object",
@@ -51083,7 +51204,7 @@
               ],
               "properties": {
                 "recovering": {
-                  "$ref": "#/$defs/Response/$defs/T909"
+                  "$ref": "#/$defs/Response/$defs/T912"
                 }
               }
             },
@@ -51107,7 +51228,7 @@
               ],
               "properties": {
                 "operation": {
-                  "$ref": "#/$defs/Response/$defs/T910"
+                  "$ref": "#/$defs/Response/$defs/T913"
                 }
               }
             },
@@ -51119,7 +51240,7 @@
               ],
               "properties": {
                 "group": {
-                  "$ref": "#/$defs/Response/$defs/T914"
+                  "$ref": "#/$defs/Response/$defs/T917"
                 }
               }
             },
@@ -51161,7 +51282,7 @@
             }
           ]
         },
-        "T909": {
+        "T912": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51187,17 +51308,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T910": {
+        "T913": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T911"
+              "$ref": "#/$defs/Response/$defs/T914"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T911": {
+        "T914": {
           "oneOf": [
             {
               "type": "object",
@@ -51219,7 +51340,7 @@
               ],
               "properties": {
                 "assign": {
-                  "$ref": "#/$defs/Response/$defs/T912"
+                  "$ref": "#/$defs/Response/$defs/T915"
                 }
               }
             },
@@ -51243,7 +51364,7 @@
               ],
               "properties": {
                 "release": {
-                  "$ref": "#/$defs/Response/$defs/T916"
+                  "$ref": "#/$defs/Response/$defs/T919"
                 }
               }
             },
@@ -51255,7 +51376,7 @@
               ],
               "properties": {
                 "offset": {
-                  "$ref": "#/$defs/Response/$defs/T918"
+                  "$ref": "#/$defs/Response/$defs/T921"
                 }
               }
             },
@@ -51273,7 +51394,7 @@
             }
           ]
         },
-        "T912": {
+        "T915": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51282,7 +51403,7 @@
           ],
           "properties": {
             "assignment": {
-              "$ref": "#/$defs/Response/$defs/T913"
+              "$ref": "#/$defs/Response/$defs/T916"
             },
             "accepted": {
               "$ref": "#/$defs/Response/$defs/T25"
@@ -51294,7 +51415,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T913": {
+        "T916": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51312,7 +51433,7 @@
               "$ref": "#/$defs/Response/$defs/T108"
             },
             "expected": {
-              "$ref": "#/$defs/Response/$defs/T914"
+              "$ref": "#/$defs/Response/$defs/T917"
             },
             "group": {
               "$ref": "#/$defs/Response/$defs/T119"
@@ -51330,17 +51451,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T914": {
+        "T917": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T915"
+              "$ref": "#/$defs/Response/$defs/T918"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T915": {
+        "T918": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51366,7 +51487,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T916": {
+        "T919": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51375,7 +51496,7 @@
           ],
           "properties": {
             "release": {
-              "$ref": "#/$defs/Response/$defs/T917"
+              "$ref": "#/$defs/Response/$defs/T920"
             },
             "accepted": {
               "$ref": "#/$defs/Response/$defs/T25"
@@ -51387,7 +51508,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T917": {
+        "T920": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51413,7 +51534,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T918": {
+        "T921": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51434,7 +51555,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T919": {
+        "T922": {
           "oneOf": [
             {
               "type": "object",
@@ -51444,7 +51565,7 @@
               ],
               "properties": {
                 "publication": {
-                  "$ref": "#/$defs/Response/$defs/T920"
+                  "$ref": "#/$defs/Response/$defs/T923"
                 }
               }
             },
@@ -51456,7 +51577,7 @@
               ],
               "properties": {
                 "opened": {
-                  "$ref": "#/$defs/Response/$defs/T921"
+                  "$ref": "#/$defs/Response/$defs/T924"
                 }
               }
             },
@@ -51468,7 +51589,7 @@
               ],
               "properties": {
                 "original": {
-                  "$ref": "#/$defs/Response/$defs/T923"
+                  "$ref": "#/$defs/Response/$defs/T926"
                 }
               }
             },
@@ -51480,7 +51601,7 @@
               ],
               "properties": {
                 "abandoned": {
-                  "$ref": "#/$defs/Response/$defs/T924"
+                  "$ref": "#/$defs/Response/$defs/T927"
                 }
               }
             },
@@ -51492,7 +51613,7 @@
               ],
               "properties": {
                 "page": {
-                  "$ref": "#/$defs/Response/$defs/T925"
+                  "$ref": "#/$defs/Response/$defs/T928"
                 }
               }
             },
@@ -51504,7 +51625,7 @@
               ],
               "properties": {
                 "closed": {
-                  "$ref": "#/$defs/Response/$defs/T916"
+                  "$ref": "#/$defs/Response/$defs/T919"
                 }
               }
             },
@@ -51516,13 +51637,13 @@
               ],
               "properties": {
                 "recovering": {
-                  "$ref": "#/$defs/Response/$defs/T909"
+                  "$ref": "#/$defs/Response/$defs/T912"
                 }
               }
             }
           ]
         },
-        "T920": {
+        "T923": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51553,7 +51674,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T921": {
+        "T924": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51563,7 +51684,7 @@
           ],
           "properties": {
             "handle": {
-              "$ref": "#/$defs/Response/$defs/T922"
+              "$ref": "#/$defs/Response/$defs/T925"
             },
             "offset": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -51579,7 +51700,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T922": {
+        "T925": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51600,7 +51721,7 @@
               "$ref": "#/$defs/Response/$defs/T15"
             },
             "publication": {
-              "$ref": "#/$defs/Response/$defs/T920"
+              "$ref": "#/$defs/Response/$defs/T923"
             },
             "read": {
               "$ref": "#/$defs/Response/$defs/T545"
@@ -51615,17 +51736,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T923": {
+        "T926": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T922"
+              "$ref": "#/$defs/Response/$defs/T925"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T924": {
+        "T927": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51634,7 +51755,7 @@
           ],
           "properties": {
             "publication": {
-              "$ref": "#/$defs/Response/$defs/T920"
+              "$ref": "#/$defs/Response/$defs/T923"
             },
             "closure": {
               "$ref": "#/$defs/Response/$defs/T404"
@@ -51646,7 +51767,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T925": {
+        "T928": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51663,7 +51784,7 @@
               "$ref": "#/$defs/Response/$defs/T177"
             },
             "next": {
-              "$ref": "#/$defs/Response/$defs/T921"
+              "$ref": "#/$defs/Response/$defs/T924"
             },
             "complete": {
               "$ref": "#/$defs/Response/$defs/T121"
@@ -51677,7 +51798,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T926": {
+        "T929": {
           "oneOf": [
             {
               "type": "object",
@@ -51687,7 +51808,7 @@
               ],
               "properties": {
                 "recovering": {
-                  "$ref": "#/$defs/Response/$defs/T909"
+                  "$ref": "#/$defs/Response/$defs/T912"
                 }
               }
             },
@@ -51711,7 +51832,7 @@
               ],
               "properties": {
                 "current_time": {
-                  "$ref": "#/$defs/Response/$defs/T927"
+                  "$ref": "#/$defs/Response/$defs/T930"
                 }
               }
             },
@@ -51723,7 +51844,7 @@
               ],
               "properties": {
                 "effect_admission": {
-                  "$ref": "#/$defs/Response/$defs/T928"
+                  "$ref": "#/$defs/Response/$defs/T931"
                 }
               }
             },
@@ -51765,7 +51886,7 @@
             }
           ]
         },
-        "T927": {
+        "T930": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51791,7 +51912,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T928": {
+        "T931": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51800,7 +51921,7 @@
           ],
           "properties": {
             "effect": {
-              "$ref": "#/$defs/Response/$defs/T929"
+              "$ref": "#/$defs/Response/$defs/T932"
             },
             "position": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -51812,7 +51933,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T929": {
+        "T932": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51834,7 +51955,7 @@
           ],
           "properties": {
             "source": {
-              "$ref": "#/$defs/Response/$defs/T930"
+              "$ref": "#/$defs/Response/$defs/T933"
             },
             "id": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -51843,10 +51964,10 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "payload": {
-              "$ref": "#/$defs/Response/$defs/T932"
+              "$ref": "#/$defs/Response/$defs/T935"
             },
             "phase": {
-              "$ref": "#/$defs/Response/$defs/T933"
+              "$ref": "#/$defs/Response/$defs/T936"
             },
             "attempt": {
               "$ref": "#/$defs/Response/$defs/T15"
@@ -51858,13 +51979,13 @@
               "$ref": "#/$defs/Response/$defs/T15"
             },
             "last_observation": {
-              "$ref": "#/$defs/Response/$defs/T934"
+              "$ref": "#/$defs/Response/$defs/T937"
             },
             "closure": {
-              "$ref": "#/$defs/Response/$defs/T936"
+              "$ref": "#/$defs/Response/$defs/T939"
             },
             "result": {
-              "$ref": "#/$defs/Response/$defs/T939"
+              "$ref": "#/$defs/Response/$defs/T942"
             },
             "closed_at": {
               "$ref": "#/$defs/Response/$defs/T15"
@@ -51911,17 +52032,17 @@
             "observations": 0
           }
         },
-        "T930": {
+        "T933": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T931"
+              "$ref": "#/$defs/Response/$defs/T934"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T931": {
+        "T934": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51942,13 +52063,13 @@
           ],
           "x-transit-defaults": {}
         },
-        "T932": {
+        "T935": {
           "type": "string",
           "pattern": "^(?:[0-9a-f]{2})*$",
           "maxLength": 512,
           "x-transit-encoding": "lowercase-hex"
         },
-        "T933": {
+        "T936": {
           "type": "string",
           "enum": [
             "pending",
@@ -51959,17 +52080,17 @@
             "closed_unknown"
           ]
         },
-        "T934": {
+        "T937": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T935"
+              "$ref": "#/$defs/Response/$defs/T938"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T935": {
+        "T938": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -51990,17 +52111,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T936": {
+        "T939": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T937"
+              "$ref": "#/$defs/Response/$defs/T940"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T937": {
+        "T940": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52011,7 +52132,7 @@
           ],
           "properties": {
             "reason": {
-              "$ref": "#/$defs/Response/$defs/T938"
+              "$ref": "#/$defs/Response/$defs/T941"
             },
             "principal": {
               "$ref": "#/$defs/Response/$defs/T4"
@@ -52033,7 +52154,7 @@
             "clock_lower_ms": null
           }
         },
-        "T938": {
+        "T941": {
           "type": "string",
           "enum": [
             "observed",
@@ -52043,17 +52164,17 @@
             "unattempted_cancel"
           ]
         },
-        "T939": {
+        "T942": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T932"
+              "$ref": "#/$defs/Response/$defs/T935"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T940": {
+        "T943": {
           "oneOf": [
             {
               "type": "object",
@@ -52063,7 +52184,7 @@
               ],
               "properties": {
                 "prefix": {
-                  "$ref": "#/$defs/Response/$defs/T941"
+                  "$ref": "#/$defs/Response/$defs/T944"
                 }
               }
             },
@@ -52087,7 +52208,7 @@
               ],
               "properties": {
                 "definition": {
-                  "$ref": "#/$defs/Response/$defs/T978"
+                  "$ref": "#/$defs/Response/$defs/T981"
                 }
               }
             },
@@ -52099,7 +52220,7 @@
               ],
               "properties": {
                 "operation": {
-                  "$ref": "#/$defs/Response/$defs/T979"
+                  "$ref": "#/$defs/Response/$defs/T982"
                 }
               }
             },
@@ -52111,7 +52232,7 @@
               ],
               "properties": {
                 "value": {
-                  "$ref": "#/$defs/Response/$defs/T980"
+                  "$ref": "#/$defs/Response/$defs/T983"
                 }
               }
             },
@@ -52135,7 +52256,7 @@
               ],
               "properties": {
                 "pin_status": {
-                  "$ref": "#/$defs/Response/$defs/T981"
+                  "$ref": "#/$defs/Response/$defs/T984"
                 }
               }
             },
@@ -52147,7 +52268,7 @@
               ],
               "properties": {
                 "hold": {
-                  "$ref": "#/$defs/Response/$defs/T982"
+                  "$ref": "#/$defs/Response/$defs/T985"
                 }
               }
             },
@@ -52165,7 +52286,7 @@
             }
           ]
         },
-        "T941": {
+        "T944": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52178,7 +52299,7 @@
               "$ref": "#/$defs/Response/$defs/T177"
             },
             "spec": {
-              "$ref": "#/$defs/Response/$defs/T942"
+              "$ref": "#/$defs/Response/$defs/T945"
             },
             "page": {
               "$ref": "#/$defs/Response/$defs/T832"
@@ -52191,7 +52312,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T942": {
+        "T945": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52201,13 +52322,13 @@
           ],
           "properties": {
             "value_type": {
-              "$ref": "#/$defs/Response/$defs/T943"
+              "$ref": "#/$defs/Response/$defs/T946"
             },
             "nullable": {
               "$ref": "#/$defs/Response/$defs/T121"
             },
             "fields": {
-              "$ref": "#/$defs/Response/$defs/T944"
+              "$ref": "#/$defs/Response/$defs/T947"
             }
           },
           "required": [
@@ -52219,7 +52340,7 @@
             "fields": []
           }
         },
-        "T943": {
+        "T946": {
           "type": "string",
           "enum": [
             "int64",
@@ -52229,14 +52350,14 @@
             "row"
           ]
         },
-        "T944": {
+        "T947": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/Response/$defs/T945"
+            "$ref": "#/$defs/Response/$defs/T948"
           }
         },
-        "T945": {
+        "T948": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52248,19 +52369,19 @@
           ],
           "properties": {
             "name": {
-              "$ref": "#/$defs/Response/$defs/T946"
+              "$ref": "#/$defs/Response/$defs/T949"
             },
             "type": {
-              "$ref": "#/$defs/Response/$defs/T947"
+              "$ref": "#/$defs/Response/$defs/T950"
             },
             "nullable": {
-              "$ref": "#/$defs/Response/$defs/T971"
+              "$ref": "#/$defs/Response/$defs/T974"
             },
             "optional": {
-              "$ref": "#/$defs/Response/$defs/T971"
+              "$ref": "#/$defs/Response/$defs/T974"
             },
             "max_characters": {
-              "$ref": "#/$defs/Response/$defs/T977"
+              "$ref": "#/$defs/Response/$defs/T980"
             }
           },
           "required": [
@@ -52276,11 +52397,11 @@
             "max_characters": null
           }
         },
-        "T946": {
+        "T949": {
           "type": "string",
           "maxLength": 256
         },
-        "T947": {
+        "T950": {
           "oneOf": [
             {
               "type": "object",
@@ -52290,222 +52411,6 @@
               ],
               "properties": {
                 "int64": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "uint64"
-              ],
-              "properties": {
-                "uint64": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "float64"
-              ],
-              "properties": {
-                "float64": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "boolean"
-              ],
-              "properties": {
-                "boolean": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "utf8"
-              ],
-              "properties": {
-                "utf8": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "binary"
-              ],
-              "properties": {
-                "binary": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "int8"
-              ],
-              "properties": {
-                "int8": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "int16"
-              ],
-              "properties": {
-                "int16": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "int32"
-              ],
-              "properties": {
-                "int32": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "int128"
-              ],
-              "properties": {
-                "int128": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "uint8"
-              ],
-              "properties": {
-                "uint8": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "uint16"
-              ],
-              "properties": {
-                "uint16": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "uint32"
-              ],
-              "properties": {
-                "uint32": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "uint128"
-              ],
-              "properties": {
-                "uint128": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "float32"
-              ],
-              "properties": {
-                "float32": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "decimal"
-              ],
-              "properties": {
-                "decimal": {
-                  "$ref": "#/$defs/Response/$defs/T949"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "date"
-              ],
-              "properties": {
-                "date": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "time"
-              ],
-              "properties": {
-                "time": {
-                  "$ref": "#/$defs/Response/$defs/T948"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "timestamp"
-              ],
-              "properties": {
-                "timestamp": {
                   "$ref": "#/$defs/Response/$defs/T951"
                 }
               }
@@ -52514,11 +52419,227 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "uint64"
+              ],
+              "properties": {
+                "uint64": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "float64"
+              ],
+              "properties": {
+                "float64": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "boolean"
+              ],
+              "properties": {
+                "boolean": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "utf8"
+              ],
+              "properties": {
+                "utf8": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "binary"
+              ],
+              "properties": {
+                "binary": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "int8"
+              ],
+              "properties": {
+                "int8": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "int16"
+              ],
+              "properties": {
+                "int16": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "int32"
+              ],
+              "properties": {
+                "int32": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "int128"
+              ],
+              "properties": {
+                "int128": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "uint8"
+              ],
+              "properties": {
+                "uint8": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "uint16"
+              ],
+              "properties": {
+                "uint16": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "uint32"
+              ],
+              "properties": {
+                "uint32": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "uint128"
+              ],
+              "properties": {
+                "uint128": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "float32"
+              ],
+              "properties": {
+                "float32": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "decimal"
+              ],
+              "properties": {
+                "decimal": {
+                  "$ref": "#/$defs/Response/$defs/T952"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date"
+              ],
+              "properties": {
+                "date": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "time"
+              ],
+              "properties": {
+                "time": {
+                  "$ref": "#/$defs/Response/$defs/T951"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "timestamp"
+              ],
+              "properties": {
+                "timestamp": {
+                  "$ref": "#/$defs/Response/$defs/T954"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
                 "interval"
               ],
               "properties": {
                 "interval": {
-                  "$ref": "#/$defs/Response/$defs/T948"
+                  "$ref": "#/$defs/Response/$defs/T951"
                 }
               }
             },
@@ -52530,7 +52651,7 @@
               ],
               "properties": {
                 "uuid": {
-                  "$ref": "#/$defs/Response/$defs/T948"
+                  "$ref": "#/$defs/Response/$defs/T951"
                 }
               }
             },
@@ -52542,7 +52663,7 @@
               ],
               "properties": {
                 "structure": {
-                  "$ref": "#/$defs/Response/$defs/T952"
+                  "$ref": "#/$defs/Response/$defs/T955"
                 }
               }
             },
@@ -52554,7 +52675,7 @@
               ],
               "properties": {
                 "list": {
-                  "$ref": "#/$defs/Response/$defs/T969"
+                  "$ref": "#/$defs/Response/$defs/T972"
                 }
               }
             },
@@ -52566,7 +52687,7 @@
               ],
               "properties": {
                 "array": {
-                  "$ref": "#/$defs/Response/$defs/T972"
+                  "$ref": "#/$defs/Response/$defs/T975"
                 }
               }
             },
@@ -52578,7 +52699,7 @@
               ],
               "properties": {
                 "map": {
-                  "$ref": "#/$defs/Response/$defs/T974"
+                  "$ref": "#/$defs/Response/$defs/T977"
                 }
               }
             },
@@ -52590,7 +52711,7 @@
               ],
               "properties": {
                 "tagged_union": {
-                  "$ref": "#/$defs/Response/$defs/T952"
+                  "$ref": "#/$defs/Response/$defs/T955"
                 }
               }
             },
@@ -52602,7 +52723,7 @@
               ],
               "properties": {
                 "json": {
-                  "$ref": "#/$defs/Response/$defs/T948"
+                  "$ref": "#/$defs/Response/$defs/T951"
                 }
               }
             },
@@ -52614,7 +52735,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/Response/$defs/T970"
+                  "$ref": "#/$defs/Response/$defs/T973"
                 }
               }
             },
@@ -52626,7 +52747,7 @@
               ],
               "properties": {
                 "multirange": {
-                  "$ref": "#/$defs/Response/$defs/T970"
+                  "$ref": "#/$defs/Response/$defs/T973"
                 }
               }
             },
@@ -52638,7 +52759,7 @@
               ],
               "properties": {
                 "vector": {
-                  "$ref": "#/$defs/Response/$defs/T975"
+                  "$ref": "#/$defs/Response/$defs/T978"
                 }
               }
             },
@@ -52650,17 +52771,17 @@
               ],
               "properties": {
                 "capability": {
-                  "$ref": "#/$defs/Response/$defs/T948"
+                  "$ref": "#/$defs/Response/$defs/T951"
                 }
               }
             }
           ]
         },
-        "T948": {
+        "T951": {
           "type": "object",
           "maxProperties": 0
         },
-        "T949": {
+        "T952": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52669,10 +52790,10 @@
           ],
           "properties": {
             "precision": {
-              "$ref": "#/$defs/Response/$defs/T950"
+              "$ref": "#/$defs/Response/$defs/T953"
             },
             "scale": {
-              "$ref": "#/$defs/Response/$defs/T950"
+              "$ref": "#/$defs/Response/$defs/T953"
             }
           },
           "required": [
@@ -52681,28 +52802,28 @@
           ],
           "x-transit-defaults": {}
         },
-        "T950": {
+        "T953": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T951": {
+        "T954": {
           "type": "string",
           "enum": [
             "civil",
             "utc"
           ]
         },
-        "T952": {
+        "T955": {
           "type": "array",
           "maxItems": 256,
           "items": {
-            "$ref": "#/$defs/Response/$defs/T953"
+            "$ref": "#/$defs/Response/$defs/T956"
           }
         },
-        "T953": {
+        "T956": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -52714,19 +52835,19 @@
           ],
           "properties": {
             "name": {
-              "$ref": "#/$defs/Response/$defs/T954"
+              "$ref": "#/$defs/Response/$defs/T957"
             },
             "type": {
-              "$ref": "#/$defs/Response/$defs/T955"
+              "$ref": "#/$defs/Response/$defs/T958"
             },
             "nullable": {
-              "$ref": "#/$defs/Response/$defs/T962"
+              "$ref": "#/$defs/Response/$defs/T965"
             },
             "optional": {
-              "$ref": "#/$defs/Response/$defs/T962"
+              "$ref": "#/$defs/Response/$defs/T965"
             },
             "max_characters": {
-              "$ref": "#/$defs/Response/$defs/T968"
+              "$ref": "#/$defs/Response/$defs/T971"
             }
           },
           "required": [
@@ -52742,11 +52863,11 @@
             "max_characters": null
           }
         },
-        "T954": {
+        "T957": {
           "type": "string",
           "maxLength": 256
         },
-        "T955": {
+        "T958": {
           "oneOf": [
             {
               "type": "object",
@@ -52756,7 +52877,7 @@
               ],
               "properties": {
                 "int64": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52768,7 +52889,7 @@
               ],
               "properties": {
                 "uint64": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52780,7 +52901,7 @@
               ],
               "properties": {
                 "float64": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52792,7 +52913,7 @@
               ],
               "properties": {
                 "boolean": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52804,7 +52925,7 @@
               ],
               "properties": {
                 "utf8": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52816,7 +52937,7 @@
               ],
               "properties": {
                 "binary": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52828,7 +52949,7 @@
               ],
               "properties": {
                 "int8": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52840,7 +52961,7 @@
               ],
               "properties": {
                 "int16": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52852,7 +52973,7 @@
               ],
               "properties": {
                 "int32": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52864,7 +52985,7 @@
               ],
               "properties": {
                 "int128": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52876,7 +52997,7 @@
               ],
               "properties": {
                 "uint8": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52888,7 +53009,7 @@
               ],
               "properties": {
                 "uint16": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52900,7 +53021,7 @@
               ],
               "properties": {
                 "uint32": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52912,7 +53033,7 @@
               ],
               "properties": {
                 "uint128": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52924,7 +53045,7 @@
               ],
               "properties": {
                 "float32": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52936,7 +53057,7 @@
               ],
               "properties": {
                 "decimal": {
-                  "$ref": "#/$defs/Response/$defs/T957"
+                  "$ref": "#/$defs/Response/$defs/T960"
                 }
               }
             },
@@ -52948,7 +53069,7 @@
               ],
               "properties": {
                 "date": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52960,7 +53081,7 @@
               ],
               "properties": {
                 "time": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52972,7 +53093,7 @@
               ],
               "properties": {
                 "timestamp": {
-                  "$ref": "#/$defs/Response/$defs/T959"
+                  "$ref": "#/$defs/Response/$defs/T962"
                 }
               }
             },
@@ -52984,7 +53105,7 @@
               ],
               "properties": {
                 "interval": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -52996,7 +53117,7 @@
               ],
               "properties": {
                 "uuid": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -53008,7 +53129,7 @@
               ],
               "properties": {
                 "structure": {
-                  "$ref": "#/$defs/Response/$defs/T952"
+                  "$ref": "#/$defs/Response/$defs/T955"
                 }
               }
             },
@@ -53020,7 +53141,7 @@
               ],
               "properties": {
                 "list": {
-                  "$ref": "#/$defs/Response/$defs/T960"
+                  "$ref": "#/$defs/Response/$defs/T963"
                 }
               }
             },
@@ -53032,7 +53153,7 @@
               ],
               "properties": {
                 "array": {
-                  "$ref": "#/$defs/Response/$defs/T963"
+                  "$ref": "#/$defs/Response/$defs/T966"
                 }
               }
             },
@@ -53044,7 +53165,7 @@
               ],
               "properties": {
                 "map": {
-                  "$ref": "#/$defs/Response/$defs/T965"
+                  "$ref": "#/$defs/Response/$defs/T968"
                 }
               }
             },
@@ -53056,7 +53177,7 @@
               ],
               "properties": {
                 "tagged_union": {
-                  "$ref": "#/$defs/Response/$defs/T952"
+                  "$ref": "#/$defs/Response/$defs/T955"
                 }
               }
             },
@@ -53068,7 +53189,7 @@
               ],
               "properties": {
                 "json": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             },
@@ -53080,7 +53201,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/Response/$defs/T961"
+                  "$ref": "#/$defs/Response/$defs/T964"
                 }
               }
             },
@@ -53092,7 +53213,7 @@
               ],
               "properties": {
                 "multirange": {
-                  "$ref": "#/$defs/Response/$defs/T961"
+                  "$ref": "#/$defs/Response/$defs/T964"
                 }
               }
             },
@@ -53104,7 +53225,7 @@
               ],
               "properties": {
                 "vector": {
-                  "$ref": "#/$defs/Response/$defs/T966"
+                  "$ref": "#/$defs/Response/$defs/T969"
                 }
               }
             },
@@ -53116,17 +53237,17 @@
               ],
               "properties": {
                 "capability": {
-                  "$ref": "#/$defs/Response/$defs/T956"
+                  "$ref": "#/$defs/Response/$defs/T959"
                 }
               }
             }
           ]
         },
-        "T956": {
+        "T959": {
           "type": "object",
           "maxProperties": 0
         },
-        "T957": {
+        "T960": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53135,10 +53256,10 @@
           ],
           "properties": {
             "precision": {
-              "$ref": "#/$defs/Response/$defs/T958"
+              "$ref": "#/$defs/Response/$defs/T961"
             },
             "scale": {
-              "$ref": "#/$defs/Response/$defs/T958"
+              "$ref": "#/$defs/Response/$defs/T961"
             }
           },
           "required": [
@@ -53147,21 +53268,21 @@
           ],
           "x-transit-defaults": {}
         },
-        "T958": {
+        "T961": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T959": {
+        "T962": {
           "type": "string",
           "enum": [
             "civil",
             "utc"
           ]
         },
-        "T960": {
+        "T963": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53170,10 +53291,10 @@
           ],
           "properties": {
             "type": {
-              "$ref": "#/$defs/Response/$defs/T961"
+              "$ref": "#/$defs/Response/$defs/T964"
             },
             "nullable": {
-              "$ref": "#/$defs/Response/$defs/T962"
+              "$ref": "#/$defs/Response/$defs/T965"
             }
           },
           "required": [
@@ -53184,74 +53305,74 @@
             "nullable": false
           }
         },
-        "T961": {
-          "$ref": "#/$defs/Response/$defs/T955"
-        },
-        "T962": {
-          "type": "boolean"
-        },
-        "T963": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "element",
-            "length"
-          ],
-          "properties": {
-            "element": {
-              "$ref": "#/$defs/Response/$defs/T960"
-            },
-            "length": {
-              "$ref": "#/$defs/Response/$defs/T964"
-            }
-          },
-          "required": [
-            "element",
-            "length"
-          ],
-          "x-transit-defaults": {}
-        },
         "T964": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "x-transit-bits": 32,
-          "x-transit-signed": false
+          "$ref": "#/$defs/Response/$defs/T958"
         },
         "T965": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "key",
-            "value"
-          ],
-          "properties": {
-            "key": {
-              "$ref": "#/$defs/Response/$defs/T961"
-            },
-            "value": {
-              "$ref": "#/$defs/Response/$defs/T960"
-            }
-          },
-          "required": [
-            "key",
-            "value"
-          ],
-          "x-transit-defaults": {}
+          "type": "boolean"
         },
         "T966": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
+            "element",
+            "length"
+          ],
+          "properties": {
+            "element": {
+              "$ref": "#/$defs/Response/$defs/T963"
+            },
+            "length": {
+              "$ref": "#/$defs/Response/$defs/T967"
+            }
+          },
+          "required": [
+            "element",
+            "length"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T967": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "x-transit-bits": 32,
+          "x-transit-signed": false
+        },
+        "T968": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "key",
+            "value"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/Response/$defs/T964"
+            },
+            "value": {
+              "$ref": "#/$defs/Response/$defs/T963"
+            }
+          },
+          "required": [
+            "key",
+            "value"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T969": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
             "dimensions",
             "element"
           ],
           "properties": {
             "dimensions": {
-              "$ref": "#/$defs/Response/$defs/T964"
+              "$ref": "#/$defs/Response/$defs/T967"
             },
             "element": {
-              "$ref": "#/$defs/Response/$defs/T967"
+              "$ref": "#/$defs/Response/$defs/T970"
             }
           },
           "required": [
@@ -53260,7 +53381,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T967": {
+        "T970": {
           "type": "string",
           "enum": [
             "float32",
@@ -53270,17 +53391,17 @@
             "binary"
           ]
         },
-        "T968": {
+        "T971": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T964"
+              "$ref": "#/$defs/Response/$defs/T967"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T969": {
+        "T972": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53289,10 +53410,10 @@
           ],
           "properties": {
             "type": {
-              "$ref": "#/$defs/Response/$defs/T970"
+              "$ref": "#/$defs/Response/$defs/T973"
             },
             "nullable": {
-              "$ref": "#/$defs/Response/$defs/T971"
+              "$ref": "#/$defs/Response/$defs/T974"
             }
           },
           "required": [
@@ -53303,13 +53424,13 @@
             "nullable": false
           }
         },
-        "T970": {
-          "$ref": "#/$defs/Response/$defs/T947"
+        "T973": {
+          "$ref": "#/$defs/Response/$defs/T950"
         },
-        "T971": {
+        "T974": {
           "type": "boolean"
         },
-        "T972": {
+        "T975": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53318,10 +53439,10 @@
           ],
           "properties": {
             "element": {
-              "$ref": "#/$defs/Response/$defs/T969"
+              "$ref": "#/$defs/Response/$defs/T972"
             },
             "length": {
-              "$ref": "#/$defs/Response/$defs/T973"
+              "$ref": "#/$defs/Response/$defs/T976"
             }
           },
           "required": [
@@ -53330,14 +53451,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T973": {
+        "T976": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
           "x-transit-bits": 32,
           "x-transit-signed": false
         },
-        "T974": {
+        "T977": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53346,10 +53467,10 @@
           ],
           "properties": {
             "key": {
-              "$ref": "#/$defs/Response/$defs/T970"
+              "$ref": "#/$defs/Response/$defs/T973"
             },
             "value": {
-              "$ref": "#/$defs/Response/$defs/T969"
+              "$ref": "#/$defs/Response/$defs/T972"
             }
           },
           "required": [
@@ -53358,7 +53479,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T975": {
+        "T978": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53367,10 +53488,10 @@
           ],
           "properties": {
             "dimensions": {
-              "$ref": "#/$defs/Response/$defs/T973"
+              "$ref": "#/$defs/Response/$defs/T976"
             },
             "element": {
-              "$ref": "#/$defs/Response/$defs/T976"
+              "$ref": "#/$defs/Response/$defs/T979"
             }
           },
           "required": [
@@ -53379,7 +53500,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T976": {
+        "T979": {
           "type": "string",
           "enum": [
             "float32",
@@ -53389,17 +53510,17 @@
             "binary"
           ]
         },
-        "T977": {
+        "T980": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T973"
+              "$ref": "#/$defs/Response/$defs/T976"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T978": {
+        "T981": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53430,7 +53551,7 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "spec": {
-              "$ref": "#/$defs/Response/$defs/T942"
+              "$ref": "#/$defs/Response/$defs/T945"
             },
             "retired": {
               "$ref": "#/$defs/Response/$defs/T121"
@@ -53457,7 +53578,7 @@
             "native_binding": null
           }
         },
-        "T979": {
+        "T982": {
           "anyOf": [
             {
               "$ref": "#/$defs/Response/$defs/T784"
@@ -53467,7 +53588,7 @@
             }
           ]
         },
-        "T980": {
+        "T983": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53491,7 +53612,7 @@
               "$ref": "#/$defs/Response/$defs/T4"
             },
             "spec": {
-              "$ref": "#/$defs/Response/$defs/T942"
+              "$ref": "#/$defs/Response/$defs/T945"
             },
             "source": {
               "$ref": "#/$defs/Response/$defs/T240"
@@ -53518,7 +53639,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T981": {
+        "T984": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -53554,7 +53675,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T982": {
+        "T985": {
           "oneOf": [
             {
               "type": "object",
@@ -53618,7 +53739,7 @@
             }
           ]
         },
-        "T983": {
+        "T986": {
           "oneOf": [
             {
               "type": "object",
@@ -53646,27 +53767,27 @@
             }
           ]
         },
-        "T984": {
+        "T987": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T978"
+              "$ref": "#/$defs/Response/$defs/T981"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T985": {
+        "T988": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T986"
+              "$ref": "#/$defs/Response/$defs/T989"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T986": {
+        "T989": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [

@@ -607,7 +607,22 @@ Its process-local digest continuation is not a wire capability or persisted
 hash state. Restart replays the exact retained source and charges the work
 again. Only complete coverage and a matching whole-source digest establish
 `verified`; a mismatch records `failed`. Neither state is a verified profile,
-logical tree or accepted revision. Document attachment remains unavailable.
+logical tree or accepted revision.
+
+The same original supports `attach` and `attached`, selected by its exact key
+and descriptor fingerprint. After source verification, `attach` checks current
+Document mutation and source read rights, the expected head, and the selected
+JSON, XML or MIME single-part grammar. It charges a fresh construction attempt
+before creating private tree pages. The charge covers the configured index work
+and one maximum-size segment for each pending-record slab allowed by the
+declared step budget, including a final partial slab. Source reads incur their
+usual charges. Explicit parser limits bound the interpretation work.
+The owner copies raw bytes into the revision's ordered index as they are parsed.
+One fenced Document WAL acceptance binds the original operation, source
+descriptor commitment, exact profile and verified part to its complete tree.
+A failed verification or stale head leaves the Document untouched.
+`attached` inspects the original receipt under current inspection rights.
+Replaying an accepted attachment recovers the same revision after source closure.
 
 Explicit source closure compares the current Catalog revision, fences writers
 and permanently closes the original. It preserves identity, commitments,

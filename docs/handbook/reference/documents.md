@@ -105,6 +105,14 @@ after storage fences, while preserving the original commitment and account
 charge. No timeout or budget pressure expires an original. Use `Context.callDocumentSource` in the shared data client to reserve, upload,
 verify, read and close the original. The host retains bounded verification state
 and recomputes the hash from the first chunk after replacement.
+
+To create or replace a versioned Document from a verified JSON, XML or MIME
+part, submit `attach` with the original key and descriptor fingerprint. Transit
+checks the expected head, parses the source through bounded windows, and
+publishes the ordered tree and its raw part in one Document revision. Use
+`attached` to inspect that same operation after losing the reply. Closing the
+upload leaves the accepted revision and its independently owned raw bytes
+available under their Document grants.
 [Source operations and limits](../../../packages/zig/transit-catalog/README.md#protected-document-sources)
 
 ## Identities and merge rules

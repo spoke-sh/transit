@@ -332,11 +332,8 @@ pub const Cached = struct {
     }
 };
 
-pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
-    try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
-    if (request == .transaction_view) return error.UnsupportedTransactionRead;
-    const target = request.target();
-    const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
+pub const Open = union(enum) { ready: *P, recovering: P.RecoveryProgress };
+pub fn openPartition(catalog: *c.DirectCatalog, target: p.DocumentOperation.Partition, current: c.DirectCatalog.DocumentAuthorization, slot: *?Cached, secret: [32]u8) !Open {
     const genesis = try current.definition.genesis(target.partition);
     if (slot.*) |*prior| if (!std.meta.eql(prior.initialization, genesis)) {
         prior.deinit();
@@ -350,6 +347,18 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
     }
     if (owner.root.transaction != null) _ = try owner.resolveTransaction(current.guard);
     try owner.adoptDeclaration(current.definition.stored, current.guard);
+    return .{ .ready = owner };
+}
+
+pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
+    try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
+    if (request == .transaction_view) return error.UnsupportedTransactionRead;
+    const target = request.target();
+    const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
+    const owner = switch (try openPartition(catalog, target, current, slot, secret)) {
+        .ready => |owner| owner,
+        .recovering => |progress| return .{ .recovering = progress },
+    };
     const result: Result = switch (request) {
         .original => |work| blk: {
             try c.OperationBinding.document(scratch, catalog.data_objects, work, false);
