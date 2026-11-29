@@ -90,6 +90,7 @@ pub const Root = struct {
 
 pub const Action = union(enum) {
     mutation: doc.MutationReceipt,
+    rows: @import("DocumentRowStatement.zig").Receipt,
     deletion: doc.DeleteReceipt,
     checkpoint: doc.CheckpointReceipt,
     read: doc.Read.Receipt,
@@ -128,7 +129,7 @@ pub const Record = struct {
                 return error.InvalidDocumentPartitionRecord;
         }
         switch (self.action) {
-            inline .mutation, .deletion => |v| {
+            inline .mutation, .deletion, .rows => |v| {
                 try v.validate();
                 if (self.evidence == null or
                     v.accepted.partition != self.root.initialization.partition or
@@ -235,7 +236,7 @@ pub fn decode(
         return error.InvalidDocumentPartitionRecord;
     }
     const expected_kind: Log.FrameKind = switch (parsed.value.action) {
-        .mutation, .deletion => .row_delta,
+        .mutation, .deletion, .rows => .row_delta,
         .checkpoint, .read, .read_release, .collection_read, .collection_release, .declaration, .transaction_prepare, .transaction_resolve, .transaction_pin, .transaction_release, .archive, .recovery_checkpoint => .manifest_checkpoint,
     };
     if (frame.header.kind != expected_kind or

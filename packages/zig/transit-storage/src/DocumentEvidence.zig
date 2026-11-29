@@ -12,6 +12,7 @@ pub const max_bytes = 16384;
 
 pub const Outcome = union(enum) {
     mutation: doc.MutationReceipt,
+    rows: @import("DocumentRowStatement.zig").Receipt,
     deletion: doc.DeleteReceipt,
     checkpoint: doc.CheckpointReceipt,
     read: doc.Read.Receipt,
@@ -21,7 +22,7 @@ pub const Outcome = union(enum) {
 
     pub fn validate(self: Outcome) !void {
         switch (self) {
-            .mutation => |v| try v.validate(),
+            inline .rows, .mutation => |v| try v.validate(),
             .deletion => |v| try v.validate(),
             .checkpoint => |v| try v.validate(),
             .read => |v| try v.validate(),
@@ -34,6 +35,7 @@ pub const Outcome = union(enum) {
     pub fn operation(self: Outcome) d.Operation {
         return switch (self) {
             .mutation => |v| v.mutation.operation,
+            .rows => |v| v.request.operation,
             .deletion => |v| v.deletion.operation,
             .checkpoint => |v| v.checkpoint.operation,
             .read => |v| v.request.operation,

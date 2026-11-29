@@ -421,6 +421,10 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
             const parsed = try c.protocol.Json.parseFromSlice(d.Content, allocator, entry.value.slice());
             defer parsed.deinit();
             const outcome = try s.DocumentEvidence.load(allocator, index.store, parsed.value);
+            if (outcome == .rows) {
+                try context.requireTarget(outcome.rows.request.basis.source.target);
+                try markDocumentBlob(allocator, context, index.store, workspace, "document-payloads", outcome.rows.request.plan);
+            }
             const expected_op = outcome.operation();
             if (!std.meta.eql(try context.owner(entry.key), expected_op)) return error.InvalidDocumentStorageGraph;
             var name: [96]u8 = undefined;

@@ -13,6 +13,7 @@ const Outcome = s.DocumentEvidence.Outcome;
 
 pub const Work = union(enum) {
     mutation: doc.Mutation,
+    rows: s.DocumentRowStatement.Request,
     deletion: doc.Delete,
     checkpoint: doc.Checkpoint,
     read: doc.Read.Request,
@@ -23,6 +24,7 @@ pub const Work = union(enum) {
     pub fn target(self: Work) doc.Partition {
         return switch (self) {
             .deletion => |v| v.expected.target.partition,
+            .rows => |v| v.basis.source.target,
             inline .collection_read, .collection_release => |v| v.target,
             inline else => |v| v.target.partition,
         };
@@ -41,6 +43,7 @@ pub const Work = union(enum) {
         return switch (self) {
             .mutation => |m| if (m.lineage.profile == .versioned and m.lineage.parent_revision != null) .merge else .mutate,
             .deletion => .mutate,
+            .rows => .merge,
             .checkpoint => .checkpoint,
             else => .read,
         };
@@ -48,6 +51,7 @@ pub const Work = union(enum) {
     pub fn content(self: Work) ?d.Content {
         return switch (self) {
             .mutation => |v| v.payload,
+            .rows => |v| v.plan,
             .checkpoint => |v| v.checkpoint,
             else => null,
         };
@@ -63,7 +67,7 @@ pub const Work = union(enum) {
                     .mutation => receipt.mutation,
                     .deletion => receipt.deletion,
                     .checkpoint => receipt.checkpoint,
-                    .read, .collection_read => receipt.request,
+                    .read, .collection_read, .rows => receipt.request,
                     .read_release, .collection_release => receipt.release,
                 };
                 if (!std.meta.eql(work, original)) return error.DocumentOperationConflict;
@@ -524,6 +528,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             }
             const receipt: Outcome = switch (v.work) {
                 .mutation => |m| .{ .mutation = if (m.lineage.profile == .causal_crdt) try owner.applyCausal(m, payload, current.guard) else try owner.applyOrdered(m, payload, current.guard) },
+                .rows => |v1| .{ .rows = try owner.applyRowStatement(v1, payload, current.guard) },
                 .deletion => |v1| .{ .deletion = try owner.delete(v1, current.guard) },
                 .checkpoint => |v1| .{ .checkpoint = try owner.publishCheckpoint(v1, payload, current.guard) },
                 .read => |v1| .{ .read = try owner.beginRead(v1, current.guard) },

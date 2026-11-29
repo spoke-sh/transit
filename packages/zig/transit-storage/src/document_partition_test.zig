@@ -1822,3 +1822,80 @@ test "typed Document SQL keys preserve collation, incarnation and original recei
     try t.expectError(error.DocumentReadReleased, reopened.readRow(t.allocator, pinned, principal, policy.guard()));
     try t.expectEqualDeep(receipt, try reopened.applyOrdered(first, first_bytes, policy.guard()));
 }
+
+const FrozenRows = struct {
+    request: s.DocumentRowStatement.Request,
+    bytes: []const u8,
+    fn freeze(memory: std.mem.Allocator, schema: f.TableSchema.Schema, owner: *s.DocumentPartition, sql: []const u8, op: u64, guard: s.PublicationGuard) !FrozenRows {
+        var compiled = try f.TableDml.compile(memory, sql, "notes", schema, null);
+        defer compiled.deinit();
+        const bytes = try f.TableDmlCodec.encode(memory, compiled.plan, try memory.alloc(u8, 16 * 1024));
+        return .{ .request = .{ .basis = try owner.transactionGuard(guard), .operation = operation(op), .kind = std.meta.activeTag(compiled.plan.action), .plan = s.LogBatch.content(bytes) }, .bytes = bytes };
+    }
+    fn apply(self: FrozenRows, owner: *s.DocumentPartition, policy: *Policy) !s.DocumentRowStatement.Receipt {
+        return owner.applyRowStatement(self.request, self.bytes, policy.guard());
+    }
+};
+
+test "Document SQL statements publish atomic counts and recover one lost WAL decision" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var fault: Fault = .{ .underlying = wal.log() };
+    var policy: Policy = .{};
+    var definition = sampleDefinition();
+    const columns = [_]f.TableSchema.Column{
+        .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
+        .{ .id = 2, .name = "score", .type = .int64, .nullable = false },
+    };
+    definition.schema = .{ .object = definition.object.object, .revision = 1, .next_column = 3, .columns = &columns, .primary_key = &.{1} };
+    definition.configuration.representation = .sql_row;
+    definition.configuration.partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 };
+    var declared = try s.DocumentDeclaration.prepare(t.allocator, definition);
+    defer declared.deinit();
+    const init_req: s.DocumentInitialization.Request = .{ .definition = p.Growth.current_definition, .declared = try s.DocumentDeclaration.stage(objects.objectStore(), &declared), .operation = operation(1), .ordinal = 0, .partition = 111 };
+    _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard());
+    var owner = try s.DocumentPartition.open(t.allocator, fault.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(1) });
+    defer owner.deinit();
+    var memory: std.heap.ArenaAllocator = .init(t.allocator);
+    defer memory.deinit();
+    const a = memory.allocator();
+    const schema = definition.schema;
+    const original = try FrozenRows.freeze(a, schema, &owner, "INSERT INTO notes VALUES (1, 5), (2, 7)", 29, policy.guard());
+    const before = wal.appends;
+    fault.lose_reply = true;
+    try t.expectError(error.DocumentAppendUncertain, original.apply(&owner, &policy));
+    try t.expectEqual(before + 1, wal.appends);
+    var recovered = try s.DocumentPartition.open(t.allocator, fault.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(1) });
+    defer recovered.deinit();
+    const receipt = try original.apply(&recovered, &policy);
+    try t.expectEqual(@as(u64, 2), receipt.matched);
+    try t.expectEqual(receipt.matched, receipt.changed);
+    for (0..2) |ordinal| {
+        const child = (try recovered.originalOutcome(try original.request.child(ordinal), policy.guard())).?.mutation;
+        try t.expectEqualDeep(receipt.accepted, child.accepted);
+    }
+    const duplicate = try FrozenRows.freeze(a, schema, &recovered, "INSERT INTO notes VALUES (3, 1), (2, 9)", 30, policy.guard());
+    const root = recovered.root;
+    try t.expectError(error.DuplicatePrimaryKey, duplicate.apply(&recovered, &policy));
+    try t.expectEqualDeep(root, recovered.root);
+    try t.expect(try recovered.originalOutcome(try duplicate.request.child(0), policy.guard()) == null);
+    const noop = try FrozenRows.freeze(a, schema, &recovered, "UPDATE notes SET score = 5 WHERE id = 1", 31, policy.guard());
+    const unchanged = try noop.apply(&recovered, &policy);
+    try t.expectEqual(@as(u64, 1), unchanged.matched);
+    try t.expectEqual(@as(u64, 0), unchanged.changed);
+    const update = try FrozenRows.freeze(a, schema, &recovered, "UPDATE notes SET score = 9", 32, policy.guard());
+    const removal = try FrozenRows.freeze(a, schema, &recovered, "DELETE FROM notes WHERE score = 5", 33, policy.guard());
+    const changed = try update.apply(&recovered, &policy);
+    try t.expectEqual(@as(u64, 2), changed.changed);
+    try t.expectError(error.TransactionConflict, removal.apply(&recovered, &policy));
+    const empty = try FrozenRows.freeze(a, schema, &recovered, "DELETE FROM notes WHERE score = 5", 34, policy.guard());
+    try t.expectEqual(@as(u64, 0), (try empty.apply(&recovered, &policy)).matched);
+    const last = try FrozenRows.freeze(a, schema, &recovered, "DELETE FROM notes WHERE score = 9", 35, policy.guard());
+    try t.expectEqual(@as(u64, 2), (try last.apply(&recovered, &policy)).changed);
+    try t.expectEqualDeep(receipt, try original.apply(&recovered, &policy));
+    try t.expectEqual(before + 5, wal.appends);
+}

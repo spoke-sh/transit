@@ -27,6 +27,7 @@ const Self = @This();
 const Ordered = @import("DocumentOrderedTree.zig");
 const OrderedChange = @import("transit_document").OrderedChange;
 const Row = @import("DocumentRow.zig");
+const Statement = @import("DocumentRowStatement.zig");
 const OrderedKeys = @import("OrderedKeyIndex.zig");
 const f = @import("transit_fuze");
 const Logical = @import("DocumentLogicalState.zig");
@@ -38,6 +39,8 @@ pub const Options = struct {
     resident_pages: usize = 16,
     logical: LogicalIndex.Store.Options = .{ .pending_records = 512, .segment_bytes = 256 * 1024, .scratch_bytes = 2 * 1024 * 1024 },
     index_work_bytes: usize = 8 * 1024 * 1024,
+    statement_scan_rows: u64 = 1_000_000,
+    statement_scan_bytes: u64 = 64 * 1024 * 1024,
     /// Stable owner-supplied key; reopening must preserve retained cursor authority.
     read_secret: [32]u8,
     /// Maximum replay records examined by open before returning a fenced owner.
@@ -93,6 +96,8 @@ ready: bool = false,
 /// Evaluated under the live owner's policy fence. Only the Catalog can publish
 /// the returned logical roots in a transaction workspace or preparation.
 private_evaluation: bool = false,
+/// A single accepted statement may change several heads at the same WAL cut.
+statement_position: ?d.Position = null,
 
 pub fn open(
     allocator: std.mem.Allocator,
@@ -365,41 +370,213 @@ fn rowAt(self: *Self, output: std.mem.Allocator, request: Row.Read, cut: collect
         if (key != null) return error.InvalidDocumentRow;
         return view;
     }
-    const head = view.head.?.live.cut;
-    const state = try Row.load(memory, self.objects, head.state) orelse return error.InvalidDocumentRow;
-    try head.target.requireHistorical(state.target);
-    const limit = @min(request.max_bytes, logical.declaration.limits.read_bytes);
-    if (state.payload.bytes > limit) return error.DocumentReadLimitExceeded;
-    const payload = try self.loadBytes(memory, "document-payloads", state.payload);
-    var physical = try Declaration.load(memory, self.objects, state.declared);
-    defer physical.deinit();
-    const row = (try f.TableRow.decodeInto(memory, physical.definition.schema, payload)).row();
-    if (!std.meta.eql(try Row.documentId(logical.declaration.interpretation.object, row.identity), id)) return error.InvalidDocumentRow;
+    var selected = try Declaration.load(memory, self.objects, logical);
+    defer selected.deinit();
+    const row = try self.projectRow(memory, view.head.?.live.cut, logical, selected.definition.schema, @min(request.max_bytes, logical.declaration.limits.read_bytes));
     var key_buffer: [f.Collation.max_sort_key_bytes]u8 = undefined;
-    const stored_key = try row.storageKey(physical.definition.schema, &key_buffer);
+    const stored_key = try row.row.storageKey(selected.definition.schema, &key_buffer);
     if (key) |expected| if (!std.mem.eql(u8, expected, stored_key)) return error.InvalidDocumentRow;
-    const projected = if (std.meta.eql(state.declared, logical)) payload else projected: {
-        var selected = try Declaration.load(memory, self.objects, logical);
-        defer selected.deinit();
-        const before = physical.definition.schema;
-        const after = selected.definition.schema;
-        try Declaration.requireSchemaEvolution(before, after);
-        var initials: [f.TableSchema.max_columns]f.TableSchemaProjection.Initial = undefined;
-        const added = after.columns[before.columns.len..];
-        for (added, initials[0..added.len]) |column, *initial| initial.* = .{ .column = column.id, .value = column.initial() };
-        const mapping = try f.TableSchemaProjection.init(before, after, initials[0..added.len]);
-        var cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
-        const result: f.TableRow.Row = .{ .identity = row.identity, .cells = try mapping.row(row.cells, &cells) };
-        const size = try result.encodedSize(after);
-        if (size > limit) return error.DocumentReadLimitExceeded;
-        break :projected try result.encode(after, try memory.alloc(u8, size));
-    };
     const Binary = @import("DirectBinary.zig");
-    const encoded = try Binary.encode(output, projected);
+    const encoded = try Binary.encode(output, row.bytes);
     errdefer output.free(encoded.base64);
     view.value = .{ .payload = encoded, .key = try Binary.encode(output, stored_key) };
     return view;
 }
+
+const ProjectedRow = struct { row: f.TableRow.Row, bytes: []const u8 };
+
+fn projectRow(self: *Self, memory: std.mem.Allocator, head: doc.Cut, logical: Declaration.Stored, schema: f.TableSchema.Schema, limit: u64) !ProjectedRow {
+    const state = try Row.load(memory, self.objects, head.state) orelse return error.InvalidDocumentRow;
+    try head.target.requireHistorical(state.target);
+    if (state.payload.bytes > limit) return error.DocumentReadLimitExceeded;
+    const bytes = try self.loadBytes(memory, "document-payloads", state.payload);
+    const same = std.meta.eql(state.declared, logical);
+    var physical = if (same) null else @as(?Declaration.Owned, try Declaration.load(memory, self.objects, state.declared));
+    defer if (physical) |*owned| owned.deinit();
+    const before = if (physical) |v| v.definition.schema else schema;
+    const row = (try f.TableRow.decodeInto(memory, before, bytes)).row();
+    if (!std.meta.eql(try Row.documentId(logical.declaration.interpretation.object, row.identity), head.target.document)) return error.InvalidDocumentRow;
+    if (same) return .{ .row = row, .bytes = bytes };
+    try Declaration.requireSchemaEvolution(before, schema);
+    var initials: [f.TableSchema.max_columns]f.TableSchemaProjection.Initial = undefined;
+    const added = schema.columns[before.columns.len..];
+    for (added, initials[0..added.len]) |column, *initial| initial.* = .{ .column = column.id, .value = column.initial() };
+    const mapping = try f.TableSchemaProjection.init(before, schema, initials[0..added.len]);
+    const cells = try memory.alloc(f.Types.Values.Cell, schema.columns.len);
+    const projected: f.TableRow.Row = .{ .identity = row.identity, .cells = try mapping.row(row.cells, cells) };
+    const size = try projected.encodedSize(schema);
+    if (size > limit) return error.DocumentReadLimitExceeded;
+    return .{ .row = projected, .bytes = try projected.encode(schema, try memory.alloc(u8, size)) };
+}
+
+/// Evaluate all matches against the original head directory. Candidate roots
+/// become visible together with the exact SQL counts at one WAL position.
+pub fn applyRowStatement(self: *Self, request: Statement.Request, payload: []const u8, guard: Guard) !Statement.Receipt {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try request.validate();
+    try authorize(guard);
+    try self.requireReady();
+    const target = request.basis.source.target;
+    try self.requirePartition(target);
+    if (request.plan.bytes != payload.len or !std.meta.eql(request.plan.sha256, Evidence.hash(payload))) return error.InvalidDocumentStatement;
+    if (try self.findOutcome(request.operation)) |existing| {
+        if (existing != .rows or !std.meta.eql(existing.rows.request, request)) return error.DocumentOperationConflict;
+        try authorize(guard);
+        return existing.rows;
+    }
+    try self.requireCurrent(target);
+    if (self.root.declared.declaration.configuration.representation != .sql_row) return error.InvalidDocumentRow;
+    try request.basis.requireUnchanged(.{ .source = self.collectionCut() });
+    var declared = try Declaration.load(self.allocator, self.objects, self.root.declared);
+    defer declared.deinit();
+    var plan = try f.TableDmlCodec.decode(self.allocator, declared.definition.schema, payload);
+    defer plan.deinit();
+    if (std.meta.activeTag(plan.plan.action) != request.kind) return error.InvalidDocumentStatement;
+    const original_root = self.root;
+    const position = try self.nextPosition();
+    var evaluation: RowEvaluation = .{
+        .owner = self,
+        .request = request,
+        .plan = plan.plan,
+        .original = original_root,
+        .guard = guard,
+        .scratch = .init(self.allocator),
+        .remaining_rows = self.options.statement_scan_rows,
+        .remaining_bytes = self.options.statement_scan_bytes,
+    };
+    defer evaluation.scratch.deinit();
+    var next = evaluate: {
+        const outer_private = self.private_evaluation;
+        const outer_position = self.statement_position;
+        self.private_evaluation = true;
+        self.statement_position = position;
+        defer {
+            self.root = original_root;
+            self.private_evaluation = outer_private;
+            self.statement_position = outer_position;
+        }
+        try evaluation.run();
+        break :evaluate self.root;
+    };
+    const result: Statement.Receipt = .{ .request = request, .accepted = position, .matched = evaluation.matched, .changed = evaluation.changed };
+    try result.validate();
+    _ = try self.stageBytes("document-payloads", payload);
+    const evidence = try Evidence.stage(self.objects, .{ .rows = result });
+    try self.store.begin(self.options.index_work_bytes);
+    defer self.store.end();
+    next.next_lsn = position.next_lsn;
+    next.operations_root = try self.tree().put(next.operations_root, try operationKey(request.operation), try self.encodeValue(evidence));
+    try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = next, .action = .{ .rows = result }, .evidence = evidence }, .row_delta, guard);
+    return result;
+}
+
+const RowEvaluation = struct {
+    owner: *Self,
+    request: Statement.Request,
+    plan: f.TableDml.Plan,
+    original: Records.Root,
+    guard: Guard,
+    scratch: std.heap.ArenaAllocator,
+    remaining_rows: u64,
+    remaining_bytes: u64,
+    matched: u64 = 0,
+    changed: u64 = 0,
+
+    fn run(self: *RowEvaluation) !void {
+        if (self.plan.action == .insert) {
+            for (self.plan.action.insert) |cells| {
+                _ = self.scratch.reset(.retain_capacity);
+                const op = try self.child();
+                try self.write(.{ .identity = .{ .origin = op.principal, .operation = op.operation, .ordinal = 0 }, .cells = cells }, op, null);
+                self.matched += 1;
+                self.changed += 1;
+            }
+            return;
+        }
+        var key_cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
+        if (try self.plan.primaryKeyEquality(&key_cells)) |key| {
+            var key_buffer: [f.Collation.max_sort_key_bytes]u8 = undefined;
+            const encoded = try f.Collation.encodePrimaryKeySortKey(self.plan.schema, key, false, &key_buffer);
+            const value = try self.owner.rowDirectory().get(self.original.row_keys, encoded) orelse return;
+            const id = try Row.indexDocument(value);
+            const head = try self.owner.lookupHeadAt(self.original.documents_root, self.request.basis.source, id) orelse return error.InvalidDocumentRow;
+            if (head != .live) return error.InvalidDocumentRow;
+            try self.visit(head);
+            return;
+        }
+        var after: ?pages.Key = null;
+        while (true) {
+            try authorize(self.guard);
+            const page = try self.owner.tree().scan(self.original.documents_root, after);
+            for (page.entries) |slot| {
+                const entry = slot orelse break;
+                if (entry.key.len != 16) return error.InvalidDocumentRow;
+                const head = try self.owner.decodeHeadAt(entry.value, self.request.basis.source, entry.key.data[0..16].*);
+                try self.visit(head);
+            }
+            after = page.next;
+            if (after == null) return;
+        }
+    }
+
+    fn child(self: *RowEvaluation) !d.Operation {
+        const op = try self.request.child(self.changed);
+        if (try self.owner.findOutcome(op) != null) return error.DocumentOperationConflict;
+        return op;
+    }
+
+    fn visit(self: *RowEvaluation, head: collection.Head) !void {
+        _ = self.scratch.reset(.retain_capacity);
+        _ = self.owner.scratch.reset(.retain_capacity);
+        if (self.remaining_rows == 0) return error.DocumentStatementScanLimit;
+        self.remaining_rows -= 1;
+        if (head == .deleted) return;
+        const memory = self.scratch.allocator();
+        const projected = try self.owner.projectRow(memory, head.live.cut, self.original.declared, self.plan.schema, self.original.declared.declaration.limits.read_bytes);
+        if (projected.bytes.len > self.remaining_bytes) return error.DocumentStatementScanLimit;
+        self.remaining_bytes -= projected.bytes.len;
+        if (!try self.plan.matches(projected.row.cells)) return;
+        self.matched += 1;
+        if (self.plan.action == .update) {
+            var updated_cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
+            const updated = try self.plan.schema.update(projected.row.cells, self.plan.action.update, &updated_cells);
+            const row: f.TableRow.Row = .{ .identity = projected.row.identity, .cells = updated };
+            const bytes = try row.encode(self.plan.schema, try memory.alloc(u8, try row.encodedSize(self.plan.schema)));
+            if (std.mem.eql(u8, bytes, projected.bytes)) return;
+            try self.writeBytes(row.identity, try self.child(), head.live.cut, bytes);
+        } else {
+            _ = try self.owner.delete(.{ .operation = try self.child(), .expected = head.live.cut }, self.guard);
+        }
+        self.changed += 1;
+    }
+
+    fn write(self: *RowEvaluation, row: f.TableRow.Row, op: d.Operation, previous: ?doc.Cut) !void {
+        const size = try row.encodedSize(self.plan.schema);
+        if (size > self.original.declared.declaration.limits.change_bytes) return error.DocumentMutationLimitExceeded;
+        const bytes = try row.encode(self.plan.schema, try self.scratch.allocator().alloc(u8, size));
+        return self.writeBytes(row.identity, op, previous, bytes);
+    }
+
+    fn writeBytes(self: *RowEvaluation, identity: f.TableRow.Identity, op: d.Operation, previous: ?doc.Cut, bytes: []const u8) !void {
+        const definition = self.original.declared.declaration;
+        const id = try Row.documentId(definition.interpretation.object, identity);
+        const epoch: u64 = if (previous) |cut| cut.merge_epoch else 1;
+        const replica: ?doc.Replica = if (definition.configuration.profile == .causal_crdt) rep: {
+            const replica_id = Statement.replica(op.principal);
+            const known = try self.owner.getReplicaState(id, replica_id);
+            const prior: u64 = if (known != null and known.?.replica.epoch == epoch) known.?.replica.sequence else 0;
+            break :rep .{ .id = replica_id, .epoch = epoch, .preceding_sequence = prior, .sequence = try std.math.add(u64, prior, 1) };
+        } else null;
+        const mutation: doc.Mutation = .{
+            .target = .{ .partition = self.request.basis.source.target, .document = id },
+            .operation = op,
+            .operations = 1,
+            .payload = .{ .bytes = bytes.len, .sha256 = Evidence.hash(bytes) },
+            .lineage = .{ .profile = definition.configuration.profile, .merge_epoch = epoch, .base_revision = if (previous) |cut| cut.accepted_revision else 0, .replica = replica, .parent_revision = null, .raw_span = null },
+        };
+        _ = if (replica == null) try self.owner.applyOrdered(mutation, bytes, self.guard) else try self.owner.applyCausal(mutation, bytes, self.guard);
+    }
+};
 
 fn rowKeyAtHead(self: *Self, head: collection.LiveHead, output: []u8) ![]const u8 {
     const scratch = self.scratch.allocator();
@@ -817,7 +994,7 @@ fn acceptMutation(
         .payload = payload_content,
         .merge_epoch = mutation.lineage.merge_epoch,
         .unresolved_conflicts = unresolved_conflicts,
-        .lsn = self.root.next_lsn,
+        .lsn = accepted_pos.next_lsn - 1,
     };
 
     try self.store.begin(self.options.index_work_bytes);
@@ -2400,7 +2577,7 @@ fn publishRecord(self: *Self, record: Records.Record, kind: Log.FrameKind, guard
     defer guard.release(guard.context);
     if (fence.writer_epoch == 0 or fence.policy_epoch == 0) return error.InvalidWalEpoch;
     if (self.private_evaluation) {
-        if (record.action != .mutation and record.action != .deletion) return error.InvalidTransactionWork;
+        if (record.action != .mutation and record.action != .deletion and record.action != .rows) return error.InvalidTransactionWork;
         self.root = record.root;
         return;
     }
@@ -2718,6 +2895,7 @@ fn tree(self: *Self) pages.Tree(TreeStore) {
 }
 
 fn nextPosition(self: *Self) !d.Position {
+    if (self.statement_position) |position| return position;
     return .{
         .partition = self.root.initialization.partition,
         .next_lsn = std.math.add(u64, self.root.next_lsn, 1) catch return error.DocumentPositionExhausted,

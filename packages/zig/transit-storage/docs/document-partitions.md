@@ -31,6 +31,15 @@ This representation requires one partition and accepts one row per mutation.
 Its key index and transaction workspaces use the same bounded page store as
 the other Document directories.
 
+A bound row statement evaluates a Fuze insert, update, delete or truncate
+plan against one original collection cut. All matched rows, key changes and
+the statement receipt publish together. The receipt reports both matched
+and changed counts. Setting a column to its existing value counts as a
+match. A duplicate key, stale basis or exhausted scan budget discards the
+entire candidate. Resolve a lost reply with the saved statement operation
+and plan. Each changed row also keeps its own revision and mutation or
+deletion receipt, at the same accepted WAL position.
+
 ## Activation and recovery
 
 The host serializes calls, supplies current scoped authority through

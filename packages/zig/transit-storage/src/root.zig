@@ -61,6 +61,7 @@ pub const DocumentStorageRoots = @import("DocumentStorageRoots.zig");
 pub const DocumentTransaction = @import("DocumentTransaction.zig");
 pub const DocumentTransactionActions = @import("DocumentTransactionActions.zig");
 pub const DirectBinary = @import("DirectBinary.zig");
+pub const DocumentRowStatement = @import("DocumentRowStatement.zig");
 pub const DocumentRow = @import("DocumentRow.zig");
 pub const DocumentPartition = @import("DocumentPartition.zig");
 pub const TableDeclaration = @import("TableDeclaration.zig");
