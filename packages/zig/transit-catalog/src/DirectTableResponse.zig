@@ -335,7 +335,20 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         },
         .client_progress => |value| {
             const input = request.action.client_progress;
-            if (input == .list) {
+            if (input == .commit_table) {
+                if (value != .table_commit) return error.InvalidTableResponse;
+                const result = value.table_commit;
+                const receipt = result.progress.receipt;
+                try result.progress.validate();
+                try receipt.binding.retry(input.commit_table);
+                if (result.outcome) |outcome| {
+                    if (!receipt.binding.canCommitTable() or result.progress.pending or result.progress.cancel or
+                        (outcome != .committed and outcome != .rejected) or !std.meta.eql(receipt.position, result.progress.revision)) return error.InvalidTableResponse;
+                    try rows(receipt.binding.intent.table.binding, outcome);
+                    if (outcome == .committed and (!std.meta.eql(outcome.committed.outcome.position, receipt.position) or outcome.committed.transaction != null)) return error.InvalidTableResponse;
+                    if (outcome == .rejected and (outcome.rejected.basis.position.partition != receipt.position.partition or outcome.rejected.basis.position.next_lsn >= receipt.position.next_lsn)) return error.InvalidTableResponse;
+                }
+            } else if (input == .list) {
                 if (value != .page) return error.InvalidTableResponse;
                 var previous = input.list.after orelse 0;
                 var count: usize = 0;
@@ -346,11 +359,14 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                         continue;
                     };
                     try state.validate();
-                    if (ended or state.id() <= previous or !std.meta.eql(state.receipt.binding.key.scope(), input.scope()) or (input.list.pending and !state.pending)) return error.InvalidTableResponse;
+                    if (ended or state.source != null or state.capture != null or state.id() <= previous or !std.meta.eql(state.receipt.binding.key.scope(), input.scope()) or (input.list.pending and !state.pending)) return error.InvalidTableResponse;
                     previous = state.id();
                     count += 1;
                 }
-                if (value.page.next) |next| if (count != value.page.entries.len or next != previous) return error.InvalidTableResponse;
+                if (value.page.next) |next| {
+                    if (next <= (input.list.after orelse 0) or next < previous or next > p.max_counter or
+                        (count == value.page.entries.len and next != previous)) return error.InvalidTableResponse;
+                }
             } else {
                 if (value != .state) return error.InvalidTableResponse;
                 if (value.state) |state| {
@@ -359,7 +375,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                     switch (input) {
                         .inspect => |key| try key.requireSame(state.receipt.binding.key),
                         .operation => |saved| if (saved.id != state.id()) return error.DataIdentityConflict,
-                        .commit_table => |binding| try state.receipt.binding.retry(binding),
+                        .commit_table => unreachable,
                         .stage_original => |saved| {
                             const encoded = try saved.encode(allocator);
                             defer allocator.free(encoded);

@@ -387,7 +387,10 @@ pub const ProgressRequest = union(enum) {
         }
     }
 };
-pub const ProgressResult = union(enum) { state: ?Progress, page: Page };
+/// A bound request may already belong to the Catalog. Its own execution then
+/// supplies the outcome. Routed requests return their original Table evidence.
+pub const TableCommit = struct { progress: Progress, outcome: ?c.storage.TablePartition.OperationState };
+pub const ProgressResult = union(enum) { state: ?Progress, page: Page, table_commit: TableCommit };
 
 pub fn accountPrefix(scope: c.DirectRecord.Scope) ![24]u8 {
     try scope.validate();
@@ -450,10 +453,10 @@ pub fn lookup(client: c.DirectTableClient, key: Key) !?Receipt {
 }
 /// Save the key before calling. A missing reply requires lookup or the same
 /// binding attempt; dispatch only the reference in the returned receipt.
-pub fn commitTable(client: c.DirectTableClient, binding: Binding) !Progress {
+pub fn commitTable(client: c.DirectTableClient, binding: Binding) !TableCommit {
     const response = try client.call(.{ .client_progress = .{ .commit_table = binding } });
     defer response.deinit();
-    return response.value.result.client_progress.state.?;
+    return response.value.result.client_progress.table_commit;
 }
 
 pub fn bind(client: c.DirectTableClient, binding: Binding) !Receipt {

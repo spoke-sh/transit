@@ -100,26 +100,35 @@ The first accepted binding wins. A concurrent or repeated bind with the same key
 and fingerprint returns the original receipt, even if the proposal has a
 different operation ID or snapshot basis. Dispatch only the returned reference.
 A different fingerprint conflicts. The response is an optional receipt containing
-the original binding, directory `operation_id`, catalog `position` and mandatory nullable `coordination`;
+the original binding, directory `operation_id`, accepting WAL `position` and mandatory nullable `coordination`;
 successful `bind` always returns a
 receipt. `lookup` returns null for absence and never admits or executes data.
 Lookup requires current CONNECT; existing-reference disclosure also requires
 current rights for the original operation, including on exact retries and
 after response buffering.
 
-Token acceptance is separate from data admission, execution and completion. Its
-position is a catalog WAL position, not the Table commit position. Save the key
-and fingerprint before attempting a bind. After a lost reply, explicitly look up
-the key or repeat the binding attempt. Absence cannot rule out an in-flight
-acceptance. Never dispatch a losing proposal, substitute a fresh token to resolve
-uncertainty, or infer data success from a token receipt. Resume `admit_saved` and
-`operation` using the recovered intent; their outcome and current authorization
-remain authoritative.
+With explicit `bind`, the Catalog accepts a token before the data operation
+runs. Save the key and fingerprint before submission. After a lost reply,
+inspect the same key. A missing receipt can race an in-flight acceptance.
+Resume only the frozen intent returned by the owner.
 
-SQL status, recovery and pagination use the receipt's permanent `operation_id`.
-The serialized Catalog owner assigns it from the count of accepted originals,
-starting at two. Progress updates preserve it. The WAL position records where
-admission occurred and can advance independently.
+Foreground SQL autocommit uses `client_progress.commit_table` for a
+single-partition INSERT, UPDATE, DELETE or TRUNCATE. The Table publishes the
+original token, its frozen reference, the mutation or refusal, and its exact
+terminal evidence in one WAL frame. It stages token, ordered operation and
+account quota indexes with that decision. The signed response carries both the
+accepted progress and the Table evidence. A Catalog binding that already owns
+the token returns its original progress with a null Table outcome. Its existing
+execution and settlement rules apply.
+
+Both paths share the permanent `operation_id` sequence, starting at two, and
+the same account and deployment quotas. A receipt's WAL position identifies
+the accepting owner. The directory lock serializes absence checks through
+publication. A replacement verifies accepted originals across all Table
+partitions, including renamed and retired Tables, before admitting new tokens.
+Inspection and pagination recheck current rights against the winning reference.
+The continuation identifies the last examined operation and can advance across
+private SOURCE or capture operations that have their own discovery methods.
 
 The paged directory stores one immutable receipt per token. There is no expiry,
 deletion or replacement operation. `DirectCatalog.Options.client_token_quota`

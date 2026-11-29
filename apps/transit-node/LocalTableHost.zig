@@ -320,9 +320,12 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         defer self.recovery_mutex.unlock(io);
         if (recovered.root.next_lsn > self.recovery.root.next_lsn) self.recovery = recovered;
     }
+    // Shared readers hold the directory through disclosure. Their recovery
+    // work uses a stable copy and cannot change another lane's cursor.
+    var route_snapshot = self.routing;
     var options = self.options;
+    options.routing = if (write) &self.routing else &route_snapshot;
     if (write) {
-        options.routing = &self.routing;
         options.table_recoveries = &self.table_recovery;
         options.stream_recoveries = &self.stream_recovery;
         options.queue_recoveries = &self.queue_recovery;

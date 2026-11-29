@@ -197,6 +197,8 @@ pub const Root = struct {
         if (self.next_partition <= self.configuration.partition or self.initialized != (self.next_lsn != 0)) return error.InvalidDirectCatalogRoot;
         if (self.source_reserved_bytes != try std.math.mul(u64, self.source_operation_count, c.DirectSource.reservation_bytes) or (self.source_writers != null and self.source_operation_count == 0)) return error.InvalidDirectCatalogRoot;
         if (self.queue_transfer_pending != null and self.queue_transfer_sources == null) return error.InvalidDirectCatalogRoot;
+        if (self.client_token_count >= p.max_counter or self.routed_count > p.max_counter - 1 - self.client_token_count or
+            (self.client_token_count == 0 and self.routed_count != 0)) return error.InvalidDirectCatalogRoot;
         if ((self.client_operations == null) != (self.client_token_count == 0)) return error.InvalidDirectCatalogRoot;
         if ((self.client_accounts == null) != (self.client_token_count == 0)) return error.InvalidDirectCatalogRoot;
         if ((self.client_tokens == null) != (self.client_token_count == 0) or self.client_token_count >= self.next_lsn and self.client_token_count != 0) return error.InvalidDirectCatalogRoot;

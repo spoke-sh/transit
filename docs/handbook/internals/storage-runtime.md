@@ -1855,15 +1855,18 @@ terminal decision. Retained snapshot roots remain valid after logical row remova
 The separate token model captures first-reference wins across Tables; the row
 model captures selection conflicts and original-count recovery after later writes.
 
-Foreground `DatabaseRuntime.submit`/`execute` and background `advance` use the
-same `commit_saved` owner operation for non-cancelled DML. Scheduling that call
-inside the submitting request changes neither the split acceptance/commit model
-nor its original-identity guard. A foreground result is projected only from the
-owner's newly authorized terminal response. Pending accounting can settle later;
-interrupted submission always wakes recovery. Concurrent foreground/background
-attempts resolve the same receipt. The real native-session schedule checks direct
-terminal counts and a deleted operation retried after reinsertion; the lifecycle
-model abstracts scheduling and does not establish that request's latency.
+Foreground Table INSERT, UPDATE, DELETE and TRUNCATE share the token directory
+with Catalog-bound work. Under the directory lock, the Table stages the saved
+original and its secondary index pages with its mutation or refusal. One
+`TWAL1` frame publishes the result. SQL projects the authorized Table evidence
+returned by that call. An existing deferred binding stays with the Catalog and
+can be completed by its recovery worker. Status checks the winning original.
+
+After replacement, the host discovers the newest accepted directory across the
+physical Table inventory. It verifies the token and ordered operation entries
+against each Table's linked originals before accepting new work. A writer-epoch
+change restarts that verification. Renaming or retiring a Table preserves its
+place in recovery and its charge to the account.
 
 Atomic durable publication is an explicit assumption of this abstraction. For
 its use in an implementation, every published root must have either durable

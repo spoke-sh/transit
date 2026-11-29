@@ -161,8 +161,8 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     const token_binding: c.DirectClientToken.Binding = .{ .key = token_key, .fingerprint = @splat(37), .intent = .{ .table = try inserted.stage(client, 1) } };
     const token_receipt = try c.DirectClientToken.bind(client, token_binding);
     const already_bound = try c.DirectClientToken.commitTable(client, token_binding);
-    try t.expect(already_bound.pending);
-    try t.expectEqualDeep(token_receipt, already_bound.receipt);
+    try t.expect(already_bound.progress.pending and already_bound.outcome == null);
+    try t.expectEqualDeep(token_receipt, already_bound.progress.receipt);
     var conflicting = token_binding;
     conflicting.fingerprint[0] ^= 1;
     try t.expectError(error.Conflict, c.DirectClientToken.bind(client, conflicting));
@@ -197,9 +197,10 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     routed.fingerprint = @splat(38);
     routed.intent = .{ .table = try filled.stage(client, 1) };
     const settled = try c.DirectClientToken.commitTable(client, routed);
-    try t.expect(!settled.pending);
-    try t.expectEqualDeep(settled.receipt, try c.DirectClientToken.bind(client, routed));
-    try t.expectEqualDeep(settled, (try c.DirectClientToken.operation(client, routed.key.account, settled.id())).?);
+    try t.expect(!settled.progress.pending);
+    try t.expectEqual(16, settled.outcome.?.committed.outcome.affected);
+    try t.expectEqualDeep(settled.progress.receipt, try c.DirectClientToken.bind(client, routed));
+    try t.expectEqualDeep(settled.progress, (try c.DirectClientToken.operation(client, routed.key.account, settled.progress.id())).?);
     var replacement = routed;
     replacement.intent = token_binding.intent;
     try t.expectEqualDeep(settled, try c.DirectClientToken.commitTable(client, replacement));

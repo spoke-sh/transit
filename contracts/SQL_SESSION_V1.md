@@ -464,6 +464,12 @@ principal and role; changing the binding does not inherit an existing operation.
 Concurrent identical tokens bind to one operation. Different content conflicts.
 SQL text equivalence is never inferred.
 
+For eligible foreground Table mutations the Table decision records the token
+and the mutation or refusal in one WAL frame. Native, console, PostgreSQL and
+MySQL use this owner. A foreground caller can receive the original matched and
+changed counts in that response. Explicit deferred admission retains its
+separate Catalog binding. Both routes honor the first accepted token.
+
 Admission has distinct observations:
 
 - `ready`: complete validated intent and its token are durably accepted.

@@ -92,8 +92,10 @@ recover the original token after a subsequent insert and restart.
 
 Catalog token receipts now have a permanent directory operation ID. Token
 lookup and pagination use that ID after subsequent Catalog progress and
-recovery. G.1 still requires cross-partition reconciliation and foreground
-integration. G.3 and H require measurements and qualification on the final
+recovery. Foreground Table DML now uses the Table WAL for the token and its
+terminal evidence. The disk fixture interleaves 13 decisions on two Tables and
+the Catalog, checks quotas, conflicts, exact append counts and lost replies,
+then repeats inspection after reopening the stores. G.3 and H require measurements and qualification on the final
 runtime and SDK pair.
 [Token storage contract](../../contracts/DIRECT_TABLE_V1.md)
 

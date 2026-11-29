@@ -937,17 +937,23 @@ pub fn admit(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, tab
     try selected.lock(self.io);
     defer selected.unlock(self.io);
     defer self.notify();
-    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, fingerprint, deadline, operation, null, true, false, false, false, false, null, null, null);
+    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, fingerprint, deadline, operation, null, true, false, false, false, false, null, null, null, null);
     return self.execution.operationFromState(state);
 }
-fn acceptWrite(table: c.DirectTableClient, binding: c.DirectClientToken.Binding, foreground_commit: bool) !c.DirectClientToken.Progress {
-    if (foreground_commit and binding.canCommitTable()) return c.DirectClientToken.commitTable(table, binding);
+fn acceptWrite(table: c.DirectTableClient, binding: c.DirectClientToken.Binding, foreground_commit: bool, terminal: ?*?g.Terminal) !c.DirectClientToken.Progress {
+    if (foreground_commit and binding.canCommitTable()) {
+        const decision = try c.DirectClientToken.commitTable(table, binding);
+        if (terminal) |slot| if (decision.outcome) |outcome| {
+            slot.* = try g.Terminal.fromReference(decision.progress.receipt.binding.intent, .{ .rows = outcome });
+        };
+        return decision.progress;
+    }
     const receipt = try c.DirectClientToken.bind(table, binding);
     // A competing synchronous submission may already have settled this token.
     if (receipt.binding.canCommitTable()) return (try c.DirectClientToken.inspect(table, binding.key)) orelse error.ClientOperationMissing;
     return c.DirectClientToken.Progress.initial(receipt);
 }
-fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, table: *c.DirectTableClient, statement: *const g.Statement, values: []const ?g.fuze.Types.Values.Atom, nonce: [16]u8, fingerprint: [32]u8, deadline: Deadline, operation: *?u64, acceptance_possible: ?*bool, wake: bool, fresh_nonce: bool, fresh_prepared: bool, fresh_table: bool, fresh_fenced: bool, newly_bound: ?*bool, retained_workload: ?*?c.DirectWorkloadIntent, retained_kv: ?*?c.DirectKVIntent) !c.DirectClientToken.Progress {
+fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, table: *c.DirectTableClient, statement: *const g.Statement, values: []const ?g.fuze.Types.Values.Atom, nonce: [16]u8, fingerprint: [32]u8, deadline: Deadline, operation: *?u64, acceptance_possible: ?*bool, wake: bool, fresh_nonce: bool, fresh_prepared: bool, fresh_table: bool, fresh_fenced: bool, newly_bound: ?*bool, retained_workload: ?*?c.DirectWorkloadIntent, retained_kv: ?*?c.DirectKVIntent, table_terminal: ?*?g.Terminal) !c.DirectClientToken.Progress {
     if (newly_bound) |flag| flag.* = false;
     if (retained_workload) |slot| slot.* = null;
     if (retained_kv) |slot| slot.* = null;
@@ -994,7 +1000,7 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     if (acceptance_possible) |flag| flag.* = true;
     // A lost bind response can leave work accepted even without an observed ID.
     errdefer self.notify();
-    const state = self.available(observer, deadline, acceptWrite, .{ table.*, binding, !wake }) catch |err| {
+    const state = self.available(observer, deadline, acceptWrite, .{ table.*, binding, !wake, table_terminal }) catch |err| {
         // A concurrent first submission may have won after the initial lookup.
         // Reconcile only the same token; never invent a new operation.
         if (observer.transport.contended(err)) {
@@ -1060,8 +1066,9 @@ pub fn submitPreparedRetained(self: *Self, allocator: std.mem.Allocator, observe
     defer if (retained_workload) |*workload| workload.deinit();
     var retained_kv: ?c.DirectKVIntent = null;
     defer if (retained_kv) |*kv| kv.deinit();
+    var table_terminal: ?g.Terminal = null;
     const fresh_table = tableFresh(table_claim, statement, fresh_prepared);
-    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, fingerprint, deadline, operation, acceptance_possible, false, true, fresh_prepared, fresh_table, fresh_fenced, &newly_bound, &retained_workload, &retained_kv);
+    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, fingerprint, deadline, operation, acceptance_possible, false, true, fresh_prepared, fresh_table, fresh_fenced, &newly_bound, &retained_workload, &retained_kv, &table_terminal);
     recordPendingTableClaim(table_claim, state);
     errdefer finishTableClaim(table_claim, statement, null);
     try requireRoute(state, table, statement.namespace);
@@ -1088,7 +1095,7 @@ pub fn submitPreparedRetained(self: *Self, allocator: std.mem.Allocator, observe
         }
         return result;
     }
-    const terminal = self.foreground(observer, table, state, deadline, if (newly_bound and retained_kv != null) &retained_kv.? else null) catch |err| switch (err) {
+    const terminal = table_terminal orelse self.foreground(observer, table, state, deadline, if (newly_bound and retained_kv != null) &retained_kv.? else null) catch |err| switch (err) {
         error.GatewayDeadline, error.Conflict => null,
         else => if (wire.Client.unavailable(err)) null else return err,
     };
@@ -1187,7 +1194,7 @@ pub fn executeWorkloadRetained(self: *Self, allocator: std.mem.Allocator, observ
     var newly_bound = false;
     var retained_workload: ?c.DirectWorkloadIntent = null;
     defer if (retained_workload) |*workload| workload.deinit();
-    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, @splat(0), deadline, operation, null, false, true, fresh_prepared, fresh_prepared, fresh_fenced, &newly_bound, &retained_workload, null);
+    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, @splat(0), deadline, operation, null, false, true, fresh_prepared, fresh_prepared, fresh_fenced, &newly_bound, &retained_workload, null, null);
     try requireRoute(state, table, statement.namespace);
     const attempt = try g.WorkloadOperations.attemptWithIntent(table.*, state, if (retained_workload) |*workload| workload else null, newly_bound);
     claimed = false;
@@ -1247,8 +1254,9 @@ pub fn executePrepared(self: *Self, allocator: std.mem.Allocator, observer: *g.C
     var newly_bound = false;
     var retained_kv: ?c.DirectKVIntent = null;
     defer if (retained_kv) |*kv| kv.deinit();
+    var table_terminal: ?g.Terminal = null;
     const fresh_table = tableFresh(table_claim, statement, fresh_prepared);
-    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, @splat(0), deadline, operation, null, false, true, fresh_prepared, fresh_table, fresh_fenced, &newly_bound, null, &retained_kv);
+    const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, @splat(0), deadline, operation, null, false, true, fresh_prepared, fresh_table, fresh_fenced, &newly_bound, null, &retained_kv, &table_terminal);
     recordPendingTableClaim(table_claim, state);
     errdefer finishTableClaim(table_claim, statement, null);
     const intent = state.receipt.binding.intent;
@@ -1256,7 +1264,7 @@ pub fn executePrepared(self: *Self, allocator: std.mem.Allocator, observer: *g.C
     // Catalog already owns this token and frozen intent. A private candidate
     // fenced by collection must yield to original-work recovery, just as a
     // conflict received after commit must resolve the original receipt.
-    const completed = self.foreground(observer, table, state, deadline, if (newly_bound and retained_kv != null) &retained_kv.? else null) catch |err|
+    const completed = table_terminal orelse self.foreground(observer, table, state, deadline, if (newly_bound and retained_kv != null) &retained_kv.? else null) catch |err|
         if (table.service.contended(err)) null else return err;
     finishTableClaim(table_claim, statement, completed);
     if (completed) |terminal| return .{ .terminal = terminal, .completion = try terminal.completion(try g.IntentReference.commandKind(intent), .{ .account = self.execution.configuration.account, .id = state.id() }) };

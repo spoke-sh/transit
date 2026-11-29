@@ -56,7 +56,11 @@ pub const Coverage = struct {
             },
             .complete => unreachable,
         }
-        if (next.phase == .complete and catalog.store.root.routed_count > next.seen) return error.InvalidTableClientOriginal;
+        if (next.phase == .complete) {
+            if (catalog.store.root.routed_count > next.seen) return error.InvalidTableClientOriginal;
+            const total = try std.math.add(u64, catalog.store.root.client_token_count, next.seen);
+            if (next.latest) |root| if (root.last_id - 1 > total) return error.InvalidTableClientOriginal;
+        }
         const final = try guard.acquire(guard.context);
         defer guard.release(guard.context);
         if (final.writer_epoch != next.epoch.?) return error.StaleStorageEpoch;
@@ -65,7 +69,7 @@ pub const Coverage = struct {
     }
 };
 
-pub fn read(catalog: *D, root: routes.Root, digest: [32]u8) !?T.Progress {
+fn read(catalog: *D, root: routes.Root, digest: [32]u8) !?T.TableCommit {
     const tree = try catalog.routeTree();
     const pointer = try tree.get(root.tokens, try pages.Key.init(&digest)) orelse return null;
     const record = try s.TableEvidence.load(catalog.allocator, catalog.data_objects, pointer);
@@ -75,16 +79,22 @@ pub fn read(catalog: *D, root: routes.Root, digest: [32]u8) !?T.Progress {
     var progress = T.Progress.initial(.{ .binding = binding, .operation_id = original.operation_id, .position = record.position, .coordination = null });
     progress.pending = false;
     try progress.validate();
-    return progress;
+    return .{ .progress = progress, .outcome = switch (record.evidence) {
+        .operation => |op| .{ .rejected = op },
+        .receipt => |accepted| .{ .committed = .{ .binding = accepted.receipt.binding, .resulting = accepted.resulting, .outcome = accepted.receipt.outcome, .transaction = accepted.receipt.transaction } },
+    } };
+}
+pub fn decision(catalog: *D, root: ?routes.Root, key: T.Key) !?T.TableCommit {
+    const found = try read(catalog, root orelse return null, try key.digest()) orelse return null;
+    try found.progress.receipt.binding.key.requireSame(key);
+    return found;
 }
 pub fn find(catalog: *D, root: ?routes.Root, key: T.Key) !?T.Progress {
-    const state = try read(catalog, root orelse return null, try key.digest()) orelse return null;
-    try state.receipt.binding.key.requireSame(key);
-    return state;
+    return (try decision(catalog, root, key) orelse return null).progress;
 }
 fn ordered(catalog: *D, root: routes.Root, scope: c.DirectRecord.Scope, id: u64, digest: pages.Value) !T.Progress {
     if (digest.len != 32) return error.InvalidTableClientOriginal;
-    const state = try read(catalog, root, digest.data[0..32].*) orelse return error.InvalidTableClientOriginal;
+    const state = (try read(catalog, root, digest.data[0..32].*) orelse return error.InvalidTableClientOriginal).progress;
     if (state.id() != id or !std.meta.eql(state.receipt.binding.key.scope(), scope)) return error.DataIdentityConflict;
     return state;
 }

@@ -53,6 +53,7 @@ pub const Resident = struct {
         self.control.scratch_allocator = self.memory.allocator();
         self.data.scratch_allocator = self.memory.allocator();
         var cached_options = options;
+        cached_options.routing = null;
         cached_options.table_owner = &self.table;
         cached_options.table_owners = &self.extra_tables;
         self.catalog = D.init(self.memory.allocator(), configuration, self.control.log(), self.control.objects(), self.data.log(), self.data.objects(), cached_options) catch |err| return if (err == error.OutOfMemory and self.memory.exhausted) error.TableResidentCapacity else err;
@@ -175,7 +176,6 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         arena.child_allocator.destroy(catalog);
     };
     const catalog = if (self.resident) |resident| blk: {
-        resident.catalog.options.routing = self.options.routing;
         resident.catalog.options.table_recovery = self.options.table_recovery;
         resident.catalog.options.table_recoveries = self.options.table_recoveries;
         resident.catalog.options.stream_recovery = self.options.stream_recovery;
@@ -183,10 +183,14 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         resident.catalog.options.queue_recovery = self.options.queue_recovery;
         resident.catalog.options.queue_recoveries = self.options.queue_recoveries;
         try resident.catalog.store.refreshSince(if (self.recovery_state) |prior| prior.* else null);
+        resident.catalog.options.routing = self.options.routing;
         break :blk &resident.catalog;
     } else blk: {
         request_catalog = try self.openRequestCatalog(arena.child_allocator, control, data);
         break :blk request_catalog.?;
+    };
+    defer if (self.resident) |resident| {
+        resident.catalog.options.routing = null;
     };
     var log_environment: c.DirectTransactionLog.Environment = .{};
     std.debug.assert(catalog.log_environment == null);

@@ -1766,7 +1766,7 @@ test "account routing commits one Table frame and merges permanent Catalog and p
                     try t.expectError(error.LostAcknowledgement, catalog.clientProgress(.{ .commit_table = binding.* }, access.policy()));
                     catalog.lose_table_reply = false;
                 }
-                last = (try catalog.clientProgress(.{ .commit_table = binding.* }, access.policy())).state.?;
+                last = (try catalog.clientProgress(.{ .commit_table = binding.* }, access.policy())).table_commit.progress;
                 try t.expectEqual(@as(u64, 2 + i), last.id());
                 try t.expect(!last.pending);
                 try t.expectEqual(appends + 1, wal.appends);
@@ -1798,7 +1798,7 @@ test "account routing commits one Table frame and merges permanent Catalog and p
             if (next == null) break;
         }
         try t.expectEqual(bindings.len, seen);
-        try t.expectEqualDeep(last, (try catalog.clientProgress(.{ .commit_table = bindings[bindings.len - 1] }, access.policy())).state.?);
+        try t.expectEqualDeep(last, (try catalog.clientProgress(.{ .commit_table = bindings[bindings.len - 1] }, access.policy())).table_commit.progress);
         var excess = try RoutedFixture.stage(&catalog, &physical, 100, 99);
         excess.budget = bindings[0].budget;
         try t.expectError(error.ClientTokenCapacity, catalog.clientProgress(.{ .commit_table = excess }, access.policy()));

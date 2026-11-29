@@ -2398,20 +2398,20 @@ pub fn clientProgressWithWorkloads(self: *Self, request: c.DirectClientToken.Pro
     const database = try self.guard(arena.allocator(), policy, null, null, .database);
     try check(database);
     const routes = try self.ensureRoutes(database);
-    if (request == .commit_table) return .{ .state = try self.commitClientTable(arena.allocator(), request.commit_table, routes, policy) };
+    if (request == .commit_table) return .{ .table_commit = try self.commitClientTable(arena.allocator(), request.commit_table, routes, policy) };
     if (request == .stage_original) return .{ .state = try self.stageOriginal(arena.allocator(), request.stage_original, policy) };
     if (request == .list) {
         var page = try self.store.clientPage(request.list);
         if (routes.latest) |root| page = try Routing.page(self, root, request.list, page);
-        for (&page.entries) |*slot| if (slot.*) |state| {
-            // Typed private owners have their own guarded discovery. Preserve
-            // the bounded scan cursor so unrelated account work stays discoverable.
-            if (state.capture != null or state.source != null) {
-                slot.* = null;
-                continue;
-            }
+        var visible: usize = 0;
+        for (page.entries) |slot| {
+            const state = slot orelse break;
+            if (state.capture != null or state.source != null) continue;
             try check(try self.intentGuard(arena.allocator(), state.receipt.binding.intent, policy));
-        };
+            page.entries[visible] = state;
+            visible += 1;
+        }
+        @memset(page.entries[visible..], null);
         try check(database);
         return .{ .page = page };
     }
@@ -7955,16 +7955,17 @@ pub fn applyRows(self: *Self, request: s.TableDmlIntent.Request, policy: Policy)
     try request.validate();
     return self.rowOperation(request.binding, .commit, request, policy);
 }
-fn commitClientTable(self: *Self, allocator: std.mem.Allocator, binding: c.DirectClientToken.Binding, routes: *Routing.Coverage, policy: Policy) !c.DirectClientToken.Progress {
+fn commitClientTable(self: *Self, allocator: std.mem.Allocator, binding: c.DirectClientToken.Binding, routes: *Routing.Coverage, policy: Policy) !c.DirectClientToken.TableCommit {
     // Serialize the token across both owners. A retry always observes the
     // originally selected operation, even if the new preparation names another Table.
-    const previous = (try Routing.find(self, routes.latest, binding.key)) orelse try self.store.clientTokenState(binding.key);
+    const routed = try Routing.decision(self, routes.latest, binding.key);
+    const previous = if (routed) |decision| decision.progress else try self.store.clientTokenState(binding.key);
     if (previous) |state| {
         if (state.capture != null) return error.SourceCaptureOperationRequired;
         if (state.source != null) return error.DocumentSourceOperationRequired;
         try check(try self.intentGuard(allocator, state.receipt.binding.intent, policy));
         try state.receipt.binding.retry(binding);
-        return state;
+        return routed orelse .{ .progress = state, .outcome = null };
     }
     const usage = try self.clientCharge(routes.latest, binding);
     if (!std.meta.eql(usage.limits, binding.budget.limits)) return error.ClientBudgetConflict;
@@ -7978,7 +7979,9 @@ fn commitClientTable(self: *Self, allocator: std.mem.Allocator, binding: c.Direc
     if (outcome != .committed and outcome != .rejected) return error.InvalidTableClientOriginal;
     routes.latest = selected;
     routes.seen = selected.?.count;
-    return (try Routing.find(self, selected, binding.key)) orelse error.InvalidTableClientOriginal;
+    const accepted = (try Routing.decision(self, selected, binding.key)) orelse return error.InvalidTableClientOriginal;
+    if (!std.meta.eql(outcome, accepted.outcome.?)) return error.InvalidTableClientOriginal;
+    return accepted;
 }
 pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, policy: Policy) !P.OperationState {
     return self.commitSavedRows(allocator, reference, null, null, policy);
