@@ -310,6 +310,17 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     first.call(dict(close_result=retained['cursor']))
     completed('DELETE FROM native_sessions WHERE id = 2', 1, 1)
     print('Foreground DML: immediate terminal INSERT/UPDATE/DELETE counts, no-op/empty outcomes and original DELETE retry after reinsertion passed.', flush=True)
+    reset_sql = 'TRUNCATE TABLE native_sessions'
+    reset_token, reset = completed(reset_sql, 1, 1)
+    assert reset['command'] == 'truncate'
+    _, empty_reset = completed(reset_sql, 0, 0)
+    assert empty_reset['identity'] != reset['identity']
+    completed('INSERT INTO native_sessions VALUES (1, 170141183460469231731687303715884105727)', 1, 1)
+    assert second.execute(reset_sql, reset_token)['operation'] == reset
+    present = second.execute('SELECT id FROM native_sessions')['batch']
+    assert present['complete'] and len(present['rows']) == 1, present
+    second.call(dict(close_result=present['cursor']))
+
     if faults is not None:
         faults.check_pin_race(first, second)
     desc = first.execute('DESCRIBE native_sessions')['batch']
@@ -441,6 +452,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     prior = restored.call(dict(status=dict(token=insert_token)))['operation']
     assert prior['phase'] == 'terminal' and prior['changed'] == 1
     assert restored.execute('INSERT INTO native_sessions VALUES (1, 170141183460469231731687303715884105727)', insert_token)['operation']['identity'] == prior['identity']
+    assert restored.execute(reset_sql, reset_token)['operation'] == reset
     recovered_reload = restored.call(dict(status=dict(token=reload_token)))['operation']
     assert recovered_reload['identity'] == reload['identity'] and recovered_reload['owner_operation'] == reload['owner_operation']
     inventory = restored.call(dict(operations=dict(after=0)))['operations']

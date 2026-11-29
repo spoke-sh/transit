@@ -117,6 +117,7 @@ pub fn fromDml(allocator: std.mem.Allocator, connection: w.Connection, metadata:
             .insert => .insert,
             .update => .update,
             .delete => .delete,
+            .truncate => .truncate,
         },
         .expected_definition = prepared.interpretation.interpretation,
         .expected_data = if (plan.action == .insert) null else if (metadata.workspace) |private| private.private_position else metadata.position,

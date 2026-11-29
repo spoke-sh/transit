@@ -161,6 +161,7 @@ mutationStatement
     : INSERT INTO qualifiedName (LPAREN identifier (COMMA identifier)* RPAREN)?
       VALUES mutationRow (COMMA mutationRow)*
     | UPDATE qualifiedName SET assignment (COMMA assignment)* whereClause?
+    | TRUNCATE TABLE qualifiedName
     | DELETE FROM qualifiedName whereClause?
     ;
 assignment: columnReference EQ mutationValue;
@@ -641,6 +642,7 @@ VARYING: 'VARYING';
 INSERT: 'INSERT';
 UPDATE: 'UPDATE';
 DELETE: 'DELETE';
+TRUNCATE: 'TRUNCATE';
 SET: 'SET';
 VALUES: 'VALUES';
 CREATE: 'CREATE';

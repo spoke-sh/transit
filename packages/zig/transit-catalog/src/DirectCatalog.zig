@@ -1737,14 +1737,14 @@ fn operationGuardWithRowState(self: *Self, allocator: std.mem.Allocator, binding
     const access: a.Access = switch (binding.action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
         .alter, .rename => .alter,
         .drop => .drop,
         .create => unreachable,
     };
     const guard_value = try self.guard(allocator, policy, namespace_value, view.properties.target(binding.target.object), access);
     if (row_state) |slot| {
-        if (view.table.root.kind == .table and (binding.action == .insert or binding.action == .update or binding.action == .delete)) {
+        if (view.table.root.kind == .table and (binding.action == .insert or binding.action == .update or binding.action == .delete or binding.action == .truncate)) {
             slot.* = try view.table.operationState(binding, guard_value);
         }
     }
@@ -3335,7 +3335,7 @@ fn requireClientTerminal(self: *Self, reference: c.DirectIntent.Reference, polic
                 .not_observed, .admitted, .finalizing => return error.ClientOperationPending,
                 else => {},
             },
-            .insert, .update, .delete => switch (try self.rowStatus(value.binding, policy)) {
+            .insert, .update, .delete, .truncate => switch (try self.rowStatus(value.binding, policy)) {
                 .not_observed, .admitted => return error.ClientOperationPending,
                 else => {},
             },
@@ -3394,7 +3394,7 @@ fn transactionWriteAccess(action: @FieldType(d.Binding, "action")) !a.Access {
     return switch (action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
         else => error.InvalidTransactionWorkspace,
     };
 }
@@ -6083,7 +6083,7 @@ fn authorizeTransactionStatements(self: *Self, control: TransactionControl.State
             const permission: a.Access = switch (completed.request.binding.action) {
                 .insert => .insert,
                 .update => .update,
-                .delete => .delete,
+                .delete, .truncate => .delete,
                 else => return error.InvalidTransactionWorkspace,
             };
             var write: CutFence = .{ .underlying = try self.transactionStateGuard(scratch.allocator(), &view, permission, completed.request.binding.prerequisite, policy), .epoch = epoch };
@@ -7763,7 +7763,7 @@ pub fn previewRows(self: *Self, request: s.TableDmlIntent.Request, policy: Polic
     const access: a.Access = switch (request.binding.action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
         else => return error.UnsupportedTableAction,
     };
     const required = try (try self.requirements(policy, namespace, view.properties.target(target.object), access)).merge(try self.requirements(policy, namespace, view.properties.target(target.object), .inspect));
@@ -7808,7 +7808,7 @@ pub fn applyRows(self: *Self, request: s.TableDmlIntent.Request, policy: Policy)
     return self.rowOperation(request.binding, .commit, request, policy);
 }
 pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, policy: Policy) !P.OperationState {
-    if (reference.binding.action != .insert and reference.binding.action != .update and reference.binding.action != .delete) return error.UnsupportedTableAction;
+    if (reference.binding.action != .insert and reference.binding.action != .update and reference.binding.action != .delete and reference.binding.action != .truncate) return error.UnsupportedTableAction;
     try self.requireInitialized();
     try self.original(policy, reference.binding);
     try c.Model.nativeId(reference.namespace);
@@ -7830,7 +7830,7 @@ pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.Di
     const access: a.Access = switch (reference.binding.action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
         else => unreachable,
     };
     const required = try self.requirements(policy, namespace_value, view.properties.target(target.object), access);
@@ -7854,7 +7854,7 @@ fn rowOperation(self: *Self, binding: d.Binding, action: enum { admit, commit, p
     const access: a.Access = switch (binding.action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
         else => return error.UnsupportedTableAction,
     };
     const target = try self.entry(binding.target.object) orelse return error.CatalogDenied;

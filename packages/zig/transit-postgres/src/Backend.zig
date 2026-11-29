@@ -162,6 +162,7 @@ pub fn complete(self: *Self, kind: Completion, count: u64) ![]const u8 {
         .insert => try std.fmt.bufPrint(&buffer, "INSERT 0 {d}", .{count}),
         .update => try std.fmt.bufPrint(&buffer, "UPDATE {d}", .{count}),
         .delete => try std.fmt.bufPrint(&buffer, "DELETE {d}", .{count}),
+        .truncate => try std.fmt.bufPrint(&buffer, "TRUNCATE TABLE {d}", .{count}),
         .put => try std.fmt.bufPrint(&buffer, "PUT {d}", .{count}),
         .produce => try std.fmt.bufPrint(&buffer, "PRODUCE {d}", .{count}),
         .enqueue => try std.fmt.bufPrint(&buffer, "ENQUEUE {d}", .{count}),

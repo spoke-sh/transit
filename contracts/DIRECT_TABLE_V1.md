@@ -1779,13 +1779,13 @@ saved work owns its schema/default bytes. Loading that work neither resolves a
 name again nor admits it. Conditional no-ops retain the complete proposed SQL
 text and dialect commitment, including clauses that are not installed.
 
-`DirectTablePreparedDml` prepares INSERT, UPDATE and DELETE through Fuze's shared
+`DirectTablePreparedDml` prepares INSERT, UPDATE, DELETE and TRUNCATE through Fuze's shared
 typed template compiler. It checks the exact definition and requested mutation
 right before and after compilation. Binding rechecks that identity, validates
 typed parameters and returns independent `DirectTableIntent` bytes without
 admission. Numbered Transit/PostgreSQL parameters and MySQL positional parameters
 use the existing dialect rules. INSERT derives row identities from the new
-operation; UPDATE/DELETE freeze the observed logical basis through its accepted
+operation. UPDATE/DELETE/TRUNCATE freeze the observed logical basis through its accepted
 frontier. Parameter binding never becomes a recovery operation.
 
 `DirectTableValues.Reference` and `PreparedBinding` are lossless host
@@ -1969,7 +1969,7 @@ uses the existing canonical native catalog intent digest. The storage owner
 also retains and compares the complete immutable admitted payload.
 
 `admit_statement` carries `binding`, the exact `interpretation`, FTS1 `schema`
-and an FDM1 `plan` as canonical binary fields. It admits typed UPDATE or DELETE;
+and an FDM1 `plan` as canonical binary fields. It admits typed UPDATE, DELETE or TRUNCATE.
 INSERT uses the concrete row operation. A data-frontier expectation is mandatory.
 Its intent digest uses `transit.table.direct.statement.v1`, a zero byte and
 canonical JSON of `interpretation`, `schema`, `plan` in that order. The retained
@@ -1988,8 +1988,15 @@ passes, separately from index staging and deployment storage quotas. Exhaustion
 or a destination collision records terminal rejection without publishing any
 changed rows. Current authorization is checked again at the final commit.
 
+TRUNCATE requires the Table delete privilege. It publishes empty live row
+directories in one successor while preserving its object, definition, metadata,
+retained snapshots and original operation index. Its history identifies the
+reset and its predecessor. Both terminal counts equal the predecessor’s live
+row count. An empty reset still advances the logical frontier. Prior immutable
+data stays subject to its existing retention policy.
+
 `operation` carries the original binding and `inspect`, `execute` or `cancel`.
-Inspection starts no work. INSERT/UPDATE/DELETE outcome inspection requires
+Inspection starts no work. INSERT/UPDATE/DELETE/TRUNCATE outcome inspection requires
 current CONNECT, USAGE and the original action privilege. Disclosing that
 mutation's terminal counts does not additionally require SELECT; row reads
 retain their separate SELECT check. Execution resumes only admitted frozen work; CREATE
