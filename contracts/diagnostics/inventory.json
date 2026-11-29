@@ -27063,7 +27063,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 78,
+        "try": 82,
         "catch": 4
       },
       "imports": [
