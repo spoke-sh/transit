@@ -9,6 +9,7 @@ const w = c.DirectTableProtocol;
 
 pub const Action = union(enum) {
     observe: p.StreamQueue.Partition,
+    inspect_group: @FieldType(wire.Request, "inspect_group"),
     mutate: struct { work: c.DirectStreamMutation.Request, payload: ?[]const u8 = null },
     operation: c.DirectStreamMutation.Request,
     group: @FieldType(wire.Request, "group"),
@@ -36,6 +37,7 @@ pub const Page = struct {
 pub const Result = union(enum) {
     recovering: c.storage.StreamPartition.Recovery,
     cut: p.StreamQueue.Cut,
+    group_inspection: @FieldType(wire.Result, "group_inspection"),
     operation: ?wire.Receipt,
     group: ?p.StreamQueue.GroupProgress,
     cursor: p.StreamRead.Cursor,

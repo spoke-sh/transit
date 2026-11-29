@@ -877,6 +877,34 @@ pub fn Owner(comptime kind: p.StreamQueueDeclaration.Kind) type {
             try authorize(guard);
             return result;
         }
+        pub fn inspectQueue(self: *Self, declared: Declaration.Stored, offset: ?u64, guard: Guard) !p.QueueRead.Inspection {
+            try authorize(guard);
+            try self.requireReady();
+            if (self.private_position != null) return error.PrivateLogWorkspace;
+            const cut = try self.root.cut(declared);
+            const root = self.root.queue.?;
+            var result: p.QueueRead.Inspection = .{ .cut = cut, .active = root.active, .scheduled = root.scheduled, .blocked = root.blocked, .terminal = root.terminal, .item = null };
+            if (offset) |requested| {
+                try cut.requireOffset(requested);
+                if (requested == cut.next) return error.QueueOffsetOutOfRange;
+                var bitmap: Bitmap = undefined;
+                const index = self.queueIndex(&bitmap);
+                const item = try index.item(root, requested);
+                result.item = .{ .offset = requested, .state = try index.state(root, item), .visible_ms = item.visible_ms, .attempts = item.attempts, .lease_epoch = item.epoch, .expires_ms = if (item.lease) |lease| lease.expires_ms else null, .blocked = item.blocked, .blocked_after_ms = item.blocked_after_ms };
+            }
+            try result.validate(offset);
+            try authorize(guard);
+            return result;
+        }
+        pub fn inspectGroup(self: *Self, declared: Declaration.Stored, id: u64, guard: Guard) !q.GroupInspection {
+            try authorize(guard);
+            try self.requireReady();
+            if (self.private_position != null) return error.PrivateLogWorkspace;
+            const result: q.GroupInspection = .{ .cut = try self.root.cut(declared), .id = id, .progress = try self.progress(id) };
+            try result.validate(id);
+            try authorize(guard);
+            return result;
+        }
         pub fn observeTime(self: *Self, declared: Declaration.Stored, guard: Guard) !p.QueueRead.TimeObservation {
             _ = try guard.acquire(guard.context);
             defer guard.release(guard.context);

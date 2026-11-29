@@ -55,9 +55,15 @@ and inspection of each selected Queue and Stream.
 The response identifies the declaration, its data objects, the native activation
 generation and position, the control row revision, pending turn phase and input,
 and the retained and next offsets for inbox, journal and outbox. Each log has its
-own observation position. A Queue tail alone cannot establish how many rows
-remain available to claim. Board clears a prior result when the selected control
-changes or a fresh authorized observation fails.
+own observation position. The Queue roots report scheduled items, active leases,
+blocked items and terminal items at that position. Supply an optional decimal
+`inbox_offset` or `outbox_offset` to inspect a retained item's disposition,
+attempt count, lease epoch, recorded deadline and dead-letter destination.
+A recorded lease can expire before inspection. Supply `journal_group` to observe
+that group's generation and committed next offset with the journal cut. Its lag
+is the distance to the observed tail. An unassigned group has no progress.
+Board clears a prior result when the selection changes or a fresh authorized
+observation fails.
 
 ## Catalog and logical statement results
 

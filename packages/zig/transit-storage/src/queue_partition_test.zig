@@ -1022,6 +1022,9 @@ test "queue partition dead letter discovery bounds sweeps preserves recorded des
     var owner = try Queue.open(t.allocator, wal.log(), objects.objectStore(), initial, policy.guard(), configured);
     defer owner.deinit() catch unreachable;
     _ = try owner.recoverStep(policy.guard(), 1);
+    const empty_counts = try owner.inspectQueue(initial.declared, null, policy.guard());
+    try t.expectEqual(@as(u64, 0), empty_counts.cut.next);
+    try t.expect(empty_counts.item == null);
     const empty = try owner.deadLetterNext(initial.declared, null, 1, policy.guard());
     try t.expect(empty.cursor.complete() and empty.candidate == null);
     try t.expectEqual(@as(u16, 0), empty.scanned);
@@ -1031,7 +1034,16 @@ test "queue partition dead letter discovery bounds sweeps preserves recorded des
     const claim = try owner.claim(initial.declared, .{ .target = initial.target(), .operation = operation(3), .maximum = 2, .lease_ms = 100, .predicate = null }, policy.guard());
     const lease = try selectedLease(owner.owner.objects, claim, 0);
     try t.expectEqual(@as(u64, 0), lease.offset);
+    const leased = try owner.inspectQueue(initial.declared, lease.offset, policy.guard());
+    try t.expectEqual(lease.attempt, leased.item.?.attempts);
+    try t.expectEqual(lease.epoch, leased.item.?.lease_epoch);
+    try t.expectEqual(lease.expires_ms, leased.item.?.expires_ms.?);
+    try t.expect(leased.active >= 1 and leased.item.?.state == .acquired);
     _ = try owner.settle(initial.declared, .{ .operation = operation(4), .lease = lease, .action = .{ .nack = .{ .visible_ms = 0 } } }, policy.guard());
+    const blocked = try owner.inspectQueue(initial.declared, lease.offset, policy.guard());
+    try t.expectEqual(@as(u64, 1), blocked.blocked);
+    try t.expect(blocked.item.?.state == .available and blocked.item.?.expires_ms == null);
+    try t.expectEqualDeep(destination, blocked.item.?.blocked.dead_letter);
     const first = try owner.deadLetterNext(initial.declared, null, 1, policy.guard());
     try t.expectEqual(@as(u16, 1), first.scanned);
     try t.expectEqual(@as(u64, 3), first.cursor.until);
@@ -1096,6 +1108,8 @@ test "queue partition dead letter discovery bounds sweeps preserves recorded des
     var invalid = first.cursor;
     invalid.next = invalid.until + 1;
     try t.expectError(error.InvalidQueueCursor, owner.deadLetterNext(initial.declared, invalid, 1, policy.guard()));
+    policy.deny_at = policy.calls + 2;
+    try t.expectError(error.PermissionDenied, owner.inspectQueue(initial.declared, lease.offset, policy.guard()));
     policy.deny_at = policy.calls + 2;
     try t.expectError(error.PermissionDenied, owner.deadLetterNext(initial.declared, null, 1, policy.guard()));
     policy.deny_at = std.math.maxInt(usize);

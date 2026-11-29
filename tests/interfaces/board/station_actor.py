@@ -49,8 +49,15 @@ def exercise(board, root, url, actor, revoke, *, browser=False):
             assert observed['pid'] == request['pid'] and observed['control'] == actor['control']
             assert observed['progress']['completed'] == '1' and observed['activation']['generation'] == '2'
             for name in ('inbox', 'journal', 'outbox'):
-                assert observed[name]['target'] == actor[name]
-                assert int(observed[name]['next']) >= 1
+                cut = observed[name] if name == 'journal' else observed[name]['cut']
+                assert cut['target'] == actor[name] and int(cut['next']) >= 1
+            selected = read(dict(request, inbox_offset='0', outbox_offset='0', journal_group='31'))
+            inbox = selected['inbox']
+            assert inbox['terminal'] == '1' and inbox['active'] == '0'
+            assert inbox['item']['offset'] == '0' and inbox['item']['state'] == 'acked'
+            assert int(inbox['item']['attempts']) >= 1 and inbox['item']['expires_ms'] is None
+            assert selected['outbox']['item']['offset'] == '0' and selected['journal_group'] is None
+            read(dict(request, journal_group='0'), 400)
             assert read(dict(request, expected=observed['actor']))['actor'] == observed['actor']
             read(dict(request, expected='00' * 32), 409)
             if browser:

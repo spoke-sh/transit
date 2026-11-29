@@ -14,6 +14,9 @@ pub const Request = struct {
     control: union(enum) { exact: h.Value(d.Definition), named: struct { namespace: u64, name: []const u8 } },
     pid: []const u8,
     expected: ?h.Value([32]u8) = null,
+    inbox_offset: ?[]const u8 = null,
+    outbox_offset: ?[]const u8 = null,
+    journal_group: ?[]const u8 = null,
 };
 const Progress = struct {
     next_turn: u64,
@@ -43,9 +46,10 @@ pub const State = struct {
     state: d.Definition,
     table: d.Definition,
     document: ?p.DocumentOperation.Partition,
-    inbox: q.Cut,
+    inbox: p.QueueRead.Inspection,
     journal: q.Cut,
-    outbox: q.Cut,
+    outbox: p.QueueRead.Inspection,
+    journal_group: ?q.GroupProgress,
     progress: Progress,
     head_revision: c.fuze.TableRow.Identity,
     policy_revision: u64,
@@ -58,19 +62,44 @@ fn processGuard(reader: c.DirectTableClient, pid: u64, digest: [32]u8) !u64 {
     guard.requirements[0] = .{ .object = .{ .kind = .process, .id = pid }, .privileges = p.permission(.inspect) };
     return (try auth.read(.{ .check = guard })).body.authorization.revision;
 }
-fn observed(reader: c.DirectTableClient, comptime kind: enum { stream, queue }, partition: q.Partition, revision: u64) !q.Cut {
-    const response = try reader.call(@unionInit(c.DirectTableProtocol.Action, @tagName(kind), .{ .observe = partition }));
+fn selector(value: ?[]const u8) !?u64 {
+    return if (value) |digits| try c.TableValues.unsigned(digits) else null;
+}
+fn queue(reader: c.DirectTableClient, partition: q.Partition, offset: ?u64, revision: u64) !p.QueueRead.Inspection {
+    const response = try reader.call(.{ .queue = .{ .inspect = .{ .target = partition, .offset = offset } } });
     defer response.deinit();
     if (response.value.policy_revision != revision) return error.CatalogDenied;
-    const result = @field(response.value.result, @tagName(kind));
+    const result = response.value.result.queue;
     if (result == .recovering) return error.ActorProgressUnresolved;
-    return result.cut;
+    try partition.requireSame(result.inspection.cut.target);
+    return result.inspection;
+}
+const Journal = struct { cut: q.Cut, group: ?q.GroupProgress };
+fn journal(reader: c.DirectTableClient, partition: q.Partition, group: ?u64, revision: u64) !Journal {
+    const response = try reader.call(.{ .stream = if (group) |id|
+        .{ .inspect_group = .{ .target = partition, .id = id } }
+    else
+        .{ .observe = partition } });
+    defer response.deinit();
+    if (response.value.policy_revision != revision) return error.CatalogDenied;
+    const result = response.value.result.stream;
+    if (result == .recovering) return error.ActorProgressUnresolved;
+    const observed: Journal = if (group != null)
+        .{ .cut = result.group_inspection.cut, .group = result.group_inspection.progress }
+    else
+        .{ .cut = result.cut, .group = null };
+    try partition.requireSame(observed.cut.target);
+    return observed;
 }
 pub fn inspect(arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, request: Request) !Response {
     if (request.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
     const a = arena.allocator();
     const pid = try c.TableValues.unsigned(request.pid);
     if (pid == 0 or pid > p.max_counter) return error.InvalidActorDeclaration;
+    const inbox_offset = try selector(request.inbox_offset);
+    const outbox_offset = try selector(request.outbox_offset);
+    const journal_group = try selector(request.journal_group);
+    if (journal_group == 0) return error.InvalidLogGroup;
     const subject = try p.Json.hashBounded("transit.station.inspect.v1", request, 4096);
     const revision = try processGuard(reader, pid, subject);
     const control = switch (request.control) {
@@ -100,6 +129,7 @@ pub fn inspect(arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, req
     const native = process.body.process.process;
     if (native.pid != pid) return error.ActorIdentityConflict;
     const held = head.held_input orelse head.blocked_input;
+    const stream = try journal(reader, actor.journal, journal_group, revision);
     const state: State = .{
         .actor = digest,
         .pid = pid,
@@ -110,9 +140,10 @@ pub fn inspect(arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, req
         .state = actor.state,
         .table = actor.table,
         .document = actor.document,
-        .inbox = try observed(reader, .queue, actor.inbox, revision),
-        .outbox = try observed(reader, .queue, actor.outbox, revision),
-        .journal = try observed(reader, .stream, actor.journal, revision),
+        .inbox = try queue(reader, actor.inbox, inbox_offset, revision),
+        .outbox = try queue(reader, actor.outbox, outbox_offset, revision),
+        .journal = stream.cut,
+        .journal_group = stream.group,
         .head_revision = row.revision orelse return error.ActorIdentityConflict,
         .policy_revision = revision,
         .progress = .{ .next_turn = head.next_turn, .completed = head.completed, .failure = head.failure, .initialized = head.initialized, .blocked = head.blocked, .retired = head.retired, .retries = head.conflict_retries, .claim_turn = if (held) |input| input.claim_turn else if (head.pending != null and head.pending.?.claim != null) head.next_turn - 1 else null, .input = if (head.pending) |work| work.source else if (held) |input| input.source else null, .phase = if (head.pending) |work| work.phase else null, .pending_release = head.claim_release != null },

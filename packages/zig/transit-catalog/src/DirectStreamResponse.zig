@@ -54,6 +54,7 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
     const expected: std.meta.Tag(stream.Result) = switch (request) {
         .mutate, .operation, .wait, .cancel => .operation,
         .observe => .cut,
+        .inspect_group => .group_inspection,
         .group => .group,
         .cursor => .cursor,
         .page, .published_page => .page,
@@ -70,6 +71,10 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
                 else => unreachable,
             }, value);
         } else if (request != .operation) return error.InvalidStreamResponse,
+        .group_inspection => |value| {
+            try value.validate(request.inspect_group.id);
+            try request.inspect_group.target.requireSame(value.cut.target);
+        },
         .cut => |value| {
             try value.validate();
             try samePartition(value.target, request.observe);

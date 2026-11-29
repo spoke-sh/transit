@@ -605,6 +605,11 @@ test "stream interval progress settles consecutive partial ranges and recovers o
     const accepted = try owner.commitOffset(initial.declared, commit, prefix, authority, policy.guard());
     try t.expectEqual(@as(u64, 0), wal.appends);
     try t.expectEqual(@as(u64, 2), (try owner.group(7, policy.guard())).?.next);
+    const inspected = try owner.inspectGroup(initial.declared, 7, policy.guard());
+    try t.expectEqual(@as(u64, 2), inspected.progress.?.next);
+    try t.expect(inspected.cut.next > inspected.progress.?.next);
+    try t.expectEqual(@as(u64, 0), wal.appends);
+    try t.expect((try owner.inspectGroup(initial.declared, 99, policy.guard())).progress == null);
     var duplicate = commit;
     duplicate.operation.operation = 60;
     try t.expectError(error.LogOffsetConflict, owner.commitOffset(initial.declared, duplicate, prefix, authority, policy.guard()));

@@ -34956,7 +34956,10 @@
               "definition",
               "control",
               "pid",
-              "expected"
+              "expected",
+              "inbox_offset",
+              "outbox_offset",
+              "journal_group"
             ],
             "properties": {
               "definition": {
@@ -34970,16 +34973,31 @@
               },
               "expected": {
                 "$ref": "#/components/schemas/ActorRequest/$defs/T9"
+              },
+              "inbox_offset": {
+                "$ref": "#/components/schemas/ActorRequest/$defs/T9"
+              },
+              "outbox_offset": {
+                "$ref": "#/components/schemas/ActorRequest/$defs/T9"
+              },
+              "journal_group": {
+                "$ref": "#/components/schemas/ActorRequest/$defs/T9"
               }
             },
             "required": [
               "definition",
               "control",
               "pid",
-              "expected"
+              "expected",
+              "inbox_offset",
+              "outbox_offset",
+              "journal_group"
             ],
             "x-transit-defaults": {
-              "expected": null
+              "expected": null,
+              "inbox_offset": null,
+              "outbox_offset": null,
+              "journal_group": null
             }
           },
           "T1": {
@@ -35157,6 +35175,7 @@
               "inbox",
               "journal",
               "outbox",
+              "journal_group",
               "progress",
               "head_revision",
               "policy_revision"
@@ -35193,16 +35212,19 @@
                 "$ref": "#/components/schemas/ActorResponse/$defs/T12"
               },
               "journal": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T12"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T13"
               },
               "outbox": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T12"
               },
+              "journal_group": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T21"
+              },
               "progress": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T14"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T24"
               },
               "head_revision": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T23"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T32"
               },
               "policy_revision": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T1"
@@ -35221,6 +35243,7 @@
               "inbox",
               "journal",
               "outbox",
+              "journal_group",
               "progress",
               "head_revision",
               "policy_revision"
@@ -35408,6 +35431,47 @@
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
+              "cut",
+              "scheduled",
+              "active",
+              "blocked",
+              "terminal",
+              "item"
+            ],
+            "properties": {
+              "cut": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T13"
+              },
+              "scheduled": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "active": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "blocked": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "terminal": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "item": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T15"
+              }
+            },
+            "required": [
+              "cut",
+              "scheduled",
+              "active",
+              "blocked",
+              "terminal",
+              "item"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T13": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
               "target",
               "accepted",
               "retained_from",
@@ -35418,7 +35482,7 @@
                 "$ref": "#/components/schemas/ActorResponse/$defs/T10"
               },
               "accepted": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T13"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T14"
               },
               "retained_from": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T1"
@@ -35435,7 +35499,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T13": {
+          "T14": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -35456,7 +35520,193 @@
             ],
             "x-transit-defaults": {}
           },
-          "T14": {
+          "T15": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T16"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T16": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "offset",
+              "state",
+              "visible_ms",
+              "attempts",
+              "lease_epoch",
+              "expires_ms",
+              "blocked",
+              "blocked_after_ms"
+            ],
+            "properties": {
+              "offset": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "state": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T17"
+              },
+              "visible_ms": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "attempts": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "lease_epoch": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "expires_ms": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T18"
+              },
+              "blocked": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T19"
+              },
+              "blocked_after_ms": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T18"
+              }
+            },
+            "required": [
+              "offset",
+              "state",
+              "visible_ms",
+              "attempts",
+              "lease_epoch",
+              "expires_ms",
+              "blocked",
+              "blocked_after_ms"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T17": {
+            "type": "string",
+            "enum": [
+              "available",
+              "acquired",
+              "acked",
+              "archived"
+            ]
+          },
+          "T18": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T19": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "none"
+                ],
+                "properties": {
+                  "none": {
+                    "$ref": "#/components/schemas/ActorResponse/$defs/T20"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "exhausted"
+                ],
+                "properties": {
+                  "exhausted": {
+                    "$ref": "#/components/schemas/ActorResponse/$defs/T20"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dead_letter"
+                ],
+                "properties": {
+                  "dead_letter": {
+                    "$ref": "#/components/schemas/ActorResponse/$defs/T5"
+                  }
+                }
+              }
+            ]
+          },
+          "T20": {
+            "type": "object",
+            "maxProperties": 0
+          },
+          "T21": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T22"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T22": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "target",
+              "group",
+              "next"
+            ],
+            "properties": {
+              "target": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T10"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T23"
+              },
+              "next": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              }
+            },
+            "required": [
+              "target",
+              "group",
+              "next"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T23": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "id",
+              "generation",
+              "principal"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "generation": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              },
+              "principal": {
+                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+              }
+            },
+            "required": [
+              "id",
+              "generation",
+              "principal"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T24": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -35480,31 +35730,31 @@
                 "$ref": "#/components/schemas/ActorResponse/$defs/T1"
               },
               "initialized": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T15"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T25"
               },
               "blocked": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T15"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T25"
               },
               "retired": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T15"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T25"
               },
               "failure": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T1"
               },
               "retries": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T16"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T26"
               },
               "phase": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T17"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T27"
               },
               "claim_turn": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T19"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T18"
               },
               "input": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T20"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T29"
               },
               "pending_release": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T15"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T25"
               }
             },
             "required": [
@@ -35522,27 +35772,27 @@
             ],
             "x-transit-defaults": {}
           },
-          "T15": {
+          "T25": {
             "type": "boolean"
           },
-          "T16": {
+          "T26": {
             "type": "integer",
             "minimum": 0,
             "maximum": 255,
             "x-transit-bits": 8,
             "x-transit-signed": false
           },
-          "T17": {
+          "T27": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T18"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T28"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T18": {
+          "T28": {
             "type": "string",
             "enum": [
               "beginning",
@@ -35558,27 +35808,17 @@
               "recovering"
             ]
           },
-          "T19": {
+          "T29": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T1"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T30"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T20": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T21"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "T21": {
+          "T30": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -35591,7 +35831,7 @@
                 "$ref": "#/components/schemas/ActorResponse/$defs/T10"
               },
               "operation": {
-                "$ref": "#/components/schemas/ActorResponse/$defs/T22"
+                "$ref": "#/components/schemas/ActorResponse/$defs/T31"
               },
               "ordinal": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T2"
@@ -35604,7 +35844,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T22": {
+          "T31": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -35630,7 +35870,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T23": {
+          "T32": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [

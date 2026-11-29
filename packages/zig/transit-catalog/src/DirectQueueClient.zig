@@ -8,6 +8,7 @@ const w = c.DirectTableProtocol;
 
 pub const Action = union(enum) {
     observe: p.StreamQueue.Partition,
+    inspect: @FieldType(wire.Request, "inspect"),
     current_time: p.StreamQueue.Partition,
     mutate: struct { work: c.DirectQueueMutation.Request, payload: ?[]const u8 = null },
     operation: c.DirectQueueMutation.Request,
@@ -46,6 +47,7 @@ pub const Page = struct {
 pub const Result = union(enum) {
     recovering: c.storage.QueuePartition.Recovery,
     cut: p.StreamQueue.Cut,
+    inspection: @FieldType(wire.Result, "inspection"),
     current_time: p.QueueRead.TimeObservation,
     effect_admission: @FieldType(wire.Result, "effect_admission"),
     operation: ?wire.Receipt,

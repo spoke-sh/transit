@@ -120,6 +120,7 @@
         "InvalidExchangeCoverage": 1,
         "InvalidGrpcCapture": 1,
         "InvalidLocalhostAlias": 2,
+        "InvalidLogGroup": 1,
         "InvalidOrigin": 2,
         "InvalidQuery": 50,
         "InvalidQueryConfiguration": 8,
@@ -135,6 +136,9 @@
         "InvalidWorkbookIdentity": 1,
         "InvalidWorkbookSize": 1,
         "InvalidWorkbookTargets": 1,
+        "LogHistoryUnavailable": 1,
+        "LogOffsetBeyondCut": 1,
+        "LogPartitionConflict": 1,
         "NotFound": 1,
         "QueryAccessDenied": 1,
         "QueryBusy": 1,
@@ -143,6 +147,7 @@
         "QueryReadConflict": 1,
         "QueryRequestTooLarge": 1,
         "QuerySourceUnavailable": 1,
+        "QueueOffsetOutOfRange": 1,
         "ReadIdentityConflict": 1,
         "ReadOnlyStatementRequired": 1,
         "ReadSourceChanged": 1,
@@ -8545,6 +8550,7 @@
         ],
         "Request": [
           "observe",
+          "inspect",
           "current_time",
           "mutate",
           "operation",
@@ -8556,6 +8562,7 @@
         "Result": [
           "recovering",
           "cut",
+          "inspection",
           "current_time",
           "effect_admission",
           "operation",
@@ -8575,7 +8582,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 57,
         "catch": 3
       },
       "imports": [
@@ -8595,6 +8602,7 @@
       "outcomes": {
         "Action": [
           "observe",
+          "inspect",
           "current_time",
           "mutate",
           "operation",
@@ -8605,6 +8613,7 @@
         "Result": [
           "recovering",
           "cut",
+          "inspection",
           "current_time",
           "effect_admission",
           "operation",
@@ -8658,7 +8667,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 26,
+        "try": 28,
         "catch": 1
       },
       "imports": [
@@ -9537,6 +9546,7 @@
         ],
         "Request": [
           "observe",
+          "inspect_group",
           "mutate",
           "operation",
           "cancel",
@@ -9550,6 +9560,7 @@
         "Result": [
           "recovering",
           "cut",
+          "group_inspection",
           "operation",
           "group",
           "cursor",
@@ -9572,7 +9583,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 74,
+        "try": 75,
         "catch": 2
       },
       "imports": [
@@ -9590,6 +9601,7 @@
       "outcomes": {
         "Action": [
           "observe",
+          "inspect_group",
           "mutate",
           "operation",
           "group",
@@ -9602,6 +9614,7 @@
         "Result": [
           "recovering",
           "cut",
+          "group_inspection",
           "operation",
           "group",
           "cursor",
@@ -9656,7 +9669,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 29,
+        "try": 31,
         "catch": 2
       },
       "imports": [
@@ -24044,6 +24057,7 @@
         "InvalidQueueCursor": 1,
         "InvalidQueueObservation": 11,
         "InvalidQueueReadRelease": 2,
+        "InvalidQueueResponse": 3,
         "LogTimeUnavailable": 1,
         "QueueClaimConflict": 1,
         "QueueReadReleaseConflict": 1
@@ -24074,6 +24088,7 @@
         "Blocked.validate()": "<inferred>",
         "Cursor.requireReceipt()": "<inferred>",
         "Cursor.validate()": "<inferred>",
+        "Inspection.validate()": "<inferred>",
         "LeaseObservation.requireBasis()": "<inferred>",
         "LeaseObservation.validate()": "<inferred>",
         "Release.validate()": "<inferred>",
@@ -24084,8 +24099,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
-        "catch": 0
+        "try": 23,
+        "catch": 1
       },
       "imports": [
         "root.zig",
@@ -24489,6 +24504,7 @@
         "InvalidQueueSettlement": 2,
         "InvalidQueueSettlementReceipt": 1,
         "InvalidSourceCapture": 1,
+        "InvalidStreamResponse": 2,
         "LogAppendConflict": 1,
         "LogGroupAssignmentConflict": 2,
         "LogGroupFenced": 1,
@@ -24548,6 +24564,7 @@
         "GroupAssignment.validate()": "<inferred>",
         "GroupAssignmentReceipt.requireAssignment()": "<inferred>",
         "GroupAssignmentReceipt.validate()": "<inferred>",
+        "GroupInspection.validate()": "<inferred>",
         "GroupProgress.advance()": "<inferred>",
         "GroupProgress.validate()": "<inferred>",
         "Lease.requireLive()": "<inferred>",
@@ -24574,7 +24591,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 77,
+        "try": 79,
         "catch": 2
       },
       "imports": [
@@ -45752,31 +45769,30 @@
       "errors": {
         "ActorIdentityConflict": 4,
         "ActorNotInitialized": 4,
-        "ActorProgressUnresolved": 1,
-        "CatalogDenied": 4,
+        "ActorProgressUnresolved": 2,
+        "CatalogDenied": 5,
         "IncompatibleDefinition": 1,
         "InvalidActorDeclaration": 2,
+        "InvalidLogGroup": 1,
         "TurnCapacity": 1
       },
       "outcomes": {
         "Request.control": [
           "exact",
           "named"
-        ],
-        "observed().kind": [
-          "stream",
-          "queue"
         ]
       },
       "error_sets": {},
       "error_returns": {
         "inspect()": "<inferred>",
-        "observed()": "<inferred>",
-        "processGuard()": "<inferred>"
+        "journal()": "<inferred>",
+        "processGuard()": "<inferred>",
+        "queue()": "<inferred>",
+        "selector()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 28,
         "catch": 0
       },
       "imports": [
@@ -48264,13 +48280,14 @@
         "LogTransactionSourceNotPinned": 4,
         "LogTransactionSourceReleased": 2,
         "OutstandingTailBorrows": 1,
-        "PrivateLogWorkspace": 8,
+        "PrivateLogWorkspace": 10,
         "QueueCheckpointBacklog": 2,
         "QueueClaimMissing": 3,
         "QueueDestinationSchemaMismatch": 1,
         "QueueItemMissing": 8,
         "QueueLeaseExpired": 2,
         "QueueNotEligible": 1,
+        "QueueOffsetOutOfRange": 1,
         "QueuePredicateBudgetExceeded": 2,
         "QueueReadBudgetExceeded": 1,
         "QueueReadReleased": 3,
@@ -48361,6 +48378,8 @@
         "Owner().<return>.flushWithinBudget()": "<inferred>",
         "Owner().<return>.group()": "<inferred>",
         "Owner().<return>.historyFrame()": "<inferred>",
+        "Owner().<return>.inspectGroup()": "<inferred>",
+        "Owner().<return>.inspectQueue()": "<inferred>",
         "Owner().<return>.inspectTransactionSource()": "<inferred>",
         "Owner().<return>.leaseObservation()": "<inferred>",
         "Owner().<return>.loadDeclaration()": "<inferred>",
@@ -48445,7 +48464,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 950,
+        "try": 964,
         "catch": 27
       },
       "imports": [
@@ -49289,6 +49308,7 @@
         "expireOne()": "<inferred>",
         "expireTerminalHistory()": "<inferred>",
         "flush()": "<inferred>",
+        "inspectQueue()": "<inferred>",
         "inspectTransactionSource()": "<inferred>",
         "loadDeclaration()": "<inferred>",
         "observe()": "<inferred>",

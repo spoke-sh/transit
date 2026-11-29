@@ -35,6 +35,41 @@ pub const Blocked = union(enum) {
         if (self == .dead_letter) try self.dead_letter.validate();
     }
 };
+/// Current scheduling counters and one optional retained offset under the same WAL cut.
+pub const Inspection = struct {
+    cut: q.Cut,
+    scheduled: u64,
+    active: u64,
+    blocked: u64,
+    terminal: u64,
+    item: ?struct {
+        offset: u64,
+        state: State,
+        visible_ms: u64,
+        attempts: u64,
+        lease_epoch: u64,
+        expires_ms: ?u64,
+        blocked: Blocked,
+        blocked_after_ms: ?u64,
+    },
+    pub fn validate(self: Inspection, requested: ?u64) !void {
+        try self.cut.validate();
+        var remaining = self.cut.next;
+        for ([_]u64{ self.scheduled, self.active, self.blocked, self.terminal }) |count|
+            remaining = std.math.sub(u64, remaining, count) catch return error.InvalidQueueResponse;
+        if ((self.item != null) != (requested != null)) return error.InvalidQueueResponse;
+        if (self.item) |item| {
+            if (item.offset != requested.? or item.offset < self.cut.retained_from or item.offset >= self.cut.next or
+                (item.state == .acquired) != (item.expires_ms != null) or
+                (item.attempts == 0) != (item.lease_epoch == 0) or
+                (item.blocked != .none) != (item.blocked_after_ms != null) or
+                (item.blocked != .none and (item.state != .available or item.attempts == 0 or self.blocked == 0)) or
+                (item.state == .acquired and (item.attempts == 0 or item.expires_ms.? == 0 or self.active == 0)) or
+                ((item.state == .acked or item.state == .archived) and self.terminal == 0)) return error.InvalidQueueResponse;
+            try item.blocked.validate();
+        }
+    }
+};
 pub const Liveness = enum { live, expired, unavailable, fenced };
 
 /// Ordinals address the immutable original selection. This cursor is not a

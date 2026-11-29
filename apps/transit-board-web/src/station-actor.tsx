@@ -3,10 +3,21 @@ import { inspectActor, type ActorResponse } from "@transit/board-client/actor";
 import { ReadStatus } from "./read-status";
 import { useRead } from "./use-observation";
 
+type Selection = {
+  namespace: number;
+  name: string;
+  inboxOffset: string | null;
+  outboxOffset: string | null;
+  group: string | null;
+};
+
 export function StationActor({ pid }: { pid: string }) {
   const [namespace, setNamespace] = useState("1");
   const [name, setName] = useState("");
-  const [control, setControl] = useState<{ namespace: number; name: string } | null>(null);
+  const [inboxOffset, setInbox] = useState("");
+  const [outboxOffset, setOutbox] = useState("");
+  const [group, setGroup] = useState("");
+  const [control, setControl] = useState<Selection | null>(null);
   return (
     <section aria-label="Station actor">
       <form
@@ -14,7 +25,13 @@ export function StationActor({ pid }: { pid: string }) {
           event.preventDefault();
           const requested = Number(namespace);
           if (Number.isSafeInteger(requested) && requested > 0 && name.trim())
-            setControl({ namespace: requested, name: name.trim() });
+            setControl({
+              namespace: requested,
+              name: name.trim(),
+              inboxOffset: inboxOffset || null,
+              outboxOffset: outboxOffset || null,
+              group: group || null,
+            });
         }}
       >
         <label>
@@ -43,6 +60,27 @@ export function StationActor({ pid }: { pid: string }) {
             }}
           />
         </label>
+        {(
+          [
+            ["Inbox offset", inboxOffset, setInbox],
+            ["Outbox offset", outboxOffset, setOutbox],
+            ["Journal group", group, setGroup],
+          ] as const
+        ).map(([label, value, update]) => (
+          <label key={label}>
+            {label}{" "}
+            <input
+              inputMode="numeric"
+              maxLength={20}
+              pattern={label === "Journal group" ? "[1-9][0-9]*" : "0|[1-9][0-9]*"}
+              value={value}
+              onChange={(event) => {
+                update(event.target.value);
+                setControl(null);
+              }}
+            />
+          </label>
+        ))}
         <button type="submit">Inspect actor</button>
       </form>
       {control && <ActorProgress pid={pid} control={control} />}
@@ -50,15 +88,19 @@ export function StationActor({ pid }: { pid: string }) {
   );
 }
 
-function ActorProgress({
-  pid,
-  control,
-}: {
-  pid: string;
-  control: { namespace: number; name: string };
-}) {
+function ActorProgress({ pid, control }: { pid: string; control: Selection }) {
   const view = useRead(JSON.stringify(["actor", pid, control]), (signal) =>
-    inspectActor({ pid, control: { named: control }, expected: null }, signal),
+    inspectActor(
+      {
+        pid,
+        control: { named: { namespace: control.namespace, name: control.name } },
+        expected: null,
+        inbox_offset: control.inboxOffset,
+        outbox_offset: control.outboxOffset,
+        journal_group: control.group,
+      },
+      signal,
+    ),
   );
   if (!view.value)
     return <ReadStatus failure={view.failure} subject="Station actor" retry={view.retry} />;
@@ -146,7 +188,7 @@ function ActorProgress({
         </thead>
         <tbody>
           {(["inbox", "journal", "outbox"] as const).map((label) => {
-            const cut = actor[label];
+            const cut = label === "journal" ? actor.journal : actor[label].cut;
             return (
               <tr key={label}>
                 <th>{label}</th>
@@ -160,6 +202,78 @@ function ActorProgress({
           })}
         </tbody>
       </table>
+      <table>
+        <caption>Queue scheduling</caption>
+        <thead>
+          <tr>
+            <th>Queue</th>
+            <th>Scheduled</th>
+            <th>Active leases</th>
+            <th>Blocked</th>
+            <th>Terminal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(["inbox", "outbox"] as const).map((name) => {
+            const queue = actor[name];
+            return (
+              <tr key={name}>
+                <th>{name}</th>
+                <td>{queue.scheduled}</td>
+                <td>{queue.active}</td>
+                <td>{queue.blocked}</td>
+                <td>{queue.terminal}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {(["inbox", "outbox"] as const).map((name) => {
+        const item = actor[name].item;
+        if (!item) return null;
+        return (
+          <section key={name}>
+            <h3>
+              {name} offset {item.offset}
+            </h3>
+            <dl>
+              <dt>Disposition</dt>
+              <dd>{item.state}</dd>
+              <dt>Acquisition attempts</dt>
+              <dd>{item.attempts}</dd>
+              <dt>Lease epoch</dt>
+              <dd>{item.lease_epoch}</dd>
+              <dt>Recorded lease deadline (ms)</dt>
+              <dd>{item.expires_ms ?? "None"}</dd>
+              <dt>Blocked reason</dt>
+              <dd>
+                {"dead_letter" in item.blocked
+                  ? "Dead letter to object " + item.blocked.dead_letter.object.object
+                  : "exhausted" in item.blocked
+                    ? "Attempts exhausted"
+                    : "None"}
+              </dd>
+            </dl>
+          </section>
+        );
+      })}
+      {control.group && (
+        <section>
+          <h3>Journal group {control.group}</h3>
+          {actor.journal_group ? (
+            <dl>
+              <dt>Generation</dt>
+              <dd>{actor.journal_group.group.generation}</dd>
+              <dt>Committed next offset</dt>
+              <dd>{actor.journal_group.next}</dd>
+              <dt>Offset lag</dt>
+              <dd>{(BigInt(actor.journal.next) - BigInt(actor.journal_group.next)).toString()}</dd>
+            </dl>
+          ) : (
+            <p>No group progress recorded.</p>
+          )}
+        </section>
+      )}
       <button onClick={view.retry}>Refresh actor</button>
     </article>
   );

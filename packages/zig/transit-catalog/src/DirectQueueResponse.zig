@@ -33,6 +33,7 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
     const expected: std.meta.Tag(queue.Result) = switch (request) {
         .mutate, .operation, .wait, .cancel => .operation,
         .observe => .cut,
+        .inspect => .inspection,
         .current_time => .current_time,
         .page => .page,
         .admit_effect => .effect_admission,
@@ -55,6 +56,10 @@ pub fn validate(allocator: std.mem.Allocator, connection: c.DirectTableProtocol.
             };
             try requireReceipt(work, value);
         } else if (request != .operation) return error.InvalidQueueResponse,
+        .inspection => |value| {
+            try value.validate(request.inspect.offset);
+            try request.inspect.target.requireSame(value.cut.target);
+        },
         .cut => |value| {
             try value.validate();
             try requireTarget(request.observe, value.target);

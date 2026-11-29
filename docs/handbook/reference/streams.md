@@ -354,3 +354,16 @@ independent of transport flow control and of retained-history size.
 The [server](../../../apps/transit-cli/docs/server.md#external-worker-composition)
 owns delivery lifecycle and current-permission checks; [native HTTP](../../../contracts/SERVICE_V1.md) and
 [native protocol v1](../../../contracts/TRANSIT_V1.md) define admission and origins.
+
+
+## Read-only partition inspection
+
+Queue inspection reports the scheduling root's scheduled, active, blocked and
+terminal counts at one accepted position. An optional retained offset includes
+its disposition, attempts, recorded lease epoch and deadline, and the recorded
+dead-letter target when present. Stream group inspection returns the assignment
+and committed next offset with the partition tail at the same observation.
+Both operations require current object inspection rights. Neither acquires a
+lease, advances a group nor retains a snapshot.
+
+[Inspect an actor's declared logs with Board](board-api.md#station-actor-inspection)

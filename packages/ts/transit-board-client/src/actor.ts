@@ -24,7 +24,12 @@ export async function inspectActor(
   if (
     value.pid !== body.pid ||
     (body.expected != null && value.actor !== body.expected) ||
-    ![value.inbox, value.outbox, value.journal].every(
+    (value.inbox.item?.offset ?? null) !== (body.inbox_offset ?? null) ||
+    (value.outbox.item?.offset ?? null) !== (body.outbox_offset ?? null) ||
+    (value.journal_group != null &&
+      (value.journal_group.group.id !== body.journal_group ||
+        BigInt(value.journal_group.next) > BigInt(value.journal.next))) ||
+    ![value.inbox.cut, value.outbox.cut, value.journal].every(
       (cut) =>
         cut.target.definition === readDefinition &&
         /^(0|[1-9][0-9]{0,19})$/.test(cut.retained_from) &&

@@ -57,6 +57,7 @@ const PublishedPage = struct {
 
 pub const Request = union(enum) {
     observe: q.Partition,
+    inspect_group: struct { target: q.Partition, id: u64 },
     mutate: struct { work: Mutation.Request, payload: ?w.Binary },
     operation: Mutation.Request,
     cancel: Mutation.Request,
@@ -79,6 +80,7 @@ pub const Request = union(enum) {
     }
     pub fn target(self: Request) q.Partition {
         return switch (self) {
+            .inspect_group => |value| value.target,
             .observe => |value| value,
             .mutate => |value| value.work.target(),
             .operation, .cancel => |value| value.target(),
@@ -93,7 +95,7 @@ pub const Request = union(enum) {
             .mutate => |value| value.work.access(),
             .operation, .cancel => |value| value.access(),
             .group => .acquire,
-            .observe => .inspect,
+            .inspect_group, .observe => .inspect,
             .cursor, .page, .publish_read, .published_page => .read,
             .wait => |value| if (value.consume.group != null) .acquire else .read,
         };
@@ -105,7 +107,7 @@ pub const Request = union(enum) {
             inline .cursor, .publish_read => |value| value.read.owner,
             .page => |value| value.cursor.read.owner,
             .wait => |value| value.consume.operation,
-            .observe, .group, .published_page => null,
+            .inspect_group, .observe, .group, .published_page => null,
         };
     }
     pub fn validate(self: Request, principal: u64, scope: d.Scope) !void {
@@ -129,7 +131,7 @@ pub const Request = union(enum) {
                 try value.publication.validate();
                 if (value.encoded_bytes == 0 or value.encoded_bytes > 4 * 1024 * 1024) return error.InvalidStreamReadBudget;
             },
-            .group => |value| if (value.id == 0) return error.InvalidLogGroup,
+            inline .group, .inspect_group => |value| if (value.id == 0) return error.InvalidLogGroup,
             .cursor => |value| try value.read.validate(),
             .page => |value| {
                 try value.cursor.validate();
@@ -173,6 +175,7 @@ pub const Result = union(enum) {
     /// result accepts no new mutation and supplies no complete data coverage.
     recovering: Stream.Recovery,
     cut: q.Cut,
+    group_inspection: q.GroupInspection,
     operation: ?Receipt,
     group: ?q.GroupProgress,
     cursor: read.Cursor,
@@ -371,6 +374,7 @@ pub fn apply(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.
             try catalog.claimStreamBinding(scratch, catalog.store.objects, binding.?);
             break :blk .{ .operation = try originalReceipt(value, try owner.cancel(current.definition.stored, value, current.guard)) };
         },
+        .inspect_group => |value| .{ .group_inspection = try owner.inspectGroup(current.definition.stored, value.id, current.guard) },
         .observe => .{ .cut = try owner.observe(current.definition.stored, current.guard) },
         .operation => |value| .{ .operation = if (try owner.operation(value.identity(), current.guard)) |record| try originalReceipt(value, record) else null },
         .group => |value| .{ .group = try owner.group(value.id, current.guard) },

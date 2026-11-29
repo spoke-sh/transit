@@ -60,9 +60,9 @@ const Server = struct {
         wire.timeout_ms = self.config.upstream_timeout_ms;
         const result = workbench.inspect(actor, &arena, &wire, config, parsed.value) catch |err| switch (err) {
             error.CatalogDenied => return self.failure(req, .forbidden, .Forbidden),
-            error.ActorNotInitialized, error.NotFound => return self.failure(req, .not_found, .NotFound),
-            error.ActorIdentityConflict, error.ActorProgressUnresolved, error.Conflict, error.TableDefinitionChanged => return self.failure(req, .conflict, .QueryConflict),
-            error.InvalidActorDeclaration, error.InvalidRequest, error.InvalidDataflowRevision, error.InvalidCatalogName, error.InvalidCatalogInteger, error.InvalidCatalogIdentity, error.CatalogIdentityConflict, error.InvalidTableConnection, error.IncompatibleDefinition => return self.failure(req, .bad_request, .InvalidQuery),
+            error.QueueOffsetOutOfRange, error.LogOffsetBeyondCut, error.LogHistoryUnavailable, error.ActorNotInitialized, error.NotFound => return self.failure(req, .not_found, .NotFound),
+            error.LogPartitionConflict, error.ActorIdentityConflict, error.ActorProgressUnresolved, error.Conflict, error.TableDefinitionChanged => return self.failure(req, .conflict, .QueryConflict),
+            error.InvalidLogGroup, error.InvalidActorDeclaration, error.InvalidRequest, error.InvalidDataflowRevision, error.InvalidCatalogName, error.InvalidCatalogInteger, error.InvalidCatalogIdentity, error.CatalogIdentityConflict, error.InvalidTableConnection, error.IncompatibleDefinition => return self.failure(req, .bad_request, .InvalidQuery),
             else => return self.queryFailure(req, &wire, err),
         };
         const encoded = client.protocol.Json.valueAllocBounded(arena.allocator(), result, 256 * 1024) catch return self.failure(req, .service_unavailable, .IncompleteResult);

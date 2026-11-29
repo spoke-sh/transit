@@ -13,6 +13,7 @@ const w = c.DirectTableProtocol;
 
 pub const Request = union(enum) {
     observe: q.Partition,
+    inspect: struct { target: q.Partition, offset: ?u64 },
     current_time: q.Partition,
     mutate: struct { work: Mutation.Request, payload: ?w.Binary },
     operation: Mutation.Request,
@@ -34,6 +35,7 @@ pub const Request = union(enum) {
     }
     pub fn target(self: Request) q.Partition {
         return switch (self) {
+            .inspect => |value| value.target,
             .observe, .current_time => |value| value,
             .mutate => |value| value.work.target(),
             .operation, .cancel => |value| value.target(),
@@ -45,7 +47,7 @@ pub const Request = union(enum) {
         return switch (self) {
             .mutate => |value| value.work.access(),
             .operation, .cancel => |value| value.access(),
-            .observe, .current_time => .inspect,
+            .inspect, .observe, .current_time => .inspect,
             .page, .wait, .admit_effect => .acquire,
         };
     }
@@ -55,7 +57,7 @@ pub const Request = union(enum) {
             .operation, .cancel => |value| value.identity(),
             inline .page, .admit_effect => |value| value.cursor.receipt.claim.operation,
             .wait => |value| value.claim.operation,
-            .observe, .current_time => null,
+            .inspect, .observe, .current_time => null,
         };
     }
     pub fn validate(self: Request, principal: u64, scope: d.Scope) !void {
@@ -75,7 +77,7 @@ pub const Request = union(enum) {
                 try value.cursor.validate();
                 if (value.limits.rows == 0 or value.limits.rows > s.QueueSelection.max_rows or value.limits.encoded_bytes == 0 or value.limits.encoded_bytes > 4 * 1024 * 1024) return error.InvalidQueueReadBudget;
             },
-            .observe, .current_time => {},
+            .inspect, .observe, .current_time => {},
             .admit_effect => |value| {
                 try value.cursor.validate();
                 try p.Growth.validate(value.signed.request);
@@ -110,6 +112,7 @@ pub const Page = struct {
 pub const Result = union(enum) {
     recovering: Queue.Recovery,
     cut: q.Cut,
+    inspection: p.QueueRead.Inspection,
     current_time: read.TimeObservation,
     effect_admission: struct { effect: p.Growth.Effect, position: u64 },
     operation: ?Receipt,
@@ -258,6 +261,7 @@ fn applyOriginal(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog:
             try catalog.claimQueueBinding(scratch, catalog.store.objects, binding.?);
             break :blk .{ .operation = try originalReceipt(value, try owner.cancel(current.definition.stored, value, current.guard)) };
         },
+        .inspect => |value| .{ .inspection = try owner.inspectQueue(current.definition.stored, value.offset, current.guard) },
         .observe => .{ .cut = try owner.observe(current.definition.stored, current.guard) },
         .current_time => .{ .current_time = try owner.observeTime(current.definition.stored, current.guard) },
         .operation => |value| .{ .operation = if (try owner.operation(value.identity(), current.guard)) |record| try originalReceipt(value, record) else null },

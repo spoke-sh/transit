@@ -123,7 +123,9 @@ For a declared Station actor, open its process, select **Station actor**, enter
 the namespace and name of its declared control KV, then choose **Inspect actor**.
 Verify the actor and behavior definitions before reading the activation generation,
 completed turns and pending phase. The inbox, journal and outbox each report their
-own observed log position. Changing the control name clears the previous view.
+own observed log position. Inspect an inbox or outbox offset for its attempts,
+lease and blocked reason. Enter a journal group to see its committed offset
+and lag. Changing the selection clears the previous view.
 The [Board API](../reference/board-api.md#station-actor-inspection) describes the
 read grants and exact-definition selector.
 
