@@ -944,7 +944,7 @@
               ],
               "properties": {
                 "draft": {
-                  "$ref": "#/$defs/Response/$defs/T261"
+                  "$ref": "#/$defs/Response/$defs/T262"
                 }
               }
             }
@@ -7206,7 +7206,7 @@
               ],
               "properties": {
                 "tagged_union": {
-                  "$ref": "#/$defs/Response/$defs/T256"
+                  "$ref": "#/$defs/Response/$defs/T257"
                 }
               }
             },
@@ -7230,7 +7230,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/Response/$defs/T258"
+                  "$ref": "#/$defs/Response/$defs/T259"
                 }
               }
             },
@@ -7816,6 +7816,7 @@
           "x-transit-field-order": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "properties": {
@@ -7825,18 +7826,29 @@
             "replica": {
               "$ref": "#/$defs/Response/$defs/T241"
             },
-            "value": {
+            "ordinal": {
               "$ref": "#/$defs/Response/$defs/T255"
+            },
+            "value": {
+              "$ref": "#/$defs/Response/$defs/T256"
             }
           },
           "required": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "x-transit-defaults": {}
         },
         "T255": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-transit-bits": 16,
+          "x-transit-signed": false
+        },
+        "T256": {
           "oneOf": [
             {
               "type": "object",
@@ -7876,7 +7888,7 @@
             }
           ]
         },
-        "T256": {
+        "T257": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7888,7 +7900,7 @@
               "$ref": "#/$defs/Response/$defs/T8"
             },
             "value": {
-              "$ref": "#/$defs/Response/$defs/T257"
+              "$ref": "#/$defs/Response/$defs/T258"
             }
           },
           "required": [
@@ -7897,10 +7909,10 @@
           ],
           "x-transit-defaults": {}
         },
-        "T257": {
+        "T258": {
           "$ref": "#/$defs/Response/$defs/T232"
         },
-        "T258": {
+        "T259": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7913,10 +7925,10 @@
               "$ref": "#/$defs/Response/$defs/T11"
             },
             "lower": {
-              "$ref": "#/$defs/Response/$defs/T259"
+              "$ref": "#/$defs/Response/$defs/T260"
             },
             "upper": {
-              "$ref": "#/$defs/Response/$defs/T259"
+              "$ref": "#/$defs/Response/$defs/T260"
             }
           },
           "required": [
@@ -7926,17 +7938,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T259": {
+        "T260": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T260"
+              "$ref": "#/$defs/Response/$defs/T261"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T260": {
+        "T261": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7957,17 +7969,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T261": {
+        "T262": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Response/$defs/T262"
+              "$ref": "#/$defs/Response/$defs/T263"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T262": {
+        "T263": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7999,7 +8011,7 @@
               "$ref": "#/$defs/Response/$defs/T91"
             },
             "namespaces": {
-              "$ref": "#/$defs/Response/$defs/T263"
+              "$ref": "#/$defs/Response/$defs/T264"
             }
           },
           "required": [
@@ -8013,7 +8025,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T263": {
+        "T264": {
           "type": "array",
           "minItems": 8,
           "maxItems": 8,

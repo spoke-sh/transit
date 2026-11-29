@@ -354,7 +354,7 @@
               "$ref": "#/$defs/ReadResponse/$defs/T3"
             },
             "observation_kind": {
-              "$ref": "#/$defs/ReadResponse/$defs/T61"
+              "$ref": "#/$defs/ReadResponse/$defs/T62"
             },
             "start": {
               "$ref": "#/$defs/ReadResponse/$defs/T3"
@@ -366,7 +366,7 @@
               "$ref": "#/$defs/ReadResponse/$defs/T4"
             },
             "stopped": {
-              "$ref": "#/$defs/ReadResponse/$defs/T62"
+              "$ref": "#/$defs/ReadResponse/$defs/T63"
             }
           },
           "required": [
@@ -1144,7 +1144,7 @@
               ],
               "properties": {
                 "tagged_union": {
-                  "$ref": "#/$defs/ReadResponse/$defs/T55"
+                  "$ref": "#/$defs/ReadResponse/$defs/T56"
                 }
               }
             },
@@ -1168,7 +1168,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/ReadResponse/$defs/T58"
+                  "$ref": "#/$defs/ReadResponse/$defs/T59"
                 }
               }
             },
@@ -1935,6 +1935,7 @@
           "x-transit-field-order": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "properties": {
@@ -1944,18 +1945,29 @@
             "replica": {
               "$ref": "#/$defs/ReadResponse/$defs/T40"
             },
-            "value": {
+            "ordinal": {
               "$ref": "#/$defs/ReadResponse/$defs/T54"
+            },
+            "value": {
+              "$ref": "#/$defs/ReadResponse/$defs/T55"
             }
           },
           "required": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "x-transit-defaults": {}
         },
         "T54": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-transit-bits": 16,
+          "x-transit-signed": false
+        },
+        "T55": {
           "oneOf": [
             {
               "type": "object",
@@ -1995,7 +2007,7 @@
             }
           ]
         },
-        "T55": {
+        "T56": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2004,10 +2016,10 @@
           ],
           "properties": {
             "index": {
-              "$ref": "#/$defs/ReadResponse/$defs/T56"
+              "$ref": "#/$defs/ReadResponse/$defs/T57"
             },
             "value": {
-              "$ref": "#/$defs/ReadResponse/$defs/T57"
+              "$ref": "#/$defs/ReadResponse/$defs/T58"
             }
           },
           "required": [
@@ -2016,17 +2028,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T56": {
+        "T57": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T57": {
+        "T58": {
           "$ref": "#/$defs/ReadResponse/$defs/T26"
         },
-        "T58": {
+        "T59": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2039,10 +2051,10 @@
               "$ref": "#/$defs/ReadResponse/$defs/T32"
             },
             "lower": {
-              "$ref": "#/$defs/ReadResponse/$defs/T59"
+              "$ref": "#/$defs/ReadResponse/$defs/T60"
             },
             "upper": {
-              "$ref": "#/$defs/ReadResponse/$defs/T59"
+              "$ref": "#/$defs/ReadResponse/$defs/T60"
             }
           },
           "required": [
@@ -2052,17 +2064,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T59": {
+        "T60": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ReadResponse/$defs/T60"
+              "$ref": "#/$defs/ReadResponse/$defs/T61"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T60": {
+        "T61": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2083,14 +2095,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T61": {
+        "T62": {
           "type": "string",
           "enum": [
             "data",
             "metadata"
           ]
         },
-        "T62": {
+        "T63": {
           "type": "string",
           "enum": [
             "complete",
@@ -2877,7 +2889,7 @@
               "$ref": "#/$defs/WorkbookResponse/$defs/T5"
             },
             "observation_kind": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T74"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T75"
             },
             "start": {
               "$ref": "#/$defs/WorkbookResponse/$defs/T5"
@@ -2889,7 +2901,7 @@
               "$ref": "#/$defs/WorkbookResponse/$defs/T21"
             },
             "stopped": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T75"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T76"
             }
           },
           "required": [
@@ -3667,7 +3679,7 @@
               ],
               "properties": {
                 "tagged_union": {
-                  "$ref": "#/$defs/WorkbookResponse/$defs/T68"
+                  "$ref": "#/$defs/WorkbookResponse/$defs/T69"
                 }
               }
             },
@@ -3691,7 +3703,7 @@
               ],
               "properties": {
                 "range": {
-                  "$ref": "#/$defs/WorkbookResponse/$defs/T71"
+                  "$ref": "#/$defs/WorkbookResponse/$defs/T72"
                 }
               }
             },
@@ -4458,6 +4470,7 @@
           "x-transit-field-order": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "properties": {
@@ -4467,18 +4480,29 @@
             "replica": {
               "$ref": "#/$defs/WorkbookResponse/$defs/T53"
             },
-            "value": {
+            "ordinal": {
               "$ref": "#/$defs/WorkbookResponse/$defs/T67"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkbookResponse/$defs/T68"
             }
           },
           "required": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "x-transit-defaults": {}
         },
         "T67": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-transit-bits": 16,
+          "x-transit-signed": false
+        },
+        "T68": {
           "oneOf": [
             {
               "type": "object",
@@ -4518,7 +4542,7 @@
             }
           ]
         },
-        "T68": {
+        "T69": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4527,10 +4551,10 @@
           ],
           "properties": {
             "index": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T69"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T70"
             },
             "value": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T70"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T71"
             }
           },
           "required": [
@@ -4539,17 +4563,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T69": {
+        "T70": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T70": {
+        "T71": {
           "$ref": "#/$defs/WorkbookResponse/$defs/T39"
         },
-        "T71": {
+        "T72": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4562,10 +4586,10 @@
               "$ref": "#/$defs/WorkbookResponse/$defs/T45"
             },
             "lower": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T72"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T73"
             },
             "upper": {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T72"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T73"
             }
           },
           "required": [
@@ -4575,17 +4599,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T72": {
+        "T73": {
           "anyOf": [
             {
-              "$ref": "#/$defs/WorkbookResponse/$defs/T73"
+              "$ref": "#/$defs/WorkbookResponse/$defs/T74"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T73": {
+        "T74": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4606,14 +4630,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T74": {
+        "T75": {
           "type": "string",
           "enum": [
             "data",
             "metadata"
           ]
         },
-        "T75": {
+        "T76": {
           "type": "string",
           "enum": [
             "complete",
