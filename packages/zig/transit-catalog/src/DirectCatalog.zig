@@ -7973,6 +7973,7 @@ fn commitClientTable(self: *Self, allocator: std.mem.Allocator, binding: c.Direc
     if (previous) |state| {
         if (state.capture != null) return error.SourceCaptureOperationRequired;
         if (state.source != null) return error.DocumentSourceOperationRequired;
+        try self.requireTransactionMutation(state.receipt);
         try check(try self.intentGuard(allocator, state.receipt.binding.intent, policy));
         try state.receipt.binding.retry(binding);
         return routed orelse .{ .progress = state, .outcome = null };

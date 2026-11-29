@@ -207,6 +207,25 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     replacement.fingerprint[0] ^= 1;
     try t.expectError(error.Conflict, c.DirectClientToken.commitTable(client, replacement));
     try t.expectError(error.Conflict, c.DirectClientToken.bind(client, replacement));
+    // Both statement kinds compete for the same account token. The already
+    // accepted owner wins before the proposed DDL or DML can execute.
+    var ddl_template = try c.DirectTablePreparedDdl.prepare(allocator, client, 1, "CREATE TABLE token_race_probe (id BIGINT)", .transit, null);
+    defer ddl_template.deinit();
+    var ddl_work = try ddl_template.bind(allocator, client, 92011, 9903);
+    defer ddl_work.deinit();
+    var ddl_binding = routed;
+    ddl_binding.intent = .{ .table = try ddl_work.table.stage(client, 1) };
+    try t.expectEqualDeep(settled.progress.receipt, try c.DirectClientToken.bind(client, ddl_binding));
+    ddl_binding.key.token = @splat(93);
+    const catalog_first = try c.DirectClientToken.bind(client, ddl_binding);
+    replacement = routed;
+    replacement.key = ddl_binding.key;
+    const original_ddl = try c.DirectClientToken.commitTable(client, replacement);
+    try t.expect(original_ddl.outcome == null and original_ddl.progress.pending);
+    try t.expectEqualDeep(catalog_first, original_ddl.progress.receipt);
+    const absent = try client.call(.{ .lookup = .{ .namespace = 1, .name = "token_race_probe" } });
+    defer absent.deinit();
+    try t.expect(absent.value.result.lookup == null);
     try self.finiteReads();
     try self.read(&select, .{ .signed = 1 }, text, 1);
     try self.read(&select, .{ .signed = 1000 }, null, 0);
