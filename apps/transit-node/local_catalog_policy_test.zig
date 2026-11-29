@@ -3201,7 +3201,10 @@ fn branchDispatch(service: *@import("LocalTableService.zig"), owner_role: u64) !
     };
     const published = try dispatch(service, .{ .branch = .{ .create = request } });
     defer published.deinit();
-    const head = published.value.result.branch.status.?.state.head.?;
+    const branch_status = published.value.result.branch.status.?;
+    const head = branch_status.state.head.?;
+    try t.expectEqual(branch_status.receipt.operation_id, head.reference.identity.branch);
+    try t.expect(branch_status.receipt.operation_id != branch_status.receipt.position.next_lsn);
     var empty_request = request;
     empty_request.key.token = @splat(92);
     empty_request.intent.operation += 1;

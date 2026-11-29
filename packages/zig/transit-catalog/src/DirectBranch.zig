@@ -71,7 +71,7 @@ pub const State = struct {
         return self.phase == .published or self.phase == .retiring or self.phase == .retired;
     }
     pub fn initial(receipt: c.DirectClientToken.Receipt) State {
-        return .{ .definition = p.Growth.current_definition, .branch = .{ .scope = receipt.binding.key.connection.scope, .branch = receipt.position.next_lsn }, .phase = .admitted, .head = null };
+        return .{ .definition = p.Growth.current_definition, .branch = .{ .scope = receipt.binding.key.connection.scope, .branch = receipt.operation_id }, .phase = .admitted, .head = null };
     }
     pub fn validate(self: State, progress: c.DirectClientToken.Progress) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
