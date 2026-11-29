@@ -45,9 +45,9 @@ package also exports:
   and work limits; navigation validates only the consumed prefix and scans
   linearly rather than supplying a persisted rank/select index.
 - [`SpanText`](src/SpanText.zig): span-based collaborative UTF-8 text supporting
-  arbitrary-length contiguous spans beyond 96 bytes, interior span splitting,
-  range tombstones, 24-permutation causal convergence, and step/byte-bounded
-  sequence reads.
+  contiguous insertions, interior splits, range tombstones and bounded reads.
+  Each insertion uses the full change dot. Concurrent siblings compare sequence,
+  all 16 replica bytes and operation ordinal.
 - [`VersionedMerge`](src/VersionedMerge.zig): five-state cell algebra (`value`,
   `null_value`, `missing`, `type_error`, `conflict`), raw-frame provenance
   anchors, commutative three-way structural merges (`mergeThreeWay`), path

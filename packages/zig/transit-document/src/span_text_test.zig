@@ -14,7 +14,7 @@ test "span text supports large spans interior splitting deletes and bounded sequ
         "Alpha-Alpha-Alpha-Alpha-Alpha-Alpha-Alpha-Alpha-Alpha-Alpha-" ++
         "Omega-Omega-Omega-Omega-Omega-Omega-Omega-Omega-Omega-Omega-";
     try t.expect(base_text.len > 96);
-    const root_key: SpanKey = .{ .counter = 1, .replica = 10 };
+    const root_key: SpanKey = .{ .sequence = 1, .replica = @splat(10) };
     try t.expectEqual(.applied, try doc.apply(.{
         .insert = .{
             .span = root_key,
@@ -40,7 +40,7 @@ test "span text supports large spans interior splitting deletes and bounded sequ
     }));
 
     // Insert UTF-8 multibyte text inside `root_key` at byte offset 6 ("Alpha-").
-    const mid_key: SpanKey = .{ .counter = 2, .replica = 20 };
+    const mid_key: SpanKey = .{ .sequence = 2, .replica = @splat(20) };
     try t.expectEqual(.applied, try doc.apply(.{
         .insert = .{
             .span = mid_key,
@@ -80,7 +80,7 @@ test "span text supports large spans interior splitting deletes and bounded sequ
 }
 
 test "span text converges across all 24 permutations of 4 concurrent operations" {
-    const base_key: SpanKey = .{ .counter = 1, .replica = 1 };
+    const base_key: SpanKey = .{ .sequence = 1, .replica = @splat(1) };
     const base_op: Operation = .{
         .insert = .{
             .span = base_key,
@@ -93,7 +93,7 @@ test "span text converges across all 24 permutations of 4 concurrent operations"
         // 0: Insert " Brave" at offset 5 (after "Hello")
         .{
             .insert = .{
-                .span = .{ .counter = 2, .replica = 10 },
+                .span = .{ .sequence = 2, .replica = @splat(10) },
                 .after = .{ .span = base_key, .byte_offset = 5 },
                 .utf8 = " Brave",
             },
@@ -101,7 +101,7 @@ test "span text converges across all 24 permutations of 4 concurrent operations"
         // 1: Concurrent insert " New" also at offset 5 (after "Hello") from higher replica
         .{
             .insert = .{
-                .span = .{ .counter = 2, .replica = 20 },
+                .span = .{ .sequence = 2, .replica = @splat(20) },
                 .after = .{ .span = base_key, .byte_offset = 5 },
                 .utf8 = " New",
             },
@@ -109,7 +109,7 @@ test "span text converges across all 24 permutations of 4 concurrent operations"
         // 2: Insert "!" at offset 10 (after "World")
         .{
             .insert = .{
-                .span = .{ .counter = 3, .replica = 15 },
+                .span = .{ .sequence = 3, .replica = @splat(15) },
                 .after = .{ .span = base_key, .byte_offset = 10 },
                 .utf8 = "!",
             },
@@ -150,4 +150,48 @@ test "span text converges across all 24 permutations of 4 concurrent operations"
             try t.expectEqualStrings(expected.?, text);
         }
     }
+}
+
+test "span siblings distinguish full replica bits and ordinals under reordering" {
+    const lower: SpanKey = .{ .sequence = 9, .replica = [_]u8{1} ++ @as([15]u8, @splat(0)), .ordinal = 2 };
+    const higher: SpanKey = .{ .sequence = 9, .replica = [_]u8{2} ++ @as([15]u8, @splat(0)), .ordinal = 1 };
+    var later = higher;
+    later.ordinal = 2;
+    const inserts = [_]Operation{
+        .{ .insert = .{ .span = lower, .after = null, .utf8 = "a" } },
+        .{ .insert = .{ .span = higher, .after = null, .utf8 = "b" } },
+        .{ .insert = .{ .span = later, .after = null, .utf8 = "c" } },
+    };
+    for ([_][3]usize{ .{ 0, 1, 2 }, .{ 2, 0, 1 }, .{ 1, 2, 0 } }) |order| {
+        var text = SpanText.init(t.allocator);
+        defer text.deinit();
+        for (order) |i| _ = try text.apply(inserts[i]);
+        const rendered = try text.materializeAlloc(t.allocator);
+        defer t.allocator.free(rendered);
+        try t.expectEqualStrings("cba", rendered);
+        _ = try text.apply(.{ .delete = .{ .span = higher, .start_byte = 0, .end_byte = 1 } });
+        const deleted = try text.materializeAlloc(t.allocator);
+        defer t.allocator.free(deleted);
+        try t.expectEqualStrings("ca", deleted);
+    }
+}
+
+test "failed child insertion preserves the original piece boundary and accepts an exact retry" {
+    var backing = std.testing.FailingAllocator.init(t.allocator, .{});
+    var text = SpanText.init(backing.allocator());
+    defer text.deinit();
+    const parent: SpanKey = .{ .sequence = 1, .replica = @splat(8) };
+    const child: Operation = .{ .insert = .{ .span = .{ .sequence = 2, .replica = @splat(9) }, .after = .{ .span = parent, .byte_offset = 2 }, .utf8 = "x" } };
+    _ = try text.apply(.{ .insert = .{ .span = parent, .after = null, .utf8 = "abcd" } });
+    backing.fail_index = backing.alloc_index;
+    try t.expectError(error.OutOfMemory, text.apply(child));
+    try t.expectEqual(1, text.totalPieceCount());
+    const before = try text.materializeAlloc(t.allocator);
+    defer t.allocator.free(before);
+    try t.expectEqualStrings("abcd", before);
+    backing.fail_index = std.math.maxInt(usize);
+    try t.expectEqual(.applied, try text.apply(child));
+    const after = try text.materializeAlloc(t.allocator);
+    defer t.allocator.free(after);
+    try t.expectEqualStrings("abxcd", after);
 }

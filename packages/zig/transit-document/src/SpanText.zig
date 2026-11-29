@@ -16,24 +16,22 @@ pub const Error = error{
     OutOfMemory,
 };
 
-pub const SpanKey = struct {
-    counter: u64,
-    replica: u64,
+pub const SpanKey = @import("LogicalChange.zig").Dot;
 
-    pub fn validate(self: SpanKey) Error!void {
-        if (self.counter == 0 or self.replica == 0) return error.InvalidSpanIdentity;
-    }
+fn validateKey(key: SpanKey) Error!void {
+    key.validate(false) catch return error.InvalidSpanIdentity;
+}
 
-    pub fn eql(self: SpanKey, other: SpanKey) bool {
-        return self.counter == other.counter and self.replica == other.replica;
-    }
-
-    /// Descending priority order for concurrent siblings at the same anchor.
-    pub fn higherPriorityThan(self: SpanKey, other: SpanKey) bool {
-        if (self.counter != other.counter) return self.counter > other.counter;
-        return self.replica > other.replica;
-    }
-};
+/// Concurrent children at the same byte boundary are ordered by the entire
+/// assignment identity. Multiple insertions in one change share replica and sequence.
+fn higherPriority(a: SpanKey, b: SpanKey) bool {
+    if (a.sequence != b.sequence) return a.sequence > b.sequence;
+    return switch (std.mem.order(u8, &a.replica, &b.replica)) {
+        .gt => true,
+        .lt => false,
+        .eq => a.ordinal > b.ordinal,
+    };
+}
 
 /// Identifies a split/anchor position immediately after `byte_offset` bytes
 /// within `span`. `byte_offset` must be positive and lie on a UTF-8 scalar boundary.
@@ -217,7 +215,8 @@ pub const SpanText = struct {
     }
 
     fn applyInsert(self: *SpanText, ins: InsertOp) Error!ApplyDisposition {
-        try ins.span.validate();
+        try validateKey(ins.span);
+        if (std.mem.allEqual(u8, &ins.span.replica, 0)) return error.InvalidSpanIdentity;
         if (ins.utf8.len == 0 or ins.utf8.len > std.math.maxInt(u32)) {
             return error.InvalidUtf8Span;
         }
@@ -238,9 +237,9 @@ pub const SpanText = struct {
         }
 
         // Verify causal anchor exists and lies on a UTF-8 scalar boundary.
-        var anchor_piece_idx: ?usize = null;
+        var parent_index: ?u32 = null;
         if (ins.after) |boundary| {
-            try boundary.span.validate();
+            try validateKey(boundary.span);
             if (boundary.byte_offset == 0) return error.InvalidSpanBoundary;
             const parent_span_idx = self.findSpanIndex(boundary.span) orelse return error.MissingSpanDependency;
             const parent_span = self.spans.items[parent_span_idx];
@@ -249,32 +248,35 @@ pub const SpanText = struct {
             {
                 return error.InvalidSpanBoundary;
             }
-            anchor_piece_idx = try self.ensureSplitAt(parent_span_idx, boundary.byte_offset);
+            parent_index = parent_span_idx;
         }
 
         const owned_utf8 = try self.allocator.dupe(u8, ins.utf8);
         errdefer self.allocator.free(owned_utf8);
-        const new_span_idx: u32 = @intCast(self.spans.items.len);
-        try self.spans.append(self.allocator, .{
+        const new_span_idx = std.math.cast(u32, self.spans.items.len) orelse return error.OutOfMemory;
+        const visible = std.math.add(usize, self.visible_bytes, owned_utf8.len) catch return error.OutOfMemory;
+        try self.spans.ensureUnusedCapacity(self.allocator, 1);
+        try self.pieces.ensureUnusedCapacity(self.allocator, if (parent_index != null) 2 else 1);
+        const anchor_piece_idx = if (parent_index) |index| try self.ensureSplitAt(index, ins.after.?.byte_offset) else null;
+        self.spans.appendAssumeCapacity(.{
             .key = ins.span,
             .after = ins.after,
             .utf8 = owned_utf8,
         });
-        errdefer _ = self.spans.pop();
 
         const insert_pos = self.findInsertionIndex(ins.span, ins.after, anchor_piece_idx);
-        try self.pieces.insert(self.allocator, insert_pos, .{
+        self.pieces.insertAssumeCapacity(insert_pos, .{
             .span_index = new_span_idx,
             .start_byte = 0,
             .end_byte = @intCast(owned_utf8.len),
             .deleted = false,
         });
-        self.visible_bytes += owned_utf8.len;
+        self.visible_bytes = visible;
         return .applied;
     }
 
     fn applyDelete(self: *SpanText, del: DeleteOp) Error!ApplyDisposition {
-        try del.span.validate();
+        try validateKey(del.span);
         if (del.end_byte <= del.start_byte) return error.InvalidDeleteRange;
         const span_idx = self.findSpanIndex(del.span) orelse return error.MissingSpanDependency;
         const span = self.spans.items[span_idx];
@@ -285,6 +287,14 @@ pub const SpanText = struct {
             return error.InvalidSpanBoundary;
         }
 
+        var splits: usize = 0;
+        for (self.pieces.items) |piece| {
+            if (piece.span_index != span_idx) continue;
+            for ([_]u32{ del.start_byte, del.end_byte }) |boundary| {
+                if (piece.start_byte < boundary and boundary < piece.end_byte) splits += 1;
+            }
+        }
+        try self.pieces.ensureUnusedCapacity(self.allocator, splits);
         if (del.start_byte > 0) {
             _ = try self.ensureSplitAt(span_idx, del.start_byte);
         }
@@ -328,14 +338,8 @@ pub const SpanText = struct {
                     .deleted = piece.deleted,
                 };
                 self.pieces.items[idx].end_byte = byte_offset;
-                // Where does `right` belong?
-                // Any external insertions anchored at `(span.key, byte_offset)` must
-                // precede `right`, which is only needed if such insertions already
-                // exist; since causal order requires `span` to exist before any child
-                // anchors at `(span.key, byte_offset)`, when `ensureSplitAt` splits an
-                // unsplit piece, no external child is yet anchored at `byte_offset`, so
-                // `idx + 1` is the exact canonical position for `right`!
-                try self.pieces.insert(self.allocator, idx + 1, right);
+                // No insertion can already use the interior of an unsplit piece.
+                self.pieces.insertAssumeCapacity(idx + 1, right);
                 return idx;
             }
         }
@@ -373,7 +377,7 @@ pub const SpanText = struct {
             // higher priority than `new_key`, or is it inside an ancestor's subtree
             // that started at/after `anchor_piece_idx + 1`?
             if (self.findSiblingRootAtAnchor(candidate.span_index, after)) |sibling_key| {
-                if (sibling_key.higherPriorityThan(new_key)) {
+                if (higherPriority(sibling_key, new_key)) {
                     cursor += 1;
                     continue;
                 }
