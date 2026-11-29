@@ -945,14 +945,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     http_worker_test.addArtifactArg(authority_fixture);
     http_worker_test.addArtifactArg(http_provision);
     http_worker_test.addArtifactArg(http_worker);
-    http_worker_test.addArtifactArg(station_bindings.artifact("transit_station"));
     const http_browser = b.option(bool, "http-board-browser", "Include real HTTP exchange inspection in Board") orelse false;
     const http_board = b.option(bool, "http-board", "Qualify Board metadata against real HTTP capture") orelse false;
     if (http_browser or http_board) http_worker_test.addArtifactArg(board);
     if (http_browser) http_worker_test.addArg("--browser");
     http_worker_test.has_side_effects = true;
     http_worker_test.stdio = .inherit;
-    b.step("test-http-worker", "Prove durable HTTP capture and unknown-outcome recovery").dependOn(&http_worker_test.step);
     const operation_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/cli/operations/main.zig"),
         .target = target,
@@ -1610,6 +1608,16 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_station.addArtifactArg(http_worker);
     transactional_station.addArtifactArg(station_bindings.artifact("transit_station"));
     transactional_station.addArtifactArg(station_host);
+    const signed_http = b.addSystemCommand(&.{ "python3", "-B" });
+    signed_http.addFileArg(b.path("tests/runner/launch.py"));
+    signed_http.addFileArg(b.path("tests/runtime/effects/transactional_http.py"));
+    for ([_]*std.Build.Step.Compile{ authority_fixture, direct_table_client, http_worker, transit_cli, station_bindings.artifact("transit_station"), station_host }) |artifact| signed_http.addArtifactArg(artifact);
+    // Each campaign owns its MinIO and native installation. Keep the worker
+    // fault schedules sequential even when Zig compiles artifacts in parallel.
+    signed_http.step.dependOn(&http_worker_test.step);
+    signed_http.has_side_effects = true;
+    signed_http.stdio = .inherit;
+    b.step("test-http-worker", "Prove durable HTTP capture, signed replay, and original caller recovery on the object tier").dependOn(&signed_http.step);
     const transactional_rpc = b.addSystemCommand(&.{ "python3", "-B" });
     transactional_rpc.addFileArg(b.path("tests/runner/launch.py"));
     transactional_rpc.addFileArg(b.path("tests/runtime/station/transactional_rpc.py"));

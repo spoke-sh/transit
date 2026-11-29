@@ -17,9 +17,9 @@ from harness.services import free_port, wait_ready
 from storage.providers.cold_storage import ColdStore
 
 
-def run(node, provision, worker, library, board=None, browser=False):
+def run(node, provision, worker, board=None, browser=False):
     started = time.monotonic()
-    node, provision, worker, library = map(lambda value: str(Path(value).resolve()), (node, provision, worker, library))
+    node, provision, worker = (str(Path(value).resolve()) for value in (node, provision, worker))
     if board is not None: board = str(Path(board).resolve())
     payload = bytes((i * 29 + 5) % 256 for i in range(1027))
     with ColdStore() as cold, Fixture() as fixture:
@@ -466,57 +466,13 @@ def run(node, provision, worker, library, board=None, browser=False):
                 from interfaces.http.http_board import inspect_capture
                 inspect_capture(fixture, admin, url, saved, board, provision, state, browser)
 
-            from harness.abi_support import GrowingServer as Native
-            from harness.abi_support import rejects
-            libraries = fixture.root / "libraries"
-            libraries.mkdir()
-            (libraries / "libtransit_station.so").symlink_to(library)
-            caller_seed = fixture.root / "caller.seed"
-            caller_seed.write_text("49" * 32)
-            reader = Native(libraries, url, caller_seed, {"profile": "native_v1", "realm": 47, "principal": 65537, "pid": saved["caller"]["pid"], "generation": 3, "association": "state", "failure_policy": "stop"})
-            try:
-                def native_read(action):
-                    data = json.dumps(action).encode()
-                    return reader.api.call("station_growing_http_read", reader.pointer, data, len(data))
-                data = json.dumps({"outcome": received["wire"]}).encode()
-                converted = reader.api.call("station_http_codec", data, len(data))["outcome"]
-                reference = converted["reference"]
-                evidence_read = {"diagnostic": {"identity": {"resource": converted["resource"], "exchange": converted["exchange"]}, "kind": "capture_failure"}}
-                assert native_read(evidence_read) == {"diagnostic": None}
-                # Capture grants do not confer inspection of the service PID.
-                effect_read = {"diagnostic": {**evidence_read["diagnostic"], "kind": "native_effect"}}
-                rejects(4, native_read, effect_read)
-                identity = native_read({"open": {"reference": reference}})["opened"]
-                rejects(9, native_read, {"open": {"reference": reference}})
-                first = native_read({"next": identity})["part"]
-                assert first["bytes"] and not first["complete"]
-                admin("revoke-capture")
-                rejects(4, native_read, evidence_read)
-                rejects(4, native_read, effect_read)
-                rejects(4, native_read, {"next": identity})
-                admin("restore-capture")
-                failed = rejects(7, native_read, {"next": identity})
-                assert failed["err"] == "HttpReplayFailed" and failed["protocol_error"] is None
-                assert native_read({"close": identity}) == {"closed": True}
-                rejects(13, native_read, {"next": identity})
-                credential.unlink()
-                reopened = native_read({"open": {"reference": reference}})["opened"]
-                assert reopened > identity
-                owned_body = bytearray()
-                complete = False
-                while (part := native_read({"next": reopened})["part"]) is not None:
-                    if part["kind"] == "response_body": owned_body.extend(bytes.fromhex(part["bytes"]))
-                    complete = part["complete"]
-                assert complete and bytes(owned_body) == payload
-                native_read({"close": reopened})
-            finally:
-                reader.close()
-                credential.write_text("fixture-request-secret")
-            assert bytes(owned_body) == payload and requests.count("/public") == 1
+            credential.unlink()
+            result = admin("caller-replay")
+            assert result == {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+            assert requests.count("/public") == 1
 
             # Public durable disposal is separate from local reader destruction.
             # Lose its accepted receipt, restart node/store, then repeat the call.
-            credential.unlink()
             saved = admin("release-call")
             saved = admin("own")
             admission(saved, "/public", "poll")
@@ -532,17 +488,11 @@ def run(node, provision, worker, library, board=None, browser=False):
             assert invoke()["phase"] == "complete"
             assert admin("receive-release") == disposed
             # Only the separately explicit retirement removes replay availability.
-            reader = Native(libraries, url, caller_seed, {"profile": "native_v1", "realm": 47, "principal": 65537, "pid": saved["caller"]["pid"], "generation": 3, "association": "state", "failure_policy": "stop"})
-            try:
-                held = native_read({"open": {"reference": reference}})["opened"]
-                assert native_read({"next": held})["part"]["bytes"]
-                saved = admin("own")
-                admission(saved, "/public", "release")
-                assert invoke()["phase"] == "retired"
-                failed = rejects(7, native_read, {"next": held})
-                assert failed["err"] == "ExchangeUnavailable", failed
-            finally:
-                reader.close()
+            saved = admin("own")
+            admission(saved, "/public", "release")
+            assert invoke()["phase"] == "retired"
+            assert admin("caller-retired")
+
             # A lost application acknowledgement can be recovered even after GC.
             saved = admin("release-call")
             saved = admin("own")
@@ -803,14 +753,9 @@ def run(node, provision, worker, library, board=None, browser=False):
             assert unknown["effect_diagnostic"]["code"] == "effect.reconciliation_abandoned"
             assert requests.count("/failure-send") == 1
             def read_original_evidence(expected):
-                inspection = Native(libraries, url, seed, {"profile": "native_v1", "realm": 47, "principal": 65536,
-                    "pid": saved["pid"], "generation": saved["generation"], "association": "state", "failure_policy": "stop"})
-                try:
-                    for kind, field in (("capture_failure", "capture_diagnostic"), ("native_effect", "effect_diagnostic")):
-                        action = json.dumps({"diagnostic": {"identity": {"resource": saved["resource"], "exchange": "1"}, "kind": kind}}).encode()
-                        actual = inspection.api.call("station_growing_http_read", inspection.pointer, action, len(action))
-                        assert actual["diagnostic"] == expected[field], (kind, actual, expected)
-                finally: inspection.close()
+                actual = admin("diagnostics")
+                for field in ("capture_diagnostic", "effect_diagnostic"):
+                    assert actual[field] == expected[field], (field, actual, expected)
             read_original_evidence(unknown)
             saved = admin("own")
             configure(saved, "/failure-send", "release")
@@ -840,4 +785,4 @@ def run(node, provision, worker, library, board=None, browser=False):
 
 
 if __name__ == "__main__":
-    run(*sys.argv[1:6], browser="--browser" in sys.argv)
+    run(*(v for v in sys.argv[1:] if v != "--browser"), browser="--browser" in sys.argv)

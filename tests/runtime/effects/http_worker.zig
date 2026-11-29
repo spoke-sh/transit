@@ -96,11 +96,30 @@ pub fn main(init: std.process.Init) !void {
             _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = 65536, .permissions = 0 } });
         } else if (std.mem.eql(u8, args[2], "restore")) {
             _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = 65536, .permissions = p.State.all_permissions } });
-        } else if (std.mem.eql(u8, args[2], "inspect") or std.mem.eql(u8, args[2], "replay")) {
+        } else if (std.mem.eql(u8, args[2], "diagnostics")) {
             var reader: x.Client = .{ .wire = &wire, .realm = 47, .principal = 65536, .key = worker };
+            try std.json.Stringify.value(.{
+                .capture_diagnostic = try reader.diagnostic(saved.resource, 1, http.protocol_format, .capture_failure),
+                .effect_diagnostic = try reader.diagnostic(saved.resource, 1, http.protocol_format, .native_effect),
+            }, .{}, &output.interface);
+            return output.interface.flush();
+        } else if (std.mem.eql(u8, args[2], "inspect") or std.mem.eql(u8, args[2], "replay") or std.mem.eql(u8, args[2], "caller-replay") or std.mem.eql(u8, args[2], "caller-retired")) {
+            const is_caller = std.mem.startsWith(u8, args[2], "caller-");
+            const principal: u64 = if (is_caller) 65537 else 65536;
+            const permissions = if (is_caller) p.State.permission(.inspect) | p.State.permission(.read) else p.State.all_permissions;
+            var reader: x.Client = .{ .wire = &wire, .realm = 47, .principal = principal, .key = if (is_caller) try p.Ed25519.KeyPair.generateDeterministic(@splat(73)) else worker };
             const descriptor = try reader.inspect(saved.resource, 1);
-            if (std.mem.eql(u8, args[2], "replay")) {
+            if (!std.mem.eql(u8, args[2], "inspect")) {
                 const reference: x.Client.Reference = .{ .resource = saved.resource, .exchange = 1, .chain = descriptor.chain };
+                if (std.mem.eql(u8, args[2], "caller-retired")) {
+                    try std.testing.expectError(error.ExchangeUnavailable, http.Replay.open(&reader, reference, .captured));
+                    try output.interface.writeAll("true");
+                    return output.interface.flush();
+                }
+                if (is_caller) {
+                    try std.testing.expect(try reader.diagnostic(saved.resource, 1, http.protocol_format, .capture_failure) == null);
+                    try std.testing.expectError(error.AccessDenied, reader.diagnostic(saved.resource, 1, http.protocol_format, .native_effect));
+                }
                 var replay = try http.Replay.open(&reader, reference, .captured);
                 var hash = std.crypto.hash.sha2.Sha256.init(.{});
                 var count: usize = 0;
@@ -113,9 +132,9 @@ pub fn main(init: std.process.Init) !void {
                     }
                     if (part.complete) break;
                     if (!checked_revoke) {
-                        _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = 65536, .permissions = 0 } });
+                        _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = principal, .permissions = 0 } });
                         try std.testing.expectError(error.AccessDenied, replay.read());
-                        _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = 65536, .permissions = p.State.all_permissions } });
+                        _ = try admin.submit(.{ .grant_resource = .{ .resource = saved.resource, .subject = principal, .permissions = permissions } });
                         checked_revoke = true;
                         try std.testing.expectError(error.HttpReplayFailed, replay.read());
                         replay = try http.Replay.open(&reader, reference, .captured);

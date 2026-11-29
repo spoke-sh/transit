@@ -217,7 +217,7 @@ class ApplicationFaults:
         return None
 
 
-def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None):
+def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None, station_storage=None):
     retained_host = mode == "retained-host"
     if retained_host:
         if len(artifacts) != 2:
@@ -254,6 +254,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
         if tier_config:
             assert mode in ("mixed-transaction", "retained-documents", "retained-input")
             settings["storage"] = {"object_storage": json.loads(Path(tier_config).read_text())}
+        if station_storage is not None:
+            if mode != "station-transaction" or tier_config:
+                raise ValueError("Station object storage requires an independent Station installation")
+            settings["storage"] = {"object_storage": station_storage}
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
@@ -282,7 +286,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
             return child
 
         def drain_tier():
-            if not tier_config:
+            if not tier_config and station_storage is None:
                 return
             from interfaces.http.serving import Key, compact
             key = Key(root, 'tier-inspector', 17)
@@ -840,19 +844,23 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                 return
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
+                initial_storage = settings.get("storage", {})
                 def actor_restart(maintenance=False):
                     nonlocal authority
                     authority.kill()
                     authority.wait(timeout=15)
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 25, "operation_timeout_ms": 10000}
-                        settings["storage"] = {"maintenance": {"collection_every_records": 1_000_000_000,
+                        settings["storage"] = initial_storage | {"maintenance": {"collection_every_records": 1_000_000_000,
                                                                "flush": {"enabled": False},
                                                                "archive": {"enabled": False},
                                                                "compact": False}}
                     else:
                         settings.pop("maintenance", None)
-                        settings.pop("storage", None)
+                        if initial_storage:
+                            settings["storage"] = initial_storage
+                        else:
+                            settings.pop("storage", None)
                     config.write_text(json.dumps(settings))
                     authority = start()
                 if os.environ.get("TRANSIT_STATION_TRANSACTION_BASELINE"):
@@ -860,6 +868,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                     measure(node, caller, root, profile, url, actor_restart, lambda: authority)
                 elif station_case is not None:
                     offline = station_case(caller, profile, url, actor_restart)
+                    drain_tier()
                     if offline is not None:
                         shutdown = stop(authority)
                         authority = None
