@@ -46936,6 +46936,8 @@
         "load()": "<inferred>",
         "sign()": "<inferred>",
         "stage()": "<inferred>",
+        "stageCandidate()": "<inferred>",
+        "stageWith()": "<inferred>",
         "verify()": "<inferred>"
       },
       "open_error_set_uses": 0,
@@ -47015,7 +47017,9 @@
         "encode()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
-        "stage()": "<inferred>"
+        "stage()": "<inferred>",
+        "stageCandidate()": "<inferred>",
+        "stageWith()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
@@ -47025,6 +47029,7 @@
       "imports": [
         "DocumentRowStatement.zig",
         "TransitObjectStore.zig",
+        "TreeStore.zig",
         "std",
         "transit_protocol"
       ]
@@ -47422,6 +47427,7 @@
         "archive()": "<inferred>",
         "archivedThrough()": "<inferred>",
         "authorize()": "<inferred>",
+        "beginCandidate()": "<inferred>",
         "beginCollectionRead()": "<inferred>",
         "beginRead()": "<inferred>",
         "causalCursor()": "<inferred>",
@@ -47512,7 +47518,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 774,
+        "try": 777,
         "catch": 11
       },
       "imports": [

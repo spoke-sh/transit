@@ -69,11 +69,19 @@ pub fn encode(outcome: Outcome, output: *[max_bytes]u8) ![]const u8 {
 }
 
 pub fn stage(objects: Objects.ObjectStore, outcome: Outcome) !d.Content {
+    return stageWith(objects, Objects.ObjectStore.putImmutable, outcome);
+}
+
+pub fn stageCandidate(store: *@import("TreeStore.zig"), outcome: Outcome) !d.Content {
+    return stageWith(store, @import("TreeStore.zig").stageObject, outcome);
+}
+
+fn stageWith(store: anytype, comptime put: anytype, outcome: Outcome) !d.Content {
     var buffer: [max_bytes]u8 = undefined;
     const bytes = try encode(outcome, &buffer);
     const content: d.Content = .{ .bytes = bytes.len, .sha256 = hash(bytes) };
     var name: [96]u8 = undefined;
-    const accepted = try objects.putImmutable(try key(content, &name), bytes, content.sha256);
+    const accepted = try put(store, try key(content, &name), bytes, content.sha256);
     if (accepted.size != content.bytes or !std.mem.eql(u8, &accepted.sha256, &content.sha256)) {
         return error.InvalidDocumentEvidence;
     }

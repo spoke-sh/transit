@@ -1327,7 +1327,27 @@ fn collectionDisk(comptime ordered: bool) !void {
     };
     const empty_guard = try owner.transactionGuard(policy.guard());
     try t.expect((try owner.observeHead(.{ .partition = initialization.target(), .document = @splat(99) }, policy.guard())) == null);
+    const before_failure = try wal.log().tail(initialization.partition);
+    {
+        const original = owner.store.store;
+        var failing = original.vtable.*;
+        failing.putImmutableBatch = struct {
+            fn partial(context: *anyopaque, batch: []const s.TransitObjectStore.ImmutablePut, _: []s.TransitObjectStore.ObjectMeta) !void {
+                const local: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(context));
+                try t.expect(batch.len > 1);
+                const first = batch[0];
+                _ = try local.objectStore().putImmutable(first.key, first.bytes, first.sha256);
+                return error.DiskFull;
+            }
+        }.partial;
+        owner.store.store.vtable = &failing;
+        defer owner.store.store = original;
+        try t.expectError(error.DiskFull, owner.beginCollectionRead(empty_request, policy.guard()));
+    }
+    try t.expectEqual(before_failure, try wal.log().tail(initialization.partition));
+    try t.expect((try owner.originalOutcome(empty_request.operation, policy.guard())) == null);
     const empty = try owner.beginCollectionRead(empty_request, policy.guard());
+    try t.expectEqualDeep(empty, try owner.beginCollectionRead(empty_request, policy.guard()));
     try t.expectEqualDeep(empty_guard.source, empty.cut);
     try empty_guard.requireUnchanged(try owner.transactionGuard(policy.guard()));
     policy.deny_at = policy.calls + 2;

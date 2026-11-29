@@ -86,6 +86,7 @@ allocator: std.mem.Allocator,
 log: Log.Log,
 objects: Objects.ObjectStore,
 store: TreeStore,
+object_batch: ?*TreeStore.Batch = null,
 logical_store: LogicalIndex.Store,
 scratch: std.heap.ArenaAllocator,
 authority: Read.Authority,
@@ -148,7 +149,12 @@ pub fn open(
     return self;
 }
 
+fn beginCandidate(self: *Self) !void {
+    if (self.object_batch == null) self.object_batch = try self.allocator.create(TreeStore.Batch);
+    try self.store.beginBatch(self.options.index_work_bytes, self.object_batch.?);
+}
 pub fn deinit(self: *Self) void {
+    if (self.object_batch) |batch| self.allocator.destroy(batch);
     self.logical_store.deinit();
     self.store.deinit();
     self.scratch.deinit();
@@ -492,10 +498,10 @@ pub fn settleRows(self: *Self, request: Statement.Request, payload: []const u8, 
 
 fn publishRows(self: *Self, candidate: Records.Root, result: Statement.Receipt, payload: []const u8, guard: Guard) !Statement.Receipt {
     try result.validate();
-    _ = try self.stageBytes("document-payloads", payload);
-    const evidence = try Evidence.stage(self.objects, .{ .rows = result });
-    try self.store.begin(self.options.index_work_bytes);
+    try self.beginCandidate();
     defer self.store.end();
+    _ = try self.stageBytes("document-payloads", payload);
+    const evidence = try Evidence.stageCandidate(&self.store, .{ .rows = result });
     var next = candidate;
     next.next_lsn = result.accepted.next_lsn;
     next.operations_root = try self.tree().put(next.operations_root, try operationKey(result.request.operation), try self.encodeValue(evidence));
@@ -1007,6 +1013,8 @@ fn acceptMutation(
         }
     }
 
+    try self.beginCandidate();
+    defer self.store.end();
     const payload_content = try self.stageBytes("document-payloads", payload_bytes);
     const state_content = try self.stageBytes("document-states", state_bytes);
     const next_revision: u64 = if (current_head) |h| h.cut.accepted_revision + 1 else 1;
@@ -1021,7 +1029,7 @@ fn acceptMutation(
         .accepted = accepted_pos,
     };
     try receipt.validate();
-    const evidence_content = try Evidence.stage(self.objects, .{ .mutation = receipt });
+    const evidence_content = try Evidence.stageCandidate(&self.store, .{ .mutation = receipt });
 
     const new_cut: doc.Cut = .{
         .target = mutation.target,
@@ -1045,8 +1053,6 @@ fn acceptMutation(
         .lsn = accepted_pos.next_lsn - 1,
     };
 
-    try self.store.begin(self.options.index_work_bytes);
-    defer self.store.end();
     var next_root = self.root;
     next_root.next_lsn = accepted_pos.next_lsn;
     next_root.changed_next_lsn = accepted_pos.next_lsn;
@@ -1125,9 +1131,9 @@ fn deleteAt(self: *Self, deletion: doc.Delete, workspace_floor: ?u64, guard: Gua
         .accepted = try self.nextPosition(),
     };
     try receipt.validate();
-    const evidence = try Evidence.stage(self.objects, .{ .deletion = receipt });
-    try self.store.begin(self.options.index_work_bytes);
+    try self.beginCandidate();
     defer self.store.end();
+    const evidence = try Evidence.stageCandidate(&self.store, .{ .deletion = receipt });
     var root = self.root;
     root.next_lsn = receipt.accepted.next_lsn;
     root.changed_next_lsn = root.next_lsn;
@@ -2270,13 +2276,13 @@ pub fn beginCollectionRead(self: *Self, request: collection.Request, guard: Guar
         .heads_root = self.root.documents_root,
         .rows = if (self.root.declared.declaration.configuration.representation == .sql_row) .{ .declared = self.root.declared, .keys = self.root.row_keys } else null,
     };
-    const content = try Collection.stage(self.objects, source);
+    try self.beginCandidate();
+    defer self.store.end();
+    const content = try Collection.stageCandidate(&self.store, source);
     const accepted_pos = try self.nextPosition();
     const receipt: collection.Receipt = .{ .request = request, .cut = source.cut, .source = content, .accepted = accepted_pos };
     try receipt.validate();
-    const evidence = try Evidence.stage(self.objects, .{ .collection_read = receipt });
-    try self.store.begin(self.options.index_work_bytes);
-    defer self.store.end();
+    const evidence = try Evidence.stageCandidate(&self.store, .{ .collection_read = receipt });
     var root = self.root;
     root.next_lsn = accepted_pos.next_lsn;
     root.reads_root = try self.tree().put(root.reads_root, try operationKey(request.operation), try self.encodeValue(PinEntry{
@@ -2432,9 +2438,9 @@ pub fn releaseCollectionRead(self: *Self, release: collection.Release, guard: Gu
     if (!std.meta.eql(source.request.operation, release.read.owner)) return error.DocumentReadConflict;
     const receipt: collection.ReleaseReceipt = .{ .release = release, .accepted = try self.nextPosition() };
     try receipt.validate();
-    const evidence = try Evidence.stage(self.objects, .{ .collection_release = receipt });
-    try self.store.begin(self.options.index_work_bytes);
+    try self.beginCandidate();
     defer self.store.end();
+    const evidence = try Evidence.stageCandidate(&self.store, .{ .collection_release = receipt });
     var root = self.root;
     root.next_lsn = receipt.accepted.next_lsn;
     root.reads_root = try self.tree().put(root.reads_root, try operationKey(release.read.owner), try self.encodeValue(PinEntry{
@@ -2611,6 +2617,8 @@ fn selectCheckpoint(self: *Self, end: u64, guard: Guard) !void {
 fn publishRecord(self: *Self, record: Records.Record, kind: Log.FrameKind, guard: Guard) !void {
     var buffer: [Records.max_bytes]u8 = undefined;
     const bytes = try Records.encode(record, &buffer);
+    // The WAL or a transaction workspace may publish only durable objects.
+    if (self.store.candidate != null) try self.store.flush();
     const fence = try guard.acquire(guard.context);
     defer guard.release(guard.context);
     if (fence.writer_epoch == 0 or fence.policy_epoch == 0) return error.InvalidWalEpoch;
@@ -2648,7 +2656,7 @@ fn stageBytes(self: *Self, prefix: []const u8, bytes: []const u8) !d.Content {
     const content: d.Content = .{ .bytes = bytes.len, .sha256 = Evidence.hash(bytes) };
     var name: [96]u8 = undefined;
     const key = try std.fmt.bufPrint(&name, "{s}/{x}.data", .{ prefix, &content.sha256 });
-    const accepted = try self.objects.putImmutable(key, bytes, content.sha256);
+    const accepted = try self.store.stageObject(key, bytes, content.sha256);
     if (accepted.size != content.bytes or !std.mem.eql(u8, &accepted.sha256, &content.sha256)) {
         return error.InvalidDocumentStateObject;
     }
