@@ -214,6 +214,9 @@ def run(host, library, producer):
         reference = bytes.fromhex(fixture['reference_hex'])
         assert prepared['spec'] == dict(format=0x31425155, length=len(bytes.fromhex(fixture['wire_hex'])), digest=list(reference[-32:]))
         decoded = check({'decode': fixture['wire_hex']})['bundle']
+        if index == 1:
+            interpretation = decoded['source']['source']['table']['interpretation']
+            assert interpretation['digest'] == [1] * 32 and interpretation['schema'] == [2] * 32
         assert check({'prepare': decoded})['prepared'] == prepared
         named = copy.deepcopy(bundle)
         named['plan']['output_names'] = ['Result', None]
@@ -292,7 +295,8 @@ def run(host, library, producer):
         config = Path(directory) / 'local.json'
         config.write_text(json.dumps({'local_codec': True}))
         actual = host_messages(host, config, [{'unified_query_codec': action} for action in actions])
-        assert actual == expected, (actual, expected)
+        for index, (returned, wanted) in enumerate(zip(actual, expected, strict=True)):
+            assert returned == wanted, (index, next(iter(actions[index])), returned['status'], wanted['status'])
     print(f'Unified native/port codecs: {len(actions)} shared cases; three source bundles, nine compound plans, six Arrow types, five cell states, full-width values, Unicode and malformed rejection passed')
 
 

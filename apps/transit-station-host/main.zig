@@ -107,19 +107,19 @@ fn process(init: std.process.Init, query_client: ?*abi.query_client.Client, cata
         .shutdown => return error.ShutdownRequiresOwner,
         .hello => return respond(out, 0, try abi.protocol.Json.valueAlloc(allocator, host.Identity{})),
         .http_codec => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk abi.Api.station_http_codec(json.ptr, json.len, &buffer);
         },
         .unified_query_codec => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk abi.Api.station_unified_query_codec(json.ptr, json.len, &buffer);
         },
         .logical_codec => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk abi.Api.station_logical_codec(json.ptr, json.len, &buffer);
         },
         .unified_query => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk if (query_client) |pointer| abi.Api.station_unified_query_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
         },
         .replay => |action| blk: {
@@ -135,11 +135,11 @@ fn process(init: std.process.Init, query_client: ?*abi.query_client.Client, cata
             break :blk if (catalog_client) |pointer| abi.Api.station_catalog_call(pointer, json.ptr, json.len, &buffer) else .not_ready;
         },
         .document_codec => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk abi.Api.station_document_codec(json.ptr, json.len, &buffer);
         },
         .grpc_codec => |action| blk: {
-            const json = try std.json.Stringify.valueAlloc(allocator, action, .{});
+            const json = try abi.protocol.Json.valueAlloc(allocator, action);
             break :blk abi.Api.station_grpc_codec(json.ptr, json.len, &buffer);
         },
         .arrow_cell => |arrow| blk: {
