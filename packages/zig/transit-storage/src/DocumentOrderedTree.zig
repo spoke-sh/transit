@@ -270,8 +270,7 @@ pub const Builder = struct {
     fn metadata(self: *Builder, value: Node) !void {
         try self.validator.pushStructure(value.depth, value.kind);
         if (value.span) |span| {
-            const raw = try part(self.index, self.store, span.part, self.budget);
-            if (span.end < span.start or span.end > raw.bytes) return error.InvalidOrderedSpan;
+            try self.requireSpan(span);
         }
         if (self.count != 0) {
             while (self.depth >= value.depth) {
@@ -284,6 +283,60 @@ pub const Builder = struct {
         self.depth = value.depth;
         try self.put('N', self.count, 0, try value.encode());
     }
+    fn requireSpan(self: *Builder, span: change.Span) !void {
+        const size = size: {
+            if (self.part_upload) |active| if (span.part == active.id) break :size active.expected.bytes;
+            break :size (try part(self.index, self.store, span.part, self.budget)).bytes;
+        };
+        if (span.end < span.start or span.end > size) return error.InvalidOrderedSpan;
+    }
+
+    /// Container end events arrive after their children. Replace only the span
+    /// end on the original private container, keeping its first byte and ordinal.
+    pub fn closeSpan(self: *Builder, ordinal: u64, part_id: u64, end: u64) !void {
+        if (ordinal >= self.count) return error.InvalidOrderedSpan;
+        var stored = try node(self.index, self.store, ordinal, self.budget);
+        const span = if (stored.span) |*active| active else return error.InvalidOrderedSpan;
+        if (!stored.kind.container() or span.part != part_id or end < span.end) return error.InvalidOrderedSpan;
+        span.end = end;
+        try self.requireSpan(span.*);
+        try self.put('N', ordinal, 0, try stored.encode());
+    }
+
+    /// Present one binary value backed by an arbitrary byte range. Fetch
+    /// boundaries never divide a MIME body into separate logical children.
+    pub fn addBinaryRange(self: *Builder, depth: u32, name: []const u8, span: change.Span) !void {
+        if (self.part_upload != null) return error.InvalidOrderedPart;
+        try self.requireSpan(span);
+        const bytes_ = std.math.cast(u32, span.end - span.start) orelse return error.DocumentEncodingCapacity;
+        try self.metadata(.{ .depth = depth, .kind = .binary, .name_bytes = @intCast(name.len), .value_bytes = bytes_, .span = span });
+        try self.bytes('K', self.count, name);
+        var buffer: [chunk_bytes]u8 = undefined;
+        var at = span.start;
+        var filled: usize = 0;
+        var ordinal: u64 = 0;
+        while (at < span.end) {
+            const raw = try get(self.index, self.store, 'R', span.part, at / chunk_bytes, self.budget);
+            const start: usize = @intCast(at % chunk_bytes);
+            if (start >= raw.len) return error.InvalidOrderedState;
+            var input = raw.slice()[start..][0..@intCast(@min(raw.len - start, span.end - at))];
+            at += input.len;
+            while (input.len > 0) {
+                const take = @min(input.len, chunk_bytes - filled);
+                @memcpy(buffer[filled..][0..take], input[0..take]);
+                filled += take;
+                input = input[take..];
+                if (filled == chunk_bytes) {
+                    try self.put('V', self.count, ordinal, try Index.Value.init(&buffer));
+                    ordinal += 1;
+                    filled = 0;
+                }
+            }
+        }
+        if (filled != 0) try self.put('V', self.count, ordinal, try Index.Value.init(buffer[0..filled]));
+        self.count += 1;
+    }
+
     pub fn add(self: *Builder, value: change.Node, depth_offset: u32) !void {
         const depth = std.math.add(u32, value.depth, depth_offset) catch return error.DocumentDepthLimitExceeded;
         try self.metadata(.{ .depth = depth, .kind = value.kind, .name_bytes = @intCast(value.name.len), .value_bytes = @intCast(value.value.len), .span = value.span });

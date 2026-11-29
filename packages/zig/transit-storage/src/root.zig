@@ -47,6 +47,7 @@ pub const QueueSelection = @import("QueueSelection.zig");
 pub const QueueReadRelease = @import("QueueReadRelease.zig");
 pub const StreamCompaction = @import("StreamCompaction.zig");
 pub const OrderedKeyIndex = @import("OrderedKeyIndex.zig");
+pub const DocumentProfileTree = @import("DocumentProfileTree.zig");
 pub const DocumentIndex = @import("DocumentIndex.zig");
 pub const DocumentDeclaration = @import("DocumentDeclaration.zig");
 pub const DocumentInitialization = @import("DocumentInitialization.zig");

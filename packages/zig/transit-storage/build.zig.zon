@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.0-dev.2267+48abf1a34",
     .dependencies = .{
         .transit_bitmap = .{ .path = "../transit-bitmap" },
+        .transit_document_profiles = .{ .path = "../transit-document-profiles" },
         .transit_document = .{ .path = "../transit-document" },
         .transit_protocol = .{ .path = "../transit-protocol" },
         .transit_core = .{ .path = "../transit-core" },

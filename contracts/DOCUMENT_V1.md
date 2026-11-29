@@ -452,7 +452,13 @@ private ordered-tree builder accepts raw-part windows of arbitrary length.
 It retains one partial 240-byte chunk and a running SHA-256. The part becomes
 available to node spans after its declared size and digest agree. An unfinished
 part prevents sealing the tree. Reusing a part ID requires the original size
-and digest and verifies the bytes again. BP uses an open
+and digest and verifies the bytes again. A private profile
+candidate writes each raw window and consumes its parser events before accepting
+the next window. JSON preserves duplicate keys and number lexemes. XML preserves
+the ordered envelope and closes each container span when its end event arrives.
+MIME preserves the ordered header list and one binary body value across any
+number of input windows. The tree seals only after the parser verifies the
+complete part and all events have been consumed. BP uses an open
 bit of one, close bit of zero, least-significant bit first, and zero tail padding.
 Topology is persisted; rank/select directories and constant-time navigation are
 not implemented on this path. Ordinal path resolution scans bounded residual

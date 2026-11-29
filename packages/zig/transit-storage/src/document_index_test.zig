@@ -297,3 +297,82 @@ test "ordered raw part windows bind every byte before the private index can seal
     try t.expectError(error.InvalidOrderedPart, invalid.finish());
     try t.expect(try invalid.index.get(&store, try Ordered.key('P', 3, 0)) == null);
 }
+
+test "profile windows produce the same ordered nodes spans and part bytes as the complete frame" {
+    const profiles = @import("transit_document_profiles");
+    const p = @import("transit_protocol");
+    const Ordered = @import("DocumentOrderedTree.zig");
+    const limits: p.DocumentProfile.Limits = .{ .input_bytes = 8192, .expanded_bytes = 8192, .expansion_ratio = 1, .parts = 1, .nodes = 256, .depth = 12, .token_bytes = 256, .attributes = 8, .diagnostics = 1, .work = 65536 };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var disk = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "profile");
+    defer disk.deinit();
+    var store = try Store.init(t.allocator, disk.objectStore(), identity, .{ .resident_pages = 1, .pending_records = 8 });
+    defer store.deinit();
+    const scope: p.DataLifecycle.Scope = .{ .realm = 1, .resource = 2, .catalog = 3 };
+    const source_target: p.DocumentOperation.Target = .{ .partition = .{ .definition = p.Growth.current_definition, .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 17 }, .revision = 1, .digest = @splat(9) }, .partition = 0 }, .document = @splat(7) };
+    var mime: [807]u8 = undefined;
+    const header = "X-A: first\r\nx-a: second\r\n\r\n";
+    @memcpy(mime[0..header.len], header);
+    for (mime[header.len..], 0..) |*byte, i| byte.* = @truncate(i);
+    const cases = [_]struct { format: p.DocumentProfile.Format, bytes: []const u8 }{
+        .{ .format = .json, .bytes = "{\"snow\":[true,null,{\"snow\":\"雪\"}],\"snow\":4}" },
+        .{ .format = .xml, .bytes = "<?version x?><r a=\"b\">雪<!--c--><x/></r>" },
+        .{ .format = .mime, .bytes = &mime },
+        .{ .format = .mime, .bytes = "\r\n" },
+    };
+    for (cases) |case| {
+        const descriptor = try profiles.Profile.descriptor(case.format, limits);
+        const part: p.DocumentProfile.Part = .{ .definition = descriptor.definition, .profile = descriptor.digest, .id = 1, .bytes = case.bytes.len, .sha256 = d.LogicalChange.hash(case.bytes), .coverage = .complete, .source = null };
+        var commitment = try p.DocumentProfile.Container.Commitment.init(descriptor.digest, 0);
+        try commitment.addPart(part);
+        const binding = try (p.DocumentProfile.Candidate.Binding{ .definition = descriptor.definition, .target = source_target, .operation = .{ .scope = scope, .principal = 8, .operation = 9 }, .base = null, .interpretation = descriptor, .source = try commitment.finish(), .digest = undefined }).sealed();
+        var token: [256]u8 = undefined;
+        var decoded: [256]u8 = undefined;
+        var json: [12]profiles.Json.Frame = undefined;
+        var xml: [12]profiles.Xml.Frame = undefined;
+        var names: [12 * 256]u8 = undefined;
+        var attributes: [8]profiles.Xml.Attribute = undefined;
+        const parser: profiles.Reader.Workspace = switch (case.format) {
+            .json => .{ .json = .{ .frames = &json, .token = &token } },
+            .xml => .{ .xml = .{ .frames = &xml, .names = &names, .attributes = &attributes, .raw = &token, .decoded = &decoded } },
+            .mime => .{ .mime = .{ .raw = &token, .unfolded = &decoded } },
+            else => unreachable,
+        };
+        var frames: [14]d.OrderedChange.Frame = undefined;
+        var name: [256]u8 = undefined;
+        var containers: [12]u64 = undefined;
+        var budget: Ordered.Budget = .{ .remaining = 50000 };
+        var candidate = try s.DocumentProfileTree.init(&store, binding, part, .{ .parser = parser, .name = &name, .containers = &containers, .frames = &frames }, index_budget, &budget);
+        defer candidate.deinit();
+        var offset: usize = 0;
+        while (offset < case.bytes.len) {
+            const length = @min(13, case.bytes.len - offset);
+            try candidate.write(offset, case.bytes[offset..][0..length]);
+            offset += length;
+        }
+        const sealed = try candidate.finish();
+        try t.expectEqualDeep(binding, sealed.binding);
+        try t.expectEqualDeep(part, sealed.part);
+        const actual: Index = .{ .root = sealed.index };
+
+        var ends: [12]usize = undefined;
+        var frame: [8192]u8 = undefined;
+        const saved = try profiles.OrderedInput.encode(descriptor, part, .{ .document = source_target.document, .epoch = 1, .expected_revision = 0 }, case.bytes, .{ .name = &name, .ends = &ends, .reader = parser }, &frame);
+        var decoder = try d.OrderedChange.Decoder.init(saved.bytes);
+        var oracle = try Ordered.Builder.init(&store, index_budget, &frames, &budget);
+        defer store.abort();
+        while (try decoder.nextPart()) |raw| try oracle.addPart(raw);
+        while (try decoder.next()) |node| try oracle.add(node, 0);
+        const expected = try oracle.finish();
+        try t.expectEqual(oracle.count, sealed.nodes);
+        try t.expectEqual(oracle.parts, sealed.parts);
+        var cursor: ?Index.Key = null;
+        while (true) {
+            const item = try expected.next(&store, cursor);
+            const got = try actual.next(&store, cursor);
+            try t.expectEqualDeep(item, got);
+            cursor = if (item) |entry| entry.key else break;
+        }
+    }
+}
