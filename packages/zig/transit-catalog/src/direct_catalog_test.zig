@@ -3626,7 +3626,13 @@ test "direct client recovery pages persist cancellation and exact CAS retries ac
     change.pending = false;
     change.cancel = true;
     const settled = (try catalog.clientProgress(.{ .update = change }, access.policy())).state.?;
+    var later = binding;
+    later.key.token = @splat(55);
+    const later_receipt = (try catalog.clientToken(.{ .bind = later }, access.policy())).?;
+    try t.expectEqual(21, later_receipt.operation_id);
+    try t.expect(later_receipt.operation_id != later_receipt.position.next_lsn);
     try catalog.recover();
+    try t.expectEqualDeep(later_receipt, (try catalog.clientProgress(.{ .operation = .{ .scope = later.key.scope(), .id = later_receipt.operation_id } }, access.policy())).state.?.receipt);
     try t.expectEqualDeep(settled, (try catalog.clientProgress(.{ .operation = .{ .scope = binding.key.scope(), .id = initial.id() } }, access.policy())).state.?);
     for ([_]bool{ false, true }) |pending| {
         var count: usize = 0;
@@ -3640,7 +3646,7 @@ test "direct client recovery pages persist cancellation and exact CAS retries ac
             after = page.next;
             if (after == null) break;
         }
-        try t.expectEqual(@as(usize, if (pending) 18 else 19), count);
+        try t.expectEqual(@as(usize, if (pending) 19 else 20), count);
     }
     access.deny_create = true;
     try t.expectError(error.CatalogDenied, catalog.clientProgress(.{ .list = .{ .scope = binding.key.scope(), .after = null, .pending = true } }, access.policy()));

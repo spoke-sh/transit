@@ -294,7 +294,7 @@ test "Document source independent descriptor commitment and scoped chunk fixture
     changed = fixture.value.descriptor;
     changed.limits.work_bytes += 1;
     try t.expectError(error.InvalidDocumentSource, changed.requireBinding(fixture.value.binding));
-    var progress = Token.Progress.initial(.{ .binding = fixture.value.binding, .position = .{ .partition = 1, .next_lsn = 2 }, .coordination = null });
+    var progress = Token.Progress.initial(.{ .binding = fixture.value.binding, .position = .{ .partition = 1, .next_lsn = 2 }, .operation_id = 2, .coordination = null });
     progress.source = State.initial(fixture.value.descriptor);
     try progress.validate();
     progress.source = null;

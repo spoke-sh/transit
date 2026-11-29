@@ -319,7 +319,7 @@ test "SOURCE capture independent commitment namespace and mandatory saved owner"
     var changed = value.descriptor;
     changed.evidence.terminal.sha256[0] ^= 1;
     try t.expectError(error.InvalidSourceCapture, changed.requireBinding(value.binding));
-    var progress = Token.Progress.initial(.{ .binding = value.binding, .position = .{ .partition = 1, .next_lsn = 2 }, .coordination = null });
+    var progress = Token.Progress.initial(.{ .binding = value.binding, .position = .{ .partition = 1, .next_lsn = 2 }, .operation_id = 2, .coordination = null });
     progress.capture = .initial(value.descriptor);
     try progress.validate();
     progress.capture = null;

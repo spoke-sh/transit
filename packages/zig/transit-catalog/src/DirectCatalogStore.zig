@@ -549,6 +549,7 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
         if (accepted.capture) |capture| initial.capture = c.DirectSourceCapture.State.initial(capture.descriptor);
         if (accepted.source) |source| initial.source = c.DirectDocumentSource.State.initial(source.descriptor);
         if (!std.meta.eql(accepted, initial) or
+            accepted.receipt.operation_id != try std.math.add(u64, before.client_token_count, 2) or
             record.root.client_token_count != try std.math.add(u64, before.client_token_count, 1)) return error.InvalidDirectCatalogTransition;
         if (accepted.receipt.coordination) |partition| {
             const transaction = accepted.receipt.binding.intent.transaction;

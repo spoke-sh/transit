@@ -200,6 +200,8 @@ pub const Binding = struct {
 
 pub const Receipt = struct {
     binding: Binding,
+    /// Permanent directory identity assigned by the serialized token owner.
+    operation_id: u64,
     position: p.DataLifecycle.Position,
     /// Catalog-reserved transaction decision partition, never a commit LSN.
     /// Mandatory even when null so older receipts cannot gain a default owner.
@@ -207,7 +209,7 @@ pub const Receipt = struct {
     pub fn validate(self: Receipt) !void {
         try self.binding.validate();
         try self.position.validate();
-        if (self.position.next_lsn < 2) return error.InvalidClientToken;
+        if (self.operation_id < 2 or self.operation_id > p.max_counter or self.position.next_lsn < 2) return error.InvalidClientToken;
         if ((self.binding.intent == .transaction) != (self.coordination != null)) return error.InvalidClientToken;
         if (self.coordination) |partition| {
             if (partition <= self.position.partition or partition == std.math.maxInt(u64)) return error.InvalidClientToken;
@@ -284,7 +286,7 @@ pub const Progress = struct {
             try std.math.add(u64, try std.math.add(u64, try std.math.add(u64, current_bytes, staged_bytes), original_bytes), 512) > self.receipt.binding.budget.bytes) return error.ClientTokenBudget;
     }
     pub fn id(self: Progress) u64 {
-        return self.receipt.position.next_lsn;
+        return self.receipt.operation_id;
     }
 };
 pub const Update = struct {
@@ -432,7 +434,7 @@ test "direct client token signing and key identity match independent fixtures" {
     changed.action = .{ .client_token = .{ .lookup = binding.key } };
     try t.expect(!changed.transport().mutation);
 
-    const response: w.Response = .{ .definition = p.Growth.current_definition, .context = fixture.request.proof.claim.context, .policy_revision = 1, .subject = .{ .principal = 4, .login_role = 4, .role = 4, .credential_epoch = 1, .audience = 5, .context = fixture.request.proof.claim.context }, .result = .{ .client_token = .{ .binding = binding, .coordination = null, .position = .{ .partition = 1, .next_lsn = 2 } } } };
+    const response: w.Response = .{ .definition = p.Growth.current_definition, .context = fixture.request.proof.claim.context, .policy_revision = 1, .subject = .{ .principal = 4, .login_role = 4, .role = 4, .credential_epoch = 1, .audience = 5, .context = fixture.request.proof.claim.context }, .result = .{ .client_token = .{ .binding = binding, .operation_id = 2, .coordination = null, .position = .{ .partition = 1, .next_lsn = 2 } } } };
     try c.DirectTableClient.validateResponse(t.allocator, fixture.request, response);
     var damaged = response;
     damaged.result.client_token = null;

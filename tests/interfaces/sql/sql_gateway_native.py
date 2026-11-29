@@ -260,7 +260,7 @@ def run(node, catalog, gateway):
             call(gateway, 'enqueue', 2, sql, fail=True)
             assert armed is None and accepted
             created = call(gateway, 'enqueue', 2, sql)
-            assert created['operation'] == int(accepted['position']['next_lsn'])
+            assert created['operation'] == int(accepted['operation_id'])
             call(gateway, 'enqueue', 2, sql+' ', fail=True)
             assert call(gateway, 'status', created['operation'])['summary'] == 'none'
             assert call(gateway, 'replace')['stale_rejected']
@@ -309,7 +309,7 @@ def run(node, catalog, gateway):
                 result = call(gateway, 'runtime-settlement', f'UPDATE wire_data SET value = {value} WHERE id = 2')
                 assert armed is None and foreground_binding and foreground_saved and foreground_result
                 assert foreground_binding['intent']['table'] == foreground_saved
-                assert result['operation'] == int(foreground_receipt['position']['next_lsn'])
+                assert result['operation'] == int(foreground_receipt['operation_id'])
                 assert (result['outcome']['state'], result['outcome']['matched'], result['outcome']['changed']) == ('applied', 1, 1), result
                 assert result['pending'] is False and foreground_repeats >= 1, result
                 assert call(gateway, 'read', 'mysql', 'SELECT value FROM wire_data WHERE id = ?', 2)['rows'] == [[value]]

@@ -2166,7 +2166,7 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
     if (self.store.root.client_token_count >= self.options.client_token_quota) return error.ClientTokenCapacity;
     const usage = (try self.store.clientUsage(self.store.root, key)) orelse c.DirectClientToken.Usage.initial(binding.budget.limits);
     const coordination: ?u64 = if (reference == .transaction) self.store.root.next_partition else null;
-    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
+    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .operation_id = try std.math.add(u64, self.store.root.client_token_count, 2), .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
     try receipt.validate();
     const reserved = try usage.transition(null, c.DirectClientToken.Progress.initial(receipt));
     if (reference == .transaction) try reserved.transactions.requireWithin(self.options.transaction_account_limits);

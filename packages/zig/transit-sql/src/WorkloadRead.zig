@@ -304,6 +304,7 @@ test "workload reader retains projected cells and original coverage through lost
     const state = c.DirectClientToken.Progress.initial(.{
         .binding = .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = reference.record.scope.account, .token = @splat(20) }, .fingerprint = @splat(21), .intent = .{ .workload = reference }, .budget = .{ .bytes = try reference.reservationBytes() } },
         .position = .{ .partition = 22, .next_lsn = 23 },
+        .operation_id = 2,
         .coordination = null,
     });
     try state.validate();

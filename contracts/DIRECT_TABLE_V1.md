@@ -100,7 +100,7 @@ The first accepted binding wins. A concurrent or repeated bind with the same key
 and fingerprint returns the original receipt, even if the proposal has a
 different operation ID or snapshot basis. Dispatch only the returned reference.
 A different fingerprint conflicts. The response is an optional receipt containing
-the original binding, catalog `position` and mandatory nullable `coordination`;
+the original binding, directory `operation_id`, catalog `position` and mandatory nullable `coordination`;
 successful `bind` always returns a
 receipt. `lookup` returns null for absence and never admits or executes data.
 Lookup requires current CONNECT; existing-reference disclosure also requires
@@ -115,6 +115,11 @@ acceptance. Never dispatch a losing proposal, substitute a fresh token to resolv
 uncertainty, or infer data success from a token receipt. Resume `admit_saved` and
 `operation` using the recovered intent; their outcome and current authorization
 remain authoritative.
+
+SQL status, recovery and pagination use the receipt's permanent `operation_id`.
+The serialized Catalog owner assigns it from the count of accepted originals,
+starting at two. Progress updates preserve it. The WAL position records where
+admission occurred and can advance independently.
 
 The paged directory stores one immutable receipt per token. There is no expiry,
 deletion or replacement operation. `DirectCatalog.Options.client_token_quota`

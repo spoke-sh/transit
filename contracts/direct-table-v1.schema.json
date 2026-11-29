@@ -29242,12 +29242,16 @@
           "additionalProperties": false,
           "x-transit-field-order": [
             "binding",
+            "operation_id",
             "position",
             "coordination"
           ],
           "properties": {
             "binding": {
               "$ref": "#/$defs/Response/$defs/T11"
+            },
+            "operation_id": {
+              "$ref": "#/$defs/Response/$defs/T4"
             },
             "position": {
               "$ref": "#/$defs/Response/$defs/T25"
@@ -29258,6 +29262,7 @@
           },
           "required": [
             "binding",
+            "operation_id",
             "position",
             "coordination"
           ],

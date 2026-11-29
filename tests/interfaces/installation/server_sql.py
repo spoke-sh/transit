@@ -265,7 +265,7 @@ def run(cli, node, host, board, gateway, *, bundle=None):
                 assert remaining > 0, ('Original SQL operation did not complete', original)
                 observed = json.loads(call([*gateway, 'control', control, 'status', str(original)],
                     timeout=remaining, retry_observation=True))
-                assert observed['operation']['receipt']['position']['next_lsn'] == original, observed
+                assert observed['operation']['receipt']['operation_id'] == original, observed
                 if observed['terminal'] is not None:
                     terminal = observed['terminal']
                     binding = observed['operation']['receipt']['binding']['intent']['table']['binding']

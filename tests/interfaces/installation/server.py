@@ -164,7 +164,7 @@ class Fixture(LocalInstallation):
         profile = self.installation / 'sql/accounts' / self.console_config()['account'] / 'control.json'
         observed = json.loads(call([*gateway, 'control', profile, 'status', identity['id']], retry_observation=True))
         receipt = observed['operation']['receipt']
-        assert str(receipt['position']['next_lsn']) == str(identity['id']), observed
+        assert str(receipt['operation_id']) == str(identity['id']), observed
         assert receipt['binding']['key']['account'] == identity['account'], observed
         return observed
     def revoke_table_writes(self):

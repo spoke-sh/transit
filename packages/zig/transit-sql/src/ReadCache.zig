@@ -524,6 +524,7 @@ test "read cache reconciliation preserves the original conflict but never masks 
     var state = c.DirectClientToken.Progress.initial(.{
         .binding = .{ .key = selected, .fingerprint = reference.content.sha256, .intent = .{ .external = .{ .connection = connection, .namespace = 1, .operation = 8, .record = reference } } },
         .position = .{ .partition = 9, .next_lsn = 10 },
+        .operation_id = 2,
         .coordination = null,
     });
     state.record = reference;
@@ -686,6 +687,7 @@ test "stream slice pins validate cut bounds, release on close, and reconcile unc
                         const receipt: c.DirectClientToken.Receipt = .{
                             .binding = bind_req,
                             .position = .{ .partition = 1, .next_lsn = 2 },
+                            .operation_id = 2,
                             .coordination = null,
                         };
                         var initial = c.DirectClientToken.Progress.initial(receipt);

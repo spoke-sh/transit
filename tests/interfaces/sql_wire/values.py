@@ -48,7 +48,7 @@ def run(postgres,mysql_options,controls,inventory):
     next_report = 0
     while True:
         status = controls('status',operation)
-        assert status['operation']['receipt']['position']['next_lsn'] == operation, status
+        assert status['operation']['receipt']['operation_id'] == operation, status
         if status['terminal'] is not None:
             terminal = status['terminal']
             binding = status['operation']['receipt']['binding']['intent']['table']['binding']
