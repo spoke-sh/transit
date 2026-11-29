@@ -64,6 +64,15 @@ generated `ReadWorkspace` contract: describe, run, observe, next-window and clos
 Both require same-origin JSON requests and explicit service-side configuration.
 The browser receives no SQL account secrets or native signing key.
 
+The catalog’s `document_collections` action returns published partitioned
+Document collections visible to the configured catalog identity. Each entry
+identifies the collection by name, object, exact definition, profile and
+partition count. The `document_operations` action shows pending declarations
+owned by that identity, with the original operation and initialized partition
+count. Both actions take a namespace and an optional decimal `after` cursor.
+Each page reports its observed catalog partition and next LSN. Follow `next`
+even on an empty page. Board rechecks current grants on every page.
+
 The catalog's `definitions` action reads accepted view, property-graph and
 foreign-layout interpretations through the same owner. It supports current and
 historical lookup, exact revision inspection, and pages of at most four definitions.

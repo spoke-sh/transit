@@ -149,6 +149,16 @@ export class DataCatalog {
       throw new QueryError(0, "InvalidResponse");
     return value.catalog.tables;
   }
+  async documentCollections(namespace: number, after: string | null, signal?: AbortSignal) {
+    const value = await this.call({ document_collections: { namespace, after } }, signal);
+    if (!("document_collections" in value)) throw new QueryError(0, "InvalidResponse");
+    return value.document_collections;
+  }
+  async documentOperations(namespace: number, after: string | null, signal?: AbortSignal) {
+    const value = await this.call({ document_operations: { namespace, after } }, signal);
+    if (!("document_operations" in value)) throw new QueryError(0, "InvalidResponse");
+    return value.document_operations;
+  }
   async table(
     namespace: number,
     name: string,

@@ -69,6 +69,77 @@ def direct_client(fixture, definition, connection, seed):
     return direct, identity
 
 
+def integer_schema(object_id, column_name):
+    definition = b'transit.table.schema.v1.2026-11-01.spatial-reference'
+    kind = descriptor('int64')
+    name = column_name.encode()
+    return (b'FTS1' + bytes([len(definition)]) + definition
+            + struct.pack('<QQQH', object_id, 1, 2, 1)
+            + struct.pack('<QB', 1, len(name)) + name
+            + struct.pack('<H', len(kind)) + kind + struct.pack('<BIBH', 0, 0, 0, 0))
+
+
+def document_pages(request, action):
+    after = None
+    entries = []
+    for _ in range(8):
+        page = request('catalog', {action: dict(namespace=1, after=after)})[action]
+        assert len(page['entries']) == 8 and int(page['position']['next_lsn']) > 0
+        entries.extend(entry for entry in page['entries'] if entry is not None)
+        if page['next'] is None:
+            return entries
+        assert after is None or int(page['next']) > int(after)
+        after = page['next']
+    raise AssertionError('Document discovery did not reach the end of the fixture')
+
+
+def qualify_documents(fixture, definition, connection, seed, request):
+    direct, identity = direct_client(fixture, definition, connection, seed)
+    object_id = (1 << 64) - 104
+    name = 'field_notes'
+    operation = (1 << 64) - 390
+    column = dict(id=1, name='id', type={'int64': {}}, nullable=False, default=None,
+                  max_characters=None, encoding='plain', collation='none',
+                  semantics=dict(rounding=None, metric=None, timezone=None, spatial=None))
+    schema = dict(object=object_id, revision=1, next_column=2, columns=[column], primary_key=[],
+                  integrity=dict(next_id=1, checks=[], foreign_keys=[]))
+    config = dict(partitioning=dict(count=2, key_column=1, hash='sha256_64'), profile='versioned',
+                  shredding=dict(frequent_path_threshold=8, max_shredded_columns=4, default_collation='utf8_binary'),
+                  retention=dict(max_age_ms=None, merge_window_revisions=None))
+    limits = dict(change_bytes=65536, operations_per_change=32, path_depth=16, read_steps=4096,
+                  read_bytes=262144, unresolved_conflicts=16)
+    create = dict(owner=identity['login_role'], schema=schema, configuration=config, limits=limits)
+    named = dict(len=len(name), bytes=list(name.encode())+[0]*(63-len(name)))
+    intent = dict(kind='document', namespace=1, name=named, action=dict(create=create))
+    binding = dict(definition=definition, identity=dict(scope=connection['scope'],
+                   principal=connection['principal'], operation=operation),
+                   target=dict(scope=connection['scope'], branch=connection['branch'], object=object_id),
+                   action='create', expected_definition=None, expected_data=None,
+                   intent=list(hashlib.sha256(b'transit.catalog.document.intent.v1\0' + compact(intent)).digest()),
+                   prerequisite=None)
+    wire_create = dict(create, schema=dict(base64=base64.b64encode(integer_schema(object_id, 'id')).decode()))
+    work = dict(binding=binding, kind='document', namespace=1, name=name, action=dict(create=wire_create))
+    original = direct(dict(document_tree_admit=work))['document_tree_admitted']
+    assert original['phase'] == 'admitted' and original['binding'] == binding
+    pending, = document_pages(request, 'document_operations')
+    assert pending['identity']['operation'] == str(operation) and pending['object']['object'] == str(object_id)
+    assert (pending['name'], pending['phase'], pending['initialized'], pending['partitions']) == (name, 'admitted', 0, 2)
+    assert document_pages(request, 'document_collections') == []
+    for _ in range(8):
+        progress = direct(dict(document_tree_operation=dict(binding=binding, command='execute', steps=1)))
+        observed = progress['document_tree_operation']['operation']
+        assert observed['binding'] == binding
+        if observed['phase'] == 'complete':
+            break
+    else:
+        raise AssertionError('Document initialization did not complete')
+    entry, = document_pages(request, 'document_collections')
+    assert (entry['name'], entry['profile'], entry['partitions']) == (name, 'versioned', 2)
+    assert entry['interpretation']['object']['object'] == str(object_id) and entry['interpretation']['revision'] == '1'
+    assert entry['interpretation']['digest'] == bytes(observed['resulting']['stored']['declaration']['interpretation']['digest']).hex()
+    assert document_pages(request, 'document_operations') == []
+
+
 def retained_metrics(fixture, definition, connection, seed, operation=900030, name='metrics', native_snapshot=None):
     """Provision through the signed owner, outside Board's read-only boundary."""
     direct, identity = direct_client(fixture, definition, connection, seed)
@@ -84,16 +155,11 @@ def retained_metrics(fixture, definition, connection, seed, operation=900030, na
         # receives the public read projection, never this provisioning identity.
         content = direct(dict(descriptor=dict(stage_input=dict(namespace=1,
             bytes=dict(base64=base64.b64encode(bytes.fromhex('123d')).decode())))))['descriptor']['input']
-        schema_definition = b'transit.table.schema.v1.2026-11-01.spatial-reference'
-        kind = descriptor('int64')
         for index in range(5):
             object_id = 900100 + index
             name = f'decoder_{index}'.encode()
             named = dict(len=len(name), bytes=list(name)+[0]*(63-len(name)))
-            schema = (b'FTS1' + bytes([len(schema_definition)]) + schema_definition
-                + struct.pack('<QQQH', object_id, 1, 2, 1)
-                + struct.pack('<QB', 1, 6) + b'amount'
-                + struct.pack('<H', len(kind)) + kind + struct.pack('<BIBH', 0, 0, 0, 0))
+            schema = integer_schema(object_id, 'amount')
             intent = dict(kind='foreign', namespace=1, name=named, action=dict(create=dict(owner=identity['login_role'],
                 payload=dict(schema=dict(base64=base64.b64encode(schema).decode()), sources=[],
                     body=dict(foreign=dict(record_bytes=2, fields=[dict(column=1, offset=0, bytes=2, encoding='comp_3')],
@@ -370,6 +436,7 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         request('catalog', dict(storage=invalid_binding), 400)
         native_connection = dict(scope=catalog['scope'], branch=catalog['branch'], audience=catalog['audience'],
                                  principal=account['principals']['table'], role=None)
+        qualify_documents(fixture, definition, native_connection, account_dir / 'table.seed', request)
         selector, _ = retained_metrics(fixture, definition, native_connection, account_dir / 'table.seed')
         def history(action, expected=200):
             return request('catalog', dict(history=action), expected)
@@ -700,6 +767,8 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         request('workbook', dict(close=denied_book))
         request('catalog', dict(tables=dict(namespace=1, cursor=None)), 403)
         request('catalog', dict(storage=table['metadata']['binding']), 403)
+        for action in ('document_collections', 'document_operations'):
+            request('catalog', {action: dict(namespace=1, after=None)}, 403)
         history(dict(source=dict(selector=selector, object=historical_object)), 403)
         history(dict(locations=coverage_request), 403)
         close(20)

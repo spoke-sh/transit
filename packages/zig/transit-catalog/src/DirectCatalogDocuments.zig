@@ -86,13 +86,13 @@ const Operation = struct {
         return .{ .binding = try h.Binding.foreign(a, value.binding), .intent = try h.Content.foreign(a, value.intent), .namespace = value.namespace, .name = try a.dupe(u8, value.name.slice()), .owner = value.owner, .position = try h.Position.foreign(a, value.position), .phase = value.phase, .reason = value.reason, .first_partition = try v.decimal(a, value.first_partition), .partition_count = value.partition_count, .initialized = value.initialized, .resulting = if (value.resulting) |found| try Definition.from(a, found) else null };
     }
 };
-fn Page(comptime Entry: type) type {
+pub fn Page(comptime Entry: type) type {
     return struct {
         entries: [8]?Entry = @splat(null),
         next: ?[]const u8,
         position: h.Position,
 
-        fn from(a: Allocator, input: anytype) !@This() {
+        pub fn from(a: Allocator, input: anytype) !@This() {
             var page: @This() = .{ .next = if (input.next) |id| try v.decimal(a, id) else null, .position = try h.Position.foreign(a, input.position) };
             for (input.entries, &page.entries) |item, *out| if (item) |entry| {
                 out.* = try Entry.from(a, entry);

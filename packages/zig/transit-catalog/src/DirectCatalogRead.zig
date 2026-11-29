@@ -2,6 +2,48 @@
 const std = @import("std");
 const c = @import("root.zig");
 const h = c.DirectTableValues;
+const doc = c.DirectDocumentTree;
+const DocumentSelection = struct { namespace: u64, after: ?[]const u8 };
+
+const DocumentCollection = struct {
+    name: []const u8,
+    interpretation: h.Interpretation,
+    profile: doc.Policy.Profile,
+    partitions: u32,
+
+    pub fn from(a: std.mem.Allocator, value: doc.Definition) !@This() {
+        try value.validate();
+        const declared = value.stored.declaration;
+        return .{
+            .name = try a.dupe(u8, value.properties.name.slice()),
+            .interpretation = try h.Interpretation.foreign(a, declared.interpretation),
+            .profile = declared.configuration.profile,
+            .partitions = value.count(),
+        };
+    }
+};
+const DocumentOperation = struct {
+    name: []const u8,
+    identity: h.Operation,
+    object: h.Object,
+    action: c.protocol.DataLifecycle.Action,
+    phase: doc.Phase,
+    partitions: u32,
+    initialized: u32,
+
+    pub fn from(a: std.mem.Allocator, value: doc.Operation) !@This() {
+        try value.validate();
+        return .{
+            .name = try a.dupe(u8, value.name.slice()),
+            .identity = try h.Operation.foreign(a, value.binding.identity),
+            .object = try h.Object.foreign(a, value.binding.target),
+            .action = value.binding.action,
+            .phase = value.phase,
+            .partitions = value.partition_count,
+            .initialized = value.initialized,
+        };
+    }
+};
 pub const Request = struct {
     definition: c.protocol.Growth.Definition,
     action: union(enum) {
@@ -11,6 +53,8 @@ pub const Request = struct {
         namespaces: ?c.DirectCatalogInspection.Cursor,
         tables: @FieldType(c.DirectCatalogInspection.Action, "tables"),
         resources: @FieldType(c.DirectCatalogResources.Action, "list"),
+        document_collections: DocumentSelection,
+        document_operations: DocumentSelection,
         table: struct { namespace: u64, name: []const u8, expected: h.Interpretation },
         storage: h.PreparedBinding,
         dependencies: @FieldType(c.DirectCatalogDependencies.Action, "page"),
@@ -18,6 +62,8 @@ pub const Request = struct {
 };
 pub const Response = union(enum) {
     catalog: c.DirectCatalogInspection.Result,
+    document_collections: c.DirectCatalogDocuments.Page(DocumentCollection),
+    document_operations: c.DirectCatalogDocuments.Page(DocumentOperation),
     history: c.DirectCatalogHistory.ReadResult,
     definitions: c.DirectCatalogDefinitions.Result,
     resources: @FieldType(c.DirectCatalogResources.Result, "list"),
@@ -35,6 +81,15 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, reque
         .namespaces => |cursor| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .namespaces = cursor }) },
         .tables => |input| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .tables = input }) },
         .resources => |input| .{ .resources = (try c.DirectCatalogResources.apply(a, client, .{ .list = input })).list },
+        inline .document_collections, .document_operations => |input, tag| blk: {
+            const action = if (tag == .document_collections) "list" else "pending";
+            const selection = @unionInit(c.DirectDocumentTreeClient.Action, action, .{
+                .namespace = input.namespace,
+                .after = if (input.after) |after| try c.TableValues.unsigned(after) else null,
+            });
+            const page = @field(try c.DirectDocumentTreeClient.apply(arena, client, selection), action);
+            break :blk @unionInit(Response, @tagName(tag), try @FieldType(Response, @tagName(tag)).from(a, page));
+        },
         .dependencies => |input| .{ .dependencies = (try c.DirectCatalogDependencies.apply(a, client, .{ .page = input })).page },
         .storage => |input| .{ .storage = try storage(a, client, input) },
         .table => |input| blk: {

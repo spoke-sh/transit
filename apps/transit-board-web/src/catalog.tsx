@@ -155,6 +155,7 @@ function CatalogPageContent() {
                 Page filter · independently observed definitions · not a global search
               </span>
             </div>
+            <DocumentCollections key={data.selected} namespace={data.selected} />
             <div className="workbench-related">
               <h2>Other data and operational evidence</h2>
               <p>
@@ -169,5 +170,114 @@ function CatalogPageContent() {
         )}
       </WorkbenchBody>
     </Workbench>
+  );
+}
+
+function DocumentCollections({ namespace }: { namespace: number }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [after, setAfter] = useState<string | null>(null);
+  const state = useMetadata(
+    JSON.stringify(["documents", namespace, pending, after]),
+    async (signal) =>
+      pending
+        ? catalog.documentOperations(namespace, after, signal)
+        : catalog.documentCollections(namespace, after, signal),
+    open,
+  );
+  const page = state.value;
+  return (
+    <details className="workbench-related" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Document collections</summary>
+      {open && (
+        <section aria-label="Document collections">
+          <div className="workbench-toolbar">
+            <label>
+              Show
+              <select
+                value={pending ? "pending" : "published"}
+                onChange={(event) => {
+                  setPending(event.target.value === "pending");
+                  setAfter(null);
+                }}
+              >
+                <option value="published">Published definitions</option>
+                <option value="pending">Catalog caller’s pending operations</option>
+              </select>
+            </label>
+          </div>
+          {!page ? (
+            <Unavailable error={state.error} retry={state.retry} />
+          ) : (
+            <>
+              <div className="workbench-grid">
+                <table>
+                  <caption>
+                    {pending ? "Pending operations" : "Published collections"} · catalog partition{" "}
+                    {page.position.partition}, next LSN {page.position.next_lsn}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Collection</th>
+                      <th>{pending ? "Operation" : "Profile"}</th>
+                      <th>{pending ? "Progress" : "Revision"}</th>
+                      <th>Partitions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {page.entries.map((entry) => {
+                      if (!entry) return null;
+                      if ("identity" in entry)
+                        return (
+                          <tr key={entry.identity.operation}>
+                            <td>
+                              {entry.name}
+                              <small>Object {entry.object.object}</small>
+                            </td>
+                            <td>
+                              {entry.action}
+                              <small>Operation {entry.identity.operation}</small>
+                            </td>
+                            <td>{entry.phase}</td>
+                            <td>
+                              {entry.initialized} of {entry.partitions} initialized
+                            </td>
+                          </tr>
+                        );
+                      return (
+                        <tr key={entry.interpretation.object.object}>
+                          <td>
+                            {entry.name}
+                            <small>Object {entry.interpretation.object.object}</small>
+                          </td>
+                          <td>{entry.profile}</td>
+                          <td>{entry.interpretation.revision}</td>
+                          <td>{entry.partitions}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {!page.entries.some(Boolean) && (
+                  <p>
+                    {pending
+                      ? "No pending operations on this page."
+                      : "No visible collections on this page."}
+                  </p>
+                )}
+              </div>
+              <div className="workbench-toolbar">
+                <button disabled={after === null} onClick={() => setAfter(null)}>
+                  First Document page
+                </button>
+                <button disabled={page.next === null} onClick={() => setAfter(page.next)}>
+                  Next Document page
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </details>
   );
 }
