@@ -23,12 +23,13 @@ def refusal(call, action, status):
         raise AssertionError('Foreign or expired behavior scope was accepted')
 
 
-def qualify(library, host, board, caller, profile, url, restart, *, browser=False):
+def qualify(library, host, board, caller, profile, url, restart, *, browser=False, documents=False):
     root = profile.parent
     seed = root / 'caller.seed'
     seed.touch(mode=0o600)
     seed.write_text('1d' * 32)
-    for case in ('small', 'large', 'dispatch', 'exception', 'stop', 'poison'):
+    cases = ('decision', 'exception') if documents else ('small', 'large', 'dispatch', 'decision', 'exception', 'stop', 'poison')
+    for case in cases:
         def phase(name):
             subprocess.run([caller, url, 'station-transaction-' + name + '-' + case, str(profile)], check=True, timeout=180)
         phase('setup')
@@ -67,15 +68,20 @@ def qualify(library, host, board, caller, profile, url, restart, *, browser=Fals
                 assert len(row) == 1 and row[0]['cell'] == key['cell'] and row[0]['field'] == key['field']
                 assert apply(dict(journal=binary(b'handled'))) == {'done': {}}
                 assert apply(dict(emit=binary(body))) == {'done': {}}
-                if case == 'exception':
-                    # Stage a real Document change before the handler throws.
-                    document = '0d' * 16
-                    root_dot = dict(replica='00' * 16, sequence='0', ordinal=0)
-                    change = dict(definition=actor['definition'], document=document, merge_epoch='1', base_revision='0',
-                                  byte_limit=65536, change=dict(causal=dict(replica='2a' * 16, sequence='1',
-                                      edits=[dict(object=root_dot, field='status', observed=[], value=dict(string='handled'))])))
-                    assert apply(dict(document_change=change)) == {'done': {}}
-                    assert apply(dict(document_head=document))['document_head']['live']['cut']['accepted_revision'] == '1'
+                if case in ('decision', 'exception'):
+                    for octet in ('0d', '0e'):
+                        document = octet * 16
+                        assert apply(dict(document_head=document)) == {'document_head': None}
+                        root_dot = dict(replica='00' * 16, sequence='0', ordinal=0)
+                        change = dict(definition=actor['definition'], document=document, merge_epoch='1', base_revision='0',
+                                      byte_limit=65536, change=dict(causal=dict(replica='2a' * 16, sequence='1',
+                                          edits=[dict(object=root_dot, field='status', observed=[], value=dict(string='handled'))])))
+                        assert apply(dict(document_change=change)) == {'done': {}}
+                        cut = apply(dict(document_head=document))['document_head']['live']['cut']
+                        assert cut['accepted_revision'] == '1' and cut['target']['document'] == document
+                        if octet == '0e':
+                            assert apply(dict(document_delete=cut)) == {'done': {}}
+                            assert apply(dict(document_head=document))['document_head']['deleted']['deleted_revision'] == '2'
                 if case == 'poison':
                     try:
                         apply(dict(get=binary(bytes(1025))))
@@ -120,7 +126,7 @@ def qualify(library, host, board, caller, profile, url, restart, *, browser=Fals
             from interfaces.board.station_actor import exercise
             phase('viewer')
             exercise(board, root, url, actor, lambda: phase('ungrant'), browser=browser)
-    print('Installed Station C ABI and port: scoped KV/Table/Document work, aborted writes and outputs, poisoned reads, stop, host loss and fenced replacement passed.')
+    print('Installed Station C ABI and port passed ' + ', '.join(cases) + ' with independent disk recovery.')
 
 
 if __name__ == '__main__':
@@ -129,9 +135,10 @@ if __name__ == '__main__':
         parser.add_argument(name, type=Path)
     parser.add_argument('board', type=Path, nargs='?')
     parser.add_argument('--browser', action='store_true')
+    parser.add_argument('--documents', action='store_true', help='run committed and aborted mixed Document turns')
     args = parser.parse_args()
     if args.browser and args.board is None:
         parser.error('--browser requires the Board executable')
     node, caller, library, host = (str(p.resolve(strict=True)) for p in (args.node, args.caller, args.library, args.host))
     board = str(args.board.resolve(strict=True)) if args.board is not None else None
-    run(node, caller, 'station-transaction', station_case=lambda *fixture: qualify(library, host, board, *fixture, browser=args.browser))
+    run(node, caller, 'station-transaction', station_case=lambda *fixture: qualify(library, host, board, *fixture, browser=args.browser, documents=args.documents))
