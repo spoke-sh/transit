@@ -7,8 +7,12 @@ const w = c.DirectTableProtocol;
 pub const Action = D.Request;
 pub const Result = D.Result;
 
+pub fn call(client: c.DirectTableClient, action: Action) !c.DirectTableClient.OwnedResponse {
+    return client.call(.{ .document_data = action });
+}
+
 pub fn apply(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: Action) !Result {
-    const response = try client.call(.{ .document_data = action });
+    const response = try call(client, action);
     defer response.deinit();
     return c.client.LocalEndpoint.clone(output.allocator(), response.value.result.document_data);
 }

@@ -48,7 +48,14 @@ pub fn Value(comptime T: type) type {
 /// All dynamic output belongs to the result arena. Even equal host and
 /// database layouts may contain slices borrowed from a transient response.
 pub fn foreign(comptime T: type, a: Allocator, input: T) !Value(T) {
-    if (comptime shared(T)) |Host| return Host.foreign(a, input);
+    return foreignRef(T, a, &input);
+}
+
+/// The response arena owns the selected wire variant throughout conversion.
+/// Walk fields by reference so nested handles never pass through copies of a
+/// much wider union or its inactive storage.
+pub fn foreignRef(comptime T: type, a: Allocator, input: *const T) !Value(T) {
+    if (comptime shared(T)) |Host| return Host.foreign(a, input.*);
     if (T == c.TableAuthority.Name) {
         try input.validate();
         return a.dupe(u8, input.slice());
@@ -59,33 +66,33 @@ pub fn foreign(comptime T: type, a: Allocator, input: T) !Value(T) {
     }
     if (T == p.QueuePredicate) {
         try input.validate();
-        return input;
+        return input.*;
     }
     if (T == c.DirectTableProtocol.Binary) return .{ .base64 = try a.dupe(u8, input.base64) };
     switch (@typeInfo(T)) {
-        .int => |i| return if (i.bits > 53) std.fmt.allocPrint(a, "{d}", .{input}) else input,
+        .int => |i| return if (i.bits > 53) std.fmt.allocPrint(a, "{d}", .{input.*}) else input.*,
         .array => |s| {
-            if (s.child == u8) return v.hex(a, &input);
+            if (s.child == u8) return v.hex(a, input);
             var result: Value(T) = undefined;
-            for (&result, input) |*out, in| out.* = try foreign(s.child, a, in);
+            for (&result, input) |*out, *in| out.* = try foreignRef(s.child, a, in);
             return result;
         },
         .pointer => |s| {
-            if (s.child == u8) return a.dupe(u8, input);
+            if (s.child == u8) return a.dupe(u8, input.*);
             const result = try a.alloc(Value(s.child), input.len);
-            for (result, input) |*out, in| out.* = try foreign(s.child, a, in);
+            for (result, input.*) |*out, *in| out.* = try foreignRef(s.child, a, in);
             return result;
         },
-        .optional => |o| return if (input) |in| try foreign(o.child, a, in) else null,
+        .optional => |o| return if (input.*) |*in| try foreignRef(o.child, a, in) else null,
         .@"struct" => |fields| {
             var result: Value(T) = undefined;
-            inline for (fields.field_names, fields.field_types) |name, Field| @field(result, name) = try foreign(Field, a, @field(input, name));
+            inline for (fields.field_names, fields.field_types) |name, Field| @field(result, name) = try foreignRef(Field, a, &@field(input, name));
             return result;
         },
-        .@"union" => return switch (input) {
-            inline else => |in, tag| @unionInit(Value(T), @tagName(tag), try foreign(@TypeOf(in), a, in)),
+        .@"union" => return switch (input.*) {
+            inline else => |*in, tag| @unionInit(Value(T), @tagName(tag), try foreignRef(@FieldType(T, @tagName(tag)), a, in)),
         },
-        else => return input,
+        else => return input.*,
     }
 }
 

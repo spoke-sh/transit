@@ -190,8 +190,9 @@ pub fn apply(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, acti
     if (action == .prepare_change) return .{ .prepared_change = try Changes.prepare(&scratch, a, action.prepare_change) };
     if (action == .prepare_source) return .{ .prepared_source = try prepareSource(scratch.allocator(), a, caller.connection, action.prepare_source) };
     if (action == .data) {
-        const result = try data.apply(&scratch, caller, try host.native(data.Action, scratch.allocator(), action.data));
-        return .{ .data = try host.foreign(data.Result, a, result) };
+        const response = try data.call(caller, try host.native(data.Action, scratch.allocator(), action.data));
+        defer response.deinit();
+        return .{ .data = try host.foreignRef(data.Result, a, &response.value.result.document_data) };
     }
     if (action == .source) {
         const result = try data.Source.apply(&scratch, caller, try host.native(data.Source.Action, scratch.allocator(), action.source));
