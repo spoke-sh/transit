@@ -2132,6 +2132,10 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             var route = try rpcRoute(init, path);
             var anchors = try route.trust(a, init.io);
             defer anchors.deinit(a);
+            if (route.retry_policy != null) {
+                const child = try followupCapture(capture, 1);
+                try save(init, try std.fmt.allocPrint(a, "{s}.child", .{path}), try h.foreign(Capture, a, child));
+            }
             const metadata = try rpcFile(init, path, "metadata", 8192);
             route.endpoint.ca_file = null;
             return save(init, output, .{

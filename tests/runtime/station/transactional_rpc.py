@@ -106,9 +106,11 @@ def installed_replay(library, host, file, url, expected, status):
             client.close()
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None):
     if consumer and (outbox or interrupt or bindings):
         raise ValueError("An installed caller requires its own uninterrupted Exchange")
+    if policy_consumer and (not retry or consumer or outbox or interrupt or bindings):
+        raise ValueError("Policy callers require an explicit independent RPC retry")
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -135,7 +137,7 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     metadata = [dict(name="authorization", value=dict(secret=dict(binding="peer", version=1))),
                 dict(name="x-original-bin", value=dict(literal_hex="00ff80"))]
     if retry:
-        metadata.append(dict(name="idempotency-key", value=dict(literal="original-application-key")))
+        metadata.append(dict(name="idempotency-key", value=dict(literal_hex=b"original-application-key".hex())))
     file("metadata").write_text(json.dumps(dict(version=1, method=method_path, shape=shape,
         descriptor_digest=digest.hex(), metadata=metadata),
         separators=(",", ":")))
@@ -170,6 +172,9 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                 retry_policy=dict(id=11, revision=1, key_metadata="idempotency-key") if retry else None,
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
             phase("setup")
+            if policy_consumer:
+                phase("proposal")
+                policy_consumer("attempts", url, base)
             if consumer:
                 phase("proposal")
                 consumer("prepare", url, base)
@@ -201,6 +206,8 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                 subprocess.run([worker, "--transactional", str(file("worker"))], check=True, timeout=180)
                 assert seen == [tx]
                 if retry:
+                    if policy_consumer:
+                        policy_consumer("followup", url, base)
                     phase("rpcretry")
                     assert seen == [tx]
                     restart()
