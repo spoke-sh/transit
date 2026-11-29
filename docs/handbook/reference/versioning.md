@@ -108,7 +108,13 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f`.
+`ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91`.
+
+This revision binds transactional Station activation and the original input
+claim at release. It also binds retained Document membership, authenticated
+ordered-node reads and the full causal assignment identity in Fuze cells.
+Earlier saved requests, cursors, result envelopes and stores require their
+matching runtime for recovery.
 
 The catalog authorization profile requires a distinct native Document domain
 for tree inspection, reading, mutation and checkpointing. A saved installation

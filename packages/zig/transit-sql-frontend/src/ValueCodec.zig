@@ -351,6 +351,13 @@ fn readAtom(reader: *Reader, expected: types.Type) !sem.Atom {
         else => error.UnsupportedAtomType,
     };
 }
+test "standalone values reject the pre-ordinal descriptor before reading the cell" {
+    const prior = "transit.fuze.types.v1.2026-11-08.capability-handles";
+    const descriptor = "FTY1" ++ [_]u8{prior.len} ++ prior ++ [_]u8{@backingInt(types.Tag.int64)};
+    const envelope = "FVL1" ++ [_]u8{ descriptor.len, 0 } ++ descriptor ++ [_]u8{ 0, 4 };
+    try std.testing.expectError(error.IncompatibleDefinition, decode(std.testing.allocator, envelope));
+}
+
 test "capability handles have exact native bytes and cannot become public values" {
     const t = std.testing;
     const field: types.Field = .{ .name = "request", .type = .capability };

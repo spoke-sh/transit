@@ -175,7 +175,7 @@
               ],
               "properties": {
                 "prepare_publication": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T183"
+                  "$ref": "#/$defs/AdminRequest/$defs/T184"
                 }
               }
             }
@@ -756,10 +756,10 @@
               "$ref": "#/$defs/AdminRequest/$defs/T35"
             },
             "audience": {
-              "$ref": "#/$defs/AdminRequest/$defs/T180"
+              "$ref": "#/$defs/AdminRequest/$defs/T181"
             },
             "source": {
-              "$ref": "#/$defs/AdminRequest/$defs/T181"
+              "$ref": "#/$defs/AdminRequest/$defs/T182"
             },
             "source_name": {
               "$ref": "#/$defs/AdminRequest/$defs/T1"
@@ -867,22 +867,22 @@
               "$ref": "#/$defs/AdminRequest/$defs/T43"
             },
             "supported_questions": {
-              "$ref": "#/$defs/AdminRequest/$defs/T100"
+              "$ref": "#/$defs/AdminRequest/$defs/T101"
             },
             "result_schema": {
-              "$ref": "#/$defs/AdminRequest/$defs/T103"
+              "$ref": "#/$defs/AdminRequest/$defs/T104"
             },
             "column_semantics": {
-              "$ref": "#/$defs/AdminRequest/$defs/T160"
+              "$ref": "#/$defs/AdminRequest/$defs/T161"
             },
             "freshness_requirement": {
-              "$ref": "#/$defs/AdminRequest/$defs/T164"
-            },
-            "work_bound": {
               "$ref": "#/$defs/AdminRequest/$defs/T165"
             },
-            "presentation": {
+            "work_bound": {
               "$ref": "#/$defs/AdminRequest/$defs/T166"
+            },
+            "presentation": {
+              "$ref": "#/$defs/AdminRequest/$defs/T167"
             }
           },
           "required": [
@@ -1041,7 +1041,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T72"
             },
             "domain": {
-              "$ref": "#/$defs/AdminRequest/$defs/T96"
+              "$ref": "#/$defs/AdminRequest/$defs/T97"
             }
           },
           "required": [
@@ -2724,6 +2724,7 @@
           "x-transit-field-order": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "properties": {
@@ -2731,10 +2732,13 @@
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "replica": {
-              "$ref": "#/$defs/AdminRequest/$defs/T4"
+              "$ref": "#/$defs/AdminRequest/$defs/T78"
+            },
+            "ordinal": {
+              "$ref": "#/$defs/AdminRequest/$defs/T95"
             },
             "value": {
-              "$ref": "#/$defs/AdminRequest/$defs/T95"
+              "$ref": "#/$defs/AdminRequest/$defs/T96"
             }
           },
           "required": [
@@ -2742,9 +2746,18 @@
             "replica",
             "value"
           ],
-          "x-transit-defaults": {}
+          "x-transit-defaults": {
+            "ordinal": 0
+          }
         },
         "T95": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-transit-bits": 16,
+          "x-transit-signed": false
+        },
+        "T96": {
           "oneOf": [
             {
               "type": "object",
@@ -2784,7 +2797,7 @@
             }
           ]
         },
-        "T96": {
+        "T97": {
           "oneOf": [
             {
               "type": "object",
@@ -2806,7 +2819,7 @@
               ],
               "properties": {
                 "signed_range": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T97"
+                  "$ref": "#/$defs/AdminRequest/$defs/T98"
                 }
               }
             },
@@ -2818,7 +2831,7 @@
               ],
               "properties": {
                 "unsigned_range": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T98"
+                  "$ref": "#/$defs/AdminRequest/$defs/T99"
                 }
               }
             },
@@ -2830,7 +2843,7 @@
               ],
               "properties": {
                 "decimal128_range": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T99"
+                  "$ref": "#/$defs/AdminRequest/$defs/T100"
                 }
               }
             },
@@ -2860,27 +2873,6 @@
             }
           ]
         },
-        "T97": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "min",
-            "max"
-          ],
-          "properties": {
-            "min": {
-              "$ref": "#/$defs/AdminRequest/$defs/T23"
-            },
-            "max": {
-              "$ref": "#/$defs/AdminRequest/$defs/T23"
-            }
-          },
-          "required": [
-            "min",
-            "max"
-          ],
-          "x-transit-defaults": {}
-        },
         "T98": {
           "type": "object",
           "additionalProperties": false,
@@ -2890,6 +2882,27 @@
           ],
           "properties": {
             "min": {
+              "$ref": "#/$defs/AdminRequest/$defs/T23"
+            },
+            "max": {
+              "$ref": "#/$defs/AdminRequest/$defs/T23"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T99": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "max": {
@@ -2902,7 +2915,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T99": {
+        "T100": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2928,14 +2941,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T100": {
+        "T101": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T101"
+            "$ref": "#/$defs/AdminRequest/$defs/T102"
           }
         },
-        "T101": {
+        "T102": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2951,7 +2964,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T1"
             },
             "required_parameter_ordinals": {
-              "$ref": "#/$defs/AdminRequest/$defs/T102"
+              "$ref": "#/$defs/AdminRequest/$defs/T103"
             }
           },
           "required": [
@@ -2962,14 +2975,14 @@
             "required_parameter_ordinals": []
           }
         },
-        "T102": {
+        "T103": {
           "type": "array",
           "maxItems": 128,
           "items": {
             "$ref": "#/$defs/AdminRequest/$defs/T21"
           }
         },
-        "T103": {
+        "T104": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -2991,13 +3004,13 @@
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "columns": {
-              "$ref": "#/$defs/AdminRequest/$defs/T104"
+              "$ref": "#/$defs/AdminRequest/$defs/T105"
             },
             "primary_key": {
               "$ref": "#/$defs/AdminRequest/$defs/T42"
             },
             "integrity": {
-              "$ref": "#/$defs/AdminRequest/$defs/T124"
+              "$ref": "#/$defs/AdminRequest/$defs/T125"
             }
           },
           "required": [
@@ -3015,14 +3028,14 @@
             }
           }
         },
-        "T104": {
+        "T105": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T105"
+            "$ref": "#/$defs/AdminRequest/$defs/T106"
           }
         },
-        "T105": {
+        "T106": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3053,16 +3066,16 @@
               "$ref": "#/$defs/AdminRequest/$defs/T72"
             },
             "max_characters": {
-              "$ref": "#/$defs/AdminRequest/$defs/T106"
-            },
-            "encoding": {
               "$ref": "#/$defs/AdminRequest/$defs/T107"
             },
-            "collation": {
+            "encoding": {
               "$ref": "#/$defs/AdminRequest/$defs/T108"
             },
-            "semantics": {
+            "collation": {
               "$ref": "#/$defs/AdminRequest/$defs/T109"
+            },
+            "semantics": {
+              "$ref": "#/$defs/AdminRequest/$defs/T110"
             }
           },
           "required": [
@@ -3084,7 +3097,7 @@
             }
           }
         },
-        "T106": {
+        "T107": {
           "anyOf": [
             {
               "$ref": "#/$defs/AdminRequest/$defs/T21"
@@ -3094,7 +3107,7 @@
             }
           ]
         },
-        "T107": {
+        "T108": {
           "type": "string",
           "enum": [
             "plain",
@@ -3109,7 +3122,7 @@
             "ebcdic"
           ]
         },
-        "T108": {
+        "T109": {
           "type": "string",
           "enum": [
             "none",
@@ -3121,7 +3134,7 @@
             "ebcdic_1047_nopad"
           ]
         },
-        "T109": {
+        "T110": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3132,16 +3145,16 @@
           ],
           "properties": {
             "rounding": {
-              "$ref": "#/$defs/AdminRequest/$defs/T110"
+              "$ref": "#/$defs/AdminRequest/$defs/T111"
             },
             "metric": {
-              "$ref": "#/$defs/AdminRequest/$defs/T112"
+              "$ref": "#/$defs/AdminRequest/$defs/T113"
             },
             "timezone": {
-              "$ref": "#/$defs/AdminRequest/$defs/T114"
+              "$ref": "#/$defs/AdminRequest/$defs/T115"
             },
             "spatial": {
-              "$ref": "#/$defs/AdminRequest/$defs/T116"
+              "$ref": "#/$defs/AdminRequest/$defs/T117"
             }
           },
           "required": [],
@@ -3152,17 +3165,17 @@
             "spatial": null
           }
         },
-        "T110": {
+        "T111": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminRequest/$defs/T111"
+              "$ref": "#/$defs/AdminRequest/$defs/T112"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T111": {
+        "T112": {
           "type": "string",
           "enum": [
             "reject",
@@ -3170,17 +3183,17 @@
             "toward_zero"
           ]
         },
-        "T112": {
+        "T113": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminRequest/$defs/T113"
+              "$ref": "#/$defs/AdminRequest/$defs/T114"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T113": {
+        "T114": {
           "type": "string",
           "enum": [
             "l2_squared",
@@ -3189,17 +3202,17 @@
             "hamming"
           ]
         },
-        "T114": {
+        "T115": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminRequest/$defs/T115"
+              "$ref": "#/$defs/AdminRequest/$defs/T116"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T115": {
+        "T116": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3225,17 +3238,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T116": {
+        "T117": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminRequest/$defs/T117"
+              "$ref": "#/$defs/AdminRequest/$defs/T118"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T117": {
+        "T118": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3250,7 +3263,7 @@
           ],
           "properties": {
             "definition": {
-              "$ref": "#/$defs/AdminRequest/$defs/T118"
+              "$ref": "#/$defs/AdminRequest/$defs/T119"
             },
             "srid": {
               "$ref": "#/$defs/AdminRequest/$defs/T21"
@@ -3259,19 +3272,19 @@
               "$ref": "#/$defs/AdminRequest/$defs/T14"
             },
             "axes": {
-              "$ref": "#/$defs/AdminRequest/$defs/T119"
+              "$ref": "#/$defs/AdminRequest/$defs/T120"
             },
             "manifold": {
-              "$ref": "#/$defs/AdminRequest/$defs/T120"
+              "$ref": "#/$defs/AdminRequest/$defs/T121"
             },
             "linear_unit_nm": {
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "vertical_datum": {
-              "$ref": "#/$defs/AdminRequest/$defs/T121"
+              "$ref": "#/$defs/AdminRequest/$defs/T122"
             },
             "precision": {
-              "$ref": "#/$defs/AdminRequest/$defs/T122"
+              "$ref": "#/$defs/AdminRequest/$defs/T123"
             }
           },
           "required": [
@@ -3286,13 +3299,13 @@
           ],
           "x-transit-defaults": {}
         },
-        "T118": {
+        "T119": {
           "type": "string",
           "enum": [
-            "b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f"
+            "ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91"
           ]
         },
-        "T119": {
+        "T120": {
           "type": "string",
           "enum": [
             "xy",
@@ -3301,14 +3314,14 @@
             "longitude_latitude_height"
           ]
         },
-        "T120": {
+        "T121": {
           "type": "string",
           "enum": [
             "planar",
             "wgs84_ellipsoid"
           ]
         },
-        "T121": {
+        "T122": {
           "type": "string",
           "enum": [
             "none",
@@ -3316,7 +3329,7 @@
             "wgs84_ellipsoid"
           ]
         },
-        "T122": {
+        "T123": {
           "oneOf": [
             {
               "type": "object",
@@ -3338,20 +3351,20 @@
               ],
               "properties": {
                 "binary_grid": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T123"
+                  "$ref": "#/$defs/AdminRequest/$defs/T124"
                 }
               }
             }
           ]
         },
-        "T123": {
+        "T124": {
           "type": "integer",
           "minimum": -32768,
           "maximum": 32767,
           "x-transit-bits": 16,
           "x-transit-signed": true
         },
-        "T124": {
+        "T125": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3364,10 +3377,10 @@
               "$ref": "#/$defs/AdminRequest/$defs/T21"
             },
             "checks": {
-              "$ref": "#/$defs/AdminRequest/$defs/T125"
+              "$ref": "#/$defs/AdminRequest/$defs/T126"
             },
             "foreign_keys": {
-              "$ref": "#/$defs/AdminRequest/$defs/T149"
+              "$ref": "#/$defs/AdminRequest/$defs/T150"
             }
           },
           "required": [],
@@ -3377,14 +3390,14 @@
             "foreign_keys": []
           }
         },
-        "T125": {
+        "T126": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T126"
+            "$ref": "#/$defs/AdminRequest/$defs/T127"
           }
         },
-        "T126": {
+        "T127": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3395,16 +3408,16 @@
           ],
           "properties": {
             "id": {
-              "$ref": "#/$defs/AdminRequest/$defs/T127"
-            },
-            "name": {
               "$ref": "#/$defs/AdminRequest/$defs/T128"
             },
-            "atoms": {
+            "name": {
               "$ref": "#/$defs/AdminRequest/$defs/T129"
             },
+            "atoms": {
+              "$ref": "#/$defs/AdminRequest/$defs/T130"
+            },
             "validated": {
-              "$ref": "#/$defs/AdminRequest/$defs/T148"
+              "$ref": "#/$defs/AdminRequest/$defs/T149"
             }
           },
           "required": [
@@ -3416,25 +3429,25 @@
             "validated": true
           }
         },
-        "T127": {
+        "T128": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
           "x-transit-bits": 32,
           "x-transit-signed": false
         },
-        "T128": {
+        "T129": {
           "type": "string",
           "maxLength": 65536
         },
-        "T129": {
+        "T130": {
           "type": "array",
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T130"
+            "$ref": "#/$defs/AdminRequest/$defs/T131"
           }
         },
-        "T130": {
+        "T131": {
           "oneOf": [
             {
               "type": "object",
@@ -3444,7 +3457,7 @@
               ],
               "properties": {
                 "compare_literal": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T131"
+                  "$ref": "#/$defs/AdminRequest/$defs/T132"
                 }
               }
             },
@@ -3456,7 +3469,7 @@
               ],
               "properties": {
                 "compare_columns": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T147"
+                  "$ref": "#/$defs/AdminRequest/$defs/T148"
                 }
               }
             },
@@ -3468,7 +3481,7 @@
               ],
               "properties": {
                 "is_not_null": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T132"
+                  "$ref": "#/$defs/AdminRequest/$defs/T133"
                 }
               }
             },
@@ -3480,13 +3493,13 @@
               ],
               "properties": {
                 "is_null": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T132"
+                  "$ref": "#/$defs/AdminRequest/$defs/T133"
                 }
               }
             }
           ]
         },
-        "T131": {
+        "T132": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3496,13 +3509,13 @@
           ],
           "properties": {
             "column": {
-              "$ref": "#/$defs/AdminRequest/$defs/T132"
-            },
-            "op": {
               "$ref": "#/$defs/AdminRequest/$defs/T133"
             },
-            "literal": {
+            "op": {
               "$ref": "#/$defs/AdminRequest/$defs/T134"
+            },
+            "literal": {
+              "$ref": "#/$defs/AdminRequest/$defs/T135"
             }
           },
           "required": [
@@ -3512,14 +3525,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T132": {
+        "T133": {
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
           "x-transit-bits": 64,
           "x-transit-signed": false
         },
-        "T133": {
+        "T134": {
           "type": "string",
           "enum": [
             "lt",
@@ -3530,7 +3543,7 @@
             "neq"
           ]
         },
-        "T134": {
+        "T135": {
           "oneOf": [
             {
               "type": "object",
@@ -3540,7 +3553,7 @@
               ],
               "properties": {
                 "signed": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T135"
+                  "$ref": "#/$defs/AdminRequest/$defs/T136"
                 }
               }
             },
@@ -3552,7 +3565,7 @@
               ],
               "properties": {
                 "unsigned": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T136"
+                  "$ref": "#/$defs/AdminRequest/$defs/T137"
                 }
               }
             },
@@ -3564,7 +3577,7 @@
               ],
               "properties": {
                 "float": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T137"
+                  "$ref": "#/$defs/AdminRequest/$defs/T138"
                 }
               }
             },
@@ -3576,7 +3589,7 @@
               ],
               "properties": {
                 "decimal": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T135"
+                  "$ref": "#/$defs/AdminRequest/$defs/T136"
                 }
               }
             },
@@ -3588,7 +3601,7 @@
               ],
               "properties": {
                 "boolean": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T138"
+                  "$ref": "#/$defs/AdminRequest/$defs/T139"
                 }
               }
             },
@@ -3600,7 +3613,7 @@
               ],
               "properties": {
                 "bytes": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T139"
+                  "$ref": "#/$defs/AdminRequest/$defs/T140"
                 }
               }
             },
@@ -3612,7 +3625,7 @@
               ],
               "properties": {
                 "date": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T140"
+                  "$ref": "#/$defs/AdminRequest/$defs/T141"
                 }
               }
             },
@@ -3624,7 +3637,7 @@
               ],
               "properties": {
                 "time": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T132"
+                  "$ref": "#/$defs/AdminRequest/$defs/T133"
                 }
               }
             },
@@ -3636,7 +3649,7 @@
               ],
               "properties": {
                 "timestamp": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T141"
+                  "$ref": "#/$defs/AdminRequest/$defs/T142"
                 }
               }
             },
@@ -3648,7 +3661,7 @@
               ],
               "properties": {
                 "interval": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T142"
+                  "$ref": "#/$defs/AdminRequest/$defs/T143"
                 }
               }
             },
@@ -3660,7 +3673,7 @@
               ],
               "properties": {
                 "uuid": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T143"
+                  "$ref": "#/$defs/AdminRequest/$defs/T144"
                 }
               }
             },
@@ -3672,52 +3685,52 @@
               ],
               "properties": {
                 "capability": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T145"
+                  "$ref": "#/$defs/AdminRequest/$defs/T146"
                 }
               }
             }
           ]
         },
-        "T135": {
+        "T136": {
           "type": "integer",
           "minimum": -170141183460469231731687303715884105728,
           "maximum": 170141183460469231731687303715884105727,
           "x-transit-bits": 128,
           "x-transit-signed": true
         },
-        "T136": {
+        "T137": {
           "type": "integer",
           "minimum": 0,
           "maximum": 340282366920938463463374607431768211455,
           "x-transit-bits": 128,
           "x-transit-signed": false
         },
-        "T137": {
+        "T138": {
           "type": "number",
           "x-transit-bits": 64
         },
-        "T138": {
+        "T139": {
           "type": "boolean"
         },
-        "T139": {
+        "T140": {
           "type": "string",
           "maxLength": 65536
         },
-        "T140": {
+        "T141": {
           "type": "integer",
           "minimum": -2147483648,
           "maximum": 2147483647,
           "x-transit-bits": 32,
           "x-transit-signed": true
         },
-        "T141": {
+        "T142": {
           "type": "integer",
           "minimum": -9223372036854775808,
           "maximum": 9223372036854775807,
           "x-transit-bits": 64,
           "x-transit-signed": true
         },
-        "T142": {
+        "T143": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3727,13 +3740,13 @@
           ],
           "properties": {
             "months": {
-              "$ref": "#/$defs/AdminRequest/$defs/T140"
+              "$ref": "#/$defs/AdminRequest/$defs/T141"
             },
             "days": {
-              "$ref": "#/$defs/AdminRequest/$defs/T140"
+              "$ref": "#/$defs/AdminRequest/$defs/T141"
             },
             "nanos": {
-              "$ref": "#/$defs/AdminRequest/$defs/T141"
+              "$ref": "#/$defs/AdminRequest/$defs/T142"
             }
           },
           "required": [
@@ -3743,33 +3756,33 @@
           ],
           "x-transit-defaults": {}
         },
-        "T143": {
+        "T144": {
           "type": "array",
           "minItems": 16,
           "maxItems": 16,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T144"
+            "$ref": "#/$defs/AdminRequest/$defs/T145"
           }
         },
-        "T144": {
+        "T145": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T145": {
-          "$ref": "#/$defs/AdminRequest/$defs/T146"
-        },
         "T146": {
+          "$ref": "#/$defs/AdminRequest/$defs/T147"
+        },
+        "T147": {
           "type": "array",
           "minItems": 32,
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T144"
+            "$ref": "#/$defs/AdminRequest/$defs/T145"
           }
         },
-        "T147": {
+        "T148": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3779,13 +3792,13 @@
           ],
           "properties": {
             "left_column": {
-              "$ref": "#/$defs/AdminRequest/$defs/T132"
-            },
-            "op": {
               "$ref": "#/$defs/AdminRequest/$defs/T133"
             },
+            "op": {
+              "$ref": "#/$defs/AdminRequest/$defs/T134"
+            },
             "right_column": {
-              "$ref": "#/$defs/AdminRequest/$defs/T132"
+              "$ref": "#/$defs/AdminRequest/$defs/T133"
             }
           },
           "required": [
@@ -3795,17 +3808,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T148": {
+        "T149": {
           "type": "boolean"
         },
-        "T149": {
+        "T150": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T150"
+            "$ref": "#/$defs/AdminRequest/$defs/T151"
           }
         },
-        "T150": {
+        "T151": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3822,34 +3835,34 @@
           ],
           "properties": {
             "id": {
-              "$ref": "#/$defs/AdminRequest/$defs/T127"
+              "$ref": "#/$defs/AdminRequest/$defs/T128"
             },
             "name": {
-              "$ref": "#/$defs/AdminRequest/$defs/T128"
+              "$ref": "#/$defs/AdminRequest/$defs/T129"
             },
             "local_columns": {
               "$ref": "#/$defs/AdminRequest/$defs/T42"
             },
             "target_object": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "target_revision": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "target_definition": {
-              "$ref": "#/$defs/AdminRequest/$defs/T152"
+              "$ref": "#/$defs/AdminRequest/$defs/T153"
             },
             "target_columns": {
               "$ref": "#/$defs/AdminRequest/$defs/T42"
             },
             "on_delete": {
-              "$ref": "#/$defs/AdminRequest/$defs/T158"
+              "$ref": "#/$defs/AdminRequest/$defs/T159"
             },
             "on_update": {
-              "$ref": "#/$defs/AdminRequest/$defs/T158"
+              "$ref": "#/$defs/AdminRequest/$defs/T159"
             },
             "enforcement": {
-              "$ref": "#/$defs/AdminRequest/$defs/T159"
+              "$ref": "#/$defs/AdminRequest/$defs/T160"
             }
           },
           "required": [
@@ -3867,24 +3880,24 @@
             "enforcement": "staged_awaiting_index"
           }
         },
-        "T151": {
+        "T152": {
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
           "x-transit-bits": 64,
           "x-transit-signed": false
         },
-        "T152": {
+        "T153": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminRequest/$defs/T153"
+              "$ref": "#/$defs/AdminRequest/$defs/T154"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T153": {
+        "T154": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3894,13 +3907,13 @@
           ],
           "properties": {
             "object": {
-              "$ref": "#/$defs/AdminRequest/$defs/T154"
+              "$ref": "#/$defs/AdminRequest/$defs/T155"
             },
             "revision": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "digest": {
-              "$ref": "#/$defs/AdminRequest/$defs/T156"
+              "$ref": "#/$defs/AdminRequest/$defs/T157"
             }
           },
           "required": [
@@ -3910,7 +3923,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T154": {
+        "T155": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3920,13 +3933,13 @@
           ],
           "properties": {
             "scope": {
-              "$ref": "#/$defs/AdminRequest/$defs/T155"
+              "$ref": "#/$defs/AdminRequest/$defs/T156"
             },
             "branch": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "object": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             }
           },
           "required": [
@@ -3936,7 +3949,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T155": {
+        "T156": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -3946,13 +3959,13 @@
           ],
           "properties": {
             "realm": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "resource": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             },
             "catalog": {
-              "$ref": "#/$defs/AdminRequest/$defs/T151"
+              "$ref": "#/$defs/AdminRequest/$defs/T152"
             }
           },
           "required": [
@@ -3962,22 +3975,22 @@
           ],
           "x-transit-defaults": {}
         },
-        "T156": {
+        "T157": {
           "type": "array",
           "minItems": 32,
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T157"
+            "$ref": "#/$defs/AdminRequest/$defs/T158"
           }
         },
-        "T157": {
+        "T158": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T158": {
+        "T159": {
           "type": "string",
           "enum": [
             "restrict",
@@ -3986,21 +3999,21 @@
             "set_null"
           ]
         },
-        "T159": {
+        "T160": {
           "type": "string",
           "enum": [
             "staged_awaiting_index",
             "enforced"
           ]
         },
-        "T160": {
+        "T161": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T161"
+            "$ref": "#/$defs/AdminRequest/$defs/T162"
           }
         },
-        "T161": {
+        "T162": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4013,7 +4026,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "unit": {
-              "$ref": "#/$defs/AdminRequest/$defs/T162"
+              "$ref": "#/$defs/AdminRequest/$defs/T163"
             },
             "business_description": {
               "$ref": "#/$defs/AdminRequest/$defs/T1"
@@ -4029,7 +4042,7 @@
             "business_description": ""
           }
         },
-        "T162": {
+        "T163": {
           "oneOf": [
             {
               "type": "object",
@@ -4051,7 +4064,7 @@
               ],
               "properties": {
                 "iso4217_currency": {
-                  "$ref": "#/$defs/AdminRequest/$defs/T163"
+                  "$ref": "#/$defs/AdminRequest/$defs/T164"
                 }
               }
             },
@@ -4105,7 +4118,7 @@
             }
           ]
         },
-        "T163": {
+        "T164": {
           "type": "array",
           "minItems": 3,
           "maxItems": 3,
@@ -4113,7 +4126,7 @@
             "$ref": "#/$defs/AdminRequest/$defs/T11"
           }
         },
-        "T164": {
+        "T165": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4140,7 +4153,7 @@
             "allow_stale_with_warning": false
           }
         },
-        "T165": {
+        "T166": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4176,7 +4189,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T166": {
+        "T167": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4188,16 +4201,16 @@
           ],
           "properties": {
             "charts": {
-              "$ref": "#/$defs/AdminRequest/$defs/T167"
+              "$ref": "#/$defs/AdminRequest/$defs/T168"
             },
             "reports": {
-              "$ref": "#/$defs/AdminRequest/$defs/T170"
+              "$ref": "#/$defs/AdminRequest/$defs/T171"
             },
             "spatial_layers": {
-              "$ref": "#/$defs/AdminRequest/$defs/T174"
+              "$ref": "#/$defs/AdminRequest/$defs/T175"
             },
             "drilldowns": {
-              "$ref": "#/$defs/AdminRequest/$defs/T176"
+              "$ref": "#/$defs/AdminRequest/$defs/T177"
             },
             "mcp_ui_template_uri": {
               "$ref": "#/$defs/AdminRequest/$defs/T28"
@@ -4212,14 +4225,14 @@
             "mcp_ui_template_uri": null
           }
         },
-        "T167": {
+        "T168": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T168"
+            "$ref": "#/$defs/AdminRequest/$defs/T169"
           }
         },
-        "T168": {
+        "T169": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4238,7 +4251,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T1"
             },
             "mark": {
-              "$ref": "#/$defs/AdminRequest/$defs/T169"
+              "$ref": "#/$defs/AdminRequest/$defs/T170"
             },
             "x_column": {
               "$ref": "#/$defs/AdminRequest/$defs/T4"
@@ -4261,7 +4274,7 @@
             "series_column": null
           }
         },
-        "T169": {
+        "T170": {
           "type": "string",
           "enum": [
             "bar",
@@ -4271,14 +4284,14 @@
             "kpi_summary"
           ]
         },
-        "T170": {
+        "T171": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T171"
+            "$ref": "#/$defs/AdminRequest/$defs/T172"
           }
         },
-        "T171": {
+        "T172": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4294,7 +4307,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T1"
             },
             "sections": {
-              "$ref": "#/$defs/AdminRequest/$defs/T172"
+              "$ref": "#/$defs/AdminRequest/$defs/T173"
             }
           },
           "required": [
@@ -4304,14 +4317,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T172": {
+        "T173": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T173"
+            "$ref": "#/$defs/AdminRequest/$defs/T174"
           }
         },
-        "T173": {
+        "T174": {
           "type": "string",
           "enum": [
             "executive_summary",
@@ -4320,14 +4333,14 @@
             "evidence_narrative"
           ]
         },
-        "T174": {
+        "T175": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T175"
+            "$ref": "#/$defs/AdminRequest/$defs/T176"
           }
         },
-        "T175": {
+        "T176": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4359,14 +4372,14 @@
             "is_3d": false
           }
         },
-        "T176": {
+        "T177": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T177"
+            "$ref": "#/$defs/AdminRequest/$defs/T178"
           }
         },
-        "T177": {
+        "T178": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4387,7 +4400,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "source_column_to_target_param_ordinal": {
-              "$ref": "#/$defs/AdminRequest/$defs/T178"
+              "$ref": "#/$defs/AdminRequest/$defs/T179"
             },
             "requires_source_row_rights": {
               "$ref": "#/$defs/AdminRequest/$defs/T6"
@@ -4403,14 +4416,14 @@
             "requires_source_row_rights": false
           }
         },
-        "T178": {
+        "T179": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminRequest/$defs/T179"
+            "$ref": "#/$defs/AdminRequest/$defs/T180"
           }
         },
-        "T179": {
+        "T180": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4431,14 +4444,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T180": {
+        "T181": {
           "type": "string",
           "enum": [
             "public",
             "bound_identity"
           ]
         },
-        "T181": {
+        "T182": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4448,7 +4461,7 @@
           ],
           "properties": {
             "object": {
-              "$ref": "#/$defs/AdminRequest/$defs/T182"
+              "$ref": "#/$defs/AdminRequest/$defs/T183"
             },
             "revision": {
               "$ref": "#/$defs/AdminRequest/$defs/T4"
@@ -4464,7 +4477,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T182": {
+        "T183": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4490,7 +4503,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T183": {
+        "T184": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -4541,7 +4554,7 @@
               "$ref": "#/$defs/AdminRequest/$defs/T4"
             },
             "audience": {
-              "$ref": "#/$defs/AdminRequest/$defs/T180"
+              "$ref": "#/$defs/AdminRequest/$defs/T181"
             },
             "publisher": {
               "$ref": "#/$defs/AdminRequest/$defs/T33"
@@ -4748,7 +4761,7 @@
         "T7": {
           "type": "string",
           "enum": [
-            "b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f"
+            "ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91"
           ]
         },
         "T8": {
@@ -5483,10 +5496,10 @@
               "$ref": "#/$defs/AdminResponse/$defs/T43"
             },
             "audience": {
-              "$ref": "#/$defs/AdminResponse/$defs/T187"
+              "$ref": "#/$defs/AdminResponse/$defs/T188"
             },
             "source": {
-              "$ref": "#/$defs/AdminResponse/$defs/T188"
+              "$ref": "#/$defs/AdminResponse/$defs/T189"
             },
             "source_name": {
               "$ref": "#/$defs/AdminResponse/$defs/T19"
@@ -5596,22 +5609,22 @@
               "$ref": "#/$defs/AdminResponse/$defs/T51"
             },
             "supported_questions": {
-              "$ref": "#/$defs/AdminResponse/$defs/T108"
+              "$ref": "#/$defs/AdminResponse/$defs/T109"
             },
             "result_schema": {
-              "$ref": "#/$defs/AdminResponse/$defs/T111"
+              "$ref": "#/$defs/AdminResponse/$defs/T112"
             },
             "column_semantics": {
-              "$ref": "#/$defs/AdminResponse/$defs/T167"
+              "$ref": "#/$defs/AdminResponse/$defs/T168"
             },
             "freshness_requirement": {
-              "$ref": "#/$defs/AdminResponse/$defs/T171"
-            },
-            "work_bound": {
               "$ref": "#/$defs/AdminResponse/$defs/T172"
             },
-            "presentation": {
+            "work_bound": {
               "$ref": "#/$defs/AdminResponse/$defs/T173"
+            },
+            "presentation": {
+              "$ref": "#/$defs/AdminResponse/$defs/T174"
             }
           },
           "required": [
@@ -5779,7 +5792,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T80"
             },
             "domain": {
-              "$ref": "#/$defs/AdminResponse/$defs/T104"
+              "$ref": "#/$defs/AdminResponse/$defs/T105"
             }
           },
           "required": [
@@ -7474,6 +7487,7 @@
           "x-transit-field-order": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
           "properties": {
@@ -7481,20 +7495,33 @@
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "replica": {
-              "$ref": "#/$defs/AdminResponse/$defs/T4"
+              "$ref": "#/$defs/AdminResponse/$defs/T86"
+            },
+            "ordinal": {
+              "$ref": "#/$defs/AdminResponse/$defs/T103"
             },
             "value": {
-              "$ref": "#/$defs/AdminResponse/$defs/T103"
+              "$ref": "#/$defs/AdminResponse/$defs/T104"
             }
           },
           "required": [
             "counter",
             "replica",
+            "ordinal",
             "value"
           ],
-          "x-transit-defaults": {}
+          "x-transit-defaults": {
+            "ordinal": 0
+          }
         },
         "T103": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-transit-bits": 16,
+          "x-transit-signed": false
+        },
+        "T104": {
           "oneOf": [
             {
               "type": "object",
@@ -7534,7 +7561,7 @@
             }
           ]
         },
-        "T104": {
+        "T105": {
           "oneOf": [
             {
               "type": "object",
@@ -7556,7 +7583,7 @@
               ],
               "properties": {
                 "signed_range": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T105"
+                  "$ref": "#/$defs/AdminResponse/$defs/T106"
                 }
               }
             },
@@ -7568,7 +7595,7 @@
               ],
               "properties": {
                 "unsigned_range": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T106"
+                  "$ref": "#/$defs/AdminResponse/$defs/T107"
                 }
               }
             },
@@ -7580,7 +7607,7 @@
               ],
               "properties": {
                 "decimal128_range": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T107"
+                  "$ref": "#/$defs/AdminResponse/$defs/T108"
                 }
               }
             },
@@ -7610,27 +7637,6 @@
             }
           ]
         },
-        "T105": {
-          "type": "object",
-          "additionalProperties": false,
-          "x-transit-field-order": [
-            "min",
-            "max"
-          ],
-          "properties": {
-            "min": {
-              "$ref": "#/$defs/AdminResponse/$defs/T31"
-            },
-            "max": {
-              "$ref": "#/$defs/AdminResponse/$defs/T31"
-            }
-          },
-          "required": [
-            "min",
-            "max"
-          ],
-          "x-transit-defaults": {}
-        },
         "T106": {
           "type": "object",
           "additionalProperties": false,
@@ -7640,6 +7646,27 @@
           ],
           "properties": {
             "min": {
+              "$ref": "#/$defs/AdminResponse/$defs/T31"
+            },
+            "max": {
+              "$ref": "#/$defs/AdminResponse/$defs/T31"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "x-transit-defaults": {}
+        },
+        "T107": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-transit-field-order": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "max": {
@@ -7652,7 +7679,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T107": {
+        "T108": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7678,14 +7705,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T108": {
+        "T109": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T109"
+            "$ref": "#/$defs/AdminResponse/$defs/T110"
           }
         },
-        "T109": {
+        "T110": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7701,7 +7728,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T19"
             },
             "required_parameter_ordinals": {
-              "$ref": "#/$defs/AdminResponse/$defs/T110"
+              "$ref": "#/$defs/AdminResponse/$defs/T111"
             }
           },
           "required": [
@@ -7713,14 +7740,14 @@
             "required_parameter_ordinals": []
           }
         },
-        "T110": {
+        "T111": {
           "type": "array",
           "maxItems": 128,
           "items": {
             "$ref": "#/$defs/AdminResponse/$defs/T13"
           }
         },
-        "T111": {
+        "T112": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7742,13 +7769,13 @@
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "columns": {
-              "$ref": "#/$defs/AdminResponse/$defs/T112"
+              "$ref": "#/$defs/AdminResponse/$defs/T113"
             },
             "primary_key": {
               "$ref": "#/$defs/AdminResponse/$defs/T50"
             },
             "integrity": {
-              "$ref": "#/$defs/AdminResponse/$defs/T131"
+              "$ref": "#/$defs/AdminResponse/$defs/T132"
             }
           },
           "required": [
@@ -7768,14 +7795,14 @@
             }
           }
         },
-        "T112": {
+        "T113": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T113"
+            "$ref": "#/$defs/AdminResponse/$defs/T114"
           }
         },
-        "T113": {
+        "T114": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7806,16 +7833,16 @@
               "$ref": "#/$defs/AdminResponse/$defs/T80"
             },
             "max_characters": {
-              "$ref": "#/$defs/AdminResponse/$defs/T114"
-            },
-            "encoding": {
               "$ref": "#/$defs/AdminResponse/$defs/T115"
             },
-            "collation": {
+            "encoding": {
               "$ref": "#/$defs/AdminResponse/$defs/T116"
             },
-            "semantics": {
+            "collation": {
               "$ref": "#/$defs/AdminResponse/$defs/T117"
+            },
+            "semantics": {
+              "$ref": "#/$defs/AdminResponse/$defs/T118"
             }
           },
           "required": [
@@ -7843,7 +7870,7 @@
             }
           }
         },
-        "T114": {
+        "T115": {
           "anyOf": [
             {
               "$ref": "#/$defs/AdminResponse/$defs/T13"
@@ -7853,7 +7880,7 @@
             }
           ]
         },
-        "T115": {
+        "T116": {
           "type": "string",
           "enum": [
             "plain",
@@ -7868,7 +7895,7 @@
             "ebcdic"
           ]
         },
-        "T116": {
+        "T117": {
           "type": "string",
           "enum": [
             "none",
@@ -7880,7 +7907,7 @@
             "ebcdic_1047_nopad"
           ]
         },
-        "T117": {
+        "T118": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7891,16 +7918,16 @@
           ],
           "properties": {
             "rounding": {
-              "$ref": "#/$defs/AdminResponse/$defs/T118"
+              "$ref": "#/$defs/AdminResponse/$defs/T119"
             },
             "metric": {
-              "$ref": "#/$defs/AdminResponse/$defs/T120"
+              "$ref": "#/$defs/AdminResponse/$defs/T121"
             },
             "timezone": {
-              "$ref": "#/$defs/AdminResponse/$defs/T122"
+              "$ref": "#/$defs/AdminResponse/$defs/T123"
             },
             "spatial": {
-              "$ref": "#/$defs/AdminResponse/$defs/T124"
+              "$ref": "#/$defs/AdminResponse/$defs/T125"
             }
           },
           "required": [
@@ -7916,17 +7943,17 @@
             "spatial": null
           }
         },
-        "T118": {
+        "T119": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminResponse/$defs/T119"
+              "$ref": "#/$defs/AdminResponse/$defs/T120"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T119": {
+        "T120": {
           "type": "string",
           "enum": [
             "reject",
@@ -7934,17 +7961,17 @@
             "toward_zero"
           ]
         },
-        "T120": {
+        "T121": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminResponse/$defs/T121"
+              "$ref": "#/$defs/AdminResponse/$defs/T122"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T121": {
+        "T122": {
           "type": "string",
           "enum": [
             "l2_squared",
@@ -7953,17 +7980,17 @@
             "hamming"
           ]
         },
-        "T122": {
+        "T123": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminResponse/$defs/T123"
+              "$ref": "#/$defs/AdminResponse/$defs/T124"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T123": {
+        "T124": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -7989,17 +8016,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T124": {
+        "T125": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminResponse/$defs/T125"
+              "$ref": "#/$defs/AdminResponse/$defs/T126"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T125": {
+        "T126": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8023,19 +8050,19 @@
               "$ref": "#/$defs/AdminResponse/$defs/T17"
             },
             "axes": {
-              "$ref": "#/$defs/AdminResponse/$defs/T126"
+              "$ref": "#/$defs/AdminResponse/$defs/T127"
             },
             "manifold": {
-              "$ref": "#/$defs/AdminResponse/$defs/T127"
+              "$ref": "#/$defs/AdminResponse/$defs/T128"
             },
             "linear_unit_nm": {
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "vertical_datum": {
-              "$ref": "#/$defs/AdminResponse/$defs/T128"
+              "$ref": "#/$defs/AdminResponse/$defs/T129"
             },
             "precision": {
-              "$ref": "#/$defs/AdminResponse/$defs/T129"
+              "$ref": "#/$defs/AdminResponse/$defs/T130"
             }
           },
           "required": [
@@ -8050,7 +8077,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T126": {
+        "T127": {
           "type": "string",
           "enum": [
             "xy",
@@ -8059,14 +8086,14 @@
             "longitude_latitude_height"
           ]
         },
-        "T127": {
+        "T128": {
           "type": "string",
           "enum": [
             "planar",
             "wgs84_ellipsoid"
           ]
         },
-        "T128": {
+        "T129": {
           "type": "string",
           "enum": [
             "none",
@@ -8074,7 +8101,7 @@
             "wgs84_ellipsoid"
           ]
         },
-        "T129": {
+        "T130": {
           "oneOf": [
             {
               "type": "object",
@@ -8096,20 +8123,20 @@
               ],
               "properties": {
                 "binary_grid": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T130"
+                  "$ref": "#/$defs/AdminResponse/$defs/T131"
                 }
               }
             }
           ]
         },
-        "T130": {
+        "T131": {
           "type": "integer",
           "minimum": -32768,
           "maximum": 32767,
           "x-transit-bits": 16,
           "x-transit-signed": true
         },
-        "T131": {
+        "T132": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8122,10 +8149,10 @@
               "$ref": "#/$defs/AdminResponse/$defs/T13"
             },
             "checks": {
-              "$ref": "#/$defs/AdminResponse/$defs/T132"
+              "$ref": "#/$defs/AdminResponse/$defs/T133"
             },
             "foreign_keys": {
-              "$ref": "#/$defs/AdminResponse/$defs/T156"
+              "$ref": "#/$defs/AdminResponse/$defs/T157"
             }
           },
           "required": [
@@ -8139,14 +8166,14 @@
             "foreign_keys": []
           }
         },
-        "T132": {
+        "T133": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T133"
+            "$ref": "#/$defs/AdminResponse/$defs/T134"
           }
         },
-        "T133": {
+        "T134": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8157,16 +8184,16 @@
           ],
           "properties": {
             "id": {
-              "$ref": "#/$defs/AdminResponse/$defs/T134"
-            },
-            "name": {
               "$ref": "#/$defs/AdminResponse/$defs/T135"
             },
-            "atoms": {
+            "name": {
               "$ref": "#/$defs/AdminResponse/$defs/T136"
             },
+            "atoms": {
+              "$ref": "#/$defs/AdminResponse/$defs/T137"
+            },
             "validated": {
-              "$ref": "#/$defs/AdminResponse/$defs/T155"
+              "$ref": "#/$defs/AdminResponse/$defs/T156"
             }
           },
           "required": [
@@ -8179,25 +8206,25 @@
             "validated": true
           }
         },
-        "T134": {
+        "T135": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
           "x-transit-bits": 32,
           "x-transit-signed": false
         },
-        "T135": {
+        "T136": {
           "type": "string",
           "maxLength": 65536
         },
-        "T136": {
+        "T137": {
           "type": "array",
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T137"
+            "$ref": "#/$defs/AdminResponse/$defs/T138"
           }
         },
-        "T137": {
+        "T138": {
           "oneOf": [
             {
               "type": "object",
@@ -8207,7 +8234,7 @@
               ],
               "properties": {
                 "compare_literal": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T138"
+                  "$ref": "#/$defs/AdminResponse/$defs/T139"
                 }
               }
             },
@@ -8219,7 +8246,7 @@
               ],
               "properties": {
                 "compare_columns": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T154"
+                  "$ref": "#/$defs/AdminResponse/$defs/T155"
                 }
               }
             },
@@ -8231,7 +8258,7 @@
               ],
               "properties": {
                 "is_not_null": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T139"
+                  "$ref": "#/$defs/AdminResponse/$defs/T140"
                 }
               }
             },
@@ -8243,13 +8270,13 @@
               ],
               "properties": {
                 "is_null": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T139"
+                  "$ref": "#/$defs/AdminResponse/$defs/T140"
                 }
               }
             }
           ]
         },
-        "T138": {
+        "T139": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8259,13 +8286,13 @@
           ],
           "properties": {
             "column": {
-              "$ref": "#/$defs/AdminResponse/$defs/T139"
-            },
-            "op": {
               "$ref": "#/$defs/AdminResponse/$defs/T140"
             },
-            "literal": {
+            "op": {
               "$ref": "#/$defs/AdminResponse/$defs/T141"
+            },
+            "literal": {
+              "$ref": "#/$defs/AdminResponse/$defs/T142"
             }
           },
           "required": [
@@ -8275,14 +8302,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T139": {
+        "T140": {
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
           "x-transit-bits": 64,
           "x-transit-signed": false
         },
-        "T140": {
+        "T141": {
           "type": "string",
           "enum": [
             "lt",
@@ -8293,7 +8320,7 @@
             "neq"
           ]
         },
-        "T141": {
+        "T142": {
           "oneOf": [
             {
               "type": "object",
@@ -8303,7 +8330,7 @@
               ],
               "properties": {
                 "signed": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T142"
+                  "$ref": "#/$defs/AdminResponse/$defs/T143"
                 }
               }
             },
@@ -8315,7 +8342,7 @@
               ],
               "properties": {
                 "unsigned": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T143"
+                  "$ref": "#/$defs/AdminResponse/$defs/T144"
                 }
               }
             },
@@ -8327,7 +8354,7 @@
               ],
               "properties": {
                 "float": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T144"
+                  "$ref": "#/$defs/AdminResponse/$defs/T145"
                 }
               }
             },
@@ -8339,7 +8366,7 @@
               ],
               "properties": {
                 "decimal": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T142"
+                  "$ref": "#/$defs/AdminResponse/$defs/T143"
                 }
               }
             },
@@ -8351,7 +8378,7 @@
               ],
               "properties": {
                 "boolean": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T145"
+                  "$ref": "#/$defs/AdminResponse/$defs/T146"
                 }
               }
             },
@@ -8363,7 +8390,7 @@
               ],
               "properties": {
                 "bytes": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T146"
+                  "$ref": "#/$defs/AdminResponse/$defs/T147"
                 }
               }
             },
@@ -8375,7 +8402,7 @@
               ],
               "properties": {
                 "date": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T147"
+                  "$ref": "#/$defs/AdminResponse/$defs/T148"
                 }
               }
             },
@@ -8387,7 +8414,7 @@
               ],
               "properties": {
                 "time": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T139"
+                  "$ref": "#/$defs/AdminResponse/$defs/T140"
                 }
               }
             },
@@ -8399,7 +8426,7 @@
               ],
               "properties": {
                 "timestamp": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T148"
+                  "$ref": "#/$defs/AdminResponse/$defs/T149"
                 }
               }
             },
@@ -8411,7 +8438,7 @@
               ],
               "properties": {
                 "interval": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T149"
+                  "$ref": "#/$defs/AdminResponse/$defs/T150"
                 }
               }
             },
@@ -8423,7 +8450,7 @@
               ],
               "properties": {
                 "uuid": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T150"
+                  "$ref": "#/$defs/AdminResponse/$defs/T151"
                 }
               }
             },
@@ -8435,52 +8462,52 @@
               ],
               "properties": {
                 "capability": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T152"
+                  "$ref": "#/$defs/AdminResponse/$defs/T153"
                 }
               }
             }
           ]
         },
-        "T142": {
+        "T143": {
           "type": "integer",
           "minimum": -170141183460469231731687303715884105728,
           "maximum": 170141183460469231731687303715884105727,
           "x-transit-bits": 128,
           "x-transit-signed": true
         },
-        "T143": {
+        "T144": {
           "type": "integer",
           "minimum": 0,
           "maximum": 340282366920938463463374607431768211455,
           "x-transit-bits": 128,
           "x-transit-signed": false
         },
-        "T144": {
+        "T145": {
           "type": "number",
           "x-transit-bits": 64
         },
-        "T145": {
+        "T146": {
           "type": "boolean"
         },
-        "T146": {
+        "T147": {
           "type": "string",
           "maxLength": 65536
         },
-        "T147": {
+        "T148": {
           "type": "integer",
           "minimum": -2147483648,
           "maximum": 2147483647,
           "x-transit-bits": 32,
           "x-transit-signed": true
         },
-        "T148": {
+        "T149": {
           "type": "integer",
           "minimum": -9223372036854775808,
           "maximum": 9223372036854775807,
           "x-transit-bits": 64,
           "x-transit-signed": true
         },
-        "T149": {
+        "T150": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8490,13 +8517,13 @@
           ],
           "properties": {
             "months": {
-              "$ref": "#/$defs/AdminResponse/$defs/T147"
+              "$ref": "#/$defs/AdminResponse/$defs/T148"
             },
             "days": {
-              "$ref": "#/$defs/AdminResponse/$defs/T147"
+              "$ref": "#/$defs/AdminResponse/$defs/T148"
             },
             "nanos": {
-              "$ref": "#/$defs/AdminResponse/$defs/T148"
+              "$ref": "#/$defs/AdminResponse/$defs/T149"
             }
           },
           "required": [
@@ -8506,33 +8533,33 @@
           ],
           "x-transit-defaults": {}
         },
-        "T150": {
+        "T151": {
           "type": "array",
           "minItems": 16,
           "maxItems": 16,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T151"
+            "$ref": "#/$defs/AdminResponse/$defs/T152"
           }
         },
-        "T151": {
+        "T152": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T152": {
-          "$ref": "#/$defs/AdminResponse/$defs/T153"
-        },
         "T153": {
+          "$ref": "#/$defs/AdminResponse/$defs/T154"
+        },
+        "T154": {
           "type": "array",
           "minItems": 32,
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T151"
+            "$ref": "#/$defs/AdminResponse/$defs/T152"
           }
         },
-        "T154": {
+        "T155": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8542,13 +8569,13 @@
           ],
           "properties": {
             "left_column": {
-              "$ref": "#/$defs/AdminResponse/$defs/T139"
-            },
-            "op": {
               "$ref": "#/$defs/AdminResponse/$defs/T140"
             },
+            "op": {
+              "$ref": "#/$defs/AdminResponse/$defs/T141"
+            },
             "right_column": {
-              "$ref": "#/$defs/AdminResponse/$defs/T139"
+              "$ref": "#/$defs/AdminResponse/$defs/T140"
             }
           },
           "required": [
@@ -8558,17 +8585,17 @@
           ],
           "x-transit-defaults": {}
         },
-        "T155": {
+        "T156": {
           "type": "boolean"
         },
-        "T156": {
+        "T157": {
           "type": "array",
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T157"
+            "$ref": "#/$defs/AdminResponse/$defs/T158"
           }
         },
-        "T157": {
+        "T158": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8585,34 +8612,34 @@
           ],
           "properties": {
             "id": {
-              "$ref": "#/$defs/AdminResponse/$defs/T134"
+              "$ref": "#/$defs/AdminResponse/$defs/T135"
             },
             "name": {
-              "$ref": "#/$defs/AdminResponse/$defs/T135"
+              "$ref": "#/$defs/AdminResponse/$defs/T136"
             },
             "local_columns": {
               "$ref": "#/$defs/AdminResponse/$defs/T50"
             },
             "target_object": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "target_revision": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "target_definition": {
-              "$ref": "#/$defs/AdminResponse/$defs/T159"
+              "$ref": "#/$defs/AdminResponse/$defs/T160"
             },
             "target_columns": {
               "$ref": "#/$defs/AdminResponse/$defs/T50"
             },
             "on_delete": {
-              "$ref": "#/$defs/AdminResponse/$defs/T165"
+              "$ref": "#/$defs/AdminResponse/$defs/T166"
             },
             "on_update": {
-              "$ref": "#/$defs/AdminResponse/$defs/T165"
+              "$ref": "#/$defs/AdminResponse/$defs/T166"
             },
             "enforcement": {
-              "$ref": "#/$defs/AdminResponse/$defs/T166"
+              "$ref": "#/$defs/AdminResponse/$defs/T167"
             }
           },
           "required": [
@@ -8634,24 +8661,24 @@
             "enforcement": "staged_awaiting_index"
           }
         },
-        "T158": {
+        "T159": {
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
           "x-transit-bits": 64,
           "x-transit-signed": false
         },
-        "T159": {
+        "T160": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AdminResponse/$defs/T160"
+              "$ref": "#/$defs/AdminResponse/$defs/T161"
             },
             {
               "type": "null"
             }
           ]
         },
-        "T160": {
+        "T161": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8661,13 +8688,13 @@
           ],
           "properties": {
             "object": {
-              "$ref": "#/$defs/AdminResponse/$defs/T161"
+              "$ref": "#/$defs/AdminResponse/$defs/T162"
             },
             "revision": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "digest": {
-              "$ref": "#/$defs/AdminResponse/$defs/T163"
+              "$ref": "#/$defs/AdminResponse/$defs/T164"
             }
           },
           "required": [
@@ -8677,7 +8704,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T161": {
+        "T162": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8687,13 +8714,13 @@
           ],
           "properties": {
             "scope": {
-              "$ref": "#/$defs/AdminResponse/$defs/T162"
+              "$ref": "#/$defs/AdminResponse/$defs/T163"
             },
             "branch": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "object": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             }
           },
           "required": [
@@ -8703,7 +8730,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T162": {
+        "T163": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8713,13 +8740,13 @@
           ],
           "properties": {
             "realm": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "resource": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             },
             "catalog": {
-              "$ref": "#/$defs/AdminResponse/$defs/T158"
+              "$ref": "#/$defs/AdminResponse/$defs/T159"
             }
           },
           "required": [
@@ -8729,22 +8756,22 @@
           ],
           "x-transit-defaults": {}
         },
-        "T163": {
+        "T164": {
           "type": "array",
           "minItems": 32,
           "maxItems": 32,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T164"
+            "$ref": "#/$defs/AdminResponse/$defs/T165"
           }
         },
-        "T164": {
+        "T165": {
           "type": "integer",
           "minimum": 0,
           "maximum": 255,
           "x-transit-bits": 8,
           "x-transit-signed": false
         },
-        "T165": {
+        "T166": {
           "type": "string",
           "enum": [
             "restrict",
@@ -8753,21 +8780,21 @@
             "set_null"
           ]
         },
-        "T166": {
+        "T167": {
           "type": "string",
           "enum": [
             "staged_awaiting_index",
             "enforced"
           ]
         },
-        "T167": {
+        "T168": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T168"
+            "$ref": "#/$defs/AdminResponse/$defs/T169"
           }
         },
-        "T168": {
+        "T169": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8780,7 +8807,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "unit": {
-              "$ref": "#/$defs/AdminResponse/$defs/T169"
+              "$ref": "#/$defs/AdminResponse/$defs/T170"
             },
             "business_description": {
               "$ref": "#/$defs/AdminResponse/$defs/T19"
@@ -8798,7 +8825,7 @@
             "business_description": ""
           }
         },
-        "T169": {
+        "T170": {
           "oneOf": [
             {
               "type": "object",
@@ -8820,7 +8847,7 @@
               ],
               "properties": {
                 "iso4217_currency": {
-                  "$ref": "#/$defs/AdminResponse/$defs/T170"
+                  "$ref": "#/$defs/AdminResponse/$defs/T171"
                 }
               }
             },
@@ -8874,7 +8901,7 @@
             }
           ]
         },
-        "T170": {
+        "T171": {
           "type": "array",
           "minItems": 3,
           "maxItems": 3,
@@ -8882,7 +8909,7 @@
             "$ref": "#/$defs/AdminResponse/$defs/T12"
           }
         },
-        "T171": {
+        "T172": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8911,7 +8938,7 @@
             "allow_stale_with_warning": false
           }
         },
-        "T172": {
+        "T173": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8947,7 +8974,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T173": {
+        "T174": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -8959,16 +8986,16 @@
           ],
           "properties": {
             "charts": {
-              "$ref": "#/$defs/AdminResponse/$defs/T174"
+              "$ref": "#/$defs/AdminResponse/$defs/T175"
             },
             "reports": {
-              "$ref": "#/$defs/AdminResponse/$defs/T177"
+              "$ref": "#/$defs/AdminResponse/$defs/T178"
             },
             "spatial_layers": {
-              "$ref": "#/$defs/AdminResponse/$defs/T181"
+              "$ref": "#/$defs/AdminResponse/$defs/T182"
             },
             "drilldowns": {
-              "$ref": "#/$defs/AdminResponse/$defs/T183"
+              "$ref": "#/$defs/AdminResponse/$defs/T184"
             },
             "mcp_ui_template_uri": {
               "$ref": "#/$defs/AdminResponse/$defs/T36"
@@ -8989,14 +9016,14 @@
             "mcp_ui_template_uri": null
           }
         },
-        "T174": {
+        "T175": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T175"
+            "$ref": "#/$defs/AdminResponse/$defs/T176"
           }
         },
-        "T175": {
+        "T176": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9015,7 +9042,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T19"
             },
             "mark": {
-              "$ref": "#/$defs/AdminResponse/$defs/T176"
+              "$ref": "#/$defs/AdminResponse/$defs/T177"
             },
             "x_column": {
               "$ref": "#/$defs/AdminResponse/$defs/T4"
@@ -9039,7 +9066,7 @@
             "series_column": null
           }
         },
-        "T176": {
+        "T177": {
           "type": "string",
           "enum": [
             "bar",
@@ -9049,14 +9076,14 @@
             "kpi_summary"
           ]
         },
-        "T177": {
+        "T178": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T178"
+            "$ref": "#/$defs/AdminResponse/$defs/T179"
           }
         },
-        "T178": {
+        "T179": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9072,7 +9099,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T19"
             },
             "sections": {
-              "$ref": "#/$defs/AdminResponse/$defs/T179"
+              "$ref": "#/$defs/AdminResponse/$defs/T180"
             }
           },
           "required": [
@@ -9082,14 +9109,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T179": {
+        "T180": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T180"
+            "$ref": "#/$defs/AdminResponse/$defs/T181"
           }
         },
-        "T180": {
+        "T181": {
           "type": "string",
           "enum": [
             "executive_summary",
@@ -9098,14 +9125,14 @@
             "evidence_narrative"
           ]
         },
-        "T181": {
+        "T182": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T182"
+            "$ref": "#/$defs/AdminResponse/$defs/T183"
           }
         },
-        "T182": {
+        "T183": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9138,14 +9165,14 @@
             "is_3d": false
           }
         },
-        "T183": {
+        "T184": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T184"
+            "$ref": "#/$defs/AdminResponse/$defs/T185"
           }
         },
-        "T184": {
+        "T185": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9166,7 +9193,7 @@
               "$ref": "#/$defs/AdminResponse/$defs/T4"
             },
             "source_column_to_target_param_ordinal": {
-              "$ref": "#/$defs/AdminResponse/$defs/T185"
+              "$ref": "#/$defs/AdminResponse/$defs/T186"
             },
             "requires_source_row_rights": {
               "$ref": "#/$defs/AdminResponse/$defs/T23"
@@ -9185,14 +9212,14 @@
             "requires_source_row_rights": false
           }
         },
-        "T185": {
+        "T186": {
           "type": "array",
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/AdminResponse/$defs/T186"
+            "$ref": "#/$defs/AdminResponse/$defs/T187"
           }
         },
-        "T186": {
+        "T187": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9213,14 +9240,14 @@
           ],
           "x-transit-defaults": {}
         },
-        "T187": {
+        "T188": {
           "type": "string",
           "enum": [
             "public",
             "bound_identity"
           ]
         },
-        "T188": {
+        "T189": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [
@@ -9230,7 +9257,7 @@
           ],
           "properties": {
             "object": {
-              "$ref": "#/$defs/AdminResponse/$defs/T189"
+              "$ref": "#/$defs/AdminResponse/$defs/T190"
             },
             "revision": {
               "$ref": "#/$defs/AdminResponse/$defs/T4"
@@ -9246,7 +9273,7 @@
           ],
           "x-transit-defaults": {}
         },
-        "T189": {
+        "T190": {
           "type": "object",
           "additionalProperties": false,
           "x-transit-field-order": [

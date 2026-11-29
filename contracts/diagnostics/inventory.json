@@ -5055,7 +5055,7 @@
         "ClientOperationConflict": 16,
         "ClientOperationMissing": 35,
         "ClientOperationPending": 11,
-        "ClientRoutingRecovering": 1,
+        "ClientRoutingRecovering": 2,
         "ClientTokenBudget": 3,
         "ClientTokenCapacity": 2,
         "ClientTokenConflict": 12,
@@ -5147,6 +5147,7 @@
         "InvalidOwnedRecord": 3,
         "InvalidPartitionLease": 2,
         "InvalidQueueDestination": 1,
+        "InvalidRoutingOwner": 1,
         "InvalidSourceCapture": 5,
         "InvalidSourceCaptureChunk": 3,
         "InvalidSourceCaptureCursor": 1,
@@ -5572,6 +5573,7 @@
         "pinRowsDefined()": "<inferred>",
         "pinState()": "<inferred>",
         "prepareBranchAdmission()": "<inferred>",
+        "prepareClientRoutes()": "<inferred>",
         "prepareDescriptor()": "<inferred>",
         "prepareHistoryAdmission()": "<inferred>",
         "preparePartitionDefinition()": "<inferred>",
@@ -5737,8 +5739,8 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3335,
-        "catch": 44
+        "try": 3338,
+        "catch": 45
       },
       "imports": [
         "DirectCatalogIntent.zig",
@@ -6884,7 +6886,7 @@
         "DocumentPathCapacity": 2,
         "InvalidDocumentCursor": 3,
         "InvalidDocumentMutation": 2,
-        "InvalidDocumentResponse": 31,
+        "InvalidDocumentResponse": 37,
         "UnsupportedTransactionRead": 1
       },
       "outcomes": {
@@ -6948,7 +6950,7 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 83,
-        "catch": 0
+        "catch": 1
       },
       "imports": [
         "root.zig",
@@ -17313,6 +17315,27 @@
         "transit_sql_frontend"
       ]
     },
+    "packages/zig/transit-fuze/src/ConflictArrow.zig": {
+      "errors": {
+        "InvalidArrowResult": 3
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "encode()": "<inferred>",
+        "readOrdinal()": "<inferred>",
+        "readReplica()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-fuze/src/DocumentDdl.zig": {
       "errors": {
         "DocumentNotFound": 2,
@@ -17965,11 +17988,12 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 106,
+        "try": 108,
         "catch": 3
       },
       "imports": [
         "ColumnRows.zig",
+        "ConflictArrow.zig",
         "root.zig",
         "std"
       ]
@@ -18055,10 +18079,11 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 132,
+        "try": 134,
         "catch": 1
       },
       "imports": [
+        "ConflictArrow.zig",
         "root.zig",
         "std"
       ]
@@ -18282,7 +18307,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 159,
+        "try": 161,
         "catch": 12
       },
       "imports": [
@@ -19808,10 +19833,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 25,
+        "try": 26,
         "catch": 0
       },
       "imports": [
+        "ConflictArrow.zig",
         "root.zig",
         "std"
       ]
@@ -19864,10 +19890,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 42,
+        "try": 44,
         "catch": 0
       },
       "imports": [
+        "ConflictArrow.zig",
         "root.zig",
         "std"
       ]
@@ -23037,7 +23064,7 @@
           "deadline"
         ],
         "Definition": [
-          "b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f"
+          "ac8f36bae29a2c71dffa2c4cbab8f542c69566f17cac2a1354230e86c3931a91"
         ],
         "Effect.phase": [
           "pending",
@@ -25425,6 +25452,43 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/DirectDocumentProjection.zig": {
+      "errors": {
+        "DocumentConflictLimitExceeded": 1,
+        "DocumentPartitionRecovering": 4,
+        "DocumentSingleRevisionRequired": 1,
+        "InvalidDocumentProjection": 1,
+        "InvalidDocumentResponse": 27,
+        "QueryPageBudget": 3,
+        "QueryResultBudget": 3,
+        "QueryWorkBudget": 2,
+        "UnsupportedDocumentProjection": 2
+      },
+      "outcomes": {
+        "Selector": [
+          "causal_path",
+          "ordered_node"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Selection.validate()": "<inferred>",
+        "orderedCell()": "<inferred>",
+        "read()": "<inferred>",
+        "readOrdered()": "<inferred>",
+        "requireSize()": "<inferred>",
+        "scalar()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 19,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/DirectRelationalCompilation.zig": {
       "errors": {
         "CatalogDefinitionChanged": 1,
@@ -25962,7 +26026,7 @@
         "InvalidQueryRequest": 6,
         "InvalidQuerySchema": 1,
         "InvalidRelationalBudgets": 1,
-        "InvalidRelationalSources": 3,
+        "InvalidRelationalSources": 4,
         "QueryIdentityMismatch": 8,
         "RelationalCallerChanged": 2,
         "RelationalResidentBudget": 1,
@@ -25973,9 +26037,14 @@
         "Action": [
           "capabilities",
           "explain",
+          "project_document",
           "open",
           "page",
           "close"
+        ],
+        "DocumentProjection.selector": [
+          "causal_path",
+          "ordered_node"
         ],
         "Identity": [
           "pair",
@@ -25986,6 +26055,7 @@
           "explained",
           "opened",
           "page",
+          "document",
           "closed"
         ]
       },
@@ -25996,6 +26066,7 @@
         "Session.check()": "<inferred>",
         "Session.current()": "<inferred>",
         "Session.opened()": "<inferred>",
+        "Session.projectDocument()": "<inferred>",
         "Session.reference()": "<inferred>",
         "Session.selected()": "<inferred>",
         "describe()": "<inferred>",
@@ -26004,7 +26075,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 59,
+        "try": 69,
         "catch": 22
       },
       "imports": [
@@ -26376,6 +26447,7 @@
         "ApplicationSql.zig",
         "ApplicationTransaction.zig",
         "ComputePool.zig",
+        "DirectDocumentProjection.zig",
         "DirectRelationalCompilation.zig",
         "DirectRelationalQuery.zig",
         "DirectRelationalTables.zig",
@@ -33223,6 +33295,24 @@
         "std"
       ]
     },
+    "packages/zig/transit-sql-frontend/src/ConflictAlternative.zig": {
+      "errors": {},
+      "outcomes": {
+        "Alternative().<return>.value": [
+          "null",
+          "type_error",
+          "value"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {},
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 0,
+        "catch": 0
+      },
+      "imports": []
+    },
     "packages/zig/transit-sql-frontend/src/DecimalArithmetic.zig": {
       "errors": {
         "DecimalOverflow": 2,
@@ -33764,7 +33854,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 106,
+        "try": 108,
         "catch": 1
       },
       "imports": [
@@ -33783,7 +33873,7 @@
         "InvalidUuid": 1,
         "JsonByteBudgetExceeded": 1,
         "OutOfMemory": 1,
-        "Overflow": 8,
+        "Overflow": 7,
         "ProtectedProgramValue": 1,
         "TypeMismatch": 10,
         "ValueBudgetExceeded": 3,
@@ -34800,11 +34890,6 @@
         "TypeMismatch": 1
       },
       "outcomes": {
-        "Alternative.value": [
-          "null",
-          "type_error",
-          "value"
-        ],
         "Cell": [
           "missing",
           "null",
@@ -34862,6 +34947,7 @@
         "catch": 0
       },
       "imports": [
+        "ConflictAlternative.zig",
         "std"
       ]
     },
@@ -36821,7 +36907,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 142,
+        "try": 144,
         "catch": 0
       },
       "imports": [
@@ -36847,11 +36933,6 @@
         "ValueTooLong": 1
       },
       "outcomes": {
-        "Alternative.value": [
-          "null",
-          "type_error",
-          "value"
-        ],
         "Cell": [
           "missing",
           "null",
@@ -36896,6 +36977,7 @@
       },
       "imports": [
         "BoundedJson.zig",
+        "ConflictAlternative.zig",
         "Types.zig",
         "std"
       ]
@@ -46750,7 +46832,7 @@
         "InvalidDocumentArchive": 2,
         "InvalidDocumentCheckpoint": 3,
         "InvalidDocumentCollection": 3,
-        "InvalidDocumentCursor": 10,
+        "InvalidDocumentCursor": 11,
         "InvalidDocumentLineage": 6,
         "InvalidDocumentMutation": 3,
         "InvalidDocumentPartitionRecord": 12,
@@ -46790,7 +46872,8 @@
         "OrderedSelection.kind": [
           "tree",
           "part",
-          "topology"
+          "topology",
+          "node"
         ],
         "PinEntry.kind": [
           "revision",
