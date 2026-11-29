@@ -134,6 +134,13 @@ fail; neither behavior retries the originating application operation.
 
 ## Retained Table worker
 
+For a retained Table/KV join, the sealed request includes the SQL, ordered
+sources and the binary KV prefix. Pass the two signed grants and their combined
+read authorization on admission. After admission, a replacement needs the
+original job binding and worker credential. The host uses the configuration
+directory for temporary spill files and unlinks them immediately after opening.
+Each committed Arrow page and the final count retain the original pair of cuts.
+
 `transit-query-host --retained-table CONFIG.json` runs one explicitly bound
 Table, KV-prefix or Document query to its recorded outcome and settles its input pin. Configure the
 current `definition`, native service `url`, worker `seed_file` and `binding`.

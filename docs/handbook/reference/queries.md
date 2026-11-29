@@ -252,6 +252,15 @@ typed causal path or ordered node from an exact revision. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
 budgets. A row collection retains the original SQL schema.
 
+A retained relational job can also join a Table to an exact KV prefix. The
+request seals the SQL text, ordered source names and execution limits. The
+requester signs a separate pin for each source and a read check covering both.
+A replacement worker reopens each recorded cut and can reconstruct the joined
+result after a Table rename or replacement. Each output page commits against
+both input revisions and the current read privileges on both objects. The two
+independently acquired cuts form an ordered source vector. A complete result
+records that vector with its Arrow schema and row count before releasing the pins.
+
 An installed requester opens the registered result endpoint with its own
 credential and Catalog connection. It signs a read using the original job slot,
 source authority and last verified cursor. The service checks current access to
