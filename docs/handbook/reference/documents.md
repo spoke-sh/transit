@@ -84,7 +84,7 @@ catalog identity to an actual initialized Document. Its explicit allocation,
 reservation, service creation and publication steps remain separately observable.
 The catalog marker does not replace current Document access or merge authority.
 
-The relational query bridge can project a typed scalar path from a retained
+The relational query bridge can project a typed path from a retained
 Document revision. Supply the receipt, field descriptor and either a causal
 map path or the preorder ordinal of an ordered node. An ordinal preserves the
 identity of duplicate members in JSON and repeated XML elements. The result carries the original cut and distinguishes a missing
@@ -208,9 +208,14 @@ the [candidate mapping](../../../packages/zig/transit-document-profiles/README.m
 defines exact spans, envelope nodes and caller-buffer bounds.
 Pinned pages expose the accepted tree and raw parts under current authority. See
 [ordered storage](../../../packages/zig/transit-storage/docs/document-partitions.md#ordered-versioned-trees)
-for limits and the component evidence. Versioned three-way merge, causal list/text
-edits, BP navigation indexes, adaptive subcolumns and Document
-transactions remain separate gates.
+for limits and the component evidence.
+
+Causal lists and text retain insertion identities. Insert or delete using the
+original span and UTF-8 byte offsets. A concurrent insertion anchored inside a
+deleted span stays visible. An element update observes the assignments it
+replaces. Readers can inspect remaining alternatives by their full replica,
+sequence and operation ordinal. Each list or text page checks the current grant
+and retained revision, including after checkpoint or restart.
 
 A caller with checkpoint and read privileges can preview the next epoch of an
 exact live head and submit its canonical checkpoint bytes under a saved

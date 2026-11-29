@@ -337,7 +337,10 @@ identifies either a causal map path or a preorder ordinal in an ordered tree.
 An ordinal identifies one node even when sibling names repeat. It uses
 the signed cursor to assemble one cell in a bounded arena and checks the live
 pin again after assembly. Paths can return boolean, int64, uint64, float64,
-UTF-8 or binary values. Traversal through a scalar reports its observed kind.
+UTF-8 or binary values and lists of these types, including nested lists.
+A causal text object projects to UTF-8. List elements preserve explicit nulls,
+type errors and the complete identity of each conflicting alternative. Traversal
+through a scalar reports its observed kind.
 An ancestor conflict retains the identities of the competing assignments.
 Request, work, resident-memory and result-byte limits apply to the entire
 projection. Ordered numeric lexemes and explicit ordered conflict containers

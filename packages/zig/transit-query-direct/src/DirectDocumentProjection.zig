@@ -1,4 +1,4 @@
-//! Finite scalar projection over one authenticated, retained Document revision.
+//! Finite typed projection over one authenticated, retained Document revision.
 const std = @import("std");
 const q = @import("root.zig");
 const c = q.catalog;
@@ -24,7 +24,9 @@ pub const Selection = struct {
             !std.unicode.utf8ValidateSlice(self.field.name)) return error.InvalidDocumentProjection;
         try self.field.validateConstraint();
         try self.field.type.validate(.{});
-        switch (self.field.type) {
+        var item = self.field.type;
+        while (item == .list) item = item.list.type.*;
+        switch (item) {
             .boolean, .int64, .uint64, .float64, .utf8, .binary => {},
             else => return error.UnsupportedDocumentProjection,
         }
@@ -51,6 +53,8 @@ fn observed(kind: Kind) f.Types.Kind {
         .string => .utf8,
         .binary => .binary,
         .map => .map,
+        .list => .list,
+        .text => .utf8,
     };
 }
 fn scalar(kind: Kind, bytes: []const u8, expected: f.Types.Type, at_leaf: bool) !Value.Cell {
@@ -74,6 +78,113 @@ fn order(_: void, a: Value.Alternative, b: Value.Alternative) bool {
     return a.before(b);
 }
 
+const Partition = q.storage.DocumentPartition;
+const QueryRun = struct {
+    scratch: *std.heap.ArenaAllocator,
+    client: c.DirectTableClient,
+    receipt: doc.Read.Receipt,
+    requests_left: u64,
+    max_bytes: u32,
+    max_steps: u32,
+    bytes: u32 = 0,
+    steps: u32 = 0,
+    cells: usize = 0,
+
+    fn fetch(self: *QueryRun, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
+        if (self.requests_left == 0) return error.QueryPageBudget;
+        self.requests_left -= 1;
+        _ = self.scratch.reset(.retain_capacity);
+        const response = try c.DirectDocumentClient.apply(self.scratch, self.client, request);
+        if (response == .recovering) return error.DocumentPartitionRecovering;
+        return response;
+    }
+    fn charge(self: *QueryRun, steps: u32, bytes: u32) !void {
+        if (steps > self.max_steps - self.steps) return error.QueryWorkBudget;
+        if (bytes > self.max_bytes - self.bytes) return error.QueryResultBudget;
+        self.steps += steps;
+        self.bytes += bytes;
+    }
+    fn newCells(self: *QueryRun, count: usize) !void {
+        // Every encoded logical cell has at least a one-byte state. Bound an
+        // empty-value or conflict-heavy list before allocating its host cells.
+        if (count > self.max_bytes - self.cells) return error.QueryResultBudget;
+        self.cells += count;
+    }
+};
+fn alternative(identity: Dot, cell: Value.Cell) Value.Alternative {
+    return .{ .counter = identity.sequence, .replica = std.mem.readInt(u128, &identity.replica, .big), .ordinal = identity.ordinal, .value = switch (cell) {
+        .null => .null,
+        .type_error => |v| .{ .type_error = v },
+        .value => |v| .{ .value = v },
+        else => unreachable,
+    } };
+}
+fn wantsSequence(kind: Kind, expected: f.Types.Type) bool {
+    return (kind == .text and expected == .utf8) or (kind == .list and expected == .list);
+}
+
+fn sequenceValue(run: *QueryRun, output: std.mem.Allocator, cursor_: Partition.SequenceCursor, expected: f.Types.Type) anyerror!Value.Cell {
+    if ((cursor_.kind == .text and expected != .utf8) or (cursor_.kind == .list and expected != .list)) return error.InvalidDocumentResponse;
+    var cursor = cursor_;
+    var text_bytes: std.ArrayList(u8) = .empty;
+    var elements: std.ArrayList(Value.Cell) = .empty;
+    var alternatives: []Value.Alternative = &.{};
+    var body: []u8 = &.{};
+    var identity: ?Dot = null;
+    var kind: ?Kind = null;
+    while (true) {
+        const response = try run.fetch(.{ .sequence_page = .{ .receipt = run.receipt, .cursor = cursor } });
+        if (response != .sequence_page) return error.InvalidDocumentResponse;
+        const page = response.sequence_page orelse break;
+        try run.charge(page.cursor.steps - cursor.steps, page.cursor.bytes - cursor.bytes);
+        switch (page.part) {
+            .progress, .complete => {},
+            .text => |chunk| try text_bytes.appendSlice(output, chunk.slice()),
+            .element => |e| {
+                if (e.offset == 0) {
+                    if (e.alternative == 0) {
+                        if (elements.items.len >= (f.Types.Limits{}).children or e.count > f.Types.Query.max_conflicts) return error.DocumentProjectionCapacity;
+                        try run.newCells(1);
+                        if (e.count > 1) {
+                            try run.newCells(e.count);
+                            alternatives = try output.alloc(Value.Alternative, e.count);
+                        } else alternatives = &.{};
+                    }
+                    if (e.count != @max(@as(usize, 1), alternatives.len)) return error.InvalidDocumentResponse;
+                    if (e.total_bytes - e.data.len > run.max_bytes - run.bytes) return error.QueryResultBudget;
+                    body = try output.alloc(u8, e.total_bytes);
+                    identity = e.assignment;
+                    kind = e.kind;
+                }
+                if (!std.meta.eql(identity, @as(?Dot, e.assignment)) or kind != e.kind or e.total_bytes != body.len) return error.InvalidDocumentResponse;
+                const end = e.offset + e.data.len;
+                @memcpy(body[e.offset..end], e.data.slice());
+                if (end == body.len) {
+                    const child_type = expected.list.type.*;
+                    const cell = if (wantsSequence(e.kind, child_type)) value: {
+                        const child = try run.fetch(.{ .sequence_child = .{ .receipt = run.receipt, .cursor = cursor, .assignment = e.assignment } });
+                        if (child != .sequence_cursor) return error.InvalidDocumentResponse;
+                        try run.charge(child.sequence_cursor.steps - cursor.steps, 0);
+                        break :value try sequenceValue(run, output, child.sequence_cursor, child_type);
+                    } else try scalar(e.kind, body, child_type, true);
+                    if (alternatives.len == 0) {
+                        try elements.append(output, cell);
+                    } else {
+                        alternatives[e.alternative] = alternative(e.assignment, cell);
+                        if (e.alternative + 1 == e.count) {
+                            std.mem.sort(Value.Alternative, alternatives, {}, order);
+                            try elements.append(output, .{ .conflict = alternatives });
+                        }
+                    }
+                }
+            },
+        }
+        cursor = page.cursor;
+    }
+    if (!cursor.complete) return error.InvalidDocumentResponse;
+    return if (cursor.kind == .text) .{ .value = .{ .atom = .{ .bytes = text_bytes.items } } } else .{ .value = .{ .list = elements.items } };
+}
+
 /// Output owns all returned bytes and alternatives. Scratch is reused for each
 /// signed fetch. The caller owns the pin, including its independent release.
 pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocator, client: c.DirectTableClient, selection: Selection, request_limit: u64, byte_limit: u64, step_limit: u64) !Projected {
@@ -85,10 +196,10 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
         .causal_path => |value| value,
     };
     const receipt = selection.receipt;
-    const first = try c.DirectDocumentClient.apply(scratch, client, .{ .causal_cursor = .{ .receipt = receipt, .path = path } });
+    var run: QueryRun = .{ .scratch = scratch, .client = client, .receipt = receipt, .requests_left = request_limit, .max_bytes = @intCast(@min(byte_limit, receipt.request.max_bytes)), .max_steps = @intCast(@min(step_limit, receipt.request.max_steps)) };
+    const first = try run.fetch(.{ .causal_cursor = .{ .receipt = receipt, .path = path } });
     if (first != .causal_cursor) return error.DocumentPartitionRecovering;
     var cursor = first.causal_cursor;
-    var requests: u64 = 1;
     var alternatives: []Value.Alternative = &.{};
     var dot: ?Dot = null;
     var kind: ?Kind = null;
@@ -96,21 +207,17 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
     var status: ?@FieldType(Page, "status") = null;
     var depth: u16 = 0;
     var projected: ?Value.Cell = null;
-    var allocated: u64 = 0;
-    const limit = @min(byte_limit, receipt.request.max_bytes);
     while (!cursor.complete) {
-        _ = scratch.reset(.retain_capacity);
-        if (requests >= request_limit - 1) return error.QueryPageBudget;
-        requests += 1;
-        const response = try c.DirectDocumentClient.apply(scratch, client, .{ .causal_page = .{ .receipt = receipt, .path = path, .cursor = cursor } });
+        const response = try run.fetch(.{ .causal_page = .{ .receipt = receipt, .path = path, .cursor = cursor } });
         if (response != .causal_page) return error.DocumentPartitionRecovering;
         const page = response.causal_page orelse return error.InvalidDocumentResponse;
-        if (page.cursor.steps > step_limit) return error.QueryWorkBudget;
+        try run.charge(page.cursor.steps - cursor.steps, page.cursor.bytes - cursor.bytes);
         if (status == null) {
             status = page.status;
             depth = page.depth;
             if (page.status == .conflict) {
                 if (page.alternatives > f.Types.Query.max_conflicts) return error.DocumentConflictLimitExceeded;
+                try run.newCells(page.alternatives);
                 alternatives = try output.alloc(Value.Alternative, page.alternatives);
             }
         } else if (status != page.status or depth != page.depth or
@@ -122,8 +229,7 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
                 const identity = page.dot orelse return error.InvalidDocumentResponse;
                 const tag = page.kind orelse return error.InvalidDocumentResponse;
                 if (cursor.offset == 0) {
-                    if (page.total_bytes > limit - allocated) return error.QueryResultBudget;
-                    allocated += page.total_bytes;
+                    if (page.total_bytes - page.data.len > run.max_bytes - run.bytes) return error.QueryResultBudget;
                     body = try output.alloc(u8, page.total_bytes);
                     dot = identity;
                     kind = tag;
@@ -132,20 +238,15 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
                 const end = page.offset + page.data.len;
                 @memcpy(body[page.offset..end], page.data.data[0..page.data.len]);
                 if (end == body.len) {
-                    const cell = try scalar(tag, body, selection.field.type, page.depth == path.len);
+                    const cell = if (page.depth == path.len and wantsSequence(tag, selection.field.type)) value: {
+                        const start = try run.fetch(.{ .sequence_cursor = .{ .receipt = receipt, .path = path, .selected = cursor.assignment } });
+                        if (start != .sequence_cursor or !start.sequence_cursor.object.eql(identity)) return error.InvalidDocumentResponse;
+                        try run.charge(start.sequence_cursor.steps, 0);
+                        break :value try sequenceValue(&run, output, start.sequence_cursor, selection.field.type);
+                    } else try scalar(tag, body, selection.field.type, page.depth == path.len);
                     if (page.status == .conflict) {
                         if (cursor.assignment >= alternatives.len) return error.InvalidDocumentResponse;
-                        alternatives[cursor.assignment] = .{
-                            .counter = identity.sequence,
-                            .replica = std.mem.readInt(u128, &identity.replica, .big),
-                            .ordinal = identity.ordinal,
-                            .value = switch (cell) {
-                                .null => .null,
-                                .type_error => |v| .{ .type_error = v },
-                                .value => |v| .{ .value = v },
-                                else => unreachable,
-                            },
-                        };
+                        alternatives[cursor.assignment] = alternative(identity, cell);
                     } else projected = cell;
                 }
             },
@@ -159,11 +260,10 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
     }
     const cell = projected orelse return error.InvalidDocumentResponse;
     try requireSize(cell, selection.field, byte_limit);
-    _ = scratch.reset(.retain_capacity);
     // The owner checks the live revision pin and current grant even at EOF.
-    const end = try c.DirectDocumentClient.apply(scratch, client, .{ .causal_page = .{ .receipt = receipt, .path = path, .cursor = cursor } });
+    const end = try run.fetch(.{ .causal_page = .{ .receipt = receipt, .path = path, .cursor = cursor } });
     if (end != .causal_page or end.causal_page != null) return error.InvalidDocumentResponse;
-    return .{ .cell = cell, .steps = cursor.steps, .bytes = cursor.bytes, .requests = requests + 1 };
+    return .{ .cell = cell, .steps = run.steps, .bytes = run.bytes, .requests = request_limit - run.requests_left };
 }
 
 fn requireSize(cell: Value.Cell, field: f.Types.Field, limit: u64) !void {

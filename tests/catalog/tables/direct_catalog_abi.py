@@ -108,15 +108,27 @@ def project_causal_document(client, query, definition, connection, schema, famil
     replica = (2**120 + 25).to_bytes(16, 'big')
     target = dict(partition=partition, document=doc_id.hex())
     fields = [(b'price', 2, struct.pack('<q', -23)), (b'note', 0, b''),
-              (b'currency', 5, b'CAD'), (b'currency', 5, b'EUR')]
+              (b'currency', 5, b'CAD'), (b'currency', 5, b'EUR'), (b'notes', 8, b''), (b'text', 9, b'')]
 
+    def dot(ordinal):
+        return replica + struct.pack('>QH', 1, ordinal)
+
+    def insert(parent, value_kind, value):
+        return (dot(parent) + struct.pack('<IB', 0, 0) + bytes(26) + struct.pack('<IHBI', 0, 0, value_kind, len(value)) + value)
+
+    # The root list holds a text object and an explicit null. A separate text
+    # spans a physical chunk boundary in the middle of a Unicode scalar.
+    text = 'a' * 239 + '猫'
+    inserts = [insert(4, 9, b''), insert(6, 5, 'été'.encode()), insert(4, 0, b''), insert(5, 5, text.encode())]
+    operations = len(fields) + len(inserts)
     # Construct the canonical DCHANGE1 body independently of the native decoder.
     body = bytearray(b'DCHANGE1' + bytes.fromhex(definition) + doc_id + struct.pack('<Q', 1)
-                     + replica + struct.pack('<QQH', 1, 0, len(fields)))
+                     + replica + struct.pack('<QQH', 1, 0, operations))
     for name, tag, value in fields:
         body.extend(bytes(26) + struct.pack('<I', len(name)) + name + struct.pack('<HBI', 0, tag, len(value)) + value)
     data = lambda action: call(dict(data=action))['data']
-    mutation = dict(target=target, operation=owner, operations=len(fields),
+    body.extend(b''.join(inserts))
+    mutation = dict(target=target, operation=owner, operations=operations,
                     lineage=dict(profile='causal_crdt', merge_epoch='1', base_revision='0', parent_revision=None,
                                  replica=dict(id=replica.hex(), epoch='1', sequence='1', preceding_sequence='0'), raw_span=None),
                     payload=dict(bytes=str(len(body)), sha256=hashlib.sha256(body).hexdigest()))
@@ -127,13 +139,16 @@ def project_causal_document(client, query, definition, connection, schema, famil
                 from_revision='1', through_revision='1', max_steps=4096, max_bytes=262144, collection=None)
     receipt = data(dict(apply=dict(work=dict(read=read), payload=None)))['receipt']['read']
     alternatives = [dict(counter='1', replica=str(int.from_bytes(replica, 'big')), ordinal=i,
-                         value={'value': {'atom': {'utf8': value.decode()}}}) for i, (_, _, value) in enumerate(fields) if i >= 2]
+                         value={'value': {'atom': {'utf8': value.decode()}}}) for i, (_, _, value) in enumerate(fields) if 2 <= i < 4]
     cases = [(['price'], 'int64', {'value': {'atom': {'signed': '-23'}}}),
              (['note'], 'utf8', {'null': {}}), (['absent'], 'utf8', {'missing': {}}),
              (['price', 'unit'], 'utf8', {'type_error': 'int64'}),
-             (['price'], 'utf8', {'type_error': 'int64'}), (['currency'], 'utf8', {'conflict': alternatives})]
+             (['price'], 'utf8', {'type_error': 'int64'}), (['currency'], 'utf8', {'conflict': alternatives}),
+             (['text'], 'utf8', {'value': {'atom': {'utf8': text}}}),
+             (['notes'], {'list': {'type': {'utf8': {}}, 'nullable': True}},
+              {'value': {'list': [{'null': {}}, {'value': {'atom': {'utf8': 'été'}}}]}})]
     for path, kind, expected in cases:
-        field = dict(name='projected', type={kind: {}}, nullable=True, optional=True, max_characters=None)
+        field = dict(name='projected', type=kind if isinstance(kind, dict) else {kind: {}}, nullable=True, optional=True, max_characters=None)
         action = dict(project_document=dict(route=0, receipt=receipt, selector=dict(causal_path=path), field=field))
         observed = query(action)['document']
         assert observed['field'] == field and observed['cut'] == receipt['cut']
