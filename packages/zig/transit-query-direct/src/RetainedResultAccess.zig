@@ -59,6 +59,21 @@ pub fn read(viewer: c.DirectTableClient, slot: Slot, cursor: Cursor, authority: 
     return sign(viewer, try authority.readGuard(try subject(viewer, slot, .{ .read = cursor }), kind));
 }
 
+pub const ReadSource = struct { authority: c.DirectReadAuthority, kind: c.DirectReadAuthority.Kind };
+
+pub fn readPair(viewer: c.DirectTableClient, slot: Slot, cursor: Cursor, sources: [2]ReadSource) !Self {
+    const signer = try subject(viewer, slot, .{ .read = cursor });
+    const first = try sources[0].authority.readGuard(signer, sources[0].kind);
+    return sign(viewer, try first.merge(try sources[1].authority.readGuard(signer, sources[1].kind)));
+}
+
+/// Sign the complete original source requirements for this read and cursor.
+pub fn readGuard(viewer: c.DirectTableClient, slot: Slot, cursor: Cursor, requirements: a.Guard) !Self {
+    var guard = requirements;
+    guard.subject = try subject(viewer, slot, .{ .read = cursor });
+    return sign(viewer, guard);
+}
+
 pub fn cancelGuard(signer: a.Subject, database: u64) !a.Guard {
     var guard: a.Guard = .{ .subject = signer, .requirements = @splat(null) };
     guard.requirements[0] = .{ .object = c.TableAuthority.reference(database), .privileges = c.TableAuthority.connect };

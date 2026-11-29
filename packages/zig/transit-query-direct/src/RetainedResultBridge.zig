@@ -12,6 +12,7 @@ const Self = @This();
 pub const Config = struct { url: []const u8, connection: c.DirectTableValues.Connection };
 pub const Action = union(enum) {
     read: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), authority: h.Value(c.DirectReadAuthority), kind: c.DirectReadAuthority.Kind },
+    read_pair: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), sources: [2]h.Value(Access.ReadSource) },
     cancel: struct { slot: h.Value(Slot), database: []const u8 },
     send: []const u8,
 };
@@ -45,6 +46,13 @@ pub fn apply(self: *Self, alloc: std.mem.Allocator, authority: *c.client.Client,
             const cursor = try h.native(Access.Cursor, alloc, value.cursor);
             const access = try Access.read(viewer, slot, cursor, try h.native(c.DirectReadAuthority, alloc, value.authority), value.kind);
             break :read .{ .slot = slot, .access = access, .action = .{ .read = cursor } };
+        },
+        .read_pair => |value| read: {
+            const slot = try h.native(Slot, alloc, value.slot);
+            const cursor = try h.native(Access.Cursor, alloc, value.cursor);
+            var sources: [2]Access.ReadSource = undefined;
+            for (value.sources, &sources) |source, *target| target.* = try h.native(Access.ReadSource, alloc, source);
+            break :read .{ .slot = slot, .access = try Access.readPair(viewer, slot, cursor, sources), .action = .{ .read = cursor } };
         },
         .cancel => |value| cancel: {
             const slot = try h.native(Slot, alloc, value.slot);
