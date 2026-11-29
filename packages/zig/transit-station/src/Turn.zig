@@ -2,7 +2,7 @@
 const std = @import("std");
 const client = @import("transit_client");
 const p = client.protocol;
-const Frame = @import("Frame.zig");
+const Frame = @import("station_frame");
 pub const WaitPhase = enum(u8) { waiting = 1, replied = 2, timed_out = 3, cancelled = 4 };
 pub const Page = p.Growth.Batch(p.Growth.Entry, p.Value);
 pub const BlockPage = p.Growth.Batch(p.Blocks.Entry, p.Value);

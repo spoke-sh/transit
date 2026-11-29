@@ -1615,6 +1615,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_rpc.addArtifactArg(direct_table_client);
     transactional_rpc.addArtifactArg(grpc_worker);
     transactional_rpc.addArtifactArg(transit_cli);
+    transactional_rpc.addArtifactArg(station_bindings.artifact("transit_station"));
+    transactional_rpc.addArtifactArg(station_host);
     transactional_rpc.has_side_effects = true;
     transactional_rpc.stdio = .inherit;
     b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);

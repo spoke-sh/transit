@@ -3,7 +3,7 @@
 const std = @import("std");
 const p = @import("transit_client").protocol;
 const Turn = @import("Turn.zig");
-const Frame = @import("Frame.zig");
+const Frame = @import("station_frame");
 pub const Subject = union(enum) { principal: u64, process: u64 };
 pub const Rights = packed struct(u8) { lookup: bool = false, mutate: bool = false, _reserved: u6 = 0 };
 pub const Name = struct {

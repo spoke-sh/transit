@@ -3,7 +3,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const client = b.dependency("transit_client", .{ .target = target, .optimize = optimize });
-    _ = b.addModule("station_frame", .{
+    const frame = b.addModule("station_frame", .{
         .root_source_file = b.path("src/Frame.zig"),
         .target = target,
         .optimize = optimize,
@@ -16,6 +16,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{ .{ .name = "transit_client", .module = client.module("transit_client") }, .{ .name = "transit_fuze", .module = fuze.module("transit_fuze") } },
     });
+    process.addImport("station_frame", frame);
     const process_tests = b.addTest(.{ .root_module = process });
     const catalog = b.dependency("transit_catalog", .{ .target = target, .optimize = optimize });
     const data = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize });

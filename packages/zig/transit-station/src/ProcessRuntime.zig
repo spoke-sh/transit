@@ -1,7 +1,7 @@
 //! Station behaviors run in callers over the public Transit client.
 pub const client = @import("transit_client");
 pub const protocol = client.protocol;
-pub const Frame = @import("Frame.zig");
+pub const Frame = @import("station_frame");
 pub const Turn = @import("Turn.zig");
 pub const GenServer = @import("GenServer.zig");
 pub const TableData = @import("TableData.zig");

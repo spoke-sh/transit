@@ -1,7 +1,7 @@
 //! Line-framed transport for runtimes using an isolated native host process.
 const std = @import("std");
 const abi = @import("Abi.zig");
-const p = @import("transit_station").protocol;
+const p = abi.protocol;
 const raw = @import("client_abi").host;
 pub const version = 1;
 pub const catalog_line_bytes = abi.catalog_client.bridge.max_input_bytes + 16384;
@@ -55,6 +55,7 @@ pub const Request = union(enum) {
     unified_query: abi.query_client.bridge.Action,
     catalog: abi.catalog_client.bridge.Action,
     behavior: abi.catalog_client.Behavior.Action,
+    replay: abi.catalog_client.Replay.Action,
     grpc_codec: abi.grpc.Action,
     http_codec: abi.http.Action,
     arrow_cell: struct { ipc: []const u8, row: u32, column: u32 },

@@ -4,7 +4,7 @@ const std = @import("std");
 const p = @import("transit_client").protocol;
 const f = @import("transit_fuze");
 const stream = f.LogicalStream;
-const Frame = @import("Frame.zig");
+const Frame = @import("station_frame");
 // Segment lengths/fragment offsets are uint16. This bounded transport profile
 // admits every aligned logical segment below the Arrow codec's 64-KiB ceiling.
 pub const segment_bytes = std.math.maxInt(u16);

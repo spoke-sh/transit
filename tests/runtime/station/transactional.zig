@@ -2078,6 +2078,14 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     }
     if (std.mem.eql(u8, phase, "rpcverify")) {
         var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
+        const a = arena.allocator();
+        var viewer = client.connection;
+        viewer.principal = 7422;
+        try save(init, try std.fmt.allocPrint(a, "{s}.replay", .{path}), .{
+            .connection = try c.DirectHostValues.foreign(c.DirectTableProtocol.Connection, a, viewer),
+            .capture = try c.DirectHostValues.foreign(Capture, a, capture),
+            .chain = try c.DirectHostValues.foreign([32]u8, a, replay.cursor.basis.chain),
+        });
         const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);
         const sha = try rpcFile(init, path, "secret-sha256", 32);
         const status = try std.fmt.parseInt(u32, try rpcFile(init, path, "status", 2), 10);
@@ -2345,7 +2353,13 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         }
         return exerciseCapture(init, other, admin, role, try load(init, path), path, phase);
     }
-    if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
+    if (std.mem.eql(u8, phase, "setup")) {
+        if (case == .rpc) {
+            const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(47));
+            _ = try admin.change(.{ .bind_credential = .{ .principal = 7422, .role = role, .public_key = key.public_key.toBytes() } });
+        }
+        return setup(init, client, admin, role, path, case);
+    }
     var saved = try load(init, path);
     if (hasCapture(case)) return exerciseCapture(init, client, admin, role, saved, path, phase);
     const admission_only = case == .large and std.mem.eql(u8, phase, "admit");

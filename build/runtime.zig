@@ -178,7 +178,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         if (std.mem.eql(u8, name, "transit-runtime-controller")) app.root_module.addImport("transit_runtime_substrate", runtime.module("transit_runtime_substrate"));
         if (std.mem.eql(u8, name, "transit-station-host")) {
             station_host = app;
-            app.root_module.addImport("transit_station", station.module("station_process"));
+            app.root_module.addImport("transit_client", client.module("transit_client"));
+            app.root_module.addImport("transit_fuze", fuze.module("transit_fuze"));
             app.root_module.addImport("station_abi", station_bindings.module("station_abi"));
             app.root_module.addImport("client_abi", client.module("client_abi"));
         }

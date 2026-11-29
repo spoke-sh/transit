@@ -6,6 +6,7 @@ const catalog = @import("transit_catalog");
 const data = @import("transit_data_client");
 const p = catalog.protocol;
 const wire = catalog.client;
+pub const Replay = @import("Replay.zig");
 pub const Behavior = @import("Behavior.zig");
 pub const bridge = catalog.DirectTableBridge;
 pub const max_intent_bytes = catalog.DirectTableIntent.max_bytes;
@@ -21,6 +22,8 @@ const Impl = struct {
     threaded: std.Io.Threaded,
     caller: data.Catalog,
     behavior: ?Behavior = null,
+    replay: ?Replay = null,
+    replay_sequence: u64 = 0,
     attempt: catalog.DirectTableClient.Attempt = .{},
     busy: std.atomic.Value(bool) = .init(false),
 };
@@ -139,6 +142,61 @@ fn runBehavior(impl: *Impl, a: std.mem.Allocator, action: Behavior.Action) !Beha
     }
     const behavior = if (impl.behavior) |*bound| bound else return error.BehaviorNotBound;
     return behavior.apply(a, action);
+}
+
+/// Cursor and validator advance together only after the result is encoded.
+pub fn replayCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) callconv(.c) base.Status {
+    out.* = null;
+    if (len == 0 or len > 16 * 1024) return base.failure(error.InvalidExchangeCursor, out);
+    const impl = cast(pointer);
+    if (impl.busy.swap(true, .acquire)) return .busy;
+    defer impl.busy.store(false, .release);
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const bytes = json[0..len];
+    catalog.fuze.Types.Json.preflight(bytes, .{ .bytes = 16 * 1024, .depth = 32, .tokens = 2048, .fields = 64 }) catch |err| return base.failure(err, out);
+    const action = p.Json.parseFromSlice(Replay.Action, scratch.allocator(), bytes) catch |err| return base.failure(err, out);
+    defer action.deinit();
+    const caller = &impl.caller;
+    const reader: catalog.DirectTableClient = .{ .allocator = allocator, .authority = &caller.authority, .service = &caller.service, .connection = caller.connection, .key = caller.key };
+    caller.service.last_rejection = null;
+    caller.authority.last_rejection = null;
+    runReplay(impl, &scratch, reader, action.value, out) catch |err| {
+        base.output(.{ .err = @errorName(err), .protocol_error = caller.service.last_rejection orelse caller.authority.last_rejection }, out) catch {};
+        return switch (err) {
+            error.CatalogDenied, error.AccessDenied => .denied,
+            error.ExchangeReplayActive => .busy,
+            error.ExchangeStillOpen, error.ActorProgressUnresolved => .not_ready,
+            error.InvalidExchangeCursor, error.ExchangeMemberConflict => .conflict,
+            else => base.status(err),
+        };
+    };
+    return .ok;
+}
+fn runReplay(impl: *Impl, scratch: *std.heap.ArenaAllocator, reader: catalog.DirectTableClient, action: Replay.Action, out: *?*base.Buffer) !void {
+    switch (action) {
+        .open => |request| {
+            if (impl.replay != null) return error.ExchangeReplayActive;
+            const scope = try std.math.add(u64, impl.replay_sequence, 1);
+            const replay = try Replay.open(scratch, reader, scope, request);
+            try base.output(try replay.opened(scratch.allocator()), out);
+            impl.replay = replay;
+            impl.replay_sequence = scope;
+        },
+        .next => |scope| {
+            var replay = impl.replay orelse return error.InvalidExchangeCursor;
+            try replay.requireScope(scope);
+            const result = try replay.next(scratch, reader);
+            try base.output(result, out);
+            impl.replay = replay;
+        },
+        .close => |scope| {
+            const replay = if (impl.replay) |*active| active else return error.InvalidExchangeCursor;
+            try replay.requireScope(scope);
+            try base.output(@as(Replay.Result, .closed), out);
+            impl.replay = null;
+        },
+    }
 }
 
 fn failureStatus(cause: anyerror, category: p.Diagnostic.Category) base.Status {

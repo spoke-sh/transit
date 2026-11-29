@@ -3,7 +3,7 @@
 const std = @import("std");
 const p = @import("transit_client").protocol;
 const Turn = @import("Turn.zig");
-const Frame = @import("Frame.zig");
+const Frame = @import("station_frame");
 
 pub fn observation(correlation: u64, observed_ms: u64) !Frame {
     if (correlation == 0 or observed_ms == 0) return error.InvalidTimerObservation;

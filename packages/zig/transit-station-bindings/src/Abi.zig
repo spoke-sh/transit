@@ -1,7 +1,9 @@
 //! Station v1 C exports over signed database clients and scoped behavior callbacks.
 const std = @import("std");
-const s = @import("transit_station");
-const p = s.protocol;
+pub const protocol = @import("transit_catalog").protocol;
+const p = protocol;
+pub const Frame = @import("station_frame");
+pub const arrow_cell_bytes = std.math.maxInt(u16);
 pub const actions = @import("Actions.zig");
 pub const host = @import("HostProtocol.zig");
 pub const document = @import("DocumentCodec.zig");
@@ -67,6 +69,7 @@ pub const Api = struct {
     pub const station_catalog_create = catalog_client.create;
     pub const station_catalog_destroy = catalog_client.destroy;
     pub const station_catalog_call = catalog_client.call;
+    pub const station_replay_call = catalog_client.replayCall;
     pub const station_behavior_call = catalog_client.behaviorCall;
     pub const station_unified_query_create = query_client.create;
     pub const station_unified_query_destroy = query_client.destroy;
@@ -100,7 +103,7 @@ pub const Api = struct {
     }
     pub fn station_frame_encode(kind: u32, correlation: u64, payload: [*]const u8, len: usize, out: *?*Buffer) callconv(.c) Status {
         out.* = null;
-        const frame: s.Frame = .{ .kind = std.enums.fromInt(s.Frame.Kind, kind) orelse return .invalid_argument, .correlation = correlation, .payload = p.Value.init(payload[0..len]) catch |err| return failure(err, out) };
+        const frame: Frame = .{ .kind = std.enums.fromInt(Frame.Kind, kind) orelse return .invalid_argument, .correlation = correlation, .payload = p.Value.init(payload[0..len]) catch |err| return failure(err, out) };
         const value = frame.encode() catch |err| return failure(err, out);
         output(value, out) catch |err| return status(err);
         return .ok;
@@ -114,7 +117,7 @@ pub const Api = struct {
         out.* = null;
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
-        const result = actions.arrowCellBounded(arena.allocator(), bytes[0..len], row, column, s.Query.records.segment_bytes) catch |err| return failure(err, out);
+        const result = actions.arrowCellBounded(arena.allocator(), bytes[0..len], row, column, arrow_cell_bytes) catch |err| return failure(err, out);
         output(result, out) catch |err| return status(err);
         return .ok;
     }

@@ -68,3 +68,11 @@ Its C ABI and native port use `transit-catalog`'s shared neutral values and sign
 client. Catalog identities retain their full width; preparation, admission and
 application remain distinct. Generated resources do not imply idiomatic SDK
 administrative methods.
+
+A signed catalog handle exposes `station_replay_call` and the matching
+`replay` port action for completed HTTP and gRPC captures. Open with the exact
+capture declaration, terminal chain and redaction policy. Use the returned
+scope for each successive member and for close. The handle owns one validator
+and cursor. Only the `complete` result supplies verified protocol completion.
+A replacement handle opens the reference at its beginning. Replay uses the
+reader’s credential and works after removing the network peer and its secret.
