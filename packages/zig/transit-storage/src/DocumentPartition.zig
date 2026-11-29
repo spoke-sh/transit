@@ -627,6 +627,31 @@ pub fn observeHead(self: *Self, target: doc.Target, guard: Guard) !?DocumentHead
     return result;
 }
 
+/// A checkpoint advances the logical epoch of the exact accepted head. Ordered
+/// topology and segments keep their physical identities across this transition.
+pub fn previewCheckpoint(self: *Self, target: doc.Target, expected: doc.Cut, output: *[Logical.max_bytes]u8, guard: Guard) ![]const u8 {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try authorize(guard);
+    try self.requireReady();
+    try self.requireCurrent(target.partition);
+    try target.requireHistorical(expected.target);
+    const head = (try self.getDocumentHead(target.document)) orelse return error.DocumentNotFound;
+    if (!std.meta.eql(head.cut, expected)) return error.DocumentCheckpointConflict;
+    const payload = try self.logicalCheckpoint(target, head.cut, output);
+    try authorize(guard);
+    return payload;
+}
+
+fn logicalCheckpoint(self: *Self, target: doc.Target, cut: doc.Cut, buffer: *[Logical.max_bytes]u8) ![]const u8 {
+    var state = try Logical.load(self.scratch.allocator(), self.objects, cut.state);
+    try target.requireHistorical(state.target);
+    if (state.epoch != cut.merge_epoch) return error.InvalidLogicalState;
+    if (state.layout != .ordered) return error.DocumentLogicalCheckpointUnsupported;
+    state.target = target;
+    state.epoch = std.math.add(u64, state.epoch, 1) catch return error.DocumentRevisionExhausted;
+    return Logical.encode(state, buffer);
+}
+
 pub fn publishCheckpoint(
     self: *Self,
     checkpoint: doc.Checkpoint,
@@ -635,7 +660,6 @@ pub fn publishCheckpoint(
 ) !doc.CheckpointReceipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try checkpoint.validate();
-    if (std.mem.startsWith(u8, checkpoint_bytes, Logical.magic)) return error.DocumentLogicalEvaluationRequired;
     try self.requirePartition(checkpoint.target.partition);
     try authorize(guard);
     try self.requireReady();
@@ -649,7 +673,10 @@ pub fn publishCheckpoint(
 
     try self.requireCurrent(checkpoint.target.partition);
     const head = (try self.getDocumentHead(checkpoint.target.document)) orelse return error.DocumentHistoryUnavailable;
-    if (try Logical.isLogical(self.objects, head.cut.state)) return error.DocumentLogicalCheckpointUnsupported;
+    if (try Logical.isLogical(self.objects, head.cut.state)) {
+        var buffer: [Logical.max_bytes]u8 = undefined;
+        if (!std.mem.eql(u8, checkpoint_bytes, try self.logicalCheckpoint(checkpoint.target, head.cut, &buffer))) return error.InvalidDocumentCheckpoint;
+    } else if (std.mem.startsWith(u8, checkpoint_bytes, Logical.magic)) return error.DocumentLogicalEvaluationRequired;
     if (checkpoint.previous_epoch != head.cut.merge_epoch or
         checkpoint.checkpoint_revision != head.cut.accepted_revision or
         checkpoint.retained_from < head.cut.retained_from or
@@ -828,11 +855,7 @@ pub fn readNextRevision(
     }
 
     const rev = cursor.coverage.next_revision;
-    const rev_val = (try self.tree().get(
-        self.root.revisions_root,
-        try revisionKey(source.cut.target.document, rev),
-    )) orelse return error.DocumentHistoryUnavailable;
-    const rev_entry = try self.decodeValue(RevisionEntry, rev_val);
+    const rev_entry = try self.pinnedRevision(source.cut, rev);
     // These are cumulative request budgets. Refuse before loading or allocating
     // the next state; exhausting a budget is not successful read completion.
     if (cursor.coverage.steps == source.request.max_steps or
@@ -949,8 +972,7 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
         return null;
     }
     if (cursor.steps == source.request.max_steps) return error.DocumentReadLimitExceeded;
-    const value = try self.tree().get(self.root.revisions_root, try revisionKey(source.cut.target.document, cursor.revision)) orelse return error.DocumentHistoryUnavailable;
-    const revision = try self.decodeValue(RevisionEntry, value);
+    const revision = try self.pinnedRevision(source.cut, cursor.revision);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
     try source.cut.target.requireHistorical(state.target);
     if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
@@ -1038,8 +1060,7 @@ fn inspectOrderedNodeInner(self: *Self, receipt: doc.Read.Receipt, ordinal: u64,
     if (receipt.request.from_revision != receipt.through_revision) return error.DocumentSingleRevisionRequired;
     try self.requirePartition(receipt.request.target.partition);
     if (receipt.request.max_bytes < 23) return error.DocumentReadLimitExceeded;
-    const value = try self.tree().get(self.root.revisions_root, try revisionKey(receipt.request.target.document, receipt.through_revision)) orelse return error.DocumentHistoryUnavailable;
-    const revision = try self.decodeValue(RevisionEntry, value);
+    const revision = try self.pinnedRevision(receipt.cut, receipt.through_revision);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
     try receipt.request.target.requireHistorical(state.target);
     if (state.layout != .ordered) return error.DocumentLogicalLayoutMismatch;
@@ -1107,8 +1128,7 @@ fn readOrderedPageInner(self: *Self, cursor: OrderedCursor, guard: Guard) !?Orde
         try authorize(guard);
         return null;
     }
-    const value = try self.tree().get(self.root.revisions_root, try revisionKey(source.cut.target.document, cursor.revision)) orelse return error.DocumentHistoryUnavailable;
-    const revision = try self.decodeValue(RevisionEntry, value);
+    const revision = try self.pinnedRevision(source.cut, cursor.revision);
     const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
     try source.cut.target.requireHistorical(state.target);
     if (state.layout != .ordered) return error.DocumentLogicalLayoutMismatch;
@@ -1687,6 +1707,19 @@ fn requirePin(self: *Self, handle: doc.Read.Handle, kind: @FieldType(PinEntry, "
     if (pin.kind != kind or !std.meta.eql(pin.source, handle.source)) return error.DocumentReadConflict;
     if (pin.released) return error.DocumentReadReleased;
     return pin;
+}
+
+fn pinnedRevision(self: *Self, cut: doc.Cut, revision: u64) !RevisionEntry {
+    try cut.requireRevision(revision);
+    const entry = try self.tree().get(self.root.revisions_root, try revisionKey(cut.target.document, revision)) orelse return error.DocumentHistoryUnavailable;
+    var value = try self.decodeValue(RevisionEntry, entry);
+    if (revision == cut.accepted_revision) {
+        // A checkpoint can replace the head at the same logical revision. Pins
+        // acquired on either side retain the content they actually observed.
+        value.state = cut.state;
+        value.merge_epoch = cut.merge_epoch;
+    }
+    return value;
 }
 
 fn getDocumentHead(self: *Self, document_id: [16]u8) !?collection.LiveHead {

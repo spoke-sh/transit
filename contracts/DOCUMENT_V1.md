@@ -107,6 +107,14 @@ and establishes a validated `retained_from <= checkpoint_revision` with
 a `checkpoint` content digest. `CheckpointReceipt` binds `checkpoint` and the
 resulting `cut`.
 
+For ordered logical trees, a signed `checkpoint_preview` binds the exact live
+cut and current target. The owner returns canonical checkpoint bytes that retain
+the immutable ordered index. Publication rederives those bytes under the
+current checkpoint privilege before advancing the epoch. Revision pins that
+straddle this change retain the state digest and epoch each observed, including
+when both pins select the same revision. A later ordered edit uses the new
+epoch. Causal map epoch replacement has separate replica and dependency rules.
+
 `DocumentRead.Request` opens a bounded revision-range pin (`from_revision`,
 optional `through_revision`, `max_steps`, `max_bytes`) under a
 `DataLifecycle.Operation`. `Receipt` binds the original `request`, the pinned
@@ -363,7 +371,7 @@ heap allocations for the complete storage path.
 
 `DirectStorageGraph` follows logical state descriptors into both directories and
 all referenced `.tseg` segments. Sealed candidates have no acceptance authority;
-unreferenced segments remain collectible. Logical checkpoint/epoch advancement
+unreferenced segments remain collectible. Causal checkpoint/epoch advancement
 refuses until its evaluator and graph semantics are integrated. Retention does not
 expire data to accommodate capacity pressure.
 
@@ -479,7 +487,7 @@ It adds no persisted layout, cursor format or installed endpoint.
 
 The existing retained graph follows both layouts into their directories and all
 reachable segments, including raw parts and topology. Opaque mutations and caller
-checkpoints cannot replace either logical layout. Three-way merges, logical
+checkpoints cannot replace either logical layout. Three-way merges, causal
 checkpoints, incremental text edits, adaptive subcolumns and Document transaction
 participation remain outside this increment. This component does not replace the
 installed Station Document lifecycle, native/SDK routes or SQL capability.

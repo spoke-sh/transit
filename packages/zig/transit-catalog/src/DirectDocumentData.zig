@@ -90,6 +90,7 @@ pub const Request = union(enum) {
     apply: struct { work: Work, payload: ?w.Binary },
     original: Work,
     head: doc.Target,
+    checkpoint_preview: struct { target: doc.Target, expected: doc.Cut },
     cursor: doc.Read.Receipt,
     revision: doc.Read.Cursor,
     causal_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8 },
@@ -105,6 +106,7 @@ pub const Request = union(enum) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
             .head => |v| v.partition,
+            .checkpoint_preview => |v| v.target.partition,
             .cursor => |v| v.request.target.partition,
             .revision => |v| v.coverage.cut.target.partition,
             .collection_cursor => |v| v.request.target,
@@ -120,7 +122,7 @@ pub const Request = union(enum) {
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
-            .head => null,
+            .head, .checkpoint_preview => null,
         };
     }
     pub fn control(self: Request) bool {
@@ -130,6 +132,7 @@ pub const Request = union(enum) {
         return switch (self) {
             .apply => |v| v.work.access(),
             .original => |v| v.access(),
+            .checkpoint_preview => .checkpoint,
             else => .read,
         };
     }
@@ -145,6 +148,11 @@ pub const Request = union(enum) {
             if (op.principal != principal) return error.CatalogDenied;
         }
         switch (self) {
+            .checkpoint_preview => |v| {
+                try v.target.validate();
+                try v.expected.validate();
+                try v.target.requireHistorical(v.expected.target);
+            },
             .apply => |v| {
                 try v.work.validate();
                 if ((v.payload != null) != (v.work.content() != null)) return error.InvalidDocumentMutation;
@@ -180,6 +188,7 @@ pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
     head: ?collection.Head,
+    checkpoint_preview: w.Binary,
     cursor: doc.Read.Cursor,
     revision: ?struct { revision: u64, state: w.Binary, cursor: doc.Read.Cursor },
     causal_cursor: P.CausalCursor,
@@ -200,6 +209,13 @@ pub const Result = union(enum) {
             .apply, .original => {
                 if (self != .receipt) return error.InvalidDocumentResponse;
                 if (self.receipt) |v| try (if (request == .original) request.original else request.apply.work).requireOutcome(v) else if (request == .apply) return error.InvalidDocumentResponse;
+            },
+            .checkpoint_preview => |v| {
+                if (self != .checkpoint_preview) return error.InvalidDocumentResponse;
+                const bytes = try self.checkpoint_preview.decode(allocator, s.DocumentLogicalState.max_bytes);
+                defer allocator.free(bytes);
+                const state = try s.DocumentLogicalState.decode(allocator, bytes);
+                if (!std.meta.eql(state.target, v.target) or state.epoch != try std.math.add(u64, v.expected.merge_epoch, 1)) return error.InvalidDocumentResponse;
             },
             .head => |target| {
                 if (self != .head) return error.InvalidDocumentResponse;
@@ -352,6 +368,10 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             break :blk .{ .receipt = receipt };
         },
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
+        .checkpoint_preview => |v| blk: {
+            var bytes: [s.DocumentLogicalState.max_bytes]u8 = undefined;
+            break :blk .{ .checkpoint_preview = try w.Binary.encode(output, try owner.previewCheckpoint(v.target, v.expected, &bytes, current.guard)) };
+        },
         .cursor => |v| .{ .cursor = try owner.readCursor(v, current.guard) },
         .revision => |v| blk: {
             var step = try owner.readNextRevision(scratch, v, current.guard) orelse break :blk .{ .revision = null };
