@@ -91,18 +91,10 @@ fn stageWith(store: anytype, comptime put: anytype, outcome: Outcome) !d.Content
 pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, content: d.Content) !Outcome {
     var name: [96]u8 = undefined;
     const object_key = try key(content, &name);
-    const meta = (try objects.head(object_key)) orelse return error.DocumentEvidenceMissing;
-    if (meta.size != content.bytes or !std.mem.eql(u8, &meta.sha256, &content.sha256)) {
-        return error.InvalidDocumentEvidence;
-    }
     var buffer: [max_bytes]u8 = undefined;
     const slice = buffer[0..@intCast(content.bytes)];
-    if ((try objects.getRange(object_key, 0, @intCast(slice.len), slice)).len != slice.len) {
-        return error.InvalidDocumentEvidence;
-    }
-    if (!std.mem.eql(u8, &hash(slice), &content.sha256) or !std.mem.eql(u8, slice[0..8], magic)) {
-        return error.InvalidDocumentEvidence;
-    }
+    try objects.readVerified(object_key, slice, content.sha256, error.DocumentEvidenceMissing, error.InvalidDocumentEvidence);
+    if (!std.mem.eql(u8, slice[0..8], magic)) return error.InvalidDocumentEvidence;
     if (!std.mem.eql(u8, slice[8..40], &p.Growth.definition_bytes)) {
         return error.IncompatibleDefinition;
     }

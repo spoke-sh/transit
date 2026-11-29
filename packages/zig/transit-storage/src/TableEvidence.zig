@@ -167,11 +167,6 @@ pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, value: p
     const object_key = try key(address, &name);
     const bytes = try allocator.alloc(u8, @intCast(address.bytes));
     defer allocator.free(bytes);
-    const metadata = (objects.getObject(object_key, bytes) catch |err| switch (err) {
-        error.BufferTooSmall, error.ObjectTooLarge, error.ObjectSizeMismatch, error.ObjectDigestMismatch => return error.InvalidTableEvidence,
-        else => return err,
-    }) orelse return error.TableEvidenceMissing;
-    if (metadata.size != address.bytes or !std.mem.eql(u8, &metadata.sha256, &address.sha256) or
-        !std.mem.eql(u8, &r.hash(bytes), &address.sha256)) return error.InvalidTableEvidence;
+    try objects.readVerified(object_key, bytes, address.sha256, error.TableEvidenceMissing, error.InvalidTableEvidence);
     return decode(allocator, bytes);
 }

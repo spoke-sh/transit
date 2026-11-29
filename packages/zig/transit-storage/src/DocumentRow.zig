@@ -43,11 +43,9 @@ pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, content:
     if (content.bytes > max_bytes or content.bytes < magic.len) return null;
     var name: [96]u8 = undefined;
     const key = try std.fmt.bufPrint(&name, "document-states/{x}.data", .{&content.sha256});
-    const metadata = try objects.head(key) orelse return error.DocumentStateObjectMissing;
-    if (metadata.size != content.bytes or !std.meta.eql(metadata.sha256, content.sha256)) return error.InvalidDocumentRow;
     var buffer: [max_bytes]u8 = undefined;
-    const bytes = try objects.getRange(key, 0, @intCast(content.bytes), &buffer);
-    if (bytes.len != content.bytes or !std.meta.eql(Evidence.hash(bytes), content.sha256)) return error.InvalidDocumentRow;
+    const bytes = buffer[0..@intCast(content.bytes)];
+    try objects.readVerified(key, bytes, content.sha256, error.DocumentStateObjectMissing, error.InvalidDocumentRow);
     if (!std.mem.startsWith(u8, bytes, magic)) return null;
     if (bytes.len < 40 or !std.mem.eql(u8, bytes[8..40], &p.Growth.definition_bytes)) return error.IncompatibleDefinition;
     const parsed = try p.Json.parseFromSlice(Self, allocator, bytes[40..]);

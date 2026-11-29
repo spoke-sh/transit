@@ -54,14 +54,7 @@ fn readBytes(allocator: std.mem.Allocator, objects: Objects.ObjectStore, referen
     const path = try key(reference, &name);
     const bytes = try allocator.alloc(u8, @intCast(reference.content.bytes));
     errdefer allocator.free(bytes);
-    const metadata = (objects.getObject(path, bytes) catch |err| switch (err) {
-        error.BufferTooSmall, error.ObjectTooLarge, error.ObjectSizeMismatch, error.ObjectDigestMismatch => return error.InvalidTableIntent,
-        else => return err,
-    }) orelse return error.TableIntentMissing;
-    if (metadata.size != reference.content.bytes or !std.mem.eql(u8, &metadata.sha256, &reference.content.sha256)) return error.InvalidTableIntent;
-    var hash: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
-    if (!std.mem.eql(u8, &hash, &reference.content.sha256)) return error.InvalidTableIntent;
+    try objects.readVerified(path, bytes, reference.content.sha256, error.TableIntentMissing, error.InvalidTableIntent);
     return bytes;
 }
 

@@ -134,6 +134,20 @@ pub const ObjectStore = struct {
         return metadata;
     }
 
+    /// Fetch the complete immutable bytes identified by the caller's expected
+    /// length and digest. Keep each format's missing/corrupt outcomes distinct
+    /// from provider availability errors.
+    pub fn readVerified(self: ObjectStore, key: []const u8, output: []u8, sha256: [32]u8, comptime missing: anyerror, comptime corrupt: anyerror) !void {
+        const metadata = (self.getObject(key, output) catch |err| switch (err) {
+            error.BufferTooSmall, error.ObjectTooLarge, error.ObjectSizeMismatch, error.ObjectDigestMismatch => return corrupt,
+            else => return err,
+        }) orelse return missing;
+        if (metadata.size != output.len or !std.mem.eql(u8, &metadata.sha256, &sha256)) return corrupt;
+        var actual: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(output, &actual, .{});
+        if (!std.mem.eql(u8, &actual, &sha256)) return corrupt;
+    }
+
     pub fn delete(self: ObjectStore, key: []const u8) !void {
         try validateKey(key);
         return self.vtable.delete(self.context, key);

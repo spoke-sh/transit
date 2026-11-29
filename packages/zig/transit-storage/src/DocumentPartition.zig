@@ -2667,18 +2667,10 @@ fn loadBytes(self: *Self, allocator: std.mem.Allocator, prefix: []const u8, cont
     try content.validate();
     var name: [96]u8 = undefined;
     const key = try std.fmt.bufPrint(&name, "{s}/{x}.data", .{ prefix, &content.sha256 });
-    const meta = (try self.objects.head(key)) orelse return error.DocumentStateObjectMissing;
-    if (meta.size != content.bytes or !std.mem.eql(u8, &meta.sha256, &content.sha256)) {
-        return error.InvalidDocumentStateObject;
-    }
+    if (content.bytes > Objects.max_object_bytes) return error.InvalidDocumentStateObject;
     const out = try allocator.alloc(u8, @intCast(content.bytes));
     errdefer allocator.free(out);
-    if ((try self.objects.getRange(key, 0, @intCast(out.len), out)).len != out.len) {
-        return error.InvalidDocumentStateObject;
-    }
-    if (!std.mem.eql(u8, &Evidence.hash(out), &content.sha256)) {
-        return error.InvalidDocumentStateObject;
-    }
+    try self.objects.readVerified(key, out, content.sha256, error.DocumentStateObjectMissing, error.InvalidDocumentStateObject);
     return out;
 }
 
