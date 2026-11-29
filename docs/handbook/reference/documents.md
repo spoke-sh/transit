@@ -27,8 +27,8 @@ SQL `CREATE DOCUMENT` selects the typed row representation by default. Omitting
 the column list declares `id TEXT PRIMARY KEY` and `doc TEXT NOT NULL`. Each
 row has a stable Document ID. A primary-key change keeps that ID, and deleting
 and reinserting the same key creates a new incarnation. The signed row read
-accepts either its Document ID or its full collation key and projects added
-columns under the selected definition. The read can use the live collection,
+accepts either its Document ID or its full collation key and projects retained columns by stable ID
+under the selected definition. The read can use the live collection,
 a retained collection receipt or an active transaction cut.
 
 Use `WITH (representation='tree')` for logical changes such as offline

@@ -5046,7 +5046,7 @@
         "BranchRetired": 1,
         "BranchSourceChanged": 3,
         "BufferTooSmall": 2,
-        "CatalogDefinitionChanged": 2,
+        "CatalogDefinitionChanged": 3,
         "CatalogDenied": 111,
         "CatalogDependencyOwned": 1,
         "CatalogHistoryMissing": 2,
@@ -5064,7 +5064,7 @@
         "ClientBudgetConflict": 2,
         "ClientOperationConflict": 16,
         "ClientOperationMissing": 35,
-        "ClientOperationPending": 12,
+        "ClientOperationPending": 13,
         "ClientRoutingRecovering": 2,
         "ClientTokenBudget": 3,
         "ClientTokenCapacity": 2,
@@ -5097,11 +5097,12 @@
         "DocumentSourceMissing": 1,
         "DocumentSourceOperationRequired": 8,
         "DocumentSourceWorkLimit": 1,
+        "DocumentStatementScanLimit": 1,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 1,
         "DocumentTypeError": 1,
         "DocumentWrongDependency": 1,
-        "DuplicatePrimaryKey": 1,
+        "DuplicatePrimaryKey": 2,
         "Forbidden": 14,
         "ForeignKeyDefinitionRequired": 1,
         "ForeignKeyScopeUnsupported": 1,
@@ -5144,9 +5145,11 @@
         "InvalidDocumentEncoding": 1,
         "InvalidDocumentLineage": 1,
         "InvalidDocumentReadSecret": 1,
+        "InvalidDocumentRow": 1,
         "InvalidDocumentSource": 3,
         "InvalidDocumentSourceChunk": 3,
         "InvalidDocumentSourceCursor": 1,
+        "InvalidDocumentStatement": 2,
         "InvalidHistoricalBinding": 4,
         "InvalidHistoricalState": 9,
         "InvalidKVOperation": 1,
@@ -5173,14 +5176,14 @@
         "InvalidTableKey": 1,
         "InvalidTransactionBegin": 3,
         "InvalidTransactionControl": 10,
-        "InvalidTransactionCut": 23,
+        "InvalidTransactionCut": 24,
         "InvalidTransactionDirectory": 2,
         "InvalidTransactionPreparation": 2,
         "InvalidTransactionRead": 8,
         "InvalidTransactionRecord": 2,
         "InvalidTransactionTransfer": 1,
         "InvalidTransactionWork": 10,
-        "InvalidTransactionWorkspace": 15,
+        "InvalidTransactionWorkspace": 16,
         "LogDeclarationConflict": 12,
         "LogGroupFenced": 3,
         "LogOffsetConflict": 3,
@@ -5235,7 +5238,7 @@
         "TableStatementScanLimit": 1,
         "TransactionAuthorityChanged": 2,
         "TransactionCatalogChanged": 3,
-        "TransactionConflict": 18,
+        "TransactionConflict": 19,
         "TransactionControlConflict": 1,
         "TransactionControlPending": 10,
         "TransactionCutNotAcquired": 3,
@@ -5451,6 +5454,7 @@
         "descriptorRecord()": "<inferred>",
         "directRecord()": "<inferred>",
         "documentAuthorization()": "<inferred>",
+        "documentReadView()": "<inferred>",
         "documentRequirements()": "<inferred>",
         "documentSourceClose()": "<inferred>",
         "documentSourceInspect()": "<inferred>",
@@ -5752,7 +5756,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3358,
+        "try": 3381,
         "catch": 45
       },
       "imports": [
@@ -6589,7 +6593,7 @@
         "ClientTokenConflict": 3,
         "DataIdentityConflict": 4,
         "IncompatibleDefinition": 1,
-        "InvalidClientToken": 16,
+        "InvalidClientToken": 18,
         "InvalidDocumentSourceState": 2,
         "InvalidOwnedRecord": 2,
         "InvalidSourceCaptureState": 2,
@@ -6958,7 +6962,8 @@
         "InvalidDocumentCursor": 7,
         "InvalidDocumentMutation": 2,
         "InvalidDocumentReplicaState": 1,
-        "InvalidDocumentResponse": 58,
+        "InvalidDocumentResponse": 60,
+        "InvalidDocumentStatement": 1,
         "UnsupportedTransactionRead": 1
       },
       "outcomes": {
@@ -6970,10 +6975,12 @@
           "apply",
           "original",
           "head",
+          "guard",
           "row",
           "resynchronize",
           "accepted_change",
           "transaction_view",
+          "transaction_observation",
           "checkpoint_preview",
           "cursor",
           "revision",
@@ -6992,10 +6999,12 @@
           "recovering",
           "receipt",
           "head",
+          "guard",
           "row",
           "resynchronize",
           "accepted_change",
           "transaction_view",
+          "transaction_observation",
           "checkpoint_preview",
           "cursor",
           "revision",
@@ -7015,6 +7024,7 @@
         ],
         "Work": [
           "mutation",
+          "rows",
           "deletion",
           "checkpoint",
           "read",
@@ -7037,7 +7047,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 117,
+        "try": 123,
         "catch": 1
       },
       "imports": [
@@ -7105,6 +7115,53 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 27,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectDocumentPreparedDml.zig": {
+      "errors": {
+        "CatalogDefinitionChanged": 1,
+        "CatalogIdentityConflict": 1,
+        "DocumentRecoveryRequired": 1,
+        "InvalidDocumentRow": 1,
+        "TableNotFound": 2
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "bind()": "<inferred>",
+        "prepare()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 11,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectDocumentRowIntent.zig": {
+      "errors": {
+        "CatalogIdentityConflict": 2,
+        "InvalidDocumentStatement": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Reference.operation()": "<inferred>",
+        "Reference.validate()": "<inferred>",
+        "stage()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 11,
         "catch": 0
       },
       "imports": [
@@ -7547,6 +7604,7 @@
           "table",
           "kv",
           "document",
+          "document_rows",
           "log",
           "workload",
           "name_assertion",
@@ -9419,7 +9477,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 726,
+        "try": 728,
         "catch": 1
       },
       "imports": [
@@ -10713,8 +10771,8 @@
       "errors": {
         "DocumentPartMissing": 1,
         "InvalidDocumentMutation": 1,
-        "InvalidTransactionWork": 6,
-        "InvalidTransactionWorkspace": 2
+        "InvalidTransactionWork": 7,
+        "InvalidTransactionWorkspace": 1
       },
       "outcomes": {
         "Outcome": [
@@ -10882,7 +10940,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 9,
+        "try": 10,
         "catch": 2
       },
       "imports": [
@@ -12110,6 +12168,7 @@
         "claimBranchInTree()": "<inferred>",
         "claimDependency()": "<inferred>",
         "claimDependencyInTree()": "<inferred>",
+        "claimDocumentRowsInTree()": "<inferred>",
         "claimDocumentStatement()": "<inferred>",
         "claimExternal()": "<inferred>",
         "claimExternalInTree()": "<inferred>",
@@ -12851,6 +12910,8 @@
         "DirectDocumentData.zig",
         "DirectDocumentIntent.zig",
         "DirectDocumentPreparedDdl.zig",
+        "DirectDocumentPreparedDml.zig",
+        "DirectDocumentRowIntent.zig",
         "DirectDocumentRows.zig",
         "DirectDocumentSource.zig",
         "DirectDocumentSourceService.zig",
@@ -23318,7 +23379,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1\""
+          "@\"bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09\""
         ],
         "Effect.phase": [
           "pending",
@@ -24621,7 +24682,7 @@
         "InvalidTransactionLimits": 1,
         "InvalidTransactionParticipant": 2,
         "InvalidTransactionPreparation": 1,
-        "InvalidTransactionRead": 2,
+        "InvalidTransactionRead": 3,
         "InvalidTransactionSettlement": 2,
         "InvalidTransactionStatement": 4,
         "InvalidTransactionTarget": 1,
@@ -24715,6 +24776,7 @@
         "Directory.validate()": "<inferred>",
         "DocumentGuard.requireUnchanged()": "<inferred>",
         "DocumentGuard.validate()": "<inferred>",
+        "DocumentReadView.validate()": "<inferred>",
         "Execution.requireIdentity()": "<inferred>",
         "Execution.validate()": "<inferred>",
         "Guard.requirePagedState()": "<inferred>",
@@ -24745,7 +24807,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 97,
+        "try": 103,
         "catch": 0
       },
       "imports": [
@@ -25751,6 +25813,34 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/DirectDocumentSelect.zig": {
+      "errors": {
+        "CatalogDefinitionChanged": 1,
+        "CatalogIdentityConflict": 2,
+        "DocumentRecoveryRequired": 1,
+        "InvalidDocumentRow": 1,
+        "QueryResultBudget": 4,
+        "TableNotFound": 2,
+        "TransactionReadChanged": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Read.next()": "<inferred>",
+        "open()": "<inferred>",
+        "prepare()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 22,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/DirectRelationalCompilation.zig": {
       "errors": {
         "CatalogDefinitionChanged": 1,
@@ -26710,6 +26800,7 @@
         "ApplicationTransaction.zig",
         "ComputePool.zig",
         "DirectDocumentProjection.zig",
+        "DirectDocumentSelect.zig",
         "DirectRelationalCompilation.zig",
         "DirectRelationalQuery.zig",
         "DirectRelationalTables.zig",
@@ -36345,7 +36436,7 @@
         "InvalidMutationColumns": 1,
         "InvalidMutationPlan": 13,
         "InvalidTableName": 1,
-        "MutationBatchTooLarge": 3,
+        "MutationBatchTooLarge": 4,
         "TableSchemaChanged": 1,
         "UnknownColumn": 1,
         "ValueBudgetExceeded": 2
@@ -36359,13 +36450,15 @@
         "decode()": "<inferred>",
         "decodePayload()": "<inferred>",
         "encode()": "<inferred>",
+        "encodeAlloc()": "<inferred>",
         "encodePayload()": "<inferred>",
         "nameCheck()": "<inferred>",
-        "writePayload()": "<inferred>"
+        "writePayload()": "<inferred>",
+        "writePlan()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 76,
+        "try": 82,
         "catch": 0
       },
       "imports": [
@@ -38578,7 +38671,7 @@
         "InvalidHistoricalObservation": 7,
         "InvalidProjectionObservation": 4,
         "InvalidPublishedResourceObservation": 2,
-        "InvalidTransactionObservation": 2,
+        "InvalidTransactionObservation": 3,
         "PublishedResourceWithdrawn": 1
       },
       "outcomes": {
@@ -38586,6 +38679,8 @@
           "workload",
           "source",
           "table",
+          "document",
+          "transaction_document",
           "independent_table_snapshots",
           "historical",
           "transaction"
@@ -38629,7 +38724,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 23,
         "catch": 0
       },
       "imports": [
@@ -38967,6 +39062,7 @@
         "CatalogDefinitionChanged": 1,
         "CatalogIdentityConflict": 4,
         "ConfigurationDenied": 1,
+        "DocumentRecoveryRequired": 1,
         "InvalidReadBatch": 1,
         "TransactionReadChanged": 1,
         "WorkloadResultConflict": 1
@@ -38990,7 +39086,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 13,
+        "try": 14,
         "catch": 0
       },
       "imports": [
@@ -39542,7 +39638,7 @@
         "DuplicateWirePortal": 1,
         "DuplicateWireStatement": 1,
         "EmptyWireQuery": 1,
-        "ExpectedGatewayRead": 3,
+        "ExpectedGatewayRead": 4,
         "ExpectedGatewayWrite": 1,
         "ExpectedIdentifier": 1,
         "GatewayCredentialChanged": 2,
@@ -39606,7 +39702,7 @@
         "InvalidStreamTimestampColumn": 1,
         "InvalidTimeBucket": 1,
         "InvalidTransactionObservation": 2,
-        "InvalidTransactionRead": 1,
+        "InvalidTransactionRead": 2,
         "InvalidWireCompletion": 3,
         "InvalidWireValue": 1,
         "KVDeleteLimitExceeded": 1,
@@ -39620,7 +39716,7 @@
         "MissingColumnSemantics": 1,
         "MissingGatewayTerminal": 2,
         "MissingProgramNativeBinding": 1,
-        "MissingResultObservation": 2,
+        "MissingResultObservation": 3,
         "NonexistentLocalTime": 1,
         "NullNotAllowed": 1,
         "NullWorkloadParameter": 1,
@@ -39736,6 +39832,7 @@
         ],
         "Read.value": [
           "single",
+          "document",
           "relational",
           "kv_get",
           "probe",
@@ -39773,6 +39870,7 @@
         "initOptions()": "<inferred>",
         "loadCredential()": "<inferred>",
         "openCapturedRead()": "<inferred>",
+        "openDocumentSelectRead()": "<inferred>",
         "openKvGetRead()": "<inferred>",
         "openNativeRead()": "<inferred>",
         "openRead()": "<inferred>",
@@ -39794,7 +39892,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 170,
+        "try": 174,
         "catch": 9
       },
       "imports": [
@@ -40448,11 +40546,13 @@
         "CatalogDefinitionChanged": 2,
         "CatalogIdentityConflict": 3,
         "Conflict": 2,
+        "DocumentRecoveryRequired": 3,
         "HistoricalRetentionOwned": 2,
         "IncompatibleDefinition": 1,
-        "InvalidSqlReadRecovery": 11,
+        "InvalidSqlReadRecovery": 14,
         "InvalidStreamResponse": 11,
         "InvalidStreamSliceBounds": 1,
+        "InvalidTransactionRead": 1,
         "LogOffsetBeyondCut": 2,
         "SqlReadCacheInUse": 1,
         "SqlReadLeaseCapacity": 2,
@@ -40470,6 +40570,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "DocumentPin.validate()": "<inferred>",
         "Record.snapshot()": "<inferred>",
         "Record.streamReceipt()": "<inferred>",
         "Record.validate()": "<inferred>",
@@ -40477,6 +40578,7 @@
         "acquireCurrent()": "<inferred>",
         "acquireCurrentMiss()": "<inferred>",
         "acquireCurrentWithMetadata()": "<inferred>",
+        "acquireDocument()": "<inferred>",
         "acquireStreamSlice()": "<inferred>",
         "bindInitial()": "<inferred>",
         "close()": "<inferred>",
@@ -40487,17 +40589,20 @@
         "lookupCurrentMetadata()": "<inferred>",
         "open()": "<inferred>",
         "pinCurrentSnapshot()": "<inferred>",
+        "pinDocument()": "<inferred>",
         "read()": "<inferred>",
         "release()": "<inferred>",
         "releaseCachedSnapshot()": "<inferred>",
+        "releaseDocument()": "<inferred>",
         "releaseStream()": "<inferred>",
         "tick()": "<inferred>",
         "tickLocked()": "<inferred>",
+        "vacate()": "<inferred>",
         "write()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 71,
+        "try": 89,
         "catch": 2
       },
       "imports": [
@@ -40647,12 +40752,14 @@
     },
     "packages/zig/transit-sql/src/Statement.zig": {
       "errors": {
-        "CatalogIdentityConflict": 11,
+        "CatalogIdentityConflict": 12,
         "ExpectedGatewayWrite": 1,
         "ExpectedRelationalSelect": 2,
         "ExpectedSingleTableSelect": 1,
         "HistoricalReadOnly": 1,
         "InvalidCatalogIdentity": 1,
+        "TableNotFound": 3,
+        "UnsupportedCatalogView": 1,
         "UnsupportedGatewayStatement": 6,
         "UnsupportedHistoricalTransaction": 1,
         "WireParameterCountMismatch": 7
@@ -40686,6 +40793,7 @@
         "Write": [
           "table",
           "document",
+          "document_rows",
           "kv",
           "log",
           "workload",
@@ -40696,7 +40804,9 @@
         ],
         "plan": [
           "select",
+          "document_select",
           "dml",
+          "document_dml",
           "ddl",
           "document_ddl",
           "kv_ddl",
@@ -40730,8 +40840,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 71,
-        "catch": 1
+        "try": 73,
+        "catch": 2
       },
       "imports": [
         "root.zig",
@@ -40743,7 +40853,7 @@
         "BranchOperationRequired": 1,
         "ExternalOperationOwnerRequired": 1,
         "GatewayIdentityConflict": 1,
-        "InvalidGatewayTerminal": 23,
+        "InvalidGatewayTerminal": 25,
         "TransactionOperationRequired": 1,
         "WorkloadOperationRequired": 1
       },
@@ -40776,7 +40886,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 38,
+        "try": 41,
         "catch": 0
       },
       "imports": [
@@ -40872,7 +40982,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 25,
+        "try": 27,
         "catch": 0
       },
       "imports": [
@@ -46849,8 +46959,9 @@
         "IncompatibleDefinition": 1,
         "InvalidDocumentDeclaration": 10,
         "InvalidDocumentKeyColumn": 1,
+        "UnknownColumn": 1,
         "UnsupportedDocumentPrimaryKey": 1,
-        "UnsupportedDocumentSchemaChange": 5
+        "UnsupportedDocumentSchemaChange": 10
       },
       "outcomes": {},
       "error_sets": {},
@@ -46863,13 +46974,15 @@
         "key()": "<inferred>",
         "load()": "<inferred>",
         "prepare()": "<inferred>",
+        "requireRepresentationEvolution()": "<inferred>",
         "requireSchemaEvolution()": "<inferred>",
+        "rowProjection()": "<inferred>",
         "stage()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 50,
-        "catch": 0
+        "try": 56,
+        "catch": 1
       },
       "imports": [
         "TransitObjectStore.zig",
@@ -46887,6 +47000,7 @@
       "outcomes": {
         "Outcome": [
           "mutation",
+          "rows",
           "deletion",
           "checkpoint",
           "read",
@@ -46909,6 +47023,7 @@
         "catch": 0
       },
       "imports": [
+        "DocumentRowStatement.zig",
         "TransitObjectStore.zig",
         "std",
         "transit_protocol"
@@ -47177,11 +47292,11 @@
         "DocumentInitializationMissing": 1,
         "DocumentLogicalEvaluationRequired": 3,
         "DocumentLogicalLayoutMismatch": 9,
-        "DocumentMutationLimitExceeded": 7,
+        "DocumentMutationLimitExceeded": 8,
         "DocumentNotFound": 3,
-        "DocumentOperationConflict": 15,
+        "DocumentOperationConflict": 18,
         "DocumentPartMissing": 1,
-        "DocumentPartitionConflict": 7,
+        "DocumentPartitionConflict": 8,
         "DocumentPathCapacity": 3,
         "DocumentPositionExhausted": 1,
         "DocumentProfilePartConflict": 1,
@@ -47198,10 +47313,11 @@
         "DocumentSequenceMissing": 3,
         "DocumentSingleRevisionRequired": 4,
         "DocumentStateObjectMissing": 1,
+        "DocumentStatementScanLimit": 3,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 2,
         "DocumentTypeError": 2,
-        "DuplicatePrimaryKey": 1,
+        "DuplicatePrimaryKey": 2,
         "IncompatibleDefinition": 2,
         "InvalidDocumentArchive": 2,
         "InvalidDocumentCheckpoint": 3,
@@ -47215,8 +47331,9 @@
         "InvalidDocumentRecovery": 2,
         "InvalidDocumentRecoveryBudget": 1,
         "InvalidDocumentReplicaState": 4,
-        "InvalidDocumentRow": 22,
+        "InvalidDocumentRow": 26,
         "InvalidDocumentStateObject": 4,
+        "InvalidDocumentStatement": 3,
         "InvalidLogicalOperation": 1,
         "InvalidLogicalState": 10,
         "InvalidOrderedState": 1,
@@ -47231,7 +47348,8 @@
         "ReadOnlyTransaction": 1,
         "StalePolicyEpoch": 1,
         "StaleWriterEpoch": 1,
-        "TransactionConflict": 3,
+        "TableCheckViolation": 1,
+        "TransactionConflict": 5,
         "TransactionIdentityConflict": 1,
         "TransactionNotFrozen": 1,
         "TransactionObjectNotSelected": 2,
@@ -47283,6 +47401,11 @@
         "CollectionStore.load()": "<inferred>",
         "OrderedSelection.validate()": "<inferred>",
         "Resynchronization.validate()": "<inferred>",
+        "RowEvaluation.child()": "<inferred>",
+        "RowEvaluation.run()": "<inferred>",
+        "RowEvaluation.visit()": "<inferred>",
+        "RowEvaluation.write()": "<inferred>",
+        "RowEvaluation.writeBytes()": "<inferred>",
         "acceptCausalAlias()": "<inferred>",
         "acceptMutation()": "<inferred>",
         "acceptedChange()": "<inferred>",
@@ -47291,8 +47414,11 @@
         "applyMutation()": "<inferred>",
         "applyOrdered()": "<inferred>",
         "applyOrderedMerge()": "<inferred>",
+        "applyPrivateChange()": "<inferred>",
         "applyProfileSource()": "<inferred>",
         "applyRow()": "<inferred>",
+        "applyRowStatement()": "<inferred>",
+        "applyRowStatementAt()": "<inferred>",
         "archive()": "<inferred>",
         "archivedThrough()": "<inferred>",
         "authorize()": "<inferred>",
@@ -47337,8 +47463,10 @@
         "prepareProgress()": "<inferred>",
         "prepareTransaction()": "<inferred>",
         "previewCheckpoint()": "<inferred>",
+        "projectRow()": "<inferred>",
         "publishCheckpoint()": "<inferred>",
         "publishRecord()": "<inferred>",
+        "publishRows()": "<inferred>",
         "publishTransactionPin()": "<inferred>",
         "readCausalPage()": "<inferred>",
         "readCausalPageInner()": "<inferred>",
@@ -47373,6 +47501,7 @@
         "selectCheckpoint()": "<inferred>",
         "sequenceCursor()": "<inferred>",
         "sequencePageInner()": "<inferred>",
+        "settleRows()": "<inferred>",
         "signCausal()": "<inferred>",
         "signOrdered()": "<inferred>",
         "signPage()": "<inferred>",
@@ -47383,8 +47512,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 717,
-        "catch": 10
+        "try": 774,
+        "catch": 11
       },
       "imports": [
         "DirectBinary.zig",
@@ -47402,6 +47531,7 @@
         "DocumentRead.zig",
         "DocumentRecovery.zig",
         "DocumentRow.zig",
+        "DocumentRowStatement.zig",
         "DocumentTransaction.zig",
         "DocumentTransactionActions.zig",
         "LogHistory.zig",
@@ -47428,6 +47558,7 @@
       "outcomes": {
         "Action": [
           "mutation",
+          "rows",
           "deletion",
           "checkpoint",
           "read",
@@ -47460,6 +47591,7 @@
         "DocumentDeclaration.zig",
         "DocumentEvidence.zig",
         "DocumentInitialization.zig",
+        "DocumentRowStatement.zig",
         "LogHistory.zig",
         "TransitLog.zig",
         "TreeStore.zig",
@@ -47609,6 +47741,44 @@
         "transit_protocol"
       ]
     },
+    "packages/zig/transit-storage/src/DocumentRowStatement.zig": {
+      "errors": {
+        "DocumentOperationConflict": 1,
+        "InvalidDocumentStatement": 3
+      },
+      "outcomes": {
+        "Reason": [
+          "none",
+          "definition_changed",
+          "data_changed",
+          "duplicate_key",
+          "invalid_rows",
+          "work_limit",
+          "check_violation"
+        ],
+        "Receipt.state": [
+          "applied",
+          "rejected",
+          "cancelled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Receipt.validate()": "<inferred>",
+        "Request.child()": "<inferred>",
+        "Request.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 5,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transit_fuze",
+        "transit_protocol"
+      ]
+    },
     "packages/zig/transit-storage/src/DocumentShredder.zig": {
       "errors": {
         "BatchTooLarge": 1,
@@ -47727,24 +47897,31 @@
         "InvalidDocumentTransaction": 5,
         "InvalidLogicalOperation": 1,
         "InvalidTransactionPreparation": 3,
-        "InvalidTransactionRead": 14,
-        "InvalidTransactionWorkspace": 3,
+        "InvalidTransactionRead": 15,
+        "InvalidTransactionWorkspace": 5,
         "TransactionIdentityConflict": 1,
         "TransactionPreparationMissing": 1,
-        "TransactionStatementConflict": 1
+        "TransactionStatementConflict": 2
       },
       "outcomes": {
         "Change": [
           "mutation",
-          "deletion"
+          "deletion",
+          "rows"
+        ],
+        "Provisional.result": [
+          "edit",
+          "rows"
         ],
         "Read": [
+          "guard",
           "head",
           "row",
           "members",
           "causal_path"
         ],
         "ReadResult": [
+          "guard",
           "head",
           "row",
           "members",
@@ -47760,7 +47937,7 @@
         "Preparation.prepared()": "<inferred>",
         "Preparation.preparedPosition()": "<inferred>",
         "Preparation.validate()": "<inferred>",
-        "Provisional.validate()": "<inferred>",
+        "Provisional.requireChange()": "<inferred>",
         "Read.validate()": "<inferred>",
         "ReadResult.validate()": "<inferred>",
         "Roots.validate()": "<inferred>",
@@ -47770,7 +47947,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 52,
+        "try": 53,
         "catch": 0
       },
       "imports": [
@@ -47780,6 +47957,7 @@
         "DocumentPartition.zig",
         "DocumentPartitionRecord.zig",
         "DocumentRow.zig",
+        "DocumentRowStatement.zig",
         "TransactionDecisionLog.zig",
         "TransactionDirectory.zig",
         "TransactionSourceCodec.zig",
@@ -47794,7 +47972,7 @@
     "packages/zig/transit-storage/src/DocumentTransactionActions.zig": {
       "errors": {
         "DocumentTransactionSourceMissing": 2,
-        "InvalidDocumentTransaction": 7,
+        "InvalidDocumentTransaction": 6,
         "InvalidTransactionStatement": 1,
         "TransactionStatementConflict": 1
       },
@@ -47810,7 +47988,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 20,
+        "try": 19,
         "catch": 0
       },
       "imports": [
@@ -51255,6 +51433,7 @@
         "DocumentRead.zig",
         "DocumentRecovery.zig",
         "DocumentRow.zig",
+        "DocumentRowStatement.zig",
         "DocumentShredder.zig",
         "DocumentSource.zig",
         "DocumentStorageRoots.zig",

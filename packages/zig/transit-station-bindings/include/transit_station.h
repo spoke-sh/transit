@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 #define STATION_ABI_VERSION 1u
-#define STATION_ABI_DEFINITION "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1"
+#define STATION_ABI_DEFINITION "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09"
 #define STATION_MINIMUM_STACK_BYTES 8388608u
 typedef struct station_growing_server station_growing_server;
 typedef struct station_query_client station_query_client;

@@ -31,7 +31,7 @@ and unlimited retention.
 ## Example
 
 ```sql
-CREATE DOCUMENT notebook;
+CREATE DOCUMENT docs (id INT64 PRIMARY KEY, value INT64 NOT NULL);
 INSERT INTO docs (id, value) VALUES (1, 10);
 SELECT id, value FROM docs WHERE id = 1;
 ```
@@ -57,15 +57,19 @@ Profile and retention are part of the immutable definition. A pending or
 cancelled `ALTER DOCUMENT` leaves the current policy unchanged; a committed
 retention change advances the definition together with its policy.
 
-The native `DirectDocument.Revision` adapter can guard a read of the versioned
-row profile in a serializable common transaction. It compares the exact
-definition and collection data frontier against the acquired cut; the coordinator
-checks that dependency again before committing other writes. Its physical target
-is the existing shared row partition. The installed
-[Queue program profile](../queries.md#managed-queue-programs) composes guarded
-Document reads through this owner. The adapter does not add standalone SQL
-`BEGIN ATOMIC` or admit partitioned tree Documents. See the [direct transaction contract](../../../../contracts/DIRECT_TABLE_V1.md#signed-transaction-action)
-for the native boundary.
+A row Document accepts multi-row inserts, updates, deletes and truncation. The
+partition evaluates every match at one original cut and publishes the command's
+counts and row changes together. Updating a matching row to its existing value
+reports one match and zero changes. A finite SELECT pins the partition when it
+opens. Reads inside an explicit transaction see that transaction's provisional
+inserts, updates and deletes. COMMIT publishes the common decision and ROLLBACK
+discards the provisional changes. [SQL transactions](transactions.md)
+
+ADD, DROP and RENAME preserve column identity across stored rows. SELECT maps a
+retained value through its original schema and applies the initial value of each
+added column. Primary-key changes to the schema and physical type rewrites
+require a separate migration. The [Queue program profile](../queries.md#managed-queue-programs)
+uses the same Document partition for guarded application reads.
 
 Station's collaborative [Document model](../documents.md) and typed
 [named resource operations](../../../../packages/zig/transit-station-app/docs/named-resources.md)

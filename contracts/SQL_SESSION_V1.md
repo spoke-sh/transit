@@ -336,6 +336,13 @@ revision and current permissions after buffering, including repeats, metadata,
 empty results and terminal counts. A later statement/savepoint control or decision
 invalidates the old cursor; it cannot be silently reopened against another basis.
 
+A row Document SELECT reports a `document` observation with the acquired
+collection receipt. A private read reports `transaction_document` with the
+transaction handle, common cut, frozen source pin and exact staged actions.
+The gateway records the collection acquisition and release identities in a
+durable read slot before dispatch. Buffered rows and terminal counts require
+current access to the same definition and source.
+
 ## Logical results and fetch acknowledgement
 
 The selected result encoding is `transit.sql.result.v1.binary-columns`. Result

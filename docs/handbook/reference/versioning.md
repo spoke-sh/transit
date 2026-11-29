@@ -108,9 +108,10 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1`.
+`bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09`.
 
-This revision binds the Document row representation, durable key index,
+This revision binds native Document row statements, transaction read observations,
+SQL read recovery slots, the Document row representation, durable key index,
 retained collection schema and direct application revision guards. It binds
 three-way merges to their retained inputs and preserves
 checkpoint, replica and mutation identity when reading an earlier revision.

@@ -1,6 +1,6 @@
 {
   "declaration": {
-    "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+    "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
     "interpretation": {
       "object": {
         "scope": {
@@ -114,7 +114,7 @@
     "mutation": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {
@@ -311,7 +311,7 @@
   "replica": {
     "target": {
       "partition": {
-        "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+        "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
         "interpretation": {
           "object": {
             "scope": {
@@ -409,7 +409,7 @@
     "checkpoint": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {
@@ -531,7 +531,7 @@
     "cut": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {
@@ -659,7 +659,7 @@
       "expected": {
         "target": {
           "partition": {
-            "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+            "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
             "interpretation": {
               "object": {
                 "scope": {
@@ -783,7 +783,7 @@
     "request": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {
@@ -868,7 +868,7 @@
     "cut": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {
@@ -1077,7 +1077,7 @@
       "cut": {
         "target": {
           "partition": {
-            "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+            "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
             "interpretation": {
               "object": {
                 "scope": {
@@ -1198,45 +1198,45 @@
       "complete": true
     },
     "authentication": [
-      233,
-      133,
-      110,
-      231,
-      66,
-      110,
-      200,
-      71,
-      249,
-      12,
-      36,
-      139,
-      142,
-      101,
-      188,
-      4,
-      241,
-      4,
-      88,
-      187,
-      169,
+      17,
+      75,
+      74,
+      89,
+      136,
+      226,
+      13,
+      212,
+      151,
       114,
-      120,
-      20,
-      11,
-      2,
-      219,
-      218,
-      206,
-      187,
-      90,
-      203
+      126,
+      181,
+      92,
+      152,
+      227,
+      148,
+      107,
+      56,
+      131,
+      39,
+      53,
+      251,
+      71,
+      39,
+      108,
+      133,
+      229,
+      155,
+      225,
+      56,
+      137,
+      83
     ]
   },
   "read_release": {
     "release": {
       "target": {
         "partition": {
-          "definition": "5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1",
+          "definition": "bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
           "interpretation": {
             "object": {
               "scope": {

@@ -1586,6 +1586,17 @@ retained-read delegations and borrowed-read grants do not permit this action.
 
 ### Document partition data
 
+A `document_data.apply` row statement carries the original operation, exact
+partition guard, DML kind and immutable Fuze plan commitment. A terminal
+decision records matched and changed counts or the original refusal. The WAL
+publishes the candidate head directory, key index and receipt at one position.
+Cancellation competes for that same decision. A client resolving an uncertain
+reply uses the original request. The transaction workspace stages the same plan
+against the acquired source and reports provisional counts. A signed
+`transaction_observation` identifies the common cut, exact workspace revision,
+last statement, original source pin and private actions directory.
+
+
 For a collection with the SQL row representation, `document_data.row`
 selects one logical Document ID or one complete canonical primary key. Its
 result includes the exact collection cut and the head. A live row carries
