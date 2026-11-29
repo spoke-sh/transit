@@ -940,6 +940,13 @@ pub fn admit(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, tab
     const state = try self.admitWithWake(allocator, observer, table, statement, values, nonce, fingerprint, deadline, operation, null, true, false, false, false, false, null, null, null);
     return self.execution.operationFromState(state);
 }
+fn acceptWrite(table: c.DirectTableClient, binding: c.DirectClientToken.Binding, foreground_commit: bool) !c.DirectClientToken.Progress {
+    if (foreground_commit and binding.canCommitTable()) return c.DirectClientToken.commitTable(table, binding);
+    const receipt = try c.DirectClientToken.bind(table, binding);
+    // A competing synchronous submission may already have settled this token.
+    if (receipt.binding.canCommitTable()) return (try c.DirectClientToken.inspect(table, binding.key)) orelse error.ClientOperationMissing;
+    return c.DirectClientToken.Progress.initial(receipt);
+}
 fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, table: *c.DirectTableClient, statement: *const g.Statement, values: []const ?g.fuze.Types.Values.Atom, nonce: [16]u8, fingerprint: [32]u8, deadline: Deadline, operation: *?u64, acceptance_possible: ?*bool, wake: bool, fresh_nonce: bool, fresh_prepared: bool, fresh_table: bool, fresh_fenced: bool, newly_bound: ?*bool, retained_workload: ?*?c.DirectWorkloadIntent, retained_kv: ?*?c.DirectKVIntent) !c.DirectClientToken.Progress {
     if (newly_bound) |flag| flag.* = false;
     if (retained_workload) |slot| slot.* = null;
@@ -987,7 +994,7 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     if (acceptance_possible) |flag| flag.* = true;
     // A lost bind response can leave work accepted even without an observed ID.
     errdefer self.notify();
-    const receipt = self.available(observer, deadline, c.DirectClientToken.bind, .{ table.*, binding }) catch |err| {
+    const state = self.available(observer, deadline, acceptWrite, .{ table.*, binding, !wake }) catch |err| {
         // A concurrent first submission may have won after the initial lookup.
         // Reconcile only the same token; never invent a new operation.
         if (observer.transport.contended(err)) {
@@ -999,11 +1006,11 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
         }
         return err;
     };
+    const receipt = state.receipt;
     const is_newly_bound = std.meta.eql(receipt.binding.intent, reference);
     if (newly_bound) |flag| flag.* = is_newly_bound;
     operation.* = receipt.operation_id;
     if (wake) self.notify();
-    const state = c.DirectClientToken.Progress.initial(receipt);
     _ = try self.execution.operationFromState(state);
     if (is_newly_bound and intent == .workload) {
         if (retained_workload) |slot| {

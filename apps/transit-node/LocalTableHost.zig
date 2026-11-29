@@ -29,6 +29,7 @@ configuration: c.DirectCatalog.Configuration,
 registrar: @FieldType(Service, "registrar"),
 options: c.DirectCatalog.Options,
 recovery: c.DirectCatalog.RecoveryState,
+routing: c.DirectCatalog.Routing.Coverage = .{},
 recovery_mutex: std.Io.Mutex = .init,
 directory: std.Io.RwLock = .init,
 tables: [stripe_count]std.Io.Mutex = @splat(.init),
@@ -107,8 +108,7 @@ fn exclusive(action: w.Action) bool {
         .historical_catalog => |value| value.mutation(),
         .kv_declaration => |value| value.mutation(),
         .document_declaration => |value| value.mutation(),
-        .client_token => |value| value == .bind,
-        .client_progress => |value| value.mutation(),
+        .client_token, .client_progress => true,
         .initialize, .admit_ddl, .log_admit, .document_tree_admit, .check_set, .name_assertion, .name_preview => true,
         inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
         .namespace_operation => |value| value.command != .inspect,
@@ -153,6 +153,7 @@ fn target(action: w.Action) ?u64 {
         inline .scan, .column_scan, .filter_scan, .read_key, .key_range, .history, .projection_definitions, .projection_locations => |value| value.snapshot.object.object,
         inline .snapshot, .history_start, .history_source, .release => |value| value.object.object,
         .history_scan => |value| value.source.object.object,
+        .client_progress => |value| if (value == .commit_table) value.commit_table.intent.table.binding.target.object else null,
         .client_token => |value| if (value == .bind) switch (value.bind.intent) {
             .table => |t_ref| t_ref.binding.target.object,
             .document => |d_ref| d_ref.binding.target.object,
@@ -321,6 +322,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
     }
     var options = self.options;
     if (write) {
+        options.routing = &self.routing;
         options.table_recoveries = &self.table_recovery;
         options.stream_recoveries = &self.stream_recovery;
         options.queue_recoveries = &self.queue_recovery;

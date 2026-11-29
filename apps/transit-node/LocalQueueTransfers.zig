@@ -99,7 +99,9 @@ pub fn step(self: *Self, allocator: std.mem.Allocator, host: *Host, engine: *bac
     guard.release(guard.context);
     var control: backend.DataStore = .{ .backend = native, .control = true, .scratch_allocator = allocator };
     var data: backend.DataStore = .{ .backend = native, .scratch_allocator = allocator };
-    var catalog = try c.DirectCatalog.init(allocator, host.configuration, control.log(), control.objects(), data.log(), data.objects(), host.options);
+    var options = host.options;
+    options.routing = &host.routing;
+    var catalog = try c.DirectCatalog.init(allocator, host.configuration, control.log(), control.objects(), data.log(), data.objects(), options);
     defer catalog.deinit();
     try host.recovery_mutex.lock(io);
     const prior = host.recovery;
