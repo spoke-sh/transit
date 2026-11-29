@@ -1189,6 +1189,17 @@
       }
     },
     {
+      "id": "truncate-table",
+      "sql": "TRUNCATE TABLE items",
+      "profile": "mutation",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
       "id": "delete",
       "sql": "DELETE FROM items WHERE id = 2",
       "profile": "mutation",
