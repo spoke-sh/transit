@@ -60,7 +60,7 @@ pub const Input = struct {
     merge_epoch: []const u8,
     base_revision: []const u8,
     byte_limit: u32,
-    change: union(enum) { causal: struct { replica: host.Value([16]u8), sequence: []const u8, edits: []const MapEdit }, ordered: Ordered },
+    change: union(enum) { causal: struct { replica: host.Value([16]u8), sequence: []const u8, edits: []const MapEdit }, ordered: Ordered, merge: host.Value(p.DocumentOperation.Merge.Inputs) },
 };
 pub const Prepared = struct {
     definition: p.Growth.Definition,
@@ -102,6 +102,14 @@ pub fn compile(a: Allocator, input: Input) !Native {
                 edit.* = .{ .object = try host.native(M.Dot, a, value.object), .field = value.field, .sequence = try host.native(?M.SequenceEdit, a, value.sequence), .observed = observed, .value = if (value.value) |scalar| try scalar.native(a, input.byte_limit) else null };
             }
             break :causal try M.encode(.{ .definition = p.Growth.definition_bytes, .document = document, .epoch = epoch, .replica = replica, .sequence = sequence, .preceding_sequence = sequence - 1, .operations = operations }, edits, buffer);
+        },
+        .merge => |value| merged: {
+            var merge = try host.native(p.DocumentOperation.Merge.Inputs, a, value);
+            if (merge.right.through_revision < merge.left.through_revision) std.mem.swap(p.DocumentOperation.Read.Receipt, &merge.left, &merge.right);
+            try merge.validate();
+            if (!std.mem.eql(u8, &document, &merge.expected.target.document) or base != merge.expected.accepted_revision or epoch != merge.expected.merge_epoch) return error.InvalidDocumentMerge;
+            lineage.parent_revision = merge.left.through_revision;
+            break :merged try merge.encode(buffer);
         },
         .ordered => |change| ordered: {
             if (change.path.len > std.math.maxInt(u16) or change.nodes.len == 0 or change.nodes.len > input.byte_limit / 14 or change.parts.len > input.byte_limit / 44) return error.InvalidOrderedChange;

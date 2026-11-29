@@ -39,7 +39,8 @@ pub const Work = union(enum) {
     }
     fn access(self: Work) c.DocumentAuthority.Access {
         return switch (self) {
-            .mutation, .deletion => .mutate,
+            .mutation => |m| if (m.lineage.profile == .versioned and m.lineage.parent_revision != null) .merge else .mutate,
+            .deletion => .mutate,
             .checkpoint => .checkpoint,
             else => .read,
         };

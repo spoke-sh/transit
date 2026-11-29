@@ -379,6 +379,7 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     try self.requireCurrent(mutation.target.partition);
     const limits = self.root.declared.declaration.limits;
     if (payload.len > limits.change_bytes or mutation.operations != 1) return error.DocumentMutationLimitExceeded;
+    if (mutation.lineage.parent_revision != null) return self.applyOrderedMerge(mutation, payload, guard);
     var decoder = try OrderedChange.Decoder.init(payload);
     const header = decoder.header;
     if (!std.mem.eql(u8, &header.definition, &p.Growth.definition_bytes)) return error.IncompatibleDefinition;
@@ -431,6 +432,36 @@ pub fn applyOrdered(self: *Self, mutation: doc.Mutation, payload: []const u8, gu
     const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = header.epoch, .conflicts = @intCast(builder.validator.conflicts), .layout = .ordered, .nodes = builder.count, .parts = builder.parts, .index = sealed.root.? };
     var bytes: [Logical.max_bytes]u8 = undefined;
     return self.acceptMutation(mutation, payload, try Logical.encode(state, &bytes), state.conflicts, true, guard);
+}
+
+fn applyOrderedMerge(self: *Self, mutation: doc.Mutation, payload: []const u8, guard: Guard) !doc.MutationReceipt {
+    const merge = try doc.Merge.Inputs.decode(self.scratch.allocator(), payload);
+    const head = (try self.getDocumentHead(mutation.target.document)) orelse return error.DocumentHistoryUnavailable;
+    if (!std.meta.eql(head.cut, merge.expected)) return error.DocumentRevisionConflict;
+    if (mutation.lineage.profile != .versioned or self.root.declared.declaration.configuration.profile != .versioned or
+        mutation.lineage.replica != null or mutation.lineage.raw_span != null or !std.meta.eql(mutation.target, merge.expected.target) or
+        mutation.lineage.base_revision != merge.expected.accepted_revision or mutation.lineage.merge_epoch != merge.expected.merge_epoch or
+        mutation.lineage.parent_revision.? != merge.left.through_revision or mutation.operation.principal != merge.base.request.operation.principal) return error.InvalidDocumentMerge;
+    const Walker = @import("DocumentOrderedMerge.zig");
+    var inputs: [3]Walker.Input = undefined;
+    for ([_]doc.Read.Receipt{ merge.base, merge.left, merge.right }, &inputs) |pin, *input| {
+        _ = try self.readCursor(pin, guard);
+        const revision = try self.pinnedRevision(pin.cut, pin.through_revision);
+        const state = try Logical.load(self.scratch.allocator(), self.objects, revision.state);
+        try mutation.target.requireHistorical(state.target);
+        if (state.layout != .ordered or state.epoch != merge.expected.merge_epoch) return error.DocumentLogicalLayoutMismatch;
+        input.* = .{ .index = .{ .root = state.index }, .nodes = state.nodes, .parts = state.parts };
+    }
+    const limits = self.root.declared.declaration.limits;
+    const frames = try self.scratch.allocator().alloc(OrderedChange.Frame, @as(usize, limits.path_depth) + 1);
+    var budget: Ordered.Budget = .{ .remaining = limits.read_steps };
+    var builder = try Ordered.Builder.init(&self.logical_store, self.options.index_work_bytes, frames, &budget);
+    defer self.logical_store.abort();
+    const index = try Walker.build(self.scratch.allocator(), &builder, inputs);
+    if (builder.validator.conflicts > limits.unresolved_conflicts) return error.DocumentConflictLimitExceeded;
+    const state: Logical.State = .{ .definition = p.Growth.current_definition, .target = mutation.target, .epoch = merge.expected.merge_epoch, .conflicts = @intCast(builder.validator.conflicts), .layout = .ordered, .nodes = builder.count, .parts = builder.parts, .index = index.root.? };
+    var encoded: [Logical.max_bytes]u8 = undefined;
+    return self.acceptMutation(mutation, payload, try Logical.encode(state, &encoded), state.conflicts, true, guard);
 }
 
 /// A protected source supplies bounded verified windows. An accepted original

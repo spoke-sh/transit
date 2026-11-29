@@ -940,6 +940,99 @@ fn expectOrdered(owner: *s.DocumentPartition, read: doc.Read.Receipt, expected: 
     return cursor;
 }
 
+test "versioned three-way merge retains conflicting subtrees raw parts exact parents and the original decision" {
+    const ordered = @import("transit_document").OrderedChange;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var definition = sampleDefinition();
+    definition.configuration.profile = .versioned;
+    definition.configuration.retention.merge_window_revisions = null;
+    var prepared = try s.DocumentDeclaration.prepare(t.allocator, definition);
+    defer prepared.deinit();
+    const declared = try s.DocumentDeclaration.stage(objects.objectStore(), &prepared);
+    var policy: Policy = .{};
+    const init_req: s.DocumentInitialization.Request = .{ .definition = p.Growth.current_definition, .declared = declared, .operation = operation(1), .ordinal = 0, .partition = 112 };
+    _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard());
+    const options: s.DocumentPartition.Options = .{ .read_secret = @splat(17), .resident_pages = 1, .logical = .{ .pending_records = 8, .resident_pages = 1 } };
+    var owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), options);
+    defer owner.deinit();
+    const target: doc.Target = .{ .partition = init_req.target(), .document = @splat(0xf1) };
+    var pins: [3]doc.Read.Receipt = undefined;
+    const originals = [_][]const u8{ "base", "left", "right" };
+    for (originals, 0..) |raw, i| {
+        const parts = [_]ordered.Part{.{ .id = 42, .bytes = raw, .digest = hashBytes(raw) }};
+        const nodes = [_]ordered.Node{
+            .{ .depth = 0, .kind = .map },
+            .{ .depth = 1, .kind = .string, .name = "a", .value = if (i == 1) "left-a" else "a" },
+            .{ .depth = 1, .kind = .string, .name = "b", .value = if (i == 2) "right-b" else "b" },
+            .{ .depth = 1, .kind = .map, .name = "dup" },
+            .{ .depth = 2, .kind = .string, .name = "q", .value = raw, .span = .{ .part = 42, .start = 0, .end = raw.len } },
+            .{ .depth = 2, .kind = .null_value, .name = "q" },
+        };
+        var original: [2048]u8 = undefined;
+        const bytes = try ordered.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = i, .nodes = nodes.len, .parts = 1 }, &parts, &nodes, &original);
+        const receipt = try owner.applyOrdered(orderedMutation(target, 10 + i, i, bytes), bytes, policy.guard());
+        try t.expectEqual(i + 1, receipt.accepted_revision);
+        pins[i] = try owner.beginRead(.{ .target = target, .operation = operation(20 + i), .from_revision = i + 1, .through_revision = i + 1, .max_steps = 4096, .max_bytes = 65536 }, policy.guard());
+    }
+    var inputs: doc.Merge.Inputs = .{ .expected = pins[2].cut, .base = pins[0], .left = pins[1], .right = pins[2] };
+    var payload: [doc.Merge.max_bytes]u8 = undefined;
+    try t.expectError(error.InvalidDocumentMerge, (doc.Merge.Inputs{ .expected = inputs.expected, .base = pins[2], .left = pins[1], .right = pins[0] }).encode(&payload));
+    const bytes = try inputs.encode(&payload);
+    var mutation = orderedMutation(target, 30, 3, bytes);
+    mutation.lineage.parent_revision = 2;
+    var forged = inputs;
+    forged.base.accepted.next_lsn += 1;
+    var other: [doc.Merge.max_bytes]u8 = undefined;
+    const forged_bytes = try forged.encode(&other);
+    var invalid = orderedMutation(target, 31, 3, forged_bytes);
+    invalid.lineage.parent_revision = 2;
+    const before = wal.appends;
+    try t.expectError(error.DocumentReadConflict, owner.applyOrdered(invalid, forged_bytes, policy.guard()));
+    try t.expectEqual(before, wal.appends);
+    var fault: Fault = .{ .underlying = wal.log(), .lose_reply = true };
+    owner.log = fault.log();
+    try t.expectError(error.DocumentAppendUncertain, owner.applyOrdered(mutation, bytes, policy.guard()));
+    owner.deinit();
+    owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), options);
+    const result = try owner.applyOrdered(mutation, bytes, policy.guard());
+    try t.expectEqual(4, result.accepted_revision);
+    try t.expectEqual(1, result.unresolved_conflicts);
+    var stale = mutation;
+    stale.operation = operation(32);
+    try t.expectError(error.DocumentRevisionConflict, owner.applyOrdered(stale, bytes, policy.guard()));
+    const pinned = try owner.beginRead(.{ .target = target, .operation = operation(33), .from_revision = 4, .through_revision = 4, .max_steps = 4096, .max_bytes = 65536 }, policy.guard());
+    const expected = [_]ordered.Node{
+        .{ .depth = 0, .kind = .map },
+        .{ .depth = 1, .kind = .string, .name = "a", .value = "left-a" },
+        .{ .depth = 1, .kind = .string, .name = "b", .value = "right-b" },
+        .{ .depth = 1, .kind = .conflict, .name = "dup" },
+        .{ .depth = 2, .kind = .map, .name = "dup" },
+        .{ .depth = 3, .kind = .string, .name = "q", .value = "left", .span = .{ .part = 1, .start = 0, .end = 4 } },
+        .{ .depth = 3, .kind = .null_value, .name = "q" },
+        .{ .depth = 2, .kind = .map, .name = "dup" },
+        .{ .depth = 3, .kind = .string, .name = "q", .value = "right", .span = .{ .part = 2, .start = 0, .end = 5 } },
+        .{ .depth = 3, .kind = .null_value, .name = "q" },
+    };
+    _ = try expectOrdered(&owner, pinned, &expected, &policy);
+    for (originals[1..], 1..) |raw, id| {
+        const cursor = try owner.orderedCursor(pinned, .{ .kind = .part, .part = id }, policy.guard());
+        const page = (try owner.readOrderedPage(cursor, policy.guard())).?;
+        try t.expectEqualStrings(raw, page.data.slice());
+    }
+    for (pins, 0..) |pin, i| _ = try owner.releaseRead(.{ .target = target, .operation = operation(40 + i), .read = pin.handle() }, policy.guard());
+    try t.expectEqualDeep(result, try owner.applyOrdered(mutation, bytes, policy.guard()));
+    inputs.expected = pinned.cut;
+    const released = try inputs.encode(&other);
+    var retry = orderedMutation(target, 50, 4, released);
+    retry.lineage.parent_revision = 2;
+    try t.expectError(error.DocumentReadReleased, owner.applyOrdered(retry, released, policy.guard()));
+}
+
 test "document partition ordered trees retain raw parts BP and conditional revisions across disk recovery" {
     const ordered = @import("transit_document").OrderedChange;
     var tmp = t.tmpDir(.{});

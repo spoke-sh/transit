@@ -345,11 +345,23 @@ pub const Builder = struct {
         self.count += 1;
     }
     pub fn copyNode(self: *Builder, source: Index, ordinal: u64) !void {
-        const metadata_ = try node(source, self.store, ordinal, self.budget);
-        try self.metadata(metadata_);
-        try self.copyBytes(source, 'K', ordinal, self.count, metadata_.name_bytes);
-        try self.copyBytes(source, 'V', ordinal, self.count, metadata_.value_bytes);
+        const original = try node(source, self.store, ordinal, self.budget);
+        return self.copyAs(source, ordinal, original);
+    }
+
+    /// A merge can move an intact subtree, or derive a new container with the
+    /// same member name. Payload lengths always come from a verified input.
+    pub fn copyAs(self: *Builder, source: Index, ordinal: u64, derived: Node) !void {
+        try self.metadata(derived);
+        try self.copyBytes(source, 'K', ordinal, self.count, derived.name_bytes);
+        try self.copyBytes(source, 'V', ordinal, self.count, derived.value_bytes);
         self.count += 1;
+    }
+
+    pub fn copyPartAs(self: *Builder, source: Index, old: u64, new: u64, descriptor: Part) !void {
+        try self.put('P', new, 0, try descriptor.encode());
+        try self.copyBytes(source, 'R', old, new, descriptor.bytes);
+        self.parts += 1;
     }
     pub fn finish(self: *Builder) !Index {
         if (self.part_upload != null) return error.InvalidOrderedPart;

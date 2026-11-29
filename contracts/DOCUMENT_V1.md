@@ -604,3 +604,32 @@ Causal path observations distinguish a missing or deleted Document from a live
 Document with a missing path, a type error, a null, a conflict or a value. They
 include the head and the number of alternatives. The partition rechecks read
 authority before returning each observation.
+
+### Versioned three-way merge
+
+A versioned caller can prepare a merge from an exact expected head and three
+live, single-revision read receipts for the same document and epoch. The base
+revision precedes both parent revisions. The caller orders parents by accepted
+revision before encoding. All inputs belong to the same principal and lie
+within the expected head's retained interval. The expected head can be newer
+than either parent. Read and mutation privileges are both required.
+
+The payload starts with `DMERGE01`, the 32 definition bytes and the canonical
+JSON encoding of `DocumentOperation.Merge.Inputs`. Its expected head and the
+three receipts preserve exact source provenance. The outer versioned mutation
+binds the expected head revision as `base_revision` and the earlier parent as
+`parent_revision`. Its content commitment includes the full merge lineage.
+Publication verifies the live pins, checks the head, and stores the derived
+ordered root in one mutation decision. An accepted original resolves after
+input pin release. A fresh operation with the old head reports a conflict.
+
+Equal subtrees and unilateral changes retain the selected subtree. When both
+parents changed a map, the walker aligns unique members by exact name. Sorted
+members allow ordered insertions and deletions. Unsorted members require an
+identical sequence of unique names across all three maps. A changed list,
+mixed content, duplicate names or ambiguous ordering produces a conflict
+container with both complete alternatives. An absent alternative is an explicit
+missing node. The result preserves scalar lexemes and original raw bytes.
+Derived containers have no raw span. Each parent's raw parts occupy a disjoint,
+ascending interval in the merged envelope, with spans translated by original
+part order. The merge frame records the source roots for this attribution.

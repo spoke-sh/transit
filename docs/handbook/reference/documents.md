@@ -224,3 +224,13 @@ their values and conflicts while assigning checkpoint dots to inherited
 assignments. A replica can then start at sequence one in the new epoch.
 Older retained reads keep the cut they acquired.
 [Checkpoint and replica semantics](../../../contracts/DOCUMENT_V1.md#cuts-finite-merge-window-checkpoints-and-retained-reads)
+
+### Merge retained versions
+
+A versioned Document can merge three retained revisions. Select an explicit
+base and two parent revisions, and supply the exact head at which the result
+may be published. A stale head reports a conflict. Independent edits to
+unambiguously aligned map members combine. Competing changes to a list, a map
+with duplicate members, or mixed XML content preserve both alternatives in an
+ordered conflict node. The original mutation recovers the accepted result
+after restart and after release of its input reads.

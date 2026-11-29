@@ -217,3 +217,13 @@ reads. `zig build test-ordered-documents` from the repository
 root connects M16's verified JSON/XML candidate adapter to disk acceptance and
 reopen, including a workbook-shaped JSON tree. The installed Document API remains
 owned by Station until the coordinated lifecycle/transaction/consumer cutover.
+
+### Merging ordered revisions
+
+Retain three exact revisions with `beginRead`. Supply their receipts and the
+current expected head to the versioned merge change. The owner reads immutable
+subtrees in bounded pages, stores one frame per open map, and charges rescans
+of unordered members to the work budget. Both alternatives of a structural
+conflict remain available through the ordered reader, including their raw
+parts. A budget refusal, released input or stale head leaves the document at
+its previously accepted revision.

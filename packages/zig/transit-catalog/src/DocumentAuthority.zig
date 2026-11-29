@@ -11,7 +11,7 @@ pub const read: u64 = 2;
 pub const mutate: u64 = 4;
 pub const checkpoint: u64 = 8;
 pub const all_privileges: u64 = inspect | read | mutate | checkpoint;
-pub const Access = enum { create, inspect, read, mutate, checkpoint, administer };
+pub const Access = enum { create, inspect, read, mutate, merge, checkpoint, administer };
 
 pub fn requirements(
     profile: a.Profile,
@@ -41,6 +41,7 @@ pub fn requirements(
             .inspect => inspect,
             .read => read,
             .mutate => mutate,
+            .merge => read | mutate,
             .checkpoint => read | checkpoint,
             .create, .administer => unreachable,
         },
@@ -85,6 +86,7 @@ test "document privileges distinguish inspection read mutation checkpoint and ad
         .{ .access = .inspect, .expected = inspect },
         .{ .access = .read, .expected = read },
         .{ .access = .mutate, .expected = mutate },
+        .{ .access = .merge, .expected = mutate | read },
         .{ .access = .checkpoint, .expected = read | checkpoint },
     }) |case| {
         const guard = try requirements(profile, subject, schema, object, case.access);
