@@ -460,7 +460,12 @@ fn measure(init: std.process.Init, client: c.DirectTableClient, saved: Saved) !v
     }
     try emit(init, out, .{ .event = "complete", .definition = p.Growth.current_definition, .turns = 23, .build_mode = @import("builtin").mode });
 }
-fn createActor(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition) !struct { pid: u64, actor: Actor.Declaration, activation: p.Transaction.Execution } {
+const BoundActor = struct { pid: u64, actor: Actor.Declaration, activation: p.Transaction.Execution };
+fn createActor(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition) !BoundActor {
+    return createActorWithColumns(init, client, output, admin, role, worker_principal, base, label, inbox, mailboxes, "id BIGINT PRIMARY KEY");
+}
+
+fn createActorWithColumns(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition, columns: []const u8) !BoundActor {
     const allocator = output.allocator();
     const pid = try admin.submit(.{ .spawn = .{} });
     _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) } });
@@ -469,7 +474,7 @@ fn createActor(init: std.process.Init, client: c.DirectTableClient, output: *std
     actor_conn.principal = worker_principal;
     const activation: p.Transaction.Execution = .{ .realm = client.connection.scope.realm, .pid = pid, .principal = worker_principal, .generation = 1, .code = 1, .workload = null, .input = null };
     const table_name = try std.fmt.allocPrint(allocator, "actor_rows_{s}", .{label});
-    const sql = try std.fmt.allocPrint(allocator, "CREATE TABLE {s} (id BIGINT PRIMARY KEY)", .{table_name});
+    const sql = try std.fmt.allocPrint(allocator, "CREATE TABLE {s} ({s})", .{ table_name, columns });
     var ddl = try c.DirectTablePreparedDdl.prepare(init.gpa, client, 1, sql, .transit, null);
     defer ddl.deinit();
     var table = try ddl.bind(init.gpa, client, base + 100, base);
@@ -516,6 +521,111 @@ fn enqueueEnvelope(output: *std.heap.ArenaAllocator, client: c.DirectTableClient
     const payload = try c.storage.LogBatch.encode(Runner.logSchema(target.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, &buffer);
     const enqueue: p.StreamQueue.Append = .{ .target = target, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
     _ = try Queue.apply(output, client, .{ .mutate = .{ .work = .{ .enqueue = enqueue }, .payload = payload } });
+}
+
+// Signed setup and observation for independently installed example programs.
+// Application messages remain opaque bytes supplied by the SDK fixture.
+const ExampleActors = struct { service: BoundActor, requester: BoundActor, table: BoundActor };
+
+fn examplePath(init: std.process.Init, profile: []const u8, suffix: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(init.arena.allocator(), "{s}.example-{s}", .{ profile, suffix });
+}
+
+fn setupExamples(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
+    (try client.call(.initialize)).deinit();
+    var output: std.heap.ArenaAllocator = .init(init.gpa);
+    defer output.deinit();
+    const a = output.allocator();
+    const other = try p.Ed25519.KeyPair.generateDeterministic(@splat(122));
+    _ = try admin.change(.{ .bind_credential = .{ .principal = 1202, .role = role, .public_key = other.public_key.toBytes() } });
+    const service = try createLog(init, client, &output, role, 815001, "sdk_service_inbox", .queue);
+    const requester = try createLog(init, client, &output, role, 815002, "sdk_requester_inbox", .queue);
+    const table = try createLog(init, client, &output, role, 815003, "sdk_table_inbox", .queue);
+    const actors: ExampleActors = .{
+        .service = try createActor(init, client, &output, admin, role, 1202, 816000, "sdk_counter", service, &.{requester}),
+        .requester = try createActor(init, client, &output, admin, role, client.connection.principal, 817000, "sdk_requester", requester, &.{service}),
+        .table = try createActorWithColumns(init, client, &output, admin, role, client.connection.principal, 818000, "sdk_table", table, &.{}, "id BIGINT PRIMARY KEY, value BIGINT"),
+    };
+    inline for (.{ "service", "requester", "table" }) |name| {
+        const original = @field(actors, name);
+        var owner = client;
+        owner.connection = original.actor.connection;
+        if (owner.connection.principal == 1202) owner.key = other;
+        var runner = try Runner.init(init.gpa, owner, original.actor, original.activation);
+        defer runner.deinit();
+        try runner.bootstrap();
+        try save(init, try examplePath(init, profile, name), .{
+            .actor = try c.DirectHostValues.foreign(Actor.Input, a, original.actor.input()),
+            .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, a, original.activation),
+        });
+    }
+    inline for (.{ "add", "start", "insert", "update", "delete" }, .{ "service", "requester", "table", "table", "table" }, 0..) |input, name, index| {
+        const actor = @field(actors, name).actor;
+        const data = try std.Io.Dir.cwd().readFileAlloc(init.io, try examplePath(init, profile, input), a, .limited(8192));
+        try enqueueEnvelope(&output, client, actor.inbox, 819000 + index, actor.pid, .{ .kind = .cast, .payload = data });
+    }
+    try save(init, try examplePath(init, profile, "actors"), actors);
+}
+
+fn exampleState(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, actor: Actor.Declaration, key: []const u8) !?[]const u8 {
+    const found = (try KV.apply(output, client, .{ .get = .{ .object = actor.state.object, .key = key } })).value;
+    try t.expect(found.workspace == null);
+    const cell = found.value orelse return null;
+    return try std.fmt.allocPrint(output.allocator(), "{x}", .{cell.value.atom.bytes});
+}
+
+fn observeExamples(init: std.process.Init, client: c.DirectTableClient, profile: []const u8) !void {
+    var output: std.heap.ArenaAllocator = .init(init.gpa);
+    defer output.deinit();
+    const a = output.allocator();
+    const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, try examplePath(init, profile, "actors"), a, .limited(256 * 1024));
+    const actors = (try p.Json.parseFromSlice(ExampleActors, a, raw)).value;
+    var completed: [3]u64 = undefined;
+    inline for (.{ "service", "requester", "table" }, 0..) |name, i| {
+        const actor = @field(actors, name).actor;
+        const view = try s.Inspection.inspect(&output, client, .{
+            .definition = p.Growth.current_definition,
+            .control = .{ .exact = try c.DirectHostValues.foreign(d.Definition, a, actor.control) },
+            .pid = try std.fmt.allocPrint(a, "{d}", .{actor.pid}),
+        });
+        const state = try c.DirectHostValues.native(s.Inspection.State, a, view);
+        completed[i] = state.progress.completed;
+        try t.expect(!state.progress.blocked and state.progress.phase == null and !state.progress.pending_release);
+        try t.expectEqual(completed[i], state.journal.next);
+        try t.expectEqual(completed[i], state.inbox.terminal);
+    }
+    const table = actors.table.actor;
+    const lookup = try client.call(.{ .lookup = .{ .namespace = table.namespace, .name = table.table_name.slice() } });
+    defer lookup.deinit();
+    const metadata = lookup.value.result.lookup.?;
+    const pinned = try client.call(.{ .pin = .{ .object = table.table.object, .owner = Actor.operation(client.connection, try table.digest(a), metadata.position.next_lsn, "example-check", 0), .expected = metadata.position, .interpretation = table.table } });
+    defer pinned.deinit();
+    var reader = try c.DirectTableReader.open(init.gpa, client, .{ .object = table.table.object, .handle = pinned.value.result.pin });
+    defer reader.deinit();
+    const Row = struct { id: i64, value: ?i64 };
+    var rows: std.ArrayList(Row) = .empty;
+    while (try reader.next(client, .{})) |page| {
+        var batch = page;
+        defer batch.deinit();
+        for (batch.rows[0..batch.count]) |item| {
+            const cells = item.?.row().cells;
+            try t.expect(rows.items.len < 1 and cells.len == 2);
+            try rows.append(a, .{ .id = @intCast(cells[0].value.atom.signed), .value = switch (cells[1]) {
+                .null => null,
+                .value => |v| @intCast(v.atom.signed),
+                else => return error.UnexpectedCell,
+            } });
+        }
+    }
+    try reader.release(client);
+    try t.expectEqual(metadata.row_count, rows.items.len);
+    try save(init, try examplePath(init, profile, "observation"), .{
+        .completed = completed,
+        .rows = rows.items,
+        .total = try exampleState(&output, client, actors.service.actor, "total"),
+        .request = try exampleState(&output, client, actors.requester.actor, "request"),
+        .observed = try exampleState(&output, client, actors.requester.actor, "observed"),
+    });
 }
 
 fn settleHeadFor(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, actor: Actor.Declaration, failure_turn: u64, op_id: u64) !void {
@@ -2406,6 +2516,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
 }
 
 pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, command: []const u8) !void {
+    if (std.mem.eql(u8, command, "examples-setup")) return setupExamples(init, client, admin, role, profile);
+    if (std.mem.eql(u8, command, "examples-observe")) return observeExamples(init, client, profile);
     if (std.mem.eql(u8, command, "calls")) return exerciseCalls(init, client, admin, role);
     if (std.mem.eql(u8, command, "timers_pool")) return exerciseTimersAndPool(init, client, admin, role);
     if (std.mem.eql(u8, command, "services")) return exerciseServices(init, client, admin, role);
