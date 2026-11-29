@@ -3,6 +3,8 @@
 const std = @import("std");
 const node = @import("node");
 pub const LocalRuntime = node.LocalRuntime;
+pub const LocalCatalogBorrow = node.LocalCatalogBorrow;
+pub const runWith = node.runWith;
 pub const LocalConfiguration = node.LocalConfiguration;
 
 pub fn main(init: std.process.Init) !void {

@@ -1,5 +1,4 @@
-//! Exclusive, listener-free host for a retained transactional HTTP poll.
-//! Each invocation reopens the installed disk authority and its real policy.
+//! Check one retained HTTP poll across exclusive recovery and installed, signed reads.
 const std = @import("std");
 const node = @import("fixture_local_runtime");
 const source = @import("transactional_source_import_internal");
@@ -78,10 +77,10 @@ fn prepare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, binding
     return saved;
 }
 
-fn readPublished(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, saved: source.Saved, state: source.Journal.State) !void {
+fn readPublished(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, saved: source.Saved, state: source.Journal.State, read_id: u64, release: bool) !void {
     const read = c.DirectSourceReadClient.apply;
     const reference = (try saved.plan(state.manifest.?)).reference;
-    const opened = try read(arena, client, .{ .open = .{ .reference = reference, .operation = operation(client, 920110) } });
+    const opened = try read(arena, client, .{ .open = .{ .reference = reference, .operation = operation(client, read_id) } });
     var cursor = opened.opened;
     const publication = cursor.handle.publication;
     try publication.validate();
@@ -103,7 +102,8 @@ fn readPublished(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, s
         if (page.complete) break;
     }
     try t.expectEqual(@as(u64, 8193), length);
-    const close: c.DirectSourceRead.Request = .{ .close = .{ .handle = cursor.handle, .operation = operation(client, 920111) } };
+    if (!release) return;
+    const close: c.DirectSourceRead.Request = .{ .close = .{ .handle = cursor.handle, .operation = operation(client, read_id + 1) } };
     try c.DirectSourceRead.validateResult(arena.allocator(), client.connection, close, try read(arena, client, close));
 }
 
@@ -162,14 +162,15 @@ fn run(init: std.process.Init, diagnostics: *node.telemetry.Runtime) !void {
     try t.expectEqual(p.Growth.current_definition, worker.definition);
     const role = try std.fmt.parseInt(u64, args[3], 10);
     const mode = args[5];
-    const rt = try node.Runtime.open(init, config, .{ .bootstrap = false, .initialize = false, .maintain = false }, diagnostics);
-    defer rt.close();
+    const network = std.mem.eql(u8, mode, "public") or std.mem.eql(u8, mode, "observed");
+    const rt = if (network) null else try node.Runtime.open(init, config, .{ .bootstrap = false, .initialize = false, .maintain = false }, diagnostics);
+    defer if (rt) |runtime| runtime.close();
     var authority = c.client.Client.init(init.gpa, init.io, worker.url);
     defer authority.deinit();
-    authority.local = rt.endpoint();
+    if (rt) |runtime| authority.local = runtime.endpoint();
     var service = c.client.Client.init(init.gpa, init.io, worker.url);
     defer service.deinit();
-    service.local = rt.endpoint();
+    if (rt) |runtime| service.local = runtime.endpoint();
     var signing_key = try c.client.readKey(init.gpa, init.io, worker.seed_file);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&signing_key));
     const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &authority, .service = &service, .connection = worker.binding.connection, .key = signing_key };
@@ -178,19 +179,34 @@ fn run(init: std.process.Init, diagnostics: *node.telemetry.Runtime) !void {
     if (std.mem.eql(u8, mode, "prepare")) {
         const saved = try prepare(&arena, client, worker.binding, role);
         try dir.writeFile(init.io, .{ .sub_path = args[4], .data = try saved.encode(allocator) });
+        const registration: source.Registration = .{ .definition = p.Growth.current_definition, .input = saved, .writer = client.connection, .writer_seed_file = worker.seed_file, .reader_seed_file = worker.seed_file, .endpoint = try http.endpointDigest(init.gpa, init.io, worker.binding.endpoint, worker.binding.endpoint_revision) };
+        try registration.validate(config.genesis.realm);
+        try dir.writeFile(init.io, .{ .sub_path = try std.mem.concat(allocator, u8, &.{ args[4], ".registration" }), .data = try p.Json.valueAlloc(allocator, registration) });
+        const digest = try registration.digest();
+        try dir.writeFile(init.io, .{ .sub_path = try std.mem.concat(allocator, u8, &.{ args[4], ".digest" }), .data = try c.TableValues.hex(allocator, &digest) });
         return;
     }
     const raw = try dir.readFileAlloc(init.io, args[4], allocator, .limited(source.Saved.max_bytes + 1));
     const saved = (try source.Saved.load(allocator, raw)).value;
+    const state_path = try std.mem.concat(allocator, u8, &.{ args[4], ".state" });
+    if (network) {
+        if (std.mem.eql(u8, mode, "observed")) {
+            const capture = try http.Capture.discover(&arena, client, saved.origin.directory, saved.origin.original.source.key);
+            try t.expectEqualDeep(saved.origin.original, try capture.observed(&arena, client, client));
+            return;
+        }
+        const state = (try p.Json.parseFromSliceOwned(source.Journal.State, allocator, try dir.readFileAlloc(init.io, state_path, allocator, .limited(65536)))).value;
+        return readPublished(&arena, client, saved, state, 920110, true);
+    }
     const interest = try p.Json.hashBounded("transit.test.protected-source-handoff.v1", .{ saved, mode }, source.Saved.max_bytes + 256);
     var claim = (try client.signed(.initialize, @splat(53))).proof.claim;
     claim.context = interest;
-    const table = &rt.table.?;
-    var policy = try node.Policy.init(&rt.engine, table.configuration, try p.Authorization.Proof.sign(claim, signing_key), interest, null);
+    const table = &rt.?.table.?;
+    var policy = try node.Policy.init(&rt.?.engine, table.configuration, try p.Authorization.Proof.sign(claim, signing_key), interest, null);
     // This exclusive importer owns a catalog for its whole invocation. The
     // signed local dispatcher can discard any of its own residents on denial.
-    var control: node.DataStore = .{ .backend = &rt.owner, .control = true };
-    var data: node.DataStore = .{ .backend = &rt.owner };
+    var control: node.DataStore = .{ .backend = &rt.?.owner, .control = true };
+    var data: node.DataStore = .{ .backend = &rt.?.owner };
     const catalog = try init.gpa.create(c.DirectCatalog);
     defer init.gpa.destroy(catalog);
     catalog.* = try c.DirectCatalog.init(init.gpa, table.configuration, control.log(), control.objects(), data.log(), data.objects(), table.options);
@@ -203,10 +219,12 @@ fn run(init: std.process.Init, diagnostics: *node.telemetry.Runtime) !void {
     try importer.init(init.gpa, saved, &origin, journal, &limit);
     defer importer.deinit();
     if (std.mem.eql(u8, mode, "rights")) return verifyPublicationGuards(&arena, client, role, &origin, &importer);
-    if (std.mem.eql(u8, mode, "readback")) {
+    const keep_pin = std.mem.eql(u8, mode, "retain_read");
+    if (keep_pin or std.mem.eql(u8, mode, "readback")) {
         const prior = (try importer.inspect()) orelse return error.MissingSourceOutcome;
         try t.expectEqual(.released, prior.state.phase);
-        return readPublished(&arena, client, saved, prior.state);
+        try readPublished(&arena, client, saved, prior.state, if (keep_pin) 920110 else 920112, !keep_pin);
+        return dir.writeFile(init.io, .{ .sub_path = state_path, .data = try p.Json.valueAlloc(allocator, prior.state) });
     }
     if (std.mem.eql(u8, mode, "release_ack_lost")) {
         const prior = (try importer.inspect()) orelse return error.MissingSourceOutcome;

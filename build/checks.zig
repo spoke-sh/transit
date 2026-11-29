@@ -1632,6 +1632,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     source_proof.addArtifactArg(direct_table_client);
     source_proof.addArtifactArg(http_worker);
     source_proof.addArtifactArg(source_handoff);
+    source_proof.addArtifactArg(transit_cli);
     source_proof.has_side_effects = true;
     source_proof.stdio = .inherit;
     b.step("test-transactional-source", "Recover the protected SOURCE publication and authenticated Exchange hold").dependOn(&source_proof.step);

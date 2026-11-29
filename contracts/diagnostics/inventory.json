@@ -901,10 +901,10 @@
       },
       "imports": [
         "builtin",
+        "server/RegisteredSource.zig",
         "server/StationRole.zig",
         "std",
         "transit_board_role",
-        "transit_node_role",
         "transit_query_host_role",
         "transit_sql_gateway_role"
       ]
@@ -1461,7 +1461,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 53,
+        "try": 54,
         "catch": 20
       },
       "imports": [
@@ -1836,6 +1836,40 @@
         "transit_http_server"
       ]
     },
+    "apps/transit-cli/server/RegisteredSource.zig": {
+      "errors": {
+        "Canceled": 1,
+        "LocalWalReopenRequired": 1,
+        "OutOfMemory": 1,
+        "RegisteredSourceChanged": 2,
+        "RegisteredSourceMissing": 4,
+        "SourceImporterMemoryBudget": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Mounted.perform()": "<inferred>",
+        "Mounted.report()": "<inferred>",
+        "Mounted.serve()": "anyerror",
+        "environment()": "<inferred>",
+        "nodeMain()": "<inferred>",
+        "run()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 24,
+        "catch": 2
+      },
+      "imports": [
+        "Files.zig",
+        "Installation.zig",
+        "Process.zig",
+        "std",
+        "transactional_http_internal",
+        "transactional_source_import_internal",
+        "transit_node_role"
+      ]
+    },
     "apps/transit-cli/server/RuntimeSelection.zig": {
       "errors": {
         "InstallationIdentityMismatch": 4,
@@ -1920,7 +1954,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 129,
+        "try": 130,
         "catch": 18
       },
       "imports": [
@@ -1940,6 +1974,7 @@
         "Installation.zig",
         "Process.zig",
         "Provider.zig",
+        "RegisteredSource.zig",
         "RuntimeSelection.zig",
         "Sql.zig",
         "Startup.zig",
@@ -13878,6 +13913,9 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "Scope.call()": "anyerror",
+        "Scope.check()": "anyerror",
+        "Scope.enter()": "anyerror",
         "advance()": "<inferred>",
         "close()": "<inferred>",
         "inspect()": "<inferred>",
@@ -13886,9 +13924,9 @@
         "upload()": "<inferred>",
         "verify()": "<inferred>"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 3,
       "propagation": {
-        "try": 0,
+        "try": 3,
         "catch": 0
       },
       "imports": [
