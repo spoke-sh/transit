@@ -439,3 +439,18 @@ and both source data reads in the same Catalog policy. A host running this
 component owns serialization. A lost release acknowledgment resolves against
 the permanent original holder token. Retention and authorization have
 independent checks. [Source importer](../packages/zig/transit-source-import/README.md)
+
+
+The installation can select one retained transactional original with
+`station.source_file`. The registration binds the current definition, SHT1
+input, frozen endpoint digest, signed writer connection and two credential
+file references. The installation persists its digest and checks it on every
+restart. Changing or removing an accepted registration fails before starting
+the owner. The embedded storage service shares its physical owner with the
+importer. Each protected operation holds the Catalog directory lock, recovers
+the verified prefix, checks the current signed policy and releases the borrow
+before the next origin read. The public listener stays available for signed
+reads. Permanent progress belongs to the import journal. The installation's
+`source-status.json` records the last observed phase or failure. Service restart
+resumes the same original through release. The registered input authorizes no
+new poll or HTTP dispatch.

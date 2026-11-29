@@ -257,6 +257,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transit_cli.root_module.addImport("transit_sql_gateway_role", sql_gateway_app.root_module);
     transit_cli.root_module.addImport("transit_serving_http", serving_http.module("transit_serving_http"));
     transit_cli.root_module.addImport("transit_sql_host", sql_host.module("transit_sql_host"));
+    transit_cli.root_module.addImport("transactional_source_import_internal", b.dependency("transit_source_import", .{ .target = target, .optimize = optimize }).module("transactional_source_import_internal"));
     transit_cli.root_module.addImport("transactional_http_internal", station_http.module("transactional_http_internal"));
     transit_cli.root_module.addImport("transactional_grpc_internal", station_grpc.module("transactional_grpc_internal"));
     transit_cli.root_module.addImport("station_transaction_internal", station.module("station_transaction_internal"));

@@ -796,6 +796,17 @@ every watch, KV `inspect`/`read` on `supervisor_state`, and KV
 catalog rights. The server checks current access while idle without advancing
 `principal_sequence` and never repairs revoked grants on restart.
 
+A server with an existing transactional HTTP observation can register it for
+finite SOURCE import using `station.source_file`. The path resolves relative
+to the server configuration. Its JSON contains `definition`, the exact saved
+`input`, a 32-byte `endpoint` digest, the `writer` connection,
+`writer_seed_file` and `reader_seed_file`. Both credential paths must be
+absolute. The first successful registration binds all six fields to the
+installation. Startup checks the original digest. The embedded storage service
+resumes that journal with the two configured signers and publishes the observed
+phase or failure in the private installation file `source-status.json`.
+See the [SOURCE contract](../../../contracts/SOURCE_V1.md#private-transactional-http-handoff).
+
 A service watches one to four targets. `station.max_services` bounds each
 external deployment group (default 32, maximum 256); each local application has
 at most eight services. `interval_ms` defaults to 100, `request_timeout_ms` to

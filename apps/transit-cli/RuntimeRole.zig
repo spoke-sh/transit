@@ -35,7 +35,7 @@ pub fn run(init: std.process.Init, role: Role) !void {
         selected.minimal.args.vector = init.minimal.args.vector[2..];
     }
     return switch (role) {
-        .node => @import("transit_node_role").main(selected),
+        .node => @import("server/RegisteredSource.zig").nodeMain(selected),
         .query_host => @import("transit_query_host_role").main(selected),
         .sql_gateway => @import("transit_sql_gateway_role").main(selected),
         .board => @import("transit_board_role").main(selected),

@@ -2,10 +2,7 @@
 
 Component adapter for an already sealed finite HTTP capture. It composes above
 [HTTP/Exchange](../transit-station-http/README.md) and the
-[data client](../transit-data-client/README.md). It has no HTTP dispatch,
-credential resolver, poll scheduler or installed mutation route. SOURCE activation
-remains unavailable; this package supplies the retained-input seam for that later
-owner. See [SOURCE v1](../../../contracts/SOURCE_V1.md).
+[data client](../transit-data-client/README.md). An installed storage owner can resume one explicitly registered transactional HTTP observation while serving signed requests. Scheduling or dispatching a new HTTP poll requires a separate effect owner. See [SOURCE v1](../../../contracts/SOURCE_V1.md).
 
 `Saved` freezes the original SOURCE, CONNECTION and destination definitions,
 poll/attempt, complete Exchange descriptor/reference, verifier, consumer token and
@@ -75,3 +72,15 @@ under the same native subject. A released holder can resolve its lost reply
 through its authenticated token after capture retirement. The two input
 encodings use the same candidate, protected Stream transaction and journal
 state transitions. [SOURCE contract](../../../contracts/SOURCE_V1.md)
+
+
+An installation sets `station.source_file` to a registration containing the
+current definition, the exact SHT1 input, its frozen endpoint digest, the writer
+connection and absolute writer and reader signing-key file references. The
+installation retains the digest of the entire registration on first activation.
+On restart the embedded node verifies the digest again before opening storage.
+The component uses separately signed origin reads, borrows the current Catalog
+only for one protected operation at a time and rechecks authorization before
+returning its result. Other native clients continue to use the listener. The
+private `source-status.json` reports its observed phase or failure. A restart
+after release inspects the terminal original and performs no further append.

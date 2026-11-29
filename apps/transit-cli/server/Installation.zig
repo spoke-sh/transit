@@ -42,6 +42,7 @@ pub const Record = struct {
     board_receipts: [3]?u64 = @splat(null),
     external_table: ?[32]u8 = null,
     station_manifest: ?[32]u8,
+    registered_source: ?[32]u8 = null,
 };
 pub const Worker = struct {
     public_key: [32]u8,

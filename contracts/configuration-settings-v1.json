@@ -133,6 +133,22 @@
       "items_schema": null
     },
     {
+      "name": "station.source_file",
+      "description": "Frozen registration of one retained HTTP observation for verified SOURCE import",
+      "owner": "station",
+      "kind": "string",
+      "scope": "component",
+      "change": "restart",
+      "default_json": "null",
+      "session_mutable": false,
+      "nullable": true,
+      "sensitive": true,
+      "minimum": 0,
+      "maximum": 18446744073709551615,
+      "values": [],
+      "items_schema": null
+    },
+    {
       "name": "station.max_services",
       "description": "Active Station service quota per deployment group",
       "owner": "station",
@@ -2199,6 +2215,15 @@
               "null"
             ],
             "description": "Explicit Station service registration manifest; its first accepted identity is retained",
+            "x-transit-owner": "station",
+            "x-transit-change": "restart"
+          },
+          "source_file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frozen registration of one retained HTTP observation for verified SOURCE import",
             "x-transit-owner": "station",
             "x-transit-change": "restart"
           },
