@@ -1000,15 +1000,25 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     if (acceptance_possible) |flag| flag.* = true;
     // A lost bind response can leave work accepted even without an observed ID.
     errdefer self.notify();
-    const state = self.available(observer, deadline, acceptWrite, .{ table.*, binding, !wake, table_terminal }) catch |err| {
-        // A concurrent first submission may have won after the initial lookup.
-        // Reconcile only the same token; never invent a new operation.
+    const combined = !wake and binding.canCommitTable();
+    const state = self.available(observer, deadline, acceptWrite, .{ table.*, binding, combined, table_terminal }) catch |err| recover: {
+        // A fence can reject an uncommitted candidate or its reply can be
+        // lost after publication. Inspect the original before retrying it.
         if (observer.transport.contended(err)) {
-            if (try self.available(observer, deadline, Self.lookupState, .{ observer, nonce, expected_fingerprint })) |previous| {
+            if (try self.available(observer, deadline, Self.lookupState, .{ observer, nonce, binding.fingerprint })) |previous| {
                 operation.* = previous.id();
                 _ = try self.execution.operationFromState(previous);
                 return previous;
             }
+            if (combined) break :recover try self.available(observer, deadline, acceptWrite, .{ table.*, binding, true, table_terminal });
+        } else if (combined and observer.transport.last_rejection == null) {
+            // Implicit-token callers can still expose an observed recovery ID
+            // when a post-dispatch failure interrupts their completion.
+            const rejection = observer.transport.last_rejection;
+            defer observer.transport.last_rejection = rejection;
+            if (deadline.check(self.io)) {
+                if (lookupState(observer, nonce, binding.fingerprint) catch null) |previous| operation.* = previous.id();
+            } else |_| {}
         }
         return err;
     };

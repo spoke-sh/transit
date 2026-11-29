@@ -62,7 +62,8 @@ const LostReply = struct {
         const self: *@This() = @ptrCast(@alignCast(raw));
         const committing = if (invocation.isRequest(w.Request)) blk: {
             const request = try invocation.requestPtr(w.Request);
-            break :blk request.action == .commit_saved and request.action.commit_saved.binding.action == .insert;
+            break :blk request.action == .client_progress and request.action.client_progress == .commit_table and
+                request.action.client_progress.commit_table.intent.table.binding.action == .insert;
         } else false;
         try self.endpoint.invoke(self.endpoint.context, invocation);
         if (committing) {
@@ -181,7 +182,7 @@ const Fault = struct {
         const self: *@This() = @ptrCast(@alignCast(raw));
         if (self.mode == .timeout and invocation.isRequest(w.Request)) {
             const request = try invocation.requestPtr(w.Request);
-            if (request.action == .commit_saved) {
+            if (request.action == .client_progress and request.action.client_progress == .commit_table) {
                 self.injected = true;
                 return error.AuthorityTimeout;
             }

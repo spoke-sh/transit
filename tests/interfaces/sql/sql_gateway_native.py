@@ -83,11 +83,12 @@ def run(node, catalog, gateway):
                     connection = upstream.conn = HTTPConnection('127.0.0.1', port, timeout=15)
                 try:
                     request = json.loads(body)
-                    saved_request = request.get('action', {}).get('commit_saved') if self.path == '/table/v1' else None
-                    if armed == 'foreground-before' and saved_request:
-                        # A storage epoch fence can refuse a private candidate
-                        # after the SQL token was accepted, before Table commit.
-                        foreground_saved = saved_request
+                    table_action = request.get('action', {}) if self.path == '/table/v1' else {}
+                    routed = table_action.get('client_progress', {}).get('commit_table')
+                    if armed == 'foreground-before' and routed:
+                        # Fence the candidate before the token or rows are accepted.
+                        foreground_binding = routed
+                        foreground_saved = routed['intent']['table']
                         armed = None
                         data, status = b'{"err":"Conflict"}', 409
                     else:
@@ -105,38 +106,31 @@ def run(node, catalog, gateway):
                         saved = action.get('commit_saved')
                         binding = action.get('client_token', {}).get('bind')
                         settlement = action.get('client_progress', {}).get('update')
-                        if status == 200 and binding and armed in ('foreground-before', 'foreground-after'):
-                            assert foreground_binding is None, 'Foreground recovery admitted a second SQL token'
-                            foreground_binding = binding
-                            foreground_receipt = json.loads(data)['result']['client_token']
-                        if saved and foreground_saved is not None:
-                            assert saved == foreground_saved, 'Foreground recovery changed the frozen intent'
-                            if status == 200:
-                                outcome = json.loads(data)['result']
-                                if foreground_result is not None:
-                                    assert outcome == foreground_result, 'Foreground recovery replaced the original outcome'
-                                foreground_result = outcome
+                        if status == 200 and routed:
+                            decision = json.loads(data)['result']['client_progress']['table_commit']
+                            receipt = decision['progress']['receipt']
+                            assert receipt['binding'] == routed
+                            assert not decision['progress']['pending'] and 'committed' in decision['outcome']
+                            if foreground_saved is not None and routed['key'] == foreground_binding['key']:
+                                assert routed == foreground_binding
+                                foreground_receipt, foreground_result = receipt, decision
                                 foreground_repeats += 1
-                        if status == 200 and saved and armed == 'foreground-after':
-                            # The same refusal may follow acceptance. Recover
-                            # the original receipt rather than submit SQL again.
-                            foreground_saved = saved
-                            foreground_result = json.loads(data)['result']
-                            armed = None
-                            data, status = b'{"err":"Conflict"}', 409
-                        if status == 200 and binding and 'table' in binding['intent']:
-                            if capacity_armed:
-                                # Acceptance happened, but its response looks
-                                # temporarily unavailable. The runtime may only
-                                # repeat this exact frozen binding and token.
-                                capacity_binding = binding
-                                capacity_receipt = json.loads(data)['result']['client_token']
+                            if armed == 'foreground-after':
+                                foreground_binding = routed
+                                foreground_saved = routed['intent']['table']
+                                foreground_receipt, foreground_result = receipt, decision
+                                armed = None
+                                data, status = b'{"err":"Conflict"}', 409
+                            elif capacity_armed:
+                                capacity_binding, capacity_receipt = routed, decision
                                 capacity_armed = False
                                 status, data = 503, b'{"err":"HttpCapacity"}'
-                            elif capacity_binding is not None and binding['key'] == capacity_binding['key']:
-                                assert binding == capacity_binding
-                                assert json.loads(data)['result']['client_token'] == capacity_receipt
+                            elif capacity_binding is not None and routed['key'] == capacity_binding['key']:
+                                assert routed == capacity_binding and decision == capacity_receipt
                                 capacity_repeats += 1
+                        if status == 200 and foreground_result and action.get('client_progress', {}).get('inspect') == foreground_binding['key']:
+                            assert json.loads(data)['result']['client_progress']['state'] == foreground_result['progress']
+                            foreground_repeats += 1
                         if status == 200 and operation and committed and operation['binding'] == committed[0]:
                             if operation['command'] == 'inspect':
                                 assert json.loads(data)['result'] == committed[1]
@@ -150,9 +144,9 @@ def run(node, catalog, gateway):
                             assert json.loads(data)['result'] == committed[1]
                             recovered = True
                             saved_recoveries += 1
-                        if status == 200 and armed == 'admission' and 'bind' in action.get('client_token', {}):
+                        if status == 200 and armed == 'admission' and (binding or routed):
                             result = json.loads(data)
-                            accepted = result['result']['client_token']
+                            accepted = result['result']['client_progress']['table_commit']['progress']['receipt'] if routed else result['result']['client_token']
                             armed = None
                             result['context'][0] ^= 1
                             data = json.dumps(result).encode()
@@ -298,10 +292,13 @@ def run(node, catalog, gateway):
             armed = 'admission'
             uncertain = call(gateway, 'runtime-uncertain', 'UPDATE wire_data SET value = 21 WHERE id = 2')
             assert armed is None and uncertain == dict(uncertain_bind_recovered=True, pending=False), uncertain
+            deferred = call(gateway, 'enqueue', 501, 'UPDATE wire_data SET value = 21 WHERE id = 2')
             armed = 'settlement'
-            settled = call(gateway, 'runtime-settlement', 'UPDATE wire_data SET value = 21 WHERE id = 2')
-            assert armed is None and settled['pending'] is False, settled
-            assert (settled['outcome']['state'], settled['outcome']['matched'], settled['outcome']['changed']) == ('applied', 1, 0), settled
+            call(gateway, 'run', fail=True)
+            assert armed is None
+            call(gateway, 'run')
+            settled = call(gateway, 'status', deferred['operation'])
+            assert (settled['summary'], settled['matched'], settled['changed']) == ('applied', 1, 0), settled
             for boundary, value in (('before', 22), ('after', 21)):
                 foreground_binding = foreground_receipt = foreground_saved = foreground_result = None
                 foreground_repeats = 0
