@@ -270,7 +270,11 @@ function DocumentCollections({ namespace }: { namespace: number }) {
                 <button disabled={after === null} onClick={() => setAfter(null)}>
                   First Document page
                 </button>
-                <button disabled={page.next === null} onClick={() => setAfter(page.next)}>
+                <button
+                  value={page.next ?? ""}
+                  disabled={page.next === null}
+                  onClick={() => setAfter(page.next)}
+                >
                   Next Document page
                 </button>
               </div>

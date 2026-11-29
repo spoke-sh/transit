@@ -195,22 +195,18 @@ test("Document metadata pages show the published definition and the caller’s p
 }) => {
   await page.goto("/catalog");
   const panel = page.getByRole("region", { name: "Document collections", exact: true });
-  const listing = (after: string | null) =>
-    page.waitForResponse((response) => {
-      if (!response.url().endsWith("/api/v1/catalog")) return false;
-      return response.request().postDataJSON()?.action?.document_collections?.after === after;
-    });
-  let response = listing(null);
+  const next = panel.getByRole("button", { name: "Next Document page" });
+  const row = panel.getByRole("row").filter({ hasText: "field_notes" });
   await page.getByText("Document collections", { exact: true }).click();
   for (let count = 0; count < 8; count++) {
-    const current = (await (await response).json()).document_collections;
-    if (current.entries.some((entry: { name: string } | null) => entry?.name === "field_notes"))
-      break;
-    expect(typeof current.next).toBe("string");
-    response = listing(current.next);
-    await panel.getByRole("button", { name: "Next Document page" }).click();
+    await expect(next).toBeVisible();
+    if (await row.isVisible()) break;
+    await expect(next).toBeEnabled();
+    const cursor = await next.getAttribute("value");
+    expect(cursor).toMatch(/^[0-9]+$/);
+    await next.click();
+    await expect(next).not.toHaveAttribute("value", cursor!);
   }
-  const row = panel.getByRole("row").filter({ hasText: "field_notes" });
   await expect(row).toContainText("18446744073709551512");
   await expect(row.getByRole("cell")).toHaveText([/field_notes/, "versioned", "1", "2"]);
   await panel.getByLabel("Show").selectOption("pending");
