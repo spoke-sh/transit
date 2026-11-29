@@ -363,6 +363,11 @@ fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
         if (cached != null and to_release.cachedTable()) {
             const released = try client.call(.{ .release = try to_release.snapshot() });
             released.deinit();
+        } else if (cached != null and to_release.document != null and to_release.document.?.receipt != null) {
+            // The durable slot already records both original operations. If
+            // replacement stops after release, recovery reopens that same
+            // acquisition receipt and settles the same idempotent release.
+            try releaseDocument(client, to_release.document.?);
         } else {
             if (to_release.state != .closing) {
                 to_release.state = .closing;

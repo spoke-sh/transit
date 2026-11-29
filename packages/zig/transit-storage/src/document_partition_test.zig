@@ -1615,6 +1615,9 @@ fn collectionDisk(comptime ordered: bool) !void {
     owner = try s.DocumentPartition.open(t.allocator, fault.log(), objects.objectStore(), initialization, policy.guard(), options);
     while (!owner.ready) _ = try owner.recoverStep(policy.guard(), 1);
     const release_tail = try wal.log().tail(111);
+    // An evicted SQL directory can lose its reply before replacing its recovery
+    // slot. Resolve both recorded identities without creating another pin.
+    try t.expectEqualDeep(receipt, try owner.beginCollectionRead(request, policy.guard()));
     const released = try owner.releaseCollectionRead(release, policy.guard());
     try release_guard.requireUnchanged(try owner.transactionGuard(policy.guard()));
     try t.expectEqual(release_tail, try wal.log().tail(111));
