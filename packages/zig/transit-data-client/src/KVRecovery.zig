@@ -130,6 +130,7 @@ fn validateReceipt(mutation: c.DirectKV.Mutation, receipt: Receipt) !void {
     // Reuse storage's accepted-evidence validator for definition, counts,
     // interpretation, retirement and progress; this performs no storage I/O.
     const record: c.storage.TableEvidence.Record = .{
+        .client = null,
         .position = receipt.outcome.position,
         .evidence = .{ .receipt = .{
             .receipt = .{ .binding = receipt.binding, .changes = mutation.binding.intent, .outcome = receipt.outcome, .transaction = null },

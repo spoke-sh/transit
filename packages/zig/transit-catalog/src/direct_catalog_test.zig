@@ -1594,34 +1594,132 @@ test "current catalog pages require the Document partition field on every object
     try t.expectError(error.MissingField, r.fromValue(r.Entry, t.allocator, old_page));
 }
 
-test "maintenance discovery bounds a growing catalog pass and rechecks current authority" {
-    const Physical = struct {
-        calls: usize = 0,
-        deny_at: ?usize = null,
-        held: bool = false,
-        fn acquire(raw: *anyopaque) !P.Guard.Fence {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            try t.expect(!self.held);
-            self.calls += 1;
-            if (self.calls == self.deny_at) return error.Forbidden;
-            self.held = true;
-            return .{ .writer_epoch = 1, .policy_epoch = 1 };
-        }
-        fn release(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            std.debug.assert(self.held);
-            self.held = false;
-        }
-        fn guard(self: *@This()) P.Guard {
-            return .{ .context = self, .acquire = acquire, .release = release };
-        }
-        fn create(catalog: *D, access: *Access, object: u64) !void {
-            var buffer: [32]u8 = undefined;
-            const request = try creation(object, object, try std.fmt.bufPrint(&buffer, "table_{d}", .{object}));
-            _ = try catalog.admit(request, access.policy());
-            _ = try catalog.perform(request.binding, access.policy());
+const Physical = struct {
+    calls: usize = 0,
+    deny_at: ?usize = null,
+    held: bool = false,
+    fn acquire(raw: *anyopaque) !P.Guard.Fence {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        try t.expect(!self.held);
+        self.calls += 1;
+        if (self.calls == self.deny_at) return error.Forbidden;
+        self.held = true;
+        return .{ .writer_epoch = 1, .policy_epoch = 1 };
+    }
+    fn release(raw: *anyopaque) void {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        std.debug.assert(self.held);
+        self.held = false;
+    }
+    fn guard(self: *@This()) P.Guard {
+        return .{ .context = self, .acquire = acquire, .release = release };
+    }
+    fn create(catalog: *D, access: *Access, object: u64) !void {
+        var buffer: [32]u8 = undefined;
+        const request = try creation(object, object, try std.fmt.bufPrint(&buffer, "table_{d}", .{object}));
+        _ = try catalog.admit(request, access.policy());
+        _ = try catalog.perform(request.binding, access.policy());
+    }
+};
+
+test "routed Table originals are recovered across renamed and retired partitions under the current fence" {
+    const Fixture = struct {
+        fn append(catalog: *D, physical: *Physical, object: u64, id: u8) !c.DirectClientToken.Binding {
+            var view = (try catalog.maintenanceOpen(t.allocator, object, physical.guard())).?;
+            defer view.deinit();
+            var arena: std.heap.ArenaAllocator = .init(t.allocator);
+            defer arena.deinit();
+            const allocator = arena.allocator();
+            const w = c.DirectTableProtocol;
+            const connection: w.Connection = .{ .scope = scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
+            const identity: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 1000 + @as(u64, id) };
+            const row: c.fuze.TableRow.Row = .{ .identity = try w.Rows.insertIdentity(identity, 0), .cells = &.{.{ .value = .{ .atom = .{ .signed = id } } }} };
+            const schema = view.table.declaration.schema.schema;
+            var buffer: [65536]u8 = undefined;
+            var work: w.Rows = .{
+                .binding = .{ .definition = p.Growth.current_definition, .identity = identity, .target = view.table.root.interpretation.object, .action = .insert, .expected_definition = view.table.root.interpretation, .expected_data = null, .intent = undefined },
+                .interpretation = view.table.root.declared(),
+                .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)),
+                .changes = &.{.{ .insert = try w.Binary.encode(allocator, try row.encode(schema, &buffer)) }},
+                .ingestion = .point,
+            };
+            work.binding.intent = try work.digest(allocator);
+            const saved = try c.DirectTableIntentStore.stageSavedWithBinding(allocator, catalog.data_objects, connection, .{ .rows = work }, 1, true);
+            const binding: c.DirectClientToken.Binding = .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(42), .token = @splat(id) }, .fingerprint = @splat(id), .intent = .{ .table = saved } };
+            const committed = try view.table.commitOriginal(try work.native(allocator), try binding.tableOriginal(id), physical.guard());
+            try t.expectEqual(1, committed.committed.outcome.affected);
+            return binding;
         }
     };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var physical: Physical = .{};
+    var access: Access = .{};
+    var originals: [3]c.DirectClientToken.Binding = undefined;
+    {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.initialize(access.policy());
+        for (100..103) |object| try Physical.create(&catalog, &access, object);
+        originals[0] = try Fixture.append(&catalog, &physical, 100, 20);
+        originals[1] = try Fixture.append(&catalog, &physical, 102, 21);
+        originals[2] = try Fixture.append(&catalog, &physical, 100, 22);
+        for ([_][]const u8{ "table_100", "table_102" }, 0..) |name, i| {
+            var view = (try resolve(&catalog, &access, name)).?;
+            defer view.deinit();
+            const ddl = try edit(&view, 2000 + i, if (i == 0) .{ .rename = try .init("moved") } else .drop);
+            _ = try catalog.admit(ddl, access.policy());
+            _ = try catalog.perform(ddl.binding, access.policy());
+            _ = try catalog.settle(ddl.binding, access.policy());
+        }
+    }
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    const appends = wal.appends;
+    const puts = objects.puts;
+    for ([_]u64{ 0, 20, 21, 22 }, [_][]const u8{ &.{ 22, 20, 21 }, &.{ 22, 21 }, &.{22}, &.{} }) |through, expected| {
+        var cursor: D.ClientRecoveryCursor = .{};
+        var found: usize = 0;
+        for (0..8) |_| {
+            const before = cursor;
+            var replay = cursor;
+            const first = try catalog.recoverClientStep(&cursor, through, physical.guard());
+            // Revoke at the final fence check, after opening the current original.
+            const start = physical.calls;
+            const repeated = try catalog.recoverClientStep(&replay, through, physical.guard());
+            try t.expectEqualDeep(first, repeated);
+            const checks = physical.calls - start;
+            replay = before;
+            physical.deny_at = physical.calls + checks;
+            try t.expectError(error.Forbidden, catalog.recoverClientStep(&replay, through, physical.guard()));
+            physical.deny_at = null;
+            try t.expectEqualDeep(before, replay);
+            if (first.accepted) |item| {
+                try t.expect(found < expected.len);
+                const id = expected[found];
+                try t.expectEqual(id, item.original.operation_id);
+                try t.expectEqualDeep(originals[id - 20], try c.DirectClientToken.Binding.fromTable(item.original, item.binding));
+                try item.position.validate();
+                found += 1;
+            }
+            if (first.complete) break;
+        } else return error.FixtureBudget;
+        try t.expectEqual(expected.len, found);
+        try t.expectEqualDeep(D.ClientRecoveryCursor{}, cursor);
+    }
+    try t.expectEqual(appends, wal.appends);
+    try t.expectEqual(puts, objects.puts);
+}
+
+test "maintenance discovery bounds a growing catalog pass and rechecks current authority" {
     var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
     defer wal.deinit();
     var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);

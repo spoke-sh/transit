@@ -508,6 +508,54 @@ pub fn maintenanceNext(self: *Self, cursor: *MaintenanceCursor, guard_value: P.G
     return .{ .object = selected, .pass_complete = complete };
 }
 
+/// A host holds exclusive routing ownership until the whole pass completes.
+/// The Catalog cursor includes retired and renamed physical Tables. Every call
+/// verifies at most one selected link and keeps no collection of old tokens.
+pub const ClientRecoveryCursor = struct {
+    objects: MaintenanceCursor = .{},
+    active: ?struct { object: u64, link: s.TablePartitionRecord.ClientLink, last_object: bool } = null,
+};
+pub const ClientRecoveryStep = struct {
+    accepted: ?struct { original: s.TablePartitionRecord.ClientOriginal, binding: d.Binding, position: d.Position },
+    complete: bool,
+};
+pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id: u64, guard_value: P.Guard) !ClientRecoveryStep {
+    var next = cursor.*;
+    try check(guard_value);
+    var complete = false;
+    var result: ClientRecoveryStep = .{ .accepted = null, .complete = false };
+    if (next.active == null) {
+        const selection = try self.maintenanceNext(&next.objects, guard_value);
+        complete = selection.pass_complete;
+        if (selection.object) |object| {
+            var view = (try self.maintenanceOpen(self.allocator, object, guard_value)) orelse return error.InvalidDirectCatalogEntry;
+            defer view.deinit();
+            if (view.table.root.client_head) |head| {
+                if (view.table.root.kind != .table) return error.InvalidTableClientOriginal;
+                if (head.operation_id > through_id) {
+                    next.active = .{ .object = object, .link = head, .last_object = complete };
+                    complete = false;
+                }
+            }
+        }
+    } else {
+        const current = next.active.?;
+        var view = (try self.maintenanceOpen(self.allocator, current.object, guard_value)) orelse return error.InvalidDirectCatalogEntry;
+        defer view.deinit();
+        const evidence = try view.table.readClientLink(current.link);
+        const decision = evidence.client.?;
+        result.accepted = .{ .original = decision.original, .binding = evidence.binding(), .position = evidence.position };
+        if (decision.previous) |prior| {
+            if (prior.operation_id > through_id) next.active.?.link = prior else next.active = null;
+        } else next.active = null;
+        complete = next.active == null and current.last_object;
+    }
+    try check(guard_value);
+    result.complete = complete;
+    cursor.* = next;
+    return result;
+}
+
 fn validateEntry(self: *Self, value: r.Entry, key: pages.Key) !void {
     try value.validate(self.config());
     if (!std.meta.eql(key, try r.idKey(value.object)) or value.partition >= self.store.root.next_partition or (value.resource orelse 0) >= self.store.root.next_lsn or (value.log orelse 0) >= self.store.root.next_lsn or (value.document orelse 0) >= self.store.root.next_lsn or (value.descriptor orelse 0) >= self.store.root.next_lsn or (if (value.connector) |connector| connector.at else 0) >= self.store.root.next_lsn) return error.InvalidDirectCatalogEntry;

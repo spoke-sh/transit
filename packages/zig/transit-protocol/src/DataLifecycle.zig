@@ -3,6 +3,22 @@
 const std = @import("std");
 const p = @import("root.zig");
 
+pub const ClientLimits = struct {
+    operations: u64 = 1_000_000,
+    bytes: u64 = 4 * 1024 * 1024 * 1024,
+    pending: u64 = 1024,
+    pub fn validate(self: ClientLimits) !void {
+        if (self.operations == 0 or self.bytes == 0 or self.pending == 0) return error.InvalidClientToken;
+    }
+};
+pub const ClientBudget = struct {
+    limits: ClientLimits = .{},
+    bytes: u64 = 4608,
+    pub fn validate(self: ClientBudget) !void {
+        try self.limits.validate();
+        if (self.bytes < 512 or self.bytes > self.limits.bytes) return error.InvalidClientToken;
+    }
+};
 /// Bounds shared by named resource declarations and immutable publication.
 /// They describe stored data, independently of the worker that publishes it.
 pub const PublicationLimits = struct {

@@ -18,6 +18,7 @@ pub const Accepted = struct {
 };
 
 pub const Record = struct {
+    client: ?r.ClientDecision,
     position: d.Position,
     evidence: union(enum) { receipt: Accepted, operation: r.Operation },
 
@@ -32,6 +33,13 @@ pub const Record = struct {
         const owner = self.binding();
         if (owner.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try owner.validate();
+        if (self.client) |client| {
+            try client.validate(owner);
+            switch (self.evidence) {
+                .operation => |value| if (value.phase != .rejected) return error.InvalidTableClientOriginal,
+                .receipt => |value| if (value.ingestion == .declaration or value.receipt.transaction != null) return error.InvalidTableClientOriginal,
+            }
+        }
         try self.position.validate();
         if (self.position.next_lsn == 0) return error.InvalidTableEvidence;
         switch (self.evidence) {
@@ -67,6 +75,7 @@ pub const Record = struct {
 
     pub fn fromAcceptance(record: r.Record) !Record {
         const result: Record = .{
+            .client = record.client,
             .position = .{ .partition = record.root.partition, .next_lsn = record.root.next_lsn },
             .evidence = switch (record.action) {
                 .mutation => |value| .{ .receipt = .{ .receipt = try record.receipt(), .resulting = record.root.declared(), .ingestion = if (value.ingestion == .point) .point else .bulk } },

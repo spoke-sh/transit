@@ -363,7 +363,7 @@ test "Table recovery rejects a terminal operation forged back into admitted work
     const key = try r.operationKey(exact.identity);
     root.operations = try tree.put(root.operations, key, try pages.Value.init(&pointer));
     root.pending = try tree.put(root.pending, key, try pages.Value.init(&pointer));
-    const record: r.Record = .{ .definition = p.Growth.current_definition, .previous = table.chain, .root = root, .action = .{ .operation = admission } };
+    const record: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = root, .action = .{ .operation = admission } };
     var bytes: [r.max_metadata_bytes + r.header_bytes]u8 = undefined;
     _ = try wal.log().append(17, table.root.next_lsn, 1, 1, .manifest_checkpoint, try r.encode(record, &.{}, &bytes));
     try t.expectError(error.InvalidTableOperation, table.recover());
@@ -403,4 +403,81 @@ test "Table build memory parent failures keep admitted work unresolved" {
         }
     };
     try t.checkAllAllocationFailures(t.allocator, Case.run, .{});
+}
+
+test "Table client originals survive lost replies, rejection and checkpoint recovery in the decision frame" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const cell: f.Types.Values.Cell = .{ .value = .{ .atom = .{ .signed = 17 } } };
+    var access: Access = .{};
+    const saved: s.TablePartitionRecord.ClientOriginal = .{
+        .operation_id = 83,
+        .account = @splat(7),
+        .token = @splat(9),
+        .fingerprint = @splat(11),
+        .audience = 4,
+        .role = 2,
+        .namespace = 1,
+        .saved = .{ .bytes = 330, .sha256 = @splat(13) },
+        .budget = .{},
+    };
+    var duplicate = saved;
+    duplicate.operation_id += 1;
+    duplicate.token[0] += 1;
+    duplicate.fingerprint[0] += 1;
+    var inserted: d.Binding = undefined;
+    var rejected: d.Binding = undefined;
+    {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var table = try owner(&wal, &objects);
+        defer table.deinit();
+        _ = try table.apply(binding(&table, 1), &.{}, .point, access.guard());
+        inserted = binding(&table, 2);
+        const before = table.root.next_lsn;
+        table.lose_reply = true;
+        try t.expectError(error.LostAcknowledgement, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), saved, access.guard()));
+        table.lose_reply = false;
+        try table.recover();
+        try t.expectEqual(before + 1, table.root.next_lsn);
+        const committed = try table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), saved, access.guard());
+        try t.expectEqual(1, committed.committed.outcome.affected);
+        try t.expectError(error.DataIdentityConflict, table.commitOriginal(request(&table, inserted, &.{change(&cell, 2)}), duplicate, access.guard()));
+        try t.expectEqual(before + 1, table.root.next_lsn);
+        rejected = binding(&table, 3);
+        const failed = try table.commitOriginal(request(&table, rejected, &.{change(&cell, 3)}), duplicate, access.guard());
+        try t.expectEqual(.duplicate_key, failed.rejected.reason);
+        try t.expectEqual(before + 2, table.root.next_lsn);
+        _ = try table.flush(access.guard());
+        const through: d.Position = .{ .partition = table.root.partition, .next_lsn = table.root.next_lsn };
+        while (!(try table.archive(through, .{ .frames = 1 }, access.guard())).complete) {}
+        _ = try table.trimArchived(access.guard());
+        _ = try table.checkpoint(.{ .partition = table.root.partition, .next_lsn = table.root.next_lsn }, access.guard());
+    }
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var table = try owner(&wal, &objects);
+    defer table.deinit();
+    const first = (try table.originalEvidence(inserted, access.guard())).?;
+    try t.expectEqualDeep(saved, first.client.?.original);
+    try t.expect(first.client.?.previous == null);
+    try t.expectEqual(1, first.evidence.receipt.receipt.outcome.affected);
+    const second = (try table.originalEvidence(rejected, access.guard())).?;
+    try t.expectEqualDeep(duplicate, second.client.?.original);
+    try t.expectEqual(duplicate.operation_id, table.root.client_head.?.operation_id);
+    const previous = second.client.?.previous.?;
+    try t.expectEqual(saved.operation_id, previous.operation_id);
+    const from_link = try table.readClientLink(previous);
+    try t.expectEqualDeep(first, from_link);
+    var wrong = previous;
+    wrong.operation_id += 1;
+    try t.expectError(error.InvalidTableClientOriginal, table.readClientLink(wrong));
+    try t.expectEqual(.duplicate_key, second.evidence.operation.reason);
+    try t.expectEqual(1, table.root.live_rows);
+    access.denied = true;
+    try t.expectError(error.PermissionDenied, table.originalEvidence(inserted, access.guard()));
 }

@@ -38,6 +38,8 @@ pub const Root = struct {
     /// frozen ADD origins. Staged artifacts alone cannot be projection targets.
     definitions: ?pages.Reference,
     receipts: ?pages.Reference = null,
+    /// Most recently accepted account-routed token in this partition.
+    client_head: ?ClientLink,
     pins: ?pages.Reference = null,
     /// Mandatory logical read boundary. Zero retains all accepted history.
     history_floor: u64,
@@ -61,6 +63,7 @@ pub const Root = struct {
     }
 
     pub fn validate(self: Root) !void {
+        if (self.client_head) |head| try head.validate();
         try self.declared().validate();
         try self.archive.validate(self.next_lsn);
         try self.maintenance.validate(self);
@@ -82,6 +85,57 @@ pub const Outcome = struct {
     matched: u64,
     affected: u64,
     live_rows: u64,
+};
+
+/// The native binding in the same frame supplies scope, branch, principal and
+/// the exact mutation. These remaining fields reconstruct the original SQL
+/// token and its frozen TDI1 without consulting mutable Catalog state.
+pub const ClientOriginal = struct {
+    operation_id: u64,
+    account: [32]u8,
+    token: [16]u8,
+    fingerprint: [32]u8,
+    audience: u64,
+    role: ?u64,
+    namespace: u64,
+    saved: d.Content,
+    budget: d.ClientBudget,
+
+    pub fn validate(self: ClientOriginal, binding: d.Binding) !void {
+        try binding.validate();
+        try self.saved.validate();
+        try self.budget.validate();
+        if (self.operation_id < 2 or self.operation_id > p.max_counter or self.audience == 0 or
+            self.audience > p.max_counter or (self.role orelse 0) > p.max_counter or
+            self.namespace == 0 or self.namespace > p.max_counter or self.saved.bytes == 0 or
+            std.mem.allEqual(u8, &self.account, 0) or std.mem.allEqual(u8, &self.fingerprint, 0))
+            return error.InvalidTableClientOriginal;
+        switch (binding.action) {
+            .insert, .update, .delete, .truncate => {},
+            else => return error.InvalidTableClientOriginal,
+        }
+    }
+};
+
+pub const ClientLink = struct {
+    operation_id: u64,
+    evidence: d.Content,
+    pub fn validate(self: ClientLink) !void {
+        try self.evidence.validate();
+        if (self.operation_id < 2 or self.operation_id > p.max_counter) return error.InvalidTableClientOriginal;
+    }
+};
+
+pub const ClientDecision = struct {
+    original: ClientOriginal,
+    previous: ?ClientLink,
+    pub fn validate(self: ClientDecision, binding: d.Binding) !void {
+        try self.original.validate(binding);
+        if (self.previous) |prior| {
+            try prior.validate();
+            if (prior.operation_id >= self.original.operation_id) return error.InvalidTableClientOriginal;
+        }
+    }
 };
 
 pub const Receipt = struct { binding: d.Binding, changes: [32]u8, outcome: Outcome, transaction: ?p.Transaction.Decision };
@@ -109,6 +163,7 @@ pub const Operation = struct {
 };
 
 pub const Record = struct {
+    client: ?ClientDecision,
     definition: p.Growth.Definition,
     previous: [32]u8,
     root: Root,
@@ -149,6 +204,17 @@ pub const Record = struct {
 
     pub fn validate(self: Record, lsn: u64) !void {
         try self.root.validate();
+        if (self.client) |client| switch (self.action) {
+            .mutation => |value| {
+                if (value.transaction != null) return error.InvalidTableClientOriginal;
+                try client.validate(value.binding);
+            },
+            .operation => |value| {
+                if (value.phase != .rejected) return error.InvalidTableClientOriginal;
+                try client.validate(value.binding);
+            },
+            else => return error.InvalidTableClientOriginal,
+        };
         if (self.root.next_lsn != try std.math.add(u64, lsn, 1)) return error.InvalidTableHistory;
         if (self.action == .declaration and self.root.changed_lsn != self.root.next_lsn) return error.InvalidTableHistory;
         if (self.action == .mutation) if (self.action.mutation.transaction) |tx| {
