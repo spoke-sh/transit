@@ -56,8 +56,10 @@ and reopen complete Arrow results after pin release and credential rotation.
 A concurrent cancellation preserves the original job disposition and closes
 the acquisition. The disk fixture loses four accepted replies, replaces the
 source name, restarts the authority and withdraws SELECT while a publication
-or disclosure is buffered. The installed query host also recovers a two-row
-job with the original admission removed from its configuration. A KV job can
+or disclosure is buffered. The installed query host recovers the original job after its admission is
+removed from the configuration. The pinned MinIO proof reopens 41 rows in
+six Arrow batches after disk restart and cache eviction. An independent
+PyArrow reader checks the original row order, nested values and SQL nulls. A KV job can
 acquire an exact binary prefix with a signed read grant, page the retained
 keys in order and publish results after a live overwrite and insertion. The
 installed proof compares all five original keys across two-row pages and

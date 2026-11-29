@@ -249,7 +249,9 @@ location, statement and limits. For KV, it also binds the exact binary prefix
 and source frontier. Rows expose the original typed key and value in binary key
 order. Reopening a result checks the requester's
 current read rights on the original source, including after pin release or
-Table name reuse. The public KV and Document adapters continue through the
+Table name reuse. A Table result can span multiple Arrow batches. The
+terminal manifest binds the row count and ordered batch chain. Restart and
+eviction to the immutable object tier preserve the original rows. The public KV and Document adapters continue through the
 existing captured-query service. [Query host](../../../apps/transit-query-host/README.md#retained-table-worker)
 · [Direct query component](../../../packages/zig/transit-query-direct/README.md)
 

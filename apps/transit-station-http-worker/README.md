@@ -145,11 +145,14 @@ catalog connection, admission directory, committed row key, endpoint revision,
 HTTP endpoint and allowed request scope. A replacement uses the same binding.
 The actor's KV and chunk Stream hold the request, response and original outcome.
 
-The private caller prepares a request template, its rendered head and bounded
-body members with `prepareMember`, then calls `freezeRequest` inside the actor
-transaction. The worker verifies the endpoint commitment, scope, rendered head,
-body length and frozen member chain before authorizing a send. This profile
-accepts credential-free requests with at most 65,536 body bytes. A request
+The caller prepares a bounded request template, rendered head and body through
+the signed capture interface. It freezes that request in the actor transaction. The worker verifies the endpoint commitment, scope, rendered head,
+body length and frozen member chain before authorizing a send. The body
+limit is 65,536 bytes. For authenticated TLS requests, declare each permitted
+header, binding and version in `credentials`. Supply a matching absolute
+file path in the worker's private `files` configuration. Only a fresh send
+reads those files. Transcript readers see the versioned reference in the
+request head and the redacted response. A request
 template or rendered head must fit one declared member. TLS requires an explicit
 CA file. The request binds the digest of the parsed trust anchors. The TLS
 handshake uses that same in-memory bundle. Each receive callback persists its bytes
