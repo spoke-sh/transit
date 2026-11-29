@@ -246,19 +246,32 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
     };
     if (std.meta.activeTag(response.result) != expected) return error.InvalidTableResponse;
     switch (response.result) {
+        .document_source, .document_data, .stream, .capture_read, .queue, .workload_result, .branch, .source, .descriptor, .historical_catalog, .schema_projection, .kv, .kv_declaration, .kv_lookup, .document_declaration, .document_lookup, .transaction, .managed_inspection => try validateData(allocator, request, response),
+        .record => try validateRecord(allocator, request, response),
+        .client_progress, .client_token => try validateProgress(allocator, request, response),
+        .storage, .flush, .resource_preview, .log_preview, .document_tree_preview, .log_admitted, .document_tree_admitted, .log_operation, .document_tree_operation, .log_lookup, .document_tree_lookup, .log_list, .document_tree_list, .log_pending, .document_tree_pending => try validateStorageMetadata(allocator, request, response),
+        .resource_operation, .resource_lookup, .resource_list, .dependency_operation, .dependency_state, .dependencies, .namespace_preview, .namespace_operation, .read_authority => try validateCatalog(allocator, request, response),
+        .name_assertion, .staged, .preview, .name_preview, .row_preview => try validatePreview(allocator, request, response),
+        .initialized, .released, .checked, .description, .namespace, .namespaces, .native_binding, .lookup, .observation, .current_read, .list, .kv_list, .document_list => try validateObservation(allocator, request, response),
+        .ddl, .rows, .pin_state, .pin, .snapshot, .projection_definitions, .projection_locations, .point, .page, .filtered_page, .key_range, .history_page, .history_source, .history => try validateTable(allocator, request, response),
+    }
+}
+
+noinline fn validateData(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .document_source => |value| try value.validate(allocator, request.action.document_source),
         .document_data => |value| try value.validate(allocator, request.action.document_data),
         .stream => |value| try c.DirectStreamResponse.validate(allocator, request.connection, request.action.stream, value),
         .capture_read => |value| {
             try c.DirectSourceRead.validateResult(allocator, request.connection, request.action.capture_read, value);
-            if (value == .opened and value.opened.handle.role != subject.role) return error.InvalidTableResponse;
+            if (value == .opened and value.opened.handle.role != response.subject.role) return error.InvalidTableResponse;
         },
         .queue => |value| try c.DirectQueueResponse.validate(allocator, request.connection, request.action.queue, value),
         .workload_result => |value| try c.DirectWorkloadResultProtocol.validate(allocator, request.connection, request.action.workload_result, value),
         .branch => |value| try c.DirectBranch.validateResult(allocator, request.connection, request.action.branch, value),
         .source => |value| {
             try c.DirectSource.validateResult(allocator, request.connection, request.action.source, value);
-            if (value == .page) if (value.page.next) |cursor| if (cursor.role != subject.role) return error.InvalidTableResponse;
+            if (value == .page) if (value.page.next) |cursor| if (cursor.role != response.subject.role) return error.InvalidTableResponse;
         },
         .descriptor => |value| try c.DirectDefinition.validateResult(allocator, request.connection, request.action.descriptor, value),
         .historical_catalog => |value| try c.DirectHistory.validateResult(allocator, request.connection, request.action.historical_catalog, value),
@@ -306,6 +319,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         },
         .transaction => |value| try c.DirectTransactionRequest.validateResult(request.action.transaction, value),
         .managed_inspection => |value| try value.validate(allocator, request.action.managed_inspection),
+        else => unreachable,
+    }
+}
+
+noinline fn validateRecord(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .record => |value| {
             try value.reference.validate();
             const input = request.action.record;
@@ -333,6 +352,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 },
             }
         },
+        else => unreachable,
+    }
+}
+
+noinline fn validateProgress(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .client_progress => |value| {
             const input = request.action.client_progress;
             if (input == .commit_table) {
@@ -420,6 +445,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 if (command == .bind) try value.binding.retry(command.bind);
             } else if (command == .bind) return error.InvalidTableResponse;
         },
+        else => unreachable,
+    }
+}
+
+noinline fn validateStorageMetadata(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .storage => |value| try storage(request.connection, request.action.storage.object, request.action.storage.pending_limit, value),
         .flush => |value| {
             const target = request.action.flush;
@@ -501,6 +532,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
             }
             if (page.next) |next| if (next <= (input.after orelse 0) or next < previous) return error.InvalidTableResponse;
         },
+        else => unreachable,
+    }
+}
+
+noinline fn validateCatalog(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .resource_operation => |value| switch (value) {
             .not_observed => if (request.action.resource_operation.command != .inspect and request.action.resource_operation.command != .execute) return error.InvalidTableResponse,
             .operation => |operation| {
@@ -592,6 +629,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
             },
         },
         .read_authority => |value| try value.validate(),
+        else => unreachable,
+    }
+}
+
+noinline fn validatePreview(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .name_assertion => |value| switch (value) {
             .not_observed => if (request.action.name_assertion.command != .inspect) return error.InvalidTableResponse,
             .outcome => |outcome| {
@@ -670,6 +713,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 .object_conflict => {},
             }
         },
+        else => unreachable,
+    }
+}
+
+noinline fn validateObservation(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .initialized, .released, .checked => {},
         .description => |value| {
             try value.validate();
@@ -817,6 +866,12 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
             }
             if (value.next) |next| if (next == 0 or next <= (input.after orelse 0) or next < previous) return error.InvalidTableResponse;
         },
+        else => unreachable,
+    }
+}
+
+noinline fn validateTable(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+    switch (response.result) {
         .ddl => |value| {
             const binding = switch (request.action) {
                 inline .admit_ddl, .admit_saved, .operation => |work| work.binding,
@@ -965,6 +1020,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 previous = entry.point.position.next_lsn;
             }
         },
+        else => unreachable,
     }
 }
 
