@@ -344,12 +344,20 @@ pub fn init(allocator: std.mem.Allocator, partition: u64, definition: Declaratio
 }
 
 fn emptyRoot(stored: Declaration.Stored, partition: u64) Root {
-    return .{ .kind = stored.kind, .interpretation = stored.interpretation, .declaration = stored.content, .schema_fingerprint = stored.schema_fingerprint, .retired = stored.retired, .next_segment = 1, .partition = partition, .operations = null, .pending = null, .identities = null, .ordered_rows = null, .physical_schemas = null, .column_origins = null, .definitions = null, .archive = .empty, .recovery = null, .history_floor = 0, .history_pins = null, .maintenance = .empty, .transaction = null };
+    return .{ .kind = stored.kind, .interpretation = stored.interpretation, .declaration = stored.content, .schema_fingerprint = stored.schema_fingerprint, .retired = stored.retired, .next_segment = 1, .partition = partition, .operations = null, .pending = null, .identities = null, .ordered_rows = null, .physical_schemas = null, .column_origins = null, .definitions = null, .client_head = null, .archive = .empty, .recovery = null, .history_floor = 0, .history_pins = null, .maintenance = .empty, .transaction = null };
 }
 
 fn requireTransition(before: Root, record: r.Record, operation: ?Operation) !void {
     const after = record.root;
     if (before.kind != after.kind) return error.DataKindMismatch;
+    if (record.client) |client| {
+        if (before.kind != .table or !std.meta.eql(client.previous, before.client_head)) return error.InvalidTableClientOriginal;
+        const link: r.ClientLink = .{
+            .operation_id = client.original.operation_id,
+            .evidence = try StoredEvidence.decodeReference(try StoredEvidence.expectedReference(try StoredEvidence.Record.fromAcceptance(record))),
+        };
+        if (!std.meta.eql(after.client_head, @as(?r.ClientLink, link))) return error.InvalidTableClientOriginal;
+    } else if (!std.meta.eql(after.client_head, before.client_head)) return error.InvalidTableClientOriginal;
     if (!std.meta.eql(after.maintenance, try @import("TableMaintenanceState.zig").transition(before, after, record.action))) return error.InvalidTableMaintenance;
     const defines = (record.action == .declaration and !after.retired) or
         (record.action == .mutation and record.action.mutation.binding.action == .create);
@@ -644,6 +652,24 @@ pub fn originalEvidence(self: *Self, binding: d.Binding, guard: Guard) !?StoredE
     return record;
 }
 
+/// Replay one link from a directory-selected accepted Table root. Prepared
+/// transactions cannot alter an earlier terminal record. Startup can therefore
+/// rebuild routing before recovering those transactions.
+pub fn readClientLink(self: *Self, link: r.ClientLink) !StoredEvidence.Record {
+    if (self.recovery_required or self.workspace) return error.TableRecoveryRequired;
+    try link.validate();
+    const pointer = try StoredEvidence.reference(link.evidence);
+    const record = try StoredEvidence.load(self.allocator, self.objects, pointer);
+    const decision = record.client orelse return error.InvalidTableClientOriginal;
+    if (decision.original.operation_id != link.operation_id or record.position.partition != self.root.partition or
+        record.position.next_lsn > self.root.next_lsn or !std.meta.eql(record.binding().target, self.root.interpretation.object))
+        return error.InvalidTableClientOriginal;
+    const directory = if (record.evidence == .operation) self.root.operations else self.root.receipts;
+    const accepted = try self.tree().get(directory, try r.operationKey(record.binding().identity)) orelse return error.InvalidTableClientOriginal;
+    if (!std.meta.eql(pointer, accepted)) return error.InvalidTableClientOriginal;
+    return record;
+}
+
 fn requireReceiptTransition(self: *Self, before: Root, record: r.Record) !void {
     switch (record.action) {
         .mutation, .declaration => {},
@@ -670,6 +696,7 @@ fn stageReceipt(self: *Self, record: *r.Record) !void {
     }
     const value = try StoredEvidence.stageInTree(&self.index, try StoredEvidence.Record.fromAcceptance(record.*));
     record.root.receipts = try self.tree().put(record.root.receipts, try r.operationKey(receipt.binding.identity), value);
+    if (record.client) |client| record.root.client_head = .{ .operation_id = client.original.operation_id, .evidence = try StoredEvidence.decodeReference(value) };
 }
 
 /// Inspect a fixed, exclusive WAL interval after validated recovery. At most
@@ -865,10 +892,11 @@ fn writeOperation(self: *Self, operation: Operation, client: ?r.ClientOriginal, 
     var next = self.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     const key = try r.operationKey(operation.binding.identity);
-    const value = try StoredEvidence.stageInTree(&self.index, .{ .client = client, .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .evidence = .{ .operation = operation } });
+    const value = try StoredEvidence.stageInTree(&self.index, .{ .client = if (client) |v| .{ .original = v, .previous = self.root.client_head } else null, .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .evidence = .{ .operation = operation } });
     next.operations = try self.tree().put(next.operations, key, value);
+    if (client) |v| next.client_head = .{ .operation_id = v.operation_id, .evidence = try StoredEvidence.decodeReference(value) };
     next.pending = if (operation.phase == .admitted) try self.tree().put(next.pending, key, value) else try self.tree().remove(next.pending, key);
-    try self.publish(.{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .operation = operation } }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = if (client) |v| .{ .original = v, .previous = self.root.client_head } else null, .previous = self.chain, .root = next, .action = .{ .operation = operation } }, &.{}, guard);
     try self.reply();
     return stateOf(operation);
 }
@@ -930,9 +958,10 @@ pub fn commitOriginal(self: *Self, request: Dml.Request, client: ?r.ClientOrigin
     const state = try self.operationState(request.binding, guard);
     if (client) |original| {
         try original.validate(request.binding);
+        if (self.workspace or self.root.kind != .table) return error.InvalidTableClientOriginal;
         if (state != .not_observed) {
             const record = (try self.originalEvidence(request.binding, guard)) orelse return error.DataIdentityConflict;
-            if (!std.meta.eql(record.client, client)) return error.DataIdentityConflict;
+            if (record.client == null or !std.meta.eql(record.client.?.original, original)) return error.DataIdentityConflict;
         }
     }
     const content = try self.expectedIntentContent(self.allocator, request);
@@ -1297,7 +1326,7 @@ fn applyWithinBudget(self: *Self, allocator: std.mem.Allocator, binding: d.Bindi
     if (operation != null) next.pending = try self.tree().remove(next.pending, try r.operationKey(binding.identity));
     if (affected != 0 or binding.action == .create) next.changed_lsn = next.next_lsn;
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = matched, .affected = affected, .live_rows = next.live_rows };
-    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .mutation = .{
+    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = if (client) |v| .{ .original = v, .previous = self.root.client_head } else null, .previous = self.chain, .root = next, .action = .{ .mutation = .{
         .transaction = null,
         .binding = binding,
         .changes = changes_digest,
@@ -1463,7 +1492,7 @@ fn finishStatement(self: *Self, operation: Operation, successor: Root, matched: 
     next.pending = try self.tree().remove(next.pending, key);
     if (affected != 0 or operation.binding.action == .truncate) next.changed_lsn = next.next_lsn;
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = matched, .affected = affected, .live_rows = next.live_rows };
-    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .transaction = null, .binding = operation.binding, .changes = operation.intent.sha256, .outcome = outcome, .ingestion = .bulk } } };
+    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = if (client) |v| .{ .original = v, .previous = self.root.client_head } else null, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .transaction = null, .binding = operation.binding, .changes = operation.intent.sha256, .outcome = outcome, .ingestion = .bulk } } };
     try self.stageReceipt(&record);
     try self.publish(record, &.{}, guard);
     try self.reply();

@@ -38,6 +38,8 @@ pub const Root = struct {
     /// frozen ADD origins. Staged artifacts alone cannot be projection targets.
     definitions: ?pages.Reference,
     receipts: ?pages.Reference = null,
+    /// Most recently accepted account-routed token in this partition.
+    client_head: ?ClientLink,
     pins: ?pages.Reference = null,
     /// Mandatory logical read boundary. Zero retains all accepted history.
     history_floor: u64,
@@ -61,6 +63,7 @@ pub const Root = struct {
     }
 
     pub fn validate(self: Root) !void {
+        if (self.client_head) |head| try head.validate();
         try self.declared().validate();
         try self.archive.validate(self.next_lsn);
         try self.maintenance.validate(self);
@@ -114,6 +117,27 @@ pub const ClientOriginal = struct {
     }
 };
 
+pub const ClientLink = struct {
+    operation_id: u64,
+    evidence: d.Content,
+    pub fn validate(self: ClientLink) !void {
+        try self.evidence.validate();
+        if (self.operation_id < 2 or self.operation_id > p.max_counter) return error.InvalidTableClientOriginal;
+    }
+};
+
+pub const ClientDecision = struct {
+    original: ClientOriginal,
+    previous: ?ClientLink,
+    pub fn validate(self: ClientDecision, binding: d.Binding) !void {
+        try self.original.validate(binding);
+        if (self.previous) |prior| {
+            try prior.validate();
+            if (prior.operation_id >= self.original.operation_id) return error.InvalidTableClientOriginal;
+        }
+    }
+};
+
 pub const Receipt = struct { binding: d.Binding, changes: [32]u8, outcome: Outcome, transaction: ?p.Transaction.Decision };
 
 pub const Operation = struct {
@@ -139,7 +163,7 @@ pub const Operation = struct {
 };
 
 pub const Record = struct {
-    client: ?ClientOriginal,
+    client: ?ClientDecision,
     definition: p.Growth.Definition,
     previous: [32]u8,
     root: Root,

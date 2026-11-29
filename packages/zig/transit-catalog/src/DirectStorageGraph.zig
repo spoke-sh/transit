@@ -1743,7 +1743,8 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 evidence.position.partition != value.context.partition or evidence.position.next_lsn > value.context.next_lsn or
                 (evidence.evidence == .receipt) != (value.edge.kind == .receipt)) return error.InvalidTableStorageGraph;
             try markContent(workspace, try s.TableEvidence.key(value.edge.content, &key_buffer), value.edge.content);
-            if (evidence.client) |original| {
+            if (evidence.client) |decision| {
+                const original = decision.original;
                 const binding = try c.DirectClientToken.Binding.fromTable(original, evidence.binding());
                 var frozen = try c.DirectTableIntentStore.load(allocator, index.store, binding.intent.table);
                 defer frozen.deinit();

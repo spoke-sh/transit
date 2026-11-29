@@ -373,8 +373,17 @@ The native mutation binding supplies the exact subject, branch and target.
 Only a committed Table DML mutation or its terminal refusal can carry these
 fields. The receipts and operations directories retain them through WAL archival
 and checkpoint recovery. Reusing the same native operation with a different
-client original conflicts before a second write. The Catalog coordinates
-account-wide admission separately from this storage primitive.
+client original conflicts before a second write.
+
+The partition root retains the latest client operation ID and evidence
+reference. Each routed decision records the preceding link from that
+partition. IDs increase within the partition. Reading a link checks its
+digest, accepting partition and target against the current receipts or
+operations directory. A bounded Catalog pass visits physical Table owners,
+including renamed and retired Tables, and reads one link per step down to
+an exclusive lower ID. A failed authority check leaves its cursor unchanged.
+The host must complete recovery before using an absent token to admit new
+work.
 
 The immutable object at `table-evidence/<digest>.data` contains `TEVID1` and two
 zero bytes at `0..8`, mandatory shared definition bytes at `8..40`, then at most

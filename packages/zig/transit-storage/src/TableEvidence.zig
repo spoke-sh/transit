@@ -18,7 +18,7 @@ pub const Accepted = struct {
 };
 
 pub const Record = struct {
-    client: ?r.ClientOriginal,
+    client: ?r.ClientDecision,
     position: d.Position,
     evidence: union(enum) { receipt: Accepted, operation: r.Operation },
 
