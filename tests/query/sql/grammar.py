@@ -50,7 +50,11 @@ def documentation_examples():
                 start = end
                 if statement:
                     rule = {'parameters': 'parameterTemplate', 'relational': 'relationalQuery', 'authorization': 'authorizationStatement'}.get(path.stem, 'statement')
-                    visit(tree(statement, rule))
+                    try:
+                        parsed = tree(statement, rule)
+                    except ValueError as exc:
+                        raise ValueError(f'{path.relative_to(ROOT)}: {statement}') from exc
+                    visit(parsed)
                     count += 1
     assert required <= covered, f'Missing SQL reference examples: {sorted(required - covered)}'
     print(f'SQL documentation: {count} examples parse; every statement and snapshot suffix covered (syntax only).')

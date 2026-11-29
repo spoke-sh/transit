@@ -46,6 +46,16 @@ SHOW DOCUMENT docs;
 DESCRIBE DOCUMENT docs;
 ```
 
+A caller with the required grants can add a nullable column, inspect the
+resulting declaration and retire the example collection.
+
+```sql
+ALTER DOCUMENT docs ADD COLUMN note UTF8;
+SHOW DOCUMENT docs;
+DESCRIBE DOCUMENT docs;
+DROP DOCUMENT docs RESTRICT;
+```
+
 ## Meaning and current interface
 
 Direct Document collections store structured rows and documents on the Direct Data

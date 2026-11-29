@@ -39,7 +39,8 @@ def expected(case):
     if extension.dropTable():
         ctx=extension.dropTable(); schema_name, table_name = qualified_name(ctx.qualifiedName()); return dict(kind='drop',schema_name=schema_name,name=table_name,if_exists=bool(ctx.IF()),object=7 if case.get('basis') else None)
     ctx=extension.createKv() or extension.createDocument(); assert ctx
-    kind='kv' if extension.createKv() else 'document'; name=identifier(ctx.identifier())
+    kind='kv' if extension.createKv() else 'document'
+    name=identifier(ctx.identifier()) if kind=='kv' else qualified_name(ctx.qualifiedName())[1]
     typ=TYPES[ctx.dataType().getText().upper()] if kind=='kv' else None
     formatted='CREATE '+kind.upper()+' "'+name+'"'+(' ('+next(k for k,v in TYPES.items() if v==typ)+')' if typ else '')+';'
     return dict(kind=kind,name=name,type=typ,formatted=formatted)

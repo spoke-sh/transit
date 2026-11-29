@@ -224,6 +224,8 @@ extensionStatement
     | alterLog
     | dropLog
     | createDocument
+    | alterDocument
+    | dropDocument
     | createKv
     | grantStatement
     | revokeStatement
@@ -354,10 +356,28 @@ alterTable
     ;
 dropTable: DROP TABLE (IF EXISTS)? qualifiedName RESTRICT?;
 
-// Proposed DDL over M17's Document model; M17 does not implement SQL DDL.
+// Direct Document collections share column and key syntax with Tables.
 createDocument
-    : CREATE DOCUMENT identifier
+    : CREATE DOCUMENT (IF NOT EXISTS)? qualifiedName (LPAREN tableElement (COMMA tableElement)* RPAREN)?
+      (WITH documentOptions)?
     ;
+documentOptions: LPAREN documentOption (COMMA documentOption)* RPAREN;
+documentOption: identifier EQ literal;
+alterDocument
+    : ALTER DOCUMENT qualifiedName (
+        ADD COLUMN? columnDef
+      | DROP COLUMN? identifier RESTRICT?
+      | RENAME COLUMN? identifier TO identifier
+      | RENAME TO identifier
+      | SET documentOptions
+      | ALTER COLUMN? identifier (
+          SET DEFAULT literal | DROP DEFAULT
+        | SET NOT NULL_ | DROP NOT NULL_
+        | (SET DATA)? TYPE dataType
+        )
+      )
+    ;
+dropDocument: DROP DOCUMENT (IF EXISTS)? qualifiedName RESTRICT?;
 
 // Dedicated direct KV owner; workload verbs do not lower to Table mutations.
 createKv
@@ -392,7 +412,7 @@ privilege
 // ALL and bare STORAGE are contextual identifiers parsed by settingKey;
 // execution reserves them for settings listing and node storage inspection.
 showStatement
-    : SHOW (catalogKind | settingKey | STORAGE FOR identifier | logKind identifier)
+    : SHOW (catalogKind | settingKey | STORAGE FOR identifier | logKind identifier | DOCUMENT qualifiedName)
     ;
 settingKey: settingIdentifier (DOT identifier)*;
 sessionSettingStatement
@@ -411,6 +431,7 @@ catalogKind
     : TABLES
     | STREAMS
     | QUEUES
+    | DOCUMENTS
     | DATABASES
     | SCHEMAS
     | SOURCES
@@ -419,7 +440,7 @@ catalogKind
     ;
 
 describeStatement
-    : DESCRIBE logKind? identifier
+    : DESCRIBE (logKind? identifier | DOCUMENT qualifiedName)
     ;
 
 explainStatement
@@ -427,7 +448,7 @@ explainStatement
     ;
 
 identifier: columnIdentifier | CONSTRAINT | CHECK | FOREIGN | REFERENCES;
-columnIdentifier: VIEW | settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE;
+columnIdentifier: DOCUMENTS | VIEW | settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE;
 settingIdentifier: legacyIdentifier | JOIN | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | NATURAL | GROUP | BY | HAVING | ORDER;
 legacyIdentifier
     : IDENTIFIER | QUOTED_IDENTIFIER | MISSING | TYPE_ERROR | VALUE | CONFLICT | UINT64 | FLOAT64 | EXPLAIN
@@ -656,6 +677,7 @@ VIEW: 'VIEW';
 TABLE: 'TABLE';
 TABLES: 'TABLES';
 DOCUMENT: 'DOCUMENT';
+DOCUMENTS: 'DOCUMENTS';
 KV: 'KV';
 TO: 'TO';
 FROM: 'FROM';
