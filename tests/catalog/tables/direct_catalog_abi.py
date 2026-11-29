@@ -3,12 +3,57 @@
 The proxy verifies acceptance before corrupting the response. Recovery never
 recompiles that write, and both caller loss and node loss precede inspection.
 """
+import base64
 import copy
+import hashlib
 import json
 from pathlib import Path
 
 from catalog.tables.catalog_abi import CONTRACT, Native, Port, check_profiles
 from query.unified.unified_abi import Failure, Native as QueryNative, Port as QueryPort
+
+
+def attach_source(call, target, identity, offset):
+    """Attach committed JSON after taking a collection pin, then retain the exact original."""
+    body = b'{"field":"calibration"}'
+    content = dict(bytes=str(len(body)), sha256=hashlib.sha256(body).hexdigest())
+    document = dict(partition=target, document='01' * 16)
+    input_value = dict(definition=target['definition'], account='48' * 32, token=bytes([90+offset]).hex()*16,
+                       namespace=1, operation=str(int(identity['operation'])-2), target=document,
+                       kind='create', expected=None, format='json', part=1, content=content,
+                       budget_bytes=str(4 << 20), limits=dict(work_bytes=str(16 << 20), work_pages='4096'),
+                       parser_limits=dict(input_bytes='1024', expanded_bytes='1024', expansion_ratio=1,
+                                          parts=1, nodes='64', depth=8, token_bytes=128, attributes=1,
+                                          diagnostics=1, work='4096'))
+    prepared = call(dict(prepare_source=input_value))['prepared_source']
+    descriptor, attachment = prepared['descriptor'], prepared['attachment']
+    assert descriptor['source'] == content and descriptor['target'] == document
+    assert descriptor['profile']['format'] == 'json' and descriptor['profile']['limits'] == input_value['parser_limits']
+    assert attachment['key'] == descriptor['key'] and attachment['operation'] == descriptor['operation']
+    key = descriptor['key']
+
+    def source(action):
+        return call(dict(source=action))['source']
+
+    assert source(dict(inspect=dict(key=key)))['observation'] is None
+    observed = source(dict(reserve=descriptor))['observation']
+    assert observed['descriptor'] == descriptor and observed['entry']['ready_bytes'] == '0'
+    assert source(dict(attached=attachment))['attachment']['result']['original'] is None
+    control = lambda: dict(key=key, expected=observed['entry']['revision'])
+    observed = source(dict(upload=dict(control=control(), chunk=dict(offset='0', content=content),
+                                       payload=dict(base64=base64.b64encode(body).decode()))))['observation']
+    assert observed['entry']['ready_bytes'] == content['bytes']
+    for _ in range(4):
+        if observed['entry']['phase'] == 'verified':
+            break
+        observed = source(dict(verify=dict(control=control(), budget=dict(bytes=1024, pages=128))))['observation']
+    assert observed['entry']['phase'] == 'verified'
+    original = source(dict(attach=attachment))['attachment']
+    assert original['descriptor'] == descriptor
+    accepted = original['result']['original']
+    assert accepted['accepted_revision'] == '1' and accepted['mutation']['operation'] == descriptor['operation']
+    assert accepted['mutation']['target'] == document
+    return attachment, original
 
 
 def open_document_pin(client, definition, connection, schema, family, offset):
@@ -44,16 +89,22 @@ def open_document_pin(client, definition, connection, schema, family, offset):
     receipt = call(dict(data=dict(apply=dict(work=work, payload=None))))['data']['receipt']['collection_read']
     assert receipt['request'] == work['collection_read']
     cursor = call(dict(data=dict(collection_cursor=receipt)))['data']['collection_cursor']
-    return saved, receipt, cursor
+    return saved, receipt, cursor, attach_source(call, target, identity, offset)
 
 
 def recover_document_pin(client, original):
-    saved, receipt, cursor = original
+    saved, receipt, cursor, (attachment, accepted) = original
     def call(action):
         return client.call(dict(documents=action))['documents']
     observation = call(dict(operation=dict(original=saved, command='inspect', steps=1)))['operation']
     assert observation['phase'] == 'complete' and observation['binding'] == saved['binding']
+    source = lambda action: call(dict(source=action))['source']
+    assert source(dict(attached=attachment))['attachment'] == accepted
+    assert source(dict(attach=attachment))['attachment'] == accepted
     data = lambda action: call(dict(data=action))['data']
+    head = data(dict(head=accepted['descriptor']['target']))['head']
+    assert head['live']['cut']['accepted_revision'] == accepted['result']['original']['accepted_revision']
+    assert head['live']['cut']['state'] == accepted['result']['original']['state']
     assert data(dict(original=dict(collection_read=receipt['request'])))['receipt']['collection_read'] == receipt
     page = data(dict(collection_page=dict(receipt=receipt, cursor=cursor)))['collection_page']
     assert page['count'] == 0 and page['cursor']['coverage']['complete'] and not any(page['heads'])

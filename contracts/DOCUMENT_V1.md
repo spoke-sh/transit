@@ -260,6 +260,14 @@ Station lifecycle.
 
 ## Protected source staging
 
+The catalog ABI and native port both accept `documents.prepare_source`. The
+caller supplies the account and token, target and original operation number,
+expected cut for a replacement, exact source length and digest, parser format
+and limits, and storage and work budgets. The shared client derives the grammar
+descriptor and attachment fingerprint locally. Save the returned descriptor and
+attachment before reservation. Use the descriptor for `source.reserve` and the
+attachment for `source.attach` or `source.attached` after replacement.
+
 The signed [protected source owner](DIRECT_TABLE_V1.md#protected-document-sources)
 retains one exact input part under an original Catalog operation. Staging and
 whole-source digest verification do not execute a Document mutation, validate

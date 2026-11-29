@@ -11,6 +11,8 @@ const client = c.DirectDocumentTreeClient;
 const data = c.DirectDocumentClient;
 const host = @import("DocumentHostValues.zig");
 const wire = c.DirectTableProtocol;
+const source = c.DirectDocumentSource;
+const Attachment = c.DirectDocumentSourceService.Attachment;
 const Allocator = std.mem.Allocator;
 
 pub const Prepare = struct {
@@ -42,6 +44,46 @@ pub const Saved = struct {
         return saved.value.work.request(a);
     }
 };
+/// Compile the parser commitment and the catalog-owned source fingerprint in
+/// their native owners before a caller sends or persists any source work.
+pub const PrepareSource = struct {
+    definition: p.Growth.Definition,
+    account: []const u8,
+    token: []const u8,
+    namespace: u64,
+    operation: []const u8,
+    target: host.Value(p.DocumentOperation.Target),
+    kind: @FieldType(source.Descriptor, "kind"),
+    expected: ?host.Value(p.DocumentOperation.Cut),
+    format: p.DocumentProfile.Format,
+    parser_limits: host.Value(p.DocumentProfile.Limits),
+    part: u32,
+    content: h.Content,
+    budget_bytes: []const u8,
+    limits: host.Value(source.Limits),
+};
+pub const PreparedSource = struct {
+    descriptor: host.Value(source.Descriptor),
+    attachment: host.Value(Attachment),
+};
+fn prepareSource(scratch: Allocator, a: Allocator, connection: wire.Connection, input: PrepareSource) !PreparedSource {
+    if (input.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+    const descriptor: source.Descriptor = .{
+        .key = .{ .definition = input.definition, .connection = connection, .account = try host.native([32]u8, scratch, input.account), .token = try host.native([16]u8, scratch, input.token) },
+        .operation = .{ .scope = connection.scope, .principal = connection.principal, .operation = try v.unsigned(input.operation) },
+        .namespace = input.namespace,
+        .target = try host.native(p.DocumentOperation.Target, scratch, input.target),
+        .kind = input.kind,
+        .expected = try host.native(?p.DocumentOperation.Cut, scratch, input.expected),
+        .profile = try c.storage.DocumentProfileTree.Profile.descriptor(input.format, try host.native(p.DocumentProfile.Limits, scratch, input.parser_limits)),
+        .part = input.part,
+        .source = try input.content.native(),
+        .budget = .{ .bytes = try v.unsigned(input.budget_bytes) },
+        .limits = try host.native(source.Limits, scratch, input.limits),
+    };
+    const attachment = try Attachment.init(scratch, descriptor);
+    return .{ .descriptor = try host.foreign(source.Descriptor, a, descriptor), .attachment = try host.foreign(Attachment, a, attachment) };
+}
 pub const Action = union(enum) {
     prepare: Prepare,
     preview: Saved,
@@ -52,6 +94,7 @@ pub const Action = union(enum) {
     pending: struct { namespace: u64, after: ?[]const u8 },
     data: host.Value(data.Action),
     source: host.Value(data.Source.Action),
+    prepare_source: PrepareSource,
 };
 const Definition = struct {
     namespace: u64,
@@ -110,6 +153,7 @@ pub const Result = union(enum) {
     pending: Page(Operation),
     data: host.Value(data.Result),
     source: host.Value(data.Source.Result),
+    prepared_source: PreparedSource,
 };
 
 fn prepare(scratch: *std.heap.ArenaAllocator, a: Allocator, connection: wire.Connection, input: Prepare) !Saved {
@@ -140,6 +184,7 @@ pub fn apply(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, acti
     defer scratch.deinit();
     const a = output.allocator();
     if (action == .prepare) return .{ .prepared = try prepare(&scratch, a, caller.connection, action.prepare) };
+    if (action == .prepare_source) return .{ .prepared_source = try prepareSource(scratch.allocator(), a, caller.connection, action.prepare_source) };
     if (action == .data) {
         const result = try data.apply(&scratch, caller, try host.native(data.Action, scratch.allocator(), action.data));
         return .{ .data = try host.foreign(data.Result, a, result) };
@@ -153,7 +198,7 @@ pub fn apply(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, acti
         .operation => |value| .{ .operation = .{ .binding = (try value.original.load(&scratch, caller.connection)).binding, .steps = value.steps, .command = value.command } },
         .lookup => |lookup| .{ .lookup = .{ .namespace = lookup.namespace, .name = lookup.name } },
         inline .list, .pending => |sel, tag| @unionInit(client.Action, @tagName(tag), .{ .namespace = sel.namespace, .after = if (sel.after) |id| try v.unsigned(id) else null }),
-        .prepare, .data, .source => unreachable,
+        .prepare, .prepare_source, .data, .source => unreachable,
     };
     return switch (try client.apply(&scratch, caller, request)) {
         .preview => |value| .{ .preview = .{ .binding = try h.Binding.foreign(a, value.binding), .position = try h.Position.foreign(a, value.position), .current = if (value.current) |current| try Definition.from(a, current) else null, .reason = value.reason } },
