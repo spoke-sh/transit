@@ -1,5 +1,4 @@
 """An installed server owns a transactional HTTP service without a native courier."""
-from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -86,6 +85,8 @@ def run(transit, caller):
             Path(str(target) + ".endpoint").write_text(str(peer.server_port))
             call("station-transaction-setup-" + case)
             call("station-transaction-stage-" + case)
+        # Exercise both accepted backlog at boot and a new intent while serving.
+        call("station-transaction-freeze-http_outbox")
         host.stop()
         worker_seed = host.root / "exchange.seed"
         worker_seed.touch(mode=0o600)
@@ -117,12 +118,8 @@ def run(transit, caller):
         register(mode="http_outbox", http_outbox=registration)
         start()
         boot = json.loads(status.read_text())["boot"]
-        with ThreadPoolExecutor(max_workers=2) as submit:
-            published = [submit.submit(call, "station-transaction-freeze-" + case)
-                         for case in ("http_outbox", "http_other_outbox")]
-            for result in published:
-                result.result()
         assert received.wait(timeout=90), "the committed request did not reach its peer"
+        call("station-transaction-freeze-http_other_outbox")
         blocked_at = json.loads(status.read_text())["observed_ms"]
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and

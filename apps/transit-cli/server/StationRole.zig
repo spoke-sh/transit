@@ -73,6 +73,21 @@ pub const QueueWorker = union(enum) {
             .outbox => |v| try v.selection.check(arena, client),
         }
     }
+    // Capacity can defer a control read independently of the actor's work. Only
+    // recognize an explicit response from this check, including its data call.
+    fn checkAvailable(self: QueueWorker, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient) !bool {
+        client.authority.last_rejection = null;
+        client.service.last_rejection = null;
+        self.check(arena, client) catch |err| {
+            if (err == error.AuthorityUnavailable) {
+                for ([_]*q.wire.Client{ client.authority, client.service }) |wire| {
+                    if (wire.last_rejection == .HttpCapacity or wire.last_rejection == .ControlCapacity) return false;
+                }
+            }
+            return err;
+        };
+        return true;
+    }
     fn step(self: QueueWorker, init: std.process.Init, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient, wait_ms: u32) !bool {
         return switch (self) {
             .query => |v| (try v.step(arena, client, wait_ms)) == .completed,
@@ -288,10 +303,13 @@ fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client:
     reader.service = &service;
     var scratch: std.heap.ArenaAllocator = .init(init.gpa);
     defer scratch.deinit();
-    worker.check(&scratch, reader) catch |err| {
+    while (!(worker.checkAvailable(&scratch, reader) catch |err| {
         failure = err;
         return err;
-    };
+    })) {
+        _ = scratch.reset(.retain_capacity);
+        try init.io.sleep(.fromMilliseconds(@min(config.interval_ms, 1000)), .awake);
+    }
     const Task = union(enum) { work: anyerror!void, control: anyerror!void };
     var events: [2]Task = undefined;
     var tasks: std.Io.Select(Task) = .init(init.io, &events);
@@ -307,17 +325,18 @@ fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client:
 }
 
 fn queueControl(init: std.process.Init, config: Config, worker: QueueWorker, client: tx_station.catalog.DirectTableClient, progress: *QueueProgress, scratch: *std.heap.ArenaAllocator, status: *Status) !void {
+    var available = true;
     while (true) {
         // The first check ran before either task started.
         const failure = progress.retry_error.load(.acquire);
-        status.ready = failure == 0;
-        status.error_name = if (failure == 0) null else @errorName(@errorFromInt(failure));
+        status.ready = available and failure == 0;
+        status.error_name = if (failure != 0) @errorName(@errorFromInt(failure)) else if (!available) "AuthorityUnavailable" else null;
         status.completed_passes = progress.completed.load(.acquire);
         status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
         try Files.json(init.io, init.gpa, config.status_file, status.*);
         try init.io.sleep(.fromMilliseconds(1000), .awake);
         _ = scratch.reset(.retain_capacity);
-        try worker.check(scratch, client);
+        available = try worker.checkAvailable(scratch, client);
     }
 }
 
