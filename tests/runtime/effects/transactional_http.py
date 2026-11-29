@@ -34,4 +34,3 @@ def qualify(node, caller, worker, server, library, host):
 
 if __name__ == "__main__":
     qualify(*(str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:]))
-
