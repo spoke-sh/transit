@@ -57,7 +57,8 @@ def recover_document_pin(client, original):
     assert data(dict(original=dict(collection_read=receipt['request'])))['receipt']['collection_read'] == receipt
     page = data(dict(collection_page=dict(receipt=receipt, cursor=cursor)))['collection_page']
     assert page['count'] == 0 and page['cursor']['coverage']['complete'] and not any(page['heads'])
-    release = dict(target=receipt['request']['target'], operation=receipt['request']['operation'], read=cursor['read'])
+    owner = receipt['request']['operation']
+    release = dict(target=receipt['request']['target'], operation={**owner, 'operation': str(int(owner['operation']) - 1)}, read=cursor['read'])
     moved = data(dict(apply=dict(work=dict(collection_release=release), payload=None)))['receipt']['collection_release']
     assert moved['release'] == release
     assert data(dict(original=dict(collection_release=release)))['receipt']['collection_release'] == moved

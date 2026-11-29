@@ -94,15 +94,15 @@ pub fn native(comptime T: type, a: Allocator, input: Value(T)) !T {
     switch (@typeInfo(T)) {
         .int => |i| {
             if (i.bits <= 53) return input;
-            if (input.len == 0 or input.len > 40) return error.InvalidIntegerEncoding;
-            const number = std.fmt.parseInt(T, input, 10) catch return error.InvalidIntegerEncoding;
+            if (input.len == 0 or input.len > 40) return error.InvalidCatalogInteger;
+            const number = std.fmt.parseInt(T, input, 10) catch return error.InvalidCatalogInteger;
             var buf: [40]u8 = undefined;
-            if (!std.mem.eql(u8, input, try std.fmt.bufPrint(&buf, "{d}", .{number}))) return error.InvalidIntegerEncoding;
+            if (!std.mem.eql(u8, input, try std.fmt.bufPrint(&buf, "{d}", .{number}))) return error.InvalidCatalogInteger;
             return number;
         },
         .array => |s| {
             if (s.child == u8) {
-                if (input.len != 2 * s.len) return error.InvalidDocumentIdentity;
+                if (input.len != 2 * s.len) return error.InvalidCatalogIdentity;
                 return (try v.unhex(a, input, s.len))[0..s.len].*;
             }
             var result: T = undefined;
@@ -138,8 +138,8 @@ test "Document host values preserve wide identities and reject altered integer a
     try std.testing.expectEqualStrings("18446744073709551615", wire.offset);
     try std.testing.expectEqualDeep(value, try native(T, a, wire));
     wire.marker = "01";
-    try std.testing.expectError(error.InvalidIntegerEncoding, native(T, a, wire));
+    try std.testing.expectError(error.InvalidCatalogInteger, native(T, a, wire));
     wire.marker = null;
     wire.id = "FF";
-    try std.testing.expectError(error.InvalidDocumentIdentity, native(T, a, wire));
+    try std.testing.expectError(error.InvalidCatalogIdentity, native(T, a, wire));
 }
