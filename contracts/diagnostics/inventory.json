@@ -5775,6 +5775,7 @@
         "storageAccess()": "<inferred>",
         "storageState()": "<inferred>",
         "storedSchema()": "<inferred>",
+        "targetOperationGuard()": "<inferred>",
         "terminal()": "<inferred>",
         "transactionCall()": "anyerror",
         "transactionCallOutcome()": "anyerror",
@@ -5816,8 +5817,8 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3381,
-        "catch": 45
+        "try": 3382,
+        "catch": 47
       },
       "imports": [
         "DirectCatalogIntent.zig",
