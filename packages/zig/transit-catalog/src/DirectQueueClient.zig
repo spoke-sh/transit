@@ -90,6 +90,20 @@ pub fn load(allocator: std.mem.Allocator, bytes: []const u8) !std.json.Parsed(Sa
 
 /// Schema and row values belong to output, independent of wire buffers and
 /// later calls. Closing this arena changes no durable Queue or lease state.
+/// A recovering response precedes execution of the requested action. Reissue
+/// only that original while the owner advances its bounded WAL replay. Lost
+/// replies, transport failures and all other outcomes go to the caller.
+pub fn applyAfterReplay(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: Action) !Result {
+    const io = client.service.http.io;
+    const start = std.Io.Clock.awake.now(io);
+    while (true) {
+        const result = try apply(output, client, action);
+        if (result != .recovering) return result;
+        if (start.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() >= client.service.timeout_ms)
+            return error.AuthorityUnavailable;
+    }
+}
+
 pub fn apply(output: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: Action) !Result {
     var scratch: std.heap.ArenaAllocator = .init(client.allocator);
     defer scratch.deinit();

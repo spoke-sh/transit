@@ -76,7 +76,7 @@ fn save(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient
 /// Observe the current actor, outbox and cursor under the installed identity.
 pub fn check(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !void {
     _ = try self.load(arena, client);
-    if ((try Queue.apply(arena, client, .{ .observe = self.actor.outbox })) != .cut) return error.ActorProgressUnresolved;
+    if ((try Queue.applyAfterReplay(arena, client, .{ .observe = self.actor.outbox })) != .cut) return error.ActorProgressUnresolved;
     const auth: c.client.AuthorizationClient = .{ .transport = client.authority, .realm = client.connection.scope.realm, .principal = client.connection.principal, .role = client.connection.role, .key = client.key };
     var guard: p.Authorization.Guard = .{ .subject = try auth.proof(client.connection.audience, self.digest), .requirements = @splat(null) };
     guard.requirements[0] = .{ .object = .{ .kind = .process, .id = self.actor.pid }, .privileges = p.permission(.inspect) | p.permission(.effect) };

@@ -111,6 +111,11 @@ Pages retain the original schema and payload while reporting current lease state
 separately. `DirectQueueResponse` validates that attribution, observation basis,
 row identities, byte budgets and exact cursor advance. The signed `queue` action
 and `DirectQueueClient` expose standalone operations through the native service.
+A Queue can return `recovering` while reopening its WAL. At that point the
+requested operation has yet to execute. Controllers use
+`DirectQueueClient.applyAfterReplay` to resubmit the same operation across
+those bounded replay steps, checking the configured timeout between responses.
+Transport failures return to the caller with its original operation identity.
 The read-only `current_time` action returns a validated public cut, trusted UTC
 interval and accepted time floor under current inspect rights. Sampling does
 not publish a new floor or acquire a lease; ordinary cut inspection does not

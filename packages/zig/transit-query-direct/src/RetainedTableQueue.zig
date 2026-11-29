@@ -92,7 +92,7 @@ pub fn enqueue(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectT
     const buffer = try arena.allocator().alloc(u8, max_record + 1024);
     const payload = try c.storage.LogBatch.encode(schema(self.queue.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, buffer);
     const append: p.StreamQueue.Append = .{ .target = self.queue, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
-    const response = try Queue.apply(arena, publisher, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
+    const response = try Queue.applyAfterReplay(arena, publisher, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
     if (response != .operation or response.operation == null or response.operation.? != .enqueue) return error.QueryQueueUnresolved;
     try response.operation.?.enqueue.requireAppend(append);
     return response.operation.?.enqueue;
@@ -128,7 +128,7 @@ fn save(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient
 
 pub fn check(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient) !void {
     _ = try self.load(arena, worker);
-    if ((try Queue.apply(arena, worker, .{ .observe = self.queue })) != .cut) return error.QueryQueueUnresolved;
+    if ((try Queue.applyAfterReplay(arena, worker, .{ .observe = self.queue })) != .cut) return error.QueryQueueUnresolved;
 }
 
 /// Each invocation waits once or advances one durable phase. A lost Queue ACK

@@ -51,7 +51,7 @@ pub fn enqueue(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, con
     const buffer = try arena.allocator().alloc(u8, c.storage.LogBatch.header_bytes + c.storage.LogBatch.row_header_bytes + c.fuze.TableRow.max_bytes);
     const payload = try c.storage.LogBatch.encode(station.Runner.logSchema(destination.inbox.interpretation.object.object), operation, .queue, &.{.{ .cells = &cells }}, buffer);
     const append: p.StreamQueue.Append = .{ .target = destination.inbox, .operation = operation, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
-    const result = try c.DirectQueueClient.apply(arena, client, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
+    const result = try c.DirectQueueClient.applyAfterReplay(arena, client, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
     if (result != .operation or result.operation == null or result.operation.? != .enqueue) return error.LedgerEnqueueUnresolved;
     const receipt = result.operation.?.enqueue;
     try receipt.requireAppend(append);

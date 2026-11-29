@@ -233,7 +233,7 @@ fn applyKV(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action
 fn applyQueue(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action: Queue.Action) !Queue.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
     for (0..4) |_| {
-        return Queue.apply(output, caller, action) catch |err| {
+        return Queue.applyAfterReplay(output, caller, action) catch |err| {
             if (err != error.AuthorityUnavailable or caller.service.last_rejection != .AuthorityUnavailable) return err;
             last_err = err;
             continue;

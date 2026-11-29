@@ -114,7 +114,8 @@ fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV
 fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
     for (0..4) |_| {
-        return c.DirectQueueClient.apply(output, self.tableClient(), action) catch |err| {
+        const response = if (action == .wait) c.DirectQueueClient.apply(output, self.tableClient(), action) else c.DirectQueueClient.applyAfterReplay(output, self.tableClient(), action);
+        return response catch |err| {
             if (err != error.AuthorityUnavailable) return err;
             last_err = err;
             continue;
@@ -884,8 +885,8 @@ pub fn releaseClaimRead(self: *Self, turn: u64, claim: p.StreamQueue.ClaimReceip
 fn finishClaimRelease(self: *Self, loaded: *Loaded) !p.QueueRead.ReleaseReceipt {
     const release = loaded.head.claim_release orelse return error.ActorProgressUnresolved;
     const caller = self.tableClient();
-    const observed = (try c.DirectQueueClient.apply(&self.output, caller, .{ .operation = .{ .release = release } })).operation;
-    const receipt = if (observed) |known| known else ((try c.DirectQueueClient.apply(&self.output, caller, .{ .mutate = .{ .work = .{ .release = release } } })).operation orelse return error.ActorProgressUnresolved);
+    const observed = (try c.DirectQueueClient.applyAfterReplay(&self.output, caller, .{ .operation = .{ .release = release } })).operation;
+    const receipt = if (observed) |known| known else ((try c.DirectQueueClient.applyAfterReplay(&self.output, caller, .{ .mutate = .{ .work = .{ .release = release } } })).operation orelse return error.ActorProgressUnresolved);
     if (receipt != .release) return error.ActorProgressConflict;
     try receipt.release.requireRelease(release);
     loaded.head.claim_release = null;

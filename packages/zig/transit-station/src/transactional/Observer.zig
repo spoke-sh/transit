@@ -166,7 +166,7 @@ pub fn ticketAckOperation(connection: c.DirectTableProtocol.Connection, source: 
 fn applyQueue(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
     for (0..4) |_| {
-        return c.DirectQueueClient.apply(output, caller, action) catch |err| {
+        return c.DirectQueueClient.applyAfterReplay(output, caller, action) catch |err| {
             if (err != error.AuthorityUnavailable) return err;
             if (caller.service.last_rejection != .AuthorityUnavailable) return err;
             last_err = err;
