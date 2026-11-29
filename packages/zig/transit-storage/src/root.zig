@@ -57,6 +57,7 @@ pub const DocumentRead = @import("DocumentRead.zig");
 pub const DocumentPartitionRecord = @import("DocumentPartitionRecord.zig");
 pub const DocumentRecovery = @import("DocumentRecovery.zig");
 pub const DocumentStorageRoots = @import("DocumentStorageRoots.zig");
+pub const DocumentTransaction = @import("DocumentTransaction.zig");
 pub const DocumentPartition = @import("DocumentPartition.zig");
 pub const TableDeclaration = @import("TableDeclaration.zig");
 pub const KVDeclaration = @import("KVDeclaration.zig");

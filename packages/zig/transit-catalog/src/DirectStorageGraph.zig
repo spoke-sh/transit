@@ -143,6 +143,7 @@ pub const Work = union(enum) {
     log_segment: struct { context: LogContext, descriptor: s.LogSegment.Descriptor, evidence: s.LogEvidence.Record },
     log_wal: struct { context: LogContext, lsn: u64, receipt: ?c.protocol.StreamQueue.AppendReceipt = null },
     log_archive_range: struct { context: LogContext, from: u64, until: u64 },
+    document_transaction_source: struct { context: DocumentContext, handle: c.protocol.Transaction.Pin },
     document_declaration: s.DocumentDeclaration.Stored,
     document_initialization: s.DocumentInitialization.Request,
     document_history: s.DocumentStorageRoots.Cursor,
@@ -167,7 +168,7 @@ pub fn collectible(key: []const u8) bool {
     // Saved staging references and permanent operation-to-target reservations
     // have independent lifetimes. Unknown generic object namespaces also remain
     // outside this collector's authority.
-    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "catalog-document-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
+    for ([_][]const u8{ "transaction-records/", "progress-records/", "owned-records/", "catalog-history/", "catalog-definitions/", "catalog-sources/", "catalog-source-intents/", "catalog-definition-intents/", "catalog-foreign/", "data-index/", "bitmap-containers/", "data-maintenance/", "catalog-intents/", "catalog-log-intents/", "catalog-document-intents/", "log-definitions/", "log-evidence/", "log-reads/", "log-tx-sources/", "log-preparations/", "transaction-log-actions/", "transaction-log-payload/", "log-checkpoints/", "log-segments/", "queue-selections/", "queue-time-buffers/", "queue-time-runs/", "source-captures/", "source-capture-manifests/", "document-sources/", "document-definitions/", "document-evidence/", "document-reads/", "document-tx-sources/", "document-collections/", "document-checkpoints/", "document-payloads/", "document-states/", "document-segment/", "table-definitions/", "table-evidence/", "table-intents/", "table-snapshots/", "table-checkpoints/", "table-history/", "table-segments/", "table-preparations/" }) |prefix| {
         if (std.mem.startsWith(u8, key, prefix)) return true;
     }
     return false;
@@ -407,6 +408,7 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
             if (!parsed.value.released) {
                 switch (parsed.value.kind) {
                     .revision => try workspace.enqueue(.{ .document_read = .{ .context = context, .handle = .{ .owner = owner, .source = parsed.value.source } } }),
+                    .transaction => try workspace.enqueue(.{ .document_transaction_source = .{ .context = context, .handle = .{ .owner = owner, .content = parsed.value.source } } }),
                     .collection => try workspace.enqueue(.{ .document_collection = .{ .context = context, .handle = .{ .owner = owner, .source = parsed.value.source } } }),
                 }
             }
@@ -1559,6 +1561,20 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 return error.InvalidDocumentStorageGraph;
             }
             try markContent(workspace, try s.DocumentRead.key(value.handle.source, &key_buffer), value.handle.source);
+        },
+        .document_transaction_source => |value| {
+            const source = try s.DocumentTransaction.loadSource(index.store, value.handle);
+            const cut = source.guard.source;
+            try value.context.requireTarget(cut.target);
+            if (cut.observed.partition != value.context.partition or cut.observed.next_lsn >= value.context.next_lsn) return error.InvalidDocumentStorageGraph;
+            try markContent(workspace, try s.DocumentTransaction.sourceKey(value.handle.content, &key_buffer), value.handle.content);
+            try workspace.enqueue(.{ .document_declaration = source.declared });
+            var frozen = value.context;
+            frozen.interpretation = cut.target.interpretation;
+            frozen.next_lsn = cut.observed.next_lsn;
+            for ([_]?s.TreeStore.pages.Reference{ source.heads, source.revisions, source.replicas, source.operations }, [_]DocumentIndexKind{ .documents, .revisions, .replicas, .operations }) |root, kind| {
+                if (root) |ref| try workspace.enqueue(.{ .document_index = .{ .context = frozen, .reference = ref, .kind = kind } });
+            }
         },
         .document_collection => |value| {
             const source = try s.DocumentCollection.load(allocator, index.store, value.handle.source);

@@ -17,6 +17,7 @@ const Read = @import("DocumentRead.zig");
 const Collection = @import("DocumentCollection.zig");
 const collection = doc.Read.Collection;
 const History = @import("LogHistory.zig");
+const Transaction = @import("DocumentTransaction.zig");
 const Recovery = @import("DocumentRecovery.zig");
 const TreeStore = @import("TreeStore.zig");
 const Guard = @import("PublicationGuard.zig");
@@ -57,7 +58,7 @@ pub const RevisionEntry = struct {
 };
 
 pub const PinEntry = struct {
-    kind: enum { revision, collection },
+    kind: enum { revision, collection, transaction },
     released: bool,
     source: d.Content,
 };
@@ -179,6 +180,23 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
             const next = try self.declarationRoot(decoded.record.action.declaration);
             if (!std.meta.eql(next, decoded.record.root)) return error.InvalidDocumentPartitionRecord;
         } else if (!std.meta.eql(self.root.declared, decoded.record.root.declared)) return error.InvalidDocumentPartitionRecord;
+        switch (decoded.record.action) {
+            inline .transaction_pin, .transaction_release => |handle, tag| {
+                const released = tag == .transaction_release;
+                const key = try operationKey(handle.owner);
+                const before = try self.tree().get(self.root.reads_root, key);
+                if (before) |v| {
+                    const old = try self.decodeValue(PinEntry, v);
+                    if (!released or old.released or old.kind != .transaction or !std.meta.eql(old.source, handle.content)) return error.InvalidDocumentPartitionRecord;
+                } else if (released) return error.InvalidDocumentPartitionRecord;
+                var expected = self.root;
+                expected.next_lsn = decoded.record.root.next_lsn;
+                expected.reads_root = decoded.record.root.reads_root;
+                const value = try self.tree().get(expected.reads_root, key) orelse return error.InvalidDocumentPartitionRecord;
+                if (!std.meta.eql(expected, decoded.record.root) or !std.meta.eql(try self.decodeValue(PinEntry, value), PinEntry{ .source = handle.content, .released = released, .kind = .transaction })) return error.InvalidDocumentPartitionRecord;
+            },
+            else => {},
+        }
         const changed = !std.meta.eql(self.root.documents_root, decoded.record.root.documents_root);
         if (decoded.record.root.changed_next_lsn != (if (changed) decoded.record.root.next_lsn else self.root.changed_next_lsn))
             return error.InvalidDocumentPartitionRecord;
@@ -1234,6 +1252,66 @@ pub fn releaseRead(
     return receipt;
 }
 
+pub fn transactionPinState(self: *Self, identity: d.Operation, guard: Guard) !Transaction.PinState {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try self.root.initialization.target().requireOperation(identity);
+    try authorize(guard);
+    try self.requireReady();
+    const value = try self.tree().get(self.root.reads_root, try operationKey(identity)) orelse {
+        try authorize(guard);
+        return .{};
+    };
+    const pin = try self.decodeValue(PinEntry, value);
+    if (pin.kind != .transaction) return error.DocumentOperationConflict;
+    try pin.source.validate();
+    try authorize(guard);
+    return .{ .handle = .{ .owner = identity, .content = pin.source }, .released = pin.released };
+}
+
+pub fn pinTransaction(self: *Self, identity: p.Transaction.Identity, expected: d.Position, guard: Guard) !p.Transaction.Pin {
+    try identity.requireObject(self.root.declared.declaration.interpretation.object);
+    try expected.validate();
+    const prior = try self.transactionPinState(identity.begin, guard);
+    if (prior.handle) |known| {
+        if (prior.released) return error.DocumentTransactionSourceReleased;
+        const source = try self.inspectTransactionPin(known, guard);
+        if (!std.meta.eql(source.guard.source.observed, expected)) return error.TransactionIdentityConflict;
+        return known;
+    }
+    if (self.root.declared.retired or !std.meta.eql(self.root.position(), expected)) return error.TransactionConflict;
+    if (try self.findOutcome(identity.begin) != null) return error.DocumentOperationConflict;
+    const source: Transaction.Source = .{ .definition = p.Growth.current_definition, .identity = identity, .initialization = self.root.initialization, .declared = self.root.declared, .guard = .{ .source = self.collectionCut() }, .heads = self.root.documents_root, .revisions = self.root.revisions_root, .replicas = self.root.replicas_root, .operations = self.root.operations_root };
+    const handle = try Transaction.stageSource(self.objects, source);
+    try self.publishTransactionPin(handle, false, guard);
+    return handle;
+}
+
+pub fn inspectTransactionPin(self: *Self, handle: p.Transaction.Pin, guard: Guard) !Transaction.Source {
+    const prior = try self.transactionPinState(handle.owner, guard);
+    if (prior.handle == null or !std.meta.eql(prior.handle.?, handle)) return error.DocumentTransactionSourceMissing;
+    if (prior.released) return error.DocumentTransactionSourceReleased;
+    const source = try Transaction.loadSource(self.objects, handle);
+    try self.root.initialization.requireSame(source.initialization);
+    try authorize(guard);
+    return source;
+}
+
+pub fn releaseTransactionPin(self: *Self, handle: p.Transaction.Pin, guard: Guard) !void {
+    const prior = try self.transactionPinState(handle.owner, guard);
+    if (prior.handle == null or !std.meta.eql(prior.handle.?, handle)) return error.DocumentTransactionSourceMissing;
+    if (!prior.released) try self.publishTransactionPin(handle, true, guard);
+}
+
+fn publishTransactionPin(self: *Self, handle: p.Transaction.Pin, released: bool, guard: Guard) !void {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try self.store.begin(self.options.index_work_bytes);
+    defer self.store.end();
+    var root = self.root;
+    root.next_lsn = (try self.nextPosition()).next_lsn;
+    root.reads_root = try self.tree().put(root.reads_root, try operationKey(handle.owner), try self.encodeValue(PinEntry{ .kind = .transaction, .released = released, .source = handle.content }));
+    try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = root, .action = if (released) .{ .transaction_release = handle } else .{ .transaction_pin = handle }, .evidence = null }, .manifest_checkpoint, guard);
+}
+
 /// Observe a conservative whole-partition transaction guard. This does not
 /// acquire a read pin, enlist the partition, or establish a common snapshot.
 pub fn transactionGuard(self: *Self, guard: Guard) !p.Transaction.DocumentGuard {
@@ -1671,7 +1749,11 @@ fn findOutcome(self: *Self, op: d.Operation) !?Evidence.Outcome {
     if (std.meta.eql(op, self.root.initialization.operation)) {
         return error.DocumentOperationConflict;
     }
-    const val = (try self.tree().get(self.root.operations_root, try operationKey(op))) orelse return null;
+    const key = try operationKey(op);
+    if (try self.tree().get(self.root.reads_root, key)) |prior| {
+        if ((try self.decodeValue(PinEntry, prior)).kind == .transaction) return error.DocumentOperationConflict;
+    }
+    const val = (try self.tree().get(self.root.operations_root, key)) orelse return null;
     const content = try self.decodeValue(d.Content, val);
     return try Evidence.load(self.scratch.allocator(), self.objects, content);
 }
