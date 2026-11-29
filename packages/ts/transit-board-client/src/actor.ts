@@ -74,11 +74,13 @@ export async function inspectCapture(
     (v: unknown): v is CaptureResponse => boundedQueryJson(v, 262144) && validCaptureResponse(v),
     { body, signal },
   );
+  const { observation } = value;
   if (
-    (selection.expected != null && value.observation.declaration !== selection.expected) ||
-    value.observation.capture_id !== selection.capture_id ||
-    value.observation.pid !== pid ||
-    (value.disposition === "observed" && (value.native?.phase !== "observed" || !value.terminal))
+    (selection.expected != null && observation.declaration !== selection.expected) ||
+    observation.capture_id !== selection.capture_id ||
+    observation.pid !== pid ||
+    (observation.disposition === "observed" &&
+      (observation.native?.phase !== "observed" || !observation.terminal))
   )
     throw new QueryError(0, "ResultIdentityChanged");
   return value;
