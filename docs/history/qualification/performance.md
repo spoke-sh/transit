@@ -9,6 +9,35 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Direct Table token and WAL checkpoint — 2026-11-29
+
+The ReleaseSafe persistent-console job at Transit
+`3c0db9c1cf82eacbc94184c541ac30d659f5d5d0` passed the checked-in console
+gate on a four-vCPU x86-64 GitHub runner. Five fresh installations ran 15
+statement cycles each with synchronous disk durability, two warm reads per
+cycle, a 10 ms worker interval and the default resident-page setting. Each
+cycle verified the Table contents through the public console. The raw cases
+include the first read after INSERT and subsequent warm reads.
+[Hosted job](https://github.com/spoke-sh/transit/actions/runs/46221207923/job/141216212394)
+· [Raw transcripts and report](https://github.com/spoke-sh/transit/actions/runs/46221207923/artifacts/15294437305)
+
+| Table statement | Samples per installation | Console timer p50 by installation (ms) | Largest individual sample (ms) |
+| --- | ---: | --- | ---: |
+| Single-row INSERT | 15 | 19, 19, 18, 18, 18 | 25 |
+| First SELECT after INSERT | 15 | 34, 31, 32, 32, 32 | 222 |
+| Warm one-row SELECT | 30 | 12, 12, 11.5, 12, 12 | 37 |
+
+The INSERT and warm SELECT medians reach the Milestone 6 numerical targets
+on this host and revision. The first post-write SELECT takes a fresh cut.
+These observations cover the checkpoint. Final runtime/SDK qualification and
+the remaining Station and deployment campaigns have their own revision and
+workload requirements. The binary SHA-256 was
+`cec4cb03b9f67eb4b1de4ee362d545ab92b5cf7aa0c08b2801fa706e310edf20` and
+the gate report SHA-256 was
+`8fbd3a1d332a82b05e37c2be1a6384d08e4998980ea651f7d990744383e235a4`.
+[Gate workload](../../../tests/performance/console/budgets.json)
+· [Completion criteria](../../roadmap/streams-queues-runtime-completion.md#g-finish-single-wal-table-commit-composition-truncate-and-latency)
+
 ## Batched transactional Station comparison and 12-profile Stream/Queue baseline — 2026-11-18
 
 At clean committed source `8dc5df3e1d88f527add7e02755658dacb909665b`
