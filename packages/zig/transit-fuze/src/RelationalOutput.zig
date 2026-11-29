@@ -82,12 +82,20 @@ pub fn writeTo(self: Self, bound: r.Bound, writer: *std.Io.Writer) !void {
     const schema = try bound.plan.outputSchema(&fields);
     var text_bytes: usize = 0;
     for (self.row.cells[0..self.row.len], schema.structure) |cell, field| {
+        if (values.Special.isExceptional(cell)) {
+            const n = try values.Special.length(cell, field);
+            if (n > values.max_text_bytes - text_bytes) return error.InvalidRelationalOutput;
+            text_bytes += n;
+            try writer.writeByte(@backingInt(std.meta.Tag(values.Literal).exceptional));
+            try writer.writeInt(u32, @intCast(n), .little);
+            try @import("transit_sql_frontend").Types.Codec.writeBound(cell, field, writer);
+            continue;
+        }
         const value = try values.fromCell(cell, .{ .id = 1, .name = field.name, .type = field.type, .nullable = field.nullable });
-        if (cell == .value and cell.value.atom == .bytes) {
-            const bytes = cell.value.atom.bytes;
+        if (value) |present| if (values.payload(present)) |bytes| {
             if (bytes.len > values.max_text_bytes - text_bytes) return error.InvalidRelationalOutput;
             text_bytes += bytes.len;
-        }
+        };
         try values.write(writer, value);
     }
 }
@@ -123,13 +131,20 @@ pub fn decode(allocator: std.mem.Allocator, bound: r.Bound, bytes: []const u8) !
     };
     result.row.len = try reader.takeByte();
     if (result.row.len != bound.plan.outputs.len) return error.InvalidRelationalOutput;
-    for (result.row.cells[0..result.row.len]) |*cell| cell.* = values.cell(try values.read(&reader));
+    var slots: [r.max_outputs]values.Value = undefined;
+    for (slots[0..result.row.len]) |*slot| slot.* = try values.read(&reader);
+    var fields: [r.max_outputs]@import("transit_sql_frontend").Types.Field = undefined;
+    const schema = try bound.plan.outputSchema(&fields);
+    result.row.buffer = try values.Buffer.materializeCells(allocator, slots[0..result.row.len], schema.structure, result.row.cells[0..result.row.len]);
+    errdefer result.row.buffer.deinit();
     if (reader.bufferedLen() != 0) return error.InvalidRelationalOutput;
     values.checkEncoding(bytes, result, bound) catch |err| return switch (err) {
         error.WriteFailed, error.InvalidRelationalEncoding => error.InvalidRelationalOutput,
         else => err,
     };
-    result.row = try result.row.clone(allocator);
+    result.row.identity = try result.row.identity.clone(allocator);
+    errdefer result.row.identity.deinit();
+    if (result.row.ordering) |key| result.row.ordering = try key.clone(allocator);
     return result;
 }
 

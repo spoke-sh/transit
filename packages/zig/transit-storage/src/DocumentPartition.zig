@@ -17,6 +17,7 @@ const Read = @import("DocumentRead.zig");
 const Collection = @import("DocumentCollection.zig");
 const collection = doc.Read.Collection;
 const History = @import("LogHistory.zig");
+const Transaction = @import("DocumentTransaction.zig");
 const Recovery = @import("DocumentRecovery.zig");
 const TreeStore = @import("TreeStore.zig");
 const Guard = @import("PublicationGuard.zig");
@@ -57,7 +58,7 @@ pub const RevisionEntry = struct {
 };
 
 pub const PinEntry = struct {
-    kind: enum { revision, collection },
+    kind: enum { revision, collection, transaction },
     released: bool,
     source: d.Content,
 };
@@ -84,6 +85,9 @@ options: Options,
 root: Records.Root,
 commitment: [32]u8,
 ready: bool = false,
+/// Evaluated under the live owner's policy fence. Only the Catalog can publish
+/// the returned logical roots in a transaction workspace or preparation.
+private_evaluation: bool = false,
 
 pub fn open(
     allocator: std.mem.Allocator,
@@ -179,6 +183,36 @@ pub fn recoverStep(self: *Self, guard: Guard, budget: u16) !RecoveryProgress {
             const next = try self.declarationRoot(decoded.record.action.declaration);
             if (!std.meta.eql(next, decoded.record.root)) return error.InvalidDocumentPartitionRecord;
         } else if (!std.meta.eql(self.root.declared, decoded.record.root.declared)) return error.InvalidDocumentPartitionRecord;
+        if (self.root.transaction != null and decoded.record.action != .transaction_prepare and decoded.record.action != .transaction_resolve) return error.InvalidTransactionPreparation;
+        if (self.root.transaction == null and decoded.record.root.transaction != null and decoded.record.action != .transaction_prepare) return error.InvalidTransactionPreparation;
+        switch (decoded.record.action) {
+            .transaction_prepare => |handle| {
+                const value = try Transaction.loadPreparation(self.objects, handle);
+                if (self.root.transaction == null) try self.requireTransactionMembership(value.binding, value.coordination, value.guard, value.actions, false);
+                if (!std.meta.eql(try self.prepareProgress(value, handle), decoded.record.root)) return error.InvalidTransactionPreparation;
+            },
+            .transaction_resolve => |decision| {
+                const handle = self.root.transaction orelse return error.InvalidTransactionPreparation;
+                const value = try Transaction.loadPreparation(self.objects, handle);
+                const original = try value.decision(self.allocator, self.log, self.objects, handle) orelse return error.InvalidTransactionPreparation;
+                if (!std.meta.eql(original, decision) or !std.meta.eql(try self.decisionRoot(value, handle, original), decoded.record.root)) return error.InvalidTransactionPreparation;
+            },
+            inline .transaction_pin, .transaction_release => |handle, tag| {
+                const released = tag == .transaction_release;
+                const key = try operationKey(handle.owner);
+                const before = try self.tree().get(self.root.reads_root, key);
+                if (before) |v| {
+                    const old = try self.decodeValue(PinEntry, v);
+                    if (!released or old.released or old.kind != .transaction or !std.meta.eql(old.source, handle.content)) return error.InvalidDocumentPartitionRecord;
+                } else if (released) return error.InvalidDocumentPartitionRecord;
+                var expected = self.root;
+                expected.next_lsn = decoded.record.root.next_lsn;
+                expected.reads_root = decoded.record.root.reads_root;
+                const value = try self.tree().get(expected.reads_root, key) orelse return error.InvalidDocumentPartitionRecord;
+                if (!std.meta.eql(expected, decoded.record.root) or !std.meta.eql(try self.decodeValue(PinEntry, value), PinEntry{ .source = handle.content, .released = released, .kind = .transaction })) return error.InvalidDocumentPartitionRecord;
+            },
+            else => {},
+        }
         const changed = !std.meta.eql(self.root.documents_root, decoded.record.root.documents_root);
         if (decoded.record.root.changed_next_lsn != (if (changed) decoded.record.root.next_lsn else self.root.changed_next_lsn))
             return error.InvalidDocumentPartitionRecord;
@@ -581,6 +615,10 @@ fn acceptMutation(
 /// Conditionally retire one logical ID through a single fenced append. Retained
 /// revisions, operation evidence and live pins keep their original lifetimes.
 pub fn delete(self: *Self, deletion: doc.Delete, guard: Guard) !doc.DeleteReceipt {
+    return self.deleteAt(deletion, null, guard);
+}
+
+fn deleteAt(self: *Self, deletion: doc.Delete, workspace_floor: ?u64, guard: Guard) !doc.DeleteReceipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try deletion.validate();
     try self.requirePartition(deletion.expected.target.partition);
@@ -594,9 +632,17 @@ pub fn delete(self: *Self, deletion: doc.Delete, guard: Guard) !doc.DeleteReceip
     }
     if (self.root.declared.retired) return error.DocumentPartitionConflict;
     const head = (try self.getDocumentHead(deletion.expected.target.document)) orelse return error.DocumentNotFound;
-    if (!std.meta.eql(head.cut, deletion.expected)) return error.DocumentDeletionConflict;
+    const mapped: ?doc.Cut = if (std.meta.eql(head.cut, deletion.expected)) null else blk: {
+        const floor = workspace_floor orelse return error.DocumentDeletionConflict;
+        var expected = deletion.expected;
+        if (!self.private_evaluation or head.cut.accepted.next_lsn <= floor or expected.accepted.next_lsn >= head.cut.accepted.next_lsn or expected.accepted.partition != head.cut.accepted.partition) return error.DocumentDeletionConflict;
+        expected.accepted = head.cut.accepted;
+        if (!std.meta.eql(expected, head.cut)) return error.DocumentDeletionConflict;
+        break :blk head.cut;
+    };
     const receipt: doc.DeleteReceipt = .{
         .deletion = deletion,
+        .previous = mapped,
         .deleted_revision = head.cut.accepted_revision + 1,
         .accepted = try self.nextPosition(),
     };
@@ -1256,6 +1302,190 @@ pub fn releaseRead(
     return receipt;
 }
 
+pub fn transactionPinState(self: *Self, identity: d.Operation, guard: Guard) !Transaction.PinState {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try self.root.initialization.target().requireOperation(identity);
+    try authorize(guard);
+    try self.requireReady();
+    const value = try self.tree().get(self.root.reads_root, try operationKey(identity)) orelse {
+        try authorize(guard);
+        return .{};
+    };
+    const pin = try self.decodeValue(PinEntry, value);
+    if (pin.kind != .transaction) return error.DocumentOperationConflict;
+    try pin.source.validate();
+    try authorize(guard);
+    return .{ .handle = .{ .owner = identity, .content = pin.source }, .released = pin.released };
+}
+
+fn requireTransactionMembership(self: *Self, binding: @import("TransactionDecisionLog.zig").Binding, coordination: u64, basis: p.Transaction.DocumentGuard, actions: p.Transaction.Directory, active: bool) !void {
+    if (coordination == self.root.initialization.partition) return error.InvalidTransactionPartition;
+    var journal = try @import("TransactionDecisionLog.zig").init(self.allocator, self.log, self.objects, coordination, binding);
+    try journal.recover();
+    if (journal.next_lsn == 0 or (active and journal.decision != null)) return error.TransactionNotFrozen;
+    var selected = try @import("TransactionDirectory.zig").init(self.allocator, self.objects, binding.begin.identity, .participants, binding.begin.limits.participants, 1, self.options.index_work_bytes);
+    defer selected.deinit();
+    try selected.restore(binding.attempt.participants);
+    const entry = try selected.get((p.Transaction.Guard{ .document = basis }).target()) orelse return error.TransactionObjectNotSelected;
+    if (entry.participant != .document or !std.meta.eql(entry.participant.document.guard, basis) or
+        !std.meta.eql(entry.participant.document.actions, @as(?p.Transaction.Directory, actions))) return error.InvalidTransactionPreparation;
+}
+
+pub fn prepareTransaction(self: *Self, binding: @import("TransactionDecisionLog.zig").Binding, coordination: u64, basis: p.Transaction.DocumentGuard, pin: p.Transaction.Pin, directory: p.Transaction.Directory, guard: Guard) !p.Transaction.Prepared {
+    try self.requireRecovered();
+    try binding.validate();
+    try authorize(guard);
+    const handle = if (self.root.transaction) |known| known else blk: {
+        try self.requireTransactionMembership(binding, coordination, basis, directory, true);
+        try basis.requireUnchanged(try self.transactionGuard(guard));
+        if (self.root.declared.retired) return error.TransactionConflict;
+        const source = try self.inspectTransactionPin(pin, guard);
+        if (!std.meta.eql(source.guard, basis) or !std.meta.eql(source.identity, binding.begin.identity)) return error.InvalidTransactionCut;
+        const original = self.root;
+        const successor = try self.evaluatePreparation(binding, source, pin, directory, guard);
+        const value: Transaction.Preparation = .{ .definition = p.Growth.current_definition, .coordination = coordination, .binding = binding, .guard = basis, .source = pin, .actions = directory, .predecessor = original, .successor = successor };
+        break :blk try Transaction.stagePreparation(self.objects, value);
+    };
+    const value = try Transaction.loadPreparation(self.objects, handle);
+    if (!std.meta.eql(value.binding, binding) or value.coordination != coordination or !std.meta.eql(value.actions, directory) or
+        !std.meta.eql(value.guard, basis) or !std.meta.eql(value.source, pin)) return error.TransactionPrepared;
+    const prepared = try value.prepared(handle);
+    // A committed Document operation carries a real, distinct physical
+    // acceptance position even when several edits share one common decision.
+    if (self.root.transaction != null and self.root.next_lsn < prepared.position.next_lsn) try self.requireTransactionMembership(binding, coordination, basis, directory, true);
+    while (self.root.next_lsn < prepared.position.next_lsn) {
+        const next = try self.prepareProgress(value, handle);
+        try self.publishRecord(.{ .definition = p.Growth.current_definition, .root = next, .previous_commitment = self.commitment, .action = .{ .transaction_prepare = handle }, .evidence = null }, .manifest_checkpoint, guard);
+    }
+    if (self.root.next_lsn != prepared.position.next_lsn or !std.meta.eql(self.root.transaction, @as(?p.Transaction.Pin, handle))) return error.InvalidTransactionPreparation;
+    try authorize(guard);
+    return prepared;
+}
+
+fn prepareProgress(self: *Self, value: Transaction.Preparation, handle: p.Transaction.Pin) !Records.Root {
+    var prior = value.predecessor;
+    if (self.root.transaction) |known| {
+        if (!std.meta.eql(handle, known) or self.root.next_lsn <= prior.next_lsn) return error.InvalidTransactionPreparation;
+        prior.transaction = known;
+        prior.next_lsn = self.root.next_lsn;
+    }
+    if (!std.meta.eql(self.root, prior) or self.root.next_lsn >= (try value.preparedPosition()).next_lsn) return error.InvalidTransactionPreparation;
+    prior.next_lsn = (try self.nextPosition()).next_lsn;
+    prior.transaction = handle;
+    return prior;
+}
+
+fn evaluatePreparation(self: *Self, binding: @import("TransactionDecisionLog.zig").Binding, source: Transaction.Source, pin: p.Transaction.Pin, directory: p.Transaction.Directory, guard: Guard) !Transaction.Roots {
+    const Actions = @import("DocumentTransactionActions.zig");
+    const actions = try Actions.load(self.objects, binding.begin.identity, directory);
+    try actions.workspace.requireSource(source, pin);
+    if (actions.workspace.last_statement > binding.attempt.last_statement) return error.InvalidTransactionPreparation;
+    const original = self.root;
+    self.private_evaluation = true;
+    defer {
+        self.root = original;
+        self.private_evaluation = false;
+    }
+    var cursor: ?u64 = null;
+    var count: u64 = 0;
+    while (try Actions.next(&self.store, actions, cursor)) |item| {
+        const entry = item.entry;
+        count += 1;
+        if (count > actions.count or try self.findOutcome(entry.change.operation()) != null) return error.TransactionConflict;
+        const result: Transaction.Provisional = switch (entry.change) {
+            .mutation => |mutation| blk: {
+                if (mutation.payload.bytes > self.root.declared.declaration.limits.change_bytes) return error.DocumentMutationLimitExceeded;
+                const bytes = try self.loadBytes(self.allocator, "document-payloads", mutation.payload);
+                defer self.allocator.free(bytes);
+                const accepted = if (mutation.lineage.profile == .causal_crdt) try self.applyCausal(mutation, bytes, guard) else try self.applyOrdered(mutation, bytes, guard);
+                break :blk .{ .statement = entry.statement, .target = mutation.target, .state = accepted.state, .revision = accepted.accepted_revision };
+            },
+            .deletion => |deletion| blk: {
+                const accepted = try self.deleteAt(deletion, original.next_lsn, guard);
+                break :blk .{ .statement = entry.statement, .target = deletion.expected.target, .state = null, .revision = accepted.deleted_revision };
+            },
+        };
+        if (!std.meta.eql(result, entry.outcome) or self.root.next_lsn != try std.math.add(u64, original.next_lsn, count)) return error.InvalidTransactionPreparation;
+        cursor = entry.statement.sequence;
+    }
+    if (count != directory.count) return error.InvalidTransactionPreparation;
+    return Transaction.Roots.fromPartition(self.root);
+}
+
+pub fn resolveTransaction(self: *Self, guard: Guard) !?p.Transaction.Decision {
+    try authorize(guard);
+    try self.requireRecovered();
+    const handle = self.root.transaction orelse return null;
+    const value = try Transaction.loadPreparation(self.objects, handle);
+    const decision = try value.decision(self.allocator, self.log, self.objects, handle) orelse return error.TransactionPrepared;
+    const root = try self.decisionRoot(value, handle, decision);
+    try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = root, .action = .{ .transaction_resolve = decision }, .evidence = null }, .manifest_checkpoint, guard);
+    return decision;
+}
+
+fn decisionRoot(self: *Self, value: Transaction.Preparation, handle: p.Transaction.Pin, decision: p.Transaction.Decision) !Records.Root {
+    try decision.requireAttempt(value.binding.attempt);
+    const full = try value.preparedPosition();
+    if (!std.meta.eql(self.root.transaction, @as(?p.Transaction.Pin, handle)) or self.root.next_lsn <= value.predecessor.next_lsn or self.root.next_lsn > full.next_lsn) return error.InvalidTransactionPreparation;
+    var expected = value.predecessor;
+    expected.next_lsn = self.root.next_lsn;
+    expected.transaction = handle;
+    if (!std.meta.eql(expected, self.root)) return error.InvalidTransactionPreparation;
+    var next = self.root;
+    next.transaction = null;
+    next.next_lsn = (try self.nextPosition()).next_lsn;
+    if (decision.outcome == .committed) {
+        if (self.root.next_lsn != full.next_lsn) return error.InvalidTransactionPreparation;
+        value.successor.install(&next);
+        if (!std.meta.eql(next.documents_root, self.root.documents_root)) next.changed_next_lsn = next.next_lsn;
+    }
+    return next;
+}
+
+pub fn pinTransaction(self: *Self, identity: p.Transaction.Identity, expected: d.Position, guard: Guard) !p.Transaction.Pin {
+    try identity.requireObject(self.root.declared.declaration.interpretation.object);
+    try expected.validate();
+    const prior = try self.transactionPinState(identity.begin, guard);
+    if (prior.handle) |known| {
+        if (prior.released) return error.DocumentTransactionSourceReleased;
+        const source = try self.inspectTransactionPin(known, guard);
+        if (!std.meta.eql(source.guard.source.observed, expected)) return error.TransactionIdentityConflict;
+        return known;
+    }
+    if (self.root.declared.retired or !std.meta.eql(self.root.position(), expected)) return error.TransactionConflict;
+    if (try self.findOutcome(identity.begin) != null) return error.DocumentOperationConflict;
+    const source: Transaction.Source = .{ .definition = p.Growth.current_definition, .identity = identity, .initialization = self.root.initialization, .declared = self.root.declared, .guard = .{ .source = self.collectionCut() }, .heads = self.root.documents_root, .revisions = self.root.revisions_root, .replicas = self.root.replicas_root, .operations = self.root.operations_root };
+    const handle = try Transaction.stageSource(self.objects, source);
+    try self.publishTransactionPin(handle, false, guard);
+    return handle;
+}
+
+pub fn inspectTransactionPin(self: *Self, handle: p.Transaction.Pin, guard: Guard) !Transaction.Source {
+    const prior = try self.transactionPinState(handle.owner, guard);
+    if (prior.handle == null or !std.meta.eql(prior.handle.?, handle)) return error.DocumentTransactionSourceMissing;
+    if (prior.released) return error.DocumentTransactionSourceReleased;
+    const source = try Transaction.loadSource(self.objects, handle);
+    try self.root.initialization.requireSame(source.initialization);
+    try authorize(guard);
+    return source;
+}
+
+pub fn releaseTransactionPin(self: *Self, handle: p.Transaction.Pin, guard: Guard) !void {
+    const prior = try self.transactionPinState(handle.owner, guard);
+    if (prior.handle == null or !std.meta.eql(prior.handle.?, handle)) return error.DocumentTransactionSourceMissing;
+    if (!prior.released) try self.publishTransactionPin(handle, true, guard);
+}
+
+fn publishTransactionPin(self: *Self, handle: p.Transaction.Pin, released: bool, guard: Guard) !void {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try self.store.begin(self.options.index_work_bytes);
+    defer self.store.end();
+    var root = self.root;
+    root.next_lsn = (try self.nextPosition()).next_lsn;
+    root.reads_root = try self.tree().put(root.reads_root, try operationKey(handle.owner), try self.encodeValue(PinEntry{ .kind = .transaction, .released = released, .source = handle.content }));
+    try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = root, .action = if (released) .{ .transaction_release = handle } else .{ .transaction_pin = handle }, .evidence = null }, .manifest_checkpoint, guard);
+}
+
 /// Observe a conservative whole-partition transaction guard. This does not
 /// acquire a read pin, enlist the partition, or establish a common snapshot.
 pub fn transactionGuard(self: *Self, guard: Guard) !p.Transaction.DocumentGuard {
@@ -1630,6 +1860,11 @@ fn publishRecord(self: *Self, record: Records.Record, kind: Log.FrameKind, guard
     const fence = try guard.acquire(guard.context);
     defer guard.release(guard.context);
     if (fence.writer_epoch == 0 or fence.policy_epoch == 0) return error.InvalidWalEpoch;
+    if (self.private_evaluation) {
+        if (record.action != .mutation and record.action != .deletion) return error.InvalidTransactionWork;
+        self.root = record.root;
+        return;
+    }
     const receipt = self.log.append(
         self.root.initialization.partition,
         self.root.next_lsn,
@@ -1693,7 +1928,11 @@ fn findOutcome(self: *Self, op: d.Operation) !?Evidence.Outcome {
     if (std.meta.eql(op, self.root.initialization.operation)) {
         return error.DocumentOperationConflict;
     }
-    const val = (try self.tree().get(self.root.operations_root, try operationKey(op))) orelse return null;
+    const key = try operationKey(op);
+    if (try self.tree().get(self.root.reads_root, key)) |prior| {
+        if ((try self.decodeValue(PinEntry, prior)).kind == .transaction) return error.DocumentOperationConflict;
+    }
+    const val = (try self.tree().get(self.root.operations_root, key)) orelse return null;
     const content = try self.decodeValue(d.Content, val);
     return try Evidence.load(self.scratch.allocator(), self.objects, content);
 }
@@ -1732,12 +1971,137 @@ fn getDocumentHead(self: *Self, document_id: [16]u8) !?collection.LiveHead {
 }
 
 fn lookupHead(self: *Self, document_id: [16]u8) !?DocumentHead {
-    const val = (try self.tree().get(self.root.documents_root, try docKey(document_id))) orelse return null;
+    return self.lookupHeadAt(self.root.documents_root, self.collectionCut(), document_id);
+}
+
+pub const Evaluated = struct { workspace: Transaction.Workspace, outcome: Transaction.Provisional };
+
+pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Transaction.Pin, previous: ?Transaction.Workspace, statement: p.Transaction.Statement, change: Transaction.Change, payload: []const u8, guard: Guard) !Evaluated {
+    try begin.validate();
+    try change.requireStatement(statement);
+    if (begin.mode == .read_only) return error.ReadOnlyTransaction;
+    if (!std.meta.eql(begin.identity, statement.transaction) or statement.sequence > begin.limits.statements or self.private_evaluation) return error.InvalidTransactionWorkspace;
+    const frozen = try self.inspectTransactionPin(pin, guard);
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(change.target().partition, frozen.guard.source.target)) return error.TransactionObjectNotSelected;
+    const original = self.root;
+    defer {
+        self.root = original;
+        self.private_evaluation = false;
+    }
+    self.private_evaluation = true;
+    self.root.declared = frozen.declared;
+    self.root.reads_root = null;
+    self.root.archive = null;
+    self.root.recovery = null;
+    if (previous) |workspace| {
+        try workspace.requireSource(frozen, pin);
+        if (workspace.last_statement >= statement.sequence) return error.TransactionStatementConflict;
+        workspace.roots.install(&self.root);
+        self.root.next_lsn = workspace.position.next_lsn;
+        self.root.changed_next_lsn = workspace.position.next_lsn;
+    } else {
+        Transaction.Roots.fromSource(frozen).install(&self.root);
+        self.root.next_lsn = frozen.guard.source.observed.next_lsn;
+        self.root.changed_next_lsn = frozen.guard.source.changed_next_lsn;
+    }
+    if (try self.findOutcome(change.operation()) != null) return error.DocumentOperationConflict;
+    const outcome: Transaction.Provisional = switch (change) {
+        .mutation => |v| blk: {
+            const receipt = if (v.lineage.profile == .causal_crdt) try self.applyCausal(v, payload, guard) else try self.applyOrdered(v, payload, guard);
+            break :blk .{ .statement = statement, .target = v.target, .revision = receipt.accepted_revision, .state = receipt.state };
+        },
+        .deletion => |v| blk: {
+            if (payload.len != 0) return error.InvalidTransactionWork;
+            const receipt = try self.delete(v, guard);
+            break :blk .{ .statement = statement, .target = v.expected.target, .revision = receipt.deleted_revision, .state = null };
+        },
+    };
+    try outcome.validate();
+    const workspace: Transaction.Workspace = .{ .definition = p.Growth.current_definition, .identity = begin.identity, .source = pin, .guard = frozen.guard, .roots = Transaction.Roots.fromPartition(self.root), .last_statement = statement.sequence, .position = self.root.position() };
+    try workspace.validate();
+    try authorize(guard);
+    return .{ .workspace = workspace, .outcome = outcome };
+}
+
+pub fn readTransaction(self: *Self, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: ?Transaction.Workspace, request: Transaction.Read, guard: Guard) !Transaction.ReadResult {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try authorize(guard);
+    try self.root.initialization.requireSame(frozen.initialization);
+    try request.validate();
+    if (!std.meta.eql(request.partition(), frozen.guard.source.target)) return error.InvalidTransactionRead;
+    var cut = frozen.guard.source;
+    var heads = frozen.heads;
+    if (workspace) |active| {
+        try active.requireSource(frozen, pin);
+        heads = active.roots.heads;
+        cut.observed = active.position;
+        if (!std.meta.eql(heads, frozen.heads)) cut.changed_next_lsn = active.position.next_lsn;
+        cut.heads_digest = if (heads) |ref| ref.digest else null;
+    }
+    const limits = frozen.declared.declaration.limits;
+    const result: Transaction.ReadResult = switch (request) {
+        .head => |target| .{ .head = try self.lookupHeadAt(heads, cut, target.document) },
+        .members => |v| members: {
+            var out: @FieldType(Transaction.ReadResult, "members") = .{};
+            var counted: CollectionStore = .{ .store = &self.store, .steps = 0, .maximum = limits.read_steps };
+            const reader: pages.Tree(CollectionStore) = .{ .store = &counted };
+            var after = if (v.after) |id| @as(?pages.Key, try docKey(id)) else null;
+            var bytes: usize = 0;
+            while (true) {
+                try counted.charge();
+                const batch = try reader.scan(heads, after);
+                for (batch.entries) |row| {
+                    const entry = row orelse break;
+                    if (out.count == v.limit) break :members .{ .members = out };
+                    if (entry.key.len != 16) return error.InvalidDocumentCollection;
+                    if (entry.value.len > limits.read_bytes - bytes) {
+                        if (out.count == 0) return error.DocumentReadLimitExceeded;
+                        break :members .{ .members = out };
+                    }
+                    bytes += entry.value.len;
+                    out.heads[out.count] = try self.decodeHeadAt(entry.value, cut, entry.key.data[0..16].*);
+                    out.count += 1;
+                }
+                after = batch.next;
+                if (after == null) {
+                    out.complete = true;
+                    break :members .{ .members = out };
+                }
+                if (out.count == v.limit) break :members .{ .members = out };
+            }
+        },
+        .causal_path => |v| path: {
+            try requireCausalPath(v.path, limits);
+            const head = try self.lookupHeadAt(heads, cut, v.target.document);
+            var out: @FieldType(Transaction.ReadResult, "causal_path") = .{ .head = head, .path = try pathHash(v.path), .status = null, .alternatives = 0 };
+            if (head != null and head.? == .live) {
+                const state = try Logical.load(self.scratch.allocator(), self.objects, head.?.basis().state);
+                try v.target.requireHistorical(state.target);
+                if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
+                var tree_view: LogicalTree = .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = limits.path_depth, .conflicts = limits.unresolved_conflicts, .steps = limits.read_steps } };
+                const view = try tree_view.lookup(&self.logical_store, v.path);
+                out.status = view.status;
+                out.alternatives = view.count;
+            }
+            break :path .{ .causal_path = out };
+        },
+    };
+    try result.validate(request);
+    try authorize(guard);
+    return result;
+}
+
+fn lookupHeadAt(self: *Self, root: ?pages.Reference, frontier: collection.Cut, document_id: [16]u8) !?DocumentHead {
+    const val = (try self.tree().get(root, try docKey(document_id))) orelse return null;
+    return try self.decodeHeadAt(val, frontier, document_id);
+}
+
+fn decodeHeadAt(self: *Self, val: pages.Value, frontier: collection.Cut, document_id: [16]u8) !DocumentHead {
     const head = try self.decodeValue(DocumentHead, val);
     try head.validate();
     const cut = head.basis();
-    try self.requirePartition(cut.target.partition);
-    if (!std.mem.eql(u8, &document_id, &cut.target.document) or head.position().partition != self.root.initialization.partition or head.position().next_lsn > self.root.changed_next_lsn)
+    try frontier.target.requireHistorical(cut.target.partition);
+    if (!std.mem.eql(u8, &document_id, &cut.target.document) or head.position().partition != frontier.observed.partition or head.position().next_lsn > frontier.changed_next_lsn)
         return error.InvalidDocumentPartitionRecord;
     return head;
 }
@@ -1803,7 +2167,12 @@ fn authorize(guard: Guard) !void {
 }
 
 fn requireReady(self: *Self) !void {
+    try self.requireRecovered();
+    if (self.root.transaction != null) return error.TransactionPrepared;
+}
+fn requireRecovered(self: *Self) !void {
     if (!self.ready) return error.DocumentRecoveryRequired;
+    if (self.private_evaluation) return;
     if (try self.log.tail(self.root.initialization.partition) != self.root.next_lsn) {
         self.ready = false;
         return error.DocumentRecoveryRequired;

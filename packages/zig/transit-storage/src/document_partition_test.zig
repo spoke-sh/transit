@@ -693,6 +693,15 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqual(@as(u64, 3), third.accepted_revision);
     try t.expectEqual(@as(u16, 1), third.unresolved_conflicts);
     const conflict_read = try owner.beginRead(.{ .target = target, .operation = operation(10), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    const tx_pin = try owner.pinTransaction(.{ .begin = operation(670), .branch = 1 }, owner.root.position(), policy.guard());
+    const tx_source = try owner.inspectTransactionPin(tx_pin, policy.guard());
+    const read_path: s.DocumentTransaction.Read = .{ .causal_path = .{ .target = target, .path = path } };
+    const tx_conflict = (try owner.readTransaction(tx_source, tx_pin, null, read_path, policy.guard())).causal_path;
+    try t.expectEqual(.conflict, tx_conflict.status.?);
+    try t.expectEqual(2, tx_conflict.alternatives);
+    const absent = try owner.readTransaction(tx_source, tx_pin, null, .{ .causal_path = .{ .target = target, .path = &.{"absent_field"} } }, policy.guard());
+    try t.expectEqual(.missing, absent.causal_path.status.?);
+    try t.expectEqual(0, absent.causal_path.alternatives);
     const conflict_first = (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, policy.guard()), path, policy.guard())).?;
     try t.expectEqual(.conflict, conflict_first.status);
     try t.expectEqual(@as(u32, 2), conflict_first.alternatives);
@@ -743,6 +752,8 @@ test "document partition evaluates causal trees pages large values and recovers 
     const epoch_two = try owner.publishCheckpoint(checkpoint, checkpoint_bytes, policy.guard());
     owner.deinit();
     owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
+    try t.expectEqualDeep(tx_conflict, (try owner.readTransaction(try owner.inspectTransactionPin(tx_pin, policy.guard()), tx_pin, null, read_path, policy.guard())).causal_path);
+    try owner.releaseTransactionPin(tx_pin, policy.guard());
     try t.expectEqualDeep(epoch_two, try owner.publishCheckpoint(checkpoint, checkpoint_bytes, policy.guard()));
     try t.expectEqualDeep(conflict_first, (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, policy.guard()), path, policy.guard())).?);
     const checkpoint_read = try owner.beginRead(.{ .target = target, .operation = operation(102), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());

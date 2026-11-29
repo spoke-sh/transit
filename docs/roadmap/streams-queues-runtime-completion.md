@@ -16,9 +16,9 @@ hold on an observed HTTP poll and recover publication and release after restart.
 
 **Source basis.** Transit `49dd4fe3eb96ccb0abfe6eb3a92a6f24e969fea5`,
 including #478 (Queue effect admission), #480 (bounded atomic iteration) and
-#481 (SDK extraction). The current v1 definition is
+#481 (SDK extraction). The v1 definition at the source basis was
 `dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`.
-The selected SDK source is `c2b12343781c69d5535c39cf1917ffe46cb66040`.
+The SDK source at that basis was `c2b12343781c69d5535c39cf1917ffe46cb66040`.
 These identify the inputs to this review. Executed results below retain their
 original revisions. [Protocol definition](../../packages/zig/transit-protocol/src/Growth.zig)
 · [SDK source pin](../../build/sdk-source.json)
@@ -57,9 +57,12 @@ A concurrent cancellation preserves the original job disposition and closes
 the acquisition. The disk fixture loses four accepted replies, replaces the
 source name, restarts the authority and withdraws SELECT while a publication
 or disclosure is buffered. The installed query host also recovers a two-row
-job with the original admission removed from its configuration. The KV partition now pages binary prefixes in retained key
-order across restart, including empty and all-FF prefixes. E5 still needs the
-signed KV query-source binding, worker acquisition and result publication.
+job with the original admission removed from its configuration. A KV job can
+acquire an exact binary prefix with a signed read grant, page the retained
+keys in order and publish results after a live overwrite and insertion. The
+installed proof compares all five original keys across two-row pages and
+checks revocation before publication and after buffering. The partition proof
+also covers empty and all-FF prefixes across restart.
 Automatic multi-job activation remains open. The public captured-query
 interface retains its existing owner through the planned cutover.
 [Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
@@ -77,10 +80,34 @@ actor outbox delivery, checks that the native courier has no key or grant, and
 restarts the entire server after delivery. It also rejects a native watch and a
 subsequent change of delivery profile. The peer can hold its response while
 the worker publishes fresh, authorized readiness with zero completed passes.
-Fairness across actors, saturation of database admission and activation of the
-other consumers remain E6 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
+The finite gRPC and Flight worker also discovers its original admitted request
+through the actor’s Queue. Its replacement resolves an interrupted delivery
+and replays the retained result with the peer offline. A registered query Queue
+now discovers finite retained SELECTs. The installed worker recovers the original
+ACK and claim release across two lost replies and authority restarts. A further
+replacement returns to an idle wait. SOURCE activation, fairness across actors
+and saturation of database admission remain E6 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
 · [Installed replacement fixture](../../tests/runtime/station/transactional.py)
 · [External server fixture](../../tests/runtime/station/server_outbox.py)
+
+### Coordinated Document and SDK checkpoint
+
+The installed configuration registers a separate native Document domain. Signed
+tree declarations reserve a stable Catalog identity and a contiguous partition
+range before publication. The partition adopts rename, policy changes and
+retirement under its writer and policy fence. Old receipts and retained reads
+keep their original definition on disk. Signed data operations cover logical
+edits, head inspection and retained revision or collection pages. A reader with
+its own grant can inspect an author's resulting head and read ordered text.
+The shared data client records original Document calls in its durable recovery
+store. An isolated consumer build exercises the same saved-call type through
+the Zig SDK. The runtime definition for this checkpoint is
+`b242aa1b1186bc9b9111a083f4b2da29ca1f47559d30dad1df7582fadef4c04f`.
+Mixed transaction decisions, installed Station caller replacement and the
+coordinated final SDK qualification remain open.
+[Document contract](../../contracts/DOCUMENT_V1.md)
+· [Signed data and lifecycle](../../contracts/DIRECT_TABLE_V1.md)
+· [Caller recovery](../../packages/zig/transit-data-client/README.md)
 
 ### Account-wide Table write routing checkpoint
 

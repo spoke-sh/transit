@@ -146,12 +146,19 @@ pub fn readSnapshot(self: *Self, allocator: std.mem.Allocator, source: SnapshotH
 /// owns its key and value. The shared range cursor binds the cut and the prefix
 /// bounds. An empty prefix selects all keys, including those beginning with FF.
 pub fn scanPrefix(self: *Self, allocator: std.mem.Allocator, source: SnapshotHandle, prefix: []const u8, after: ?P.KeyRange.Cursor, limits: P.ReadLimits, guard: Guard) !P.KeyRangePage {
-    if (prefix.len > max_key_bytes) return error.InvalidKVKey;
-    var range: P.KeyRange = .{};
     var lower_key: [f.Collation.max_sort_key_bytes]u8 = undefined;
     var upper_key: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    const range = try prefixRange(prefix, &lower_key, &upper_key);
+    return self.storage.rangeSnapshot(allocator, source, range, after, limits, guard);
+}
+
+/// Compute the same bounds for storage seeks and signed continuation checks.
+/// The returned keys borrow the caller's output buffers.
+pub fn prefixRange(prefix: []const u8, lower_key: []u8, upper_key: []u8) !P.KeyRange {
+    if (prefix.len > max_key_bytes) return error.InvalidKVKey;
+    var range: P.KeyRange = .{};
     if (prefix.len != 0) {
-        range.lower = .{ .key = try encodeKey(prefix, &lower_key), .inclusive = true };
+        range.lower = .{ .key = try encodeKey(prefix, lower_key), .inclusive = true };
         // Increment the last non-FF byte and drop trailing FFs. Compute this
         // before collation encoding so escaped zero bytes and terminators keep
         // their normal ordering. An all-FF prefix has no finite upper bound.
@@ -161,10 +168,10 @@ pub fn scanPrefix(self: *Self, allocator: std.mem.Allocator, source: SnapshotHan
             var successor: [max_key_bytes]u8 = undefined;
             @memcpy(successor[0..end], prefix[0..end]);
             successor[end - 1] += 1;
-            range.upper = .{ .key = try encodeKey(successor[0..end], &upper_key), .inclusive = false };
+            range.upper = .{ .key = try encodeKey(successor[0..end], upper_key), .inclusive = false };
         }
     }
-    return self.storage.rangeSnapshot(allocator, source, range, after, limits, guard);
+    return range;
 }
 
 pub fn releaseSnapshot(self: *Self, source: SnapshotHandle, guard: Guard) !void {

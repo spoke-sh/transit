@@ -109,7 +109,7 @@ Directories order by object then ordinal, with state's null ordinal first. A
 single object cannot occur with different kinds. Exact retries preserve the
 whole target; a name change cannot retarget it. Server-owned
 `authorized_catalog_objects` selection admits accessible Table, row-Document,
-direct KV and partitioned Stream/Queue objects under their mode-specific rights.
+direct KV and individual Document, Stream and Queue partitions under their mode-specific rights.
 
 `StateGuard` binds the exact interpretation, accepted partition frontier and
 last logical-change frontier. Its `source` is a logical comparison basis, not a
@@ -136,15 +136,17 @@ and archival/recovery bookkeeping may advance the observed position alone.
 `DocumentPartition.transactionGuard` observes this basis under current authority
 and readiness checks; it does not acquire a pin or a common transaction cut.
 
-Documents use the distinct `Participant.document` variant (`guard`, `access`),
-never `StateGuard` or the removed `StateKind.document`. Each logical Document
-partition maps to one physical owner, one directory entry and, if it writes, one
-preparation, regardless of how many documents are changed. Its `Prepared`
-predecessor must be that exact guard and its position must advance the same WAL
-partition. Directory validation establishes neutral membership only. Catalog
-selection, the decision log and retained transaction graph explicitly reject
-Document participants until the owning preparation and pin integration exists.
-No saved old unpartitioned Document participant is reinterpreted by this cutover.
+A Document participant binds its guard and an optional immutable action
+directory. A null directory retains a read dependency. A nonempty directory
+binds the private logical mutations and conditional deletions in statement
+order for one partition. Several document IDs in that partition share one
+preparation. The partition checks the frozen participant membership, reserves
+a physical acceptance position for each edit and retains the predecessor behind
+a write barrier. The common decision verifies the retained source, action
+directory, successor pages and payload commitments. Its original prepared
+membership authorizes publication. Abort clears the barrier and preserves the
+predecessor. A causal receipt alias preserves the logical change frontier when
+the document heads are unchanged.
 
 `LogGuard` binds the kind, exact partition definition, retained offset range,
 physical acceptance and logical-change frontier. Append, group progress, claims
@@ -154,16 +156,16 @@ retains its owner's exact basis; the common `{owner, content}` descriptor does
 not establish a live pin without owner verification. Native log participants
 retain and release these pins through their owning partition.
 
-`Participant` groups state guards/mutations and log work by physical owner. A
+`Participant` groups state guards, Document changes and log work by physical owner. A
 log participant's optional `actions` is an immutable paged directory: null means
 a read dependency; a present directory is nonempty. One Queue partition's ACK
 and enqueue share this directory, one successor and one preparation. The write
 count counts owners, not actions. `requireLocalTable` restricts Table-only callers to
 Table entries. `requireLocalState` accepts Table and direct KV state entries;
-both reject writes in read-only mode. The native catalog composes Table/direct KV
-state with Stream/Queue append and settlement participants. Document and the
-legacy Station turn remain outside this transaction profile. An outbox record
-does not establish external delivery.
+both reject writes in read-only mode. The native catalog composes
+Table/KV state and partitioned Document edits with Stream/Queue append and
+settlement participants. External delivery requires the outbox consumer’s
+recorded outcome.
 No variant supplies authorization or a new storage owner.
 
 `LogAction` binds a statement and positive ordinal to an append, Stream offset

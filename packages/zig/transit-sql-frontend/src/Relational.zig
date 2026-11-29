@@ -272,7 +272,7 @@ pub const Plan = struct {
         if (self.join != null) _ = try self.joinColumn();
         try self.validatePredicate(self.filter, null);
         for (self.group_by, 0..) |column, i| {
-            _ = try self.resolveColumn(column);
+            try @import("RelationalValues.zig").requireComparable((try self.resolveColumn(column)).type);
             for (self.group_by[0..i]) |earlier| if (column.eql(earlier)) return error.DuplicateRelationalGroup;
         }
         const grouped = self.isGrouped();
@@ -294,6 +294,7 @@ pub const Plan = struct {
         try self.validateHaving(self.having, grouped);
         if (self.order_by.len > max_order_by) return error.InvalidRelationalGroups;
         for (self.order_by, 0..) |item, i| {
+            try @import("RelationalValues.zig").requireComparable((try self.expressionColumn(item.expression)).type);
             for (self.order_by[0..i]) |earlier| if (item.expression.eql(earlier.expression)) return error.DuplicateRelationalGroup;
             switch (item.expression) {
                 .column => |column| {
@@ -369,9 +370,10 @@ pub const Plan = struct {
                 if (column.source >= self.sources.len) return error.InvalidRelationalFilterScope;
                 const descriptor = try self.resolveColumn(column);
                 if (instruction == .compare) {
+                    try @import("RelationalValues.zig").requireComparable(descriptor.type);
                     var nullable = descriptor;
                     nullable.nullable = true;
-                    try @import("RelationalValues.zig").validate(instruction.compare.value, nullable);
+                    try @import("RelationalValues.zig").validateLiteral(instruction.compare.value, nullable);
                 }
                 if (source) |index| if (column.source != index) return error.InvalidRelationalFilterScope;
                 depth += 1;
@@ -417,9 +419,10 @@ pub const Plan = struct {
                     },
                 };
                 if (instruction == .compare) {
+                    try @import("RelationalValues.zig").requireComparable(descriptor.type);
                     var nullable = descriptor;
                     nullable.nullable = true;
-                    try @import("RelationalValues.zig").validate(instruction.compare.value, nullable);
+                    try @import("RelationalValues.zig").validateLiteral(instruction.compare.value, nullable);
                 }
                 depth += 1;
             } else switch (instruction) {
@@ -457,6 +460,8 @@ pub const Plan = struct {
         if (join.left.source != 0 or join.right.source != 1) return error.InvalidRelationalJoin;
         var left = try self.resolveColumn(join.left);
         const right = try self.resolveColumn(join.right);
+        try @import("RelationalValues.zig").requireComparable(left.type);
+        try @import("RelationalValues.zig").requireComparable(right.type);
         if (left.collation != right.collation) return error.InvalidRelationalJoin;
         if (!std.meta.eql(left.type, right.type)) {
             if (!signedInteger(left.type) or !signedInteger(right.type)) return error.InvalidRelationalJoin;

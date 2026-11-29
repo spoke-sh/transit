@@ -330,16 +330,25 @@ pub const Tombstone = struct {
 /// knowing a document does not grant access to another caller's operation.
 pub const DeleteReceipt = struct {
     deletion: Delete,
+    /// The exact prepared predecessor when the request named a private cut
+    /// produced by an earlier statement in this same transaction.
+    previous: ?Cut = null,
     deleted_revision: u64,
     accepted: d.Position,
 
     pub fn validate(self: DeleteReceipt) !void {
         try self.deletion.validate();
+        if (self.previous) |actual| {
+            var expected = self.deletion.expected;
+            if (actual.accepted.partition != expected.accepted.partition or actual.accepted.next_lsn <= expected.accepted.next_lsn) return error.InvalidDocumentDeletionReceipt;
+            expected.accepted = actual.accepted;
+            if (!std.meta.eql(expected, actual)) return error.InvalidDocumentDeletionReceipt;
+        }
         try self.tombstone().validate();
     }
 
     pub fn tombstone(self: DeleteReceipt) Tombstone {
-        return .{ .previous = self.deletion.expected, .deleted_revision = self.deleted_revision, .accepted = self.accepted };
+        return .{ .previous = self.previous orelse self.deletion.expected, .deleted_revision = self.deleted_revision, .accepted = self.accepted };
     }
 
     pub fn requireDeletion(self: DeleteReceipt, candidate: Delete) !void {

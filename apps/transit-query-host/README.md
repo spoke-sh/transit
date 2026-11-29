@@ -135,13 +135,15 @@ fail; neither behavior retries the originating application operation.
 ## Retained Table worker
 
 `transit-query-host --retained-table CONFIG.json` runs one explicitly bound
-Table query to its recorded outcome and settles its input pin. Configure the
+Table or KV-prefix query to its recorded outcome and settles its input pin. Configure the
 current `definition`, native service `url`, worker `seed_file` and `binding`.
 The binding contains the worker's database connection, the original
 job slot and the maximum number of rows in a stored page (1–8). The slot
 identifies the worker control KV, requester upload KV, job, source ordinal
 and request commitment. The worker reads the sealed upload with its own KV
-grant. Initial admission requires the requester's signed Table delegation in
+grant. For a KV source, the request includes a canonical base64 binary prefix.
+The delegated input requires that exact prefix, definition and frontier.
+Initial admission requires the requester's signed read delegation in
 `admission`. Replacements can omit that field once the input is durable.
 
 After a lost publication reply, repeat the same binding. A replacement checks
@@ -149,6 +151,9 @@ the stored pages against the same source cut before it advances the prefix.
 A completed job can settle or confirm original closure without reading the
 upload again. If a credential rotation prevents closure, record a fresh
 closure authorization for the original grant and repeat the worker. An
-incomplete run leaves its durable state available for recovery. Public
+incomplete run leaves its durable state available for recovery. The installed
+server can also discover these jobs through a registered Queue. The worker
+resumes the original result and pin closure after replacement.
+[Server service configuration](../transit-cli/docs/server.md#station-services) Public
 captured query submissions continue to use the unified service.
 [Direct query storage and caller APIs](../../packages/zig/transit-query-direct/README.md)

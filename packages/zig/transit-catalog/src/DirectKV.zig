@@ -118,20 +118,25 @@ pub const Mutation = struct {
         return changes;
     }
 };
+pub const Prefix = @import("DirectKVPrefix.zig");
 pub const Request = union(enum) {
+    prefix: Prefix.Request,
+    retained: struct { object: d.Object, source: s.TablePartition.SnapshotHandle },
     observe: d.Object,
     mutate: Mutation,
     operation: d.Binding,
     get: struct { object: d.Object, key: w.Binary, source: ?s.TablePartition.SnapshotHandle },
     pin: struct { object: d.Object, owner: d.Operation, expected: d.Position },
     pin_status: struct { object: d.Object, owner: d.Operation },
+    /// Exact retained owner status without disclosure of the current live definition.
+    hold: struct { object: d.Object, owner: d.Operation, interpretation: d.Definition, expected: d.Position },
     release: struct { object: d.Object, source: s.TablePartition.SnapshotHandle },
 
     pub fn mutation(self: Request) bool {
         return self == .mutate or self == .pin or self == .release;
     }
     pub fn control(self: Request) bool {
-        return self == .operation or self == .pin_status or self == .release;
+        return self == .operation or self == .pin_status or self == .hold or self == .release;
     }
     pub fn target(self: Request) d.Object {
         return switch (self) {
@@ -146,8 +151,8 @@ pub const Request = union(enum) {
             .mutate => |value| value.binding.identity,
             .operation => |value| value.identity,
             .get => |value| if (value.source) |source| source.owner else null,
-            inline .pin, .pin_status => |value| value.owner,
-            .release => |value| value.source.owner,
+            inline .pin, .pin_status, .hold => |value| value.owner,
+            inline .prefix, .retained, .release => |value| value.source.owner,
             .observe => null,
         };
     }
@@ -171,6 +176,13 @@ pub const Request = union(enum) {
                 try value.validate();
                 if (value.action != .insert) return error.InvalidKVOperation;
             },
+            .prefix => |value| try value.validate(allocator),
+            .retained => |value| try value.source.content.validate(),
+            .hold => |value| {
+                try value.interpretation.validate();
+                try value.expected.validate();
+                if (value.expected.next_lsn == 0 or !std.meta.eql(value.interpretation.object, value.object)) return error.InvalidKVOperation;
+            },
             .pin => |value| try value.expected.validate(),
             else => {},
         }
@@ -188,15 +200,29 @@ pub const Read = struct {
     /// which describes the whole KV resource, and confers no authority.
     revision: ?c.fuze.TableRow.Identity,
 };
+pub const Hold = union(enum) {
+    /// Absence at an eligible exact cut can race a delayed acquisition.
+    eligible,
+    waiting,
+    unavailable,
+    held: s.TablePartition.SnapshotHandle,
+    released,
+};
+
 pub const Result = union(enum) {
+    prefix: Prefix.Page,
+    retained: w.Source,
     definition: Definition,
     operation: ?s.TablePartition.Evidence,
     value: Read,
     pin: s.TablePartition.SnapshotHandle,
     pin_status: s.TablePartition.PinState,
+    hold: Hold,
     released,
     pub fn deinit(self: Result, allocator: std.mem.Allocator) void {
         switch (self) {
+            .prefix => |value| value.deinit(allocator),
+            .retained => |value| allocator.free(value.schema.base64),
             .definition => |value| value.spec.freeClone(allocator),
             .value => |value| {
                 value.spec.freeClone(allocator);
@@ -226,6 +252,11 @@ pub fn apply(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.
 /// Only the Catalog original-record owner passes a key. Ordinary mutation and
 /// observation cannot reuse its permanently reserved operation identity.
 pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, policy: c.DirectCatalog.Policy, owned: ?c.DirectClientToken.Key) !Result {
+    return applyBound(scratch, output, catalog, request, policy, owned, null);
+}
+
+pub fn applyBound(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, policy: c.DirectCatalog.Policy, owned: ?c.DirectClientToken.Key, delegation: ?c.DirectReadDelegation) !Result {
+    if (delegation) |grant| try grant.allow(.{ .kv = request });
     try request.validate(scratch, policy.subject.principal(), catalog.store.root.configuration.scope);
     var selected = try catalog.kvAccess(scratch, request.target(), request.access(), request.control(), if (request == .mutate) request.mutate.binding.prerequisite else null, policy);
     defer selected.view.deinit();
@@ -282,16 +313,66 @@ pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             basis.revision = row.revision();
             break :blk .{ .value = basis };
         },
-        .pin => |value| .{ .pin = try owner.pin(value.owner, value.expected, guard) },
+        .retained => |value| blk: {
+            if (owner.storage.workspace_read != null) return error.UnsupportedTransactionRead;
+            var frozen = try owner.storage.inspectSnapshot(scratch, value.source, guard);
+            defer frozen.deinit();
+            if (frozen.root.kind != .kv) return error.CatalogKindMismatch;
+            const required = selected.requirements;
+            const authority: c.DirectReadAuthority = .{ .database = required.requirements[0].?.object.id, .schema = required.requirements[1].?.object.id, .table = required.requirements[2].?.object.id };
+            try authority.validate();
+            const buffer = try scratch.alloc(u8, c.fuze.TableSchema.max_bytes);
+            break :blk .{ .retained = .{ .snapshot = .{ .object = value.object, .handle = value.source }, .interpretation = frozen.root.declared(), .accepted = frozen.position(), .changed_lsn = frozen.changedLsn(), .row_count = frozen.root.live_rows, .schema = try w.Binary.encode(output, try frozen.schema.schema.encode(buffer)), .authority = authority } };
+        },
+        .prefix => |value| .{ .prefix = try Prefix.read(scratch, output, &owner, value, guard) },
+        .pin => |value| blk: {
+            if (delegation) |grant| {
+                const status = try exactHold(scratch, &owner, grant.binding.interpretation, value.expected, value.owner, guard);
+                switch (status) {
+                    .eligible, .held => {},
+                    .waiting, .unavailable => return error.TableDefinitionChanged,
+                    .released => return error.TableSnapshotReleased,
+                }
+            }
+            break :blk .{ .pin = try owner.pin(value.owner, value.expected, guard) };
+        },
+        .hold => |value| .{ .hold = try exactHold(scratch, &owner, value.interpretation, value.expected, value.owner, guard) },
         .pin_status => |value| .{ .pin_status = try owner.storage.pinState(value.owner, guard) },
         .release => |value| blk: {
+            if (delegation) |grant| {
+                switch (try exactHold(scratch, &owner, grant.binding.interpretation, grant.binding.expected, value.source.owner, guard)) {
+                    .held => |original| if (!std.meta.eql(original, value.source)) return error.TableDelegationDenied,
+                    .released => {},
+                    else => return error.TableSnapshotMissing,
+                }
+            }
             try owner.releaseSnapshot(value.source, guard);
             break :blk .released;
         },
     };
     errdefer result.deinit(output);
+    if (delegation) |grant| switch (result) {
+        .prefix => |page| try grant.requireSource(page.page.interpretation.interpretation, page.page.accepted),
+        .retained => |source| try grant.requireSource(source.interpretation.interpretation, source.accepted),
+        else => {},
+    };
     try authorize(guard);
     return result;
+}
+
+fn exactHold(scratch: std.mem.Allocator, partition: *KV, interpretation: d.Definition, expected: d.Position, owner: d.Operation, guard: s.PublicationGuard) !Hold {
+    if (partition.storage.workspace_read != null) return error.UnsupportedTransactionRead;
+    const status = try partition.storage.pinState(owner, guard);
+    if (status.handle) |handle| {
+        // A released owner's content address remains a permanent tombstone.
+        if (status.released) return .released;
+        var frozen = try partition.storage.inspectSnapshot(scratch, handle, guard);
+        defer frozen.deinit();
+        if (!std.meta.eql(frozen.root.interpretation, interpretation) or !std.meta.eql(frozen.position(), expected)) return error.TableDefinitionChanged;
+        return .{ .held = handle };
+    }
+    if (!status.retired and status.position.partition == expected.partition and status.position.next_lsn < expected.next_lsn) return .waiting;
+    return if (!status.retired and std.meta.eql(status.interpretation, interpretation) and std.meta.eql(status.position, expected)) .eligible else .unavailable;
 }
 
 pub fn definition(owner: *s.TablePartition, properties: c.DirectCatalog.Properties) !Definition {

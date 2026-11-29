@@ -1,0 +1,151 @@
+//! One registered Queue cursor activates finite retained SELECTs. The original
+//! job owns its input, output and closure across redelivery and host replacement.
+const std = @import("std");
+const q = @import("root.zig");
+const c = q.catalog;
+const p = q.protocol;
+const d = p.DataLifecycle;
+const Queue = c.DirectQueueClient;
+const KV = c.DirectKVClient;
+const max_record = 16 * 1024;
+const Self = @This();
+
+connection: c.DirectTableProtocol.Connection,
+queue: p.StreamQueue.Partition,
+store: d.Definition,
+upload: d.Definition,
+lease_ms: u64,
+page_rows: u8,
+
+pub const Request = struct {
+    slot: q.RetainedTableInput.Slot,
+    admission: c.DirectReadDelegation,
+
+    fn validate(self: Request, registration: Self, publisher: d.Operation, scratch: std.mem.Allocator) !void {
+        try publisher.validate();
+        const purpose = try self.slot.purpose();
+        if (!std.meta.eql(self.slot.store, registration.store) or !std.meta.eql(self.slot.upload, @as(?d.Definition, registration.upload)) or
+            self.slot.job.principal != publisher.principal or !std.meta.eql(self.slot.job.scope, publisher.scope) or
+            !std.meta.eql(self.admission.binding.purpose, purpose) or self.admission.binding.connection.principal != publisher.principal)
+            return error.QueryIdentityMismatch;
+        try self.admission.validate(scratch);
+    }
+};
+
+const Pending = struct { claim: p.StreamQueue.ClaimReceipt, settlement: p.StreamQueue.Settlement };
+const Head = struct { registration: Self, round: u64, pending: ?Pending = null };
+const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "request", .type = .binary, .nullable = false }};
+pub fn schema(object: u64) c.fuze.TableSchema.Schema {
+    return .{ .object = object, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} };
+}
+
+pub fn validate(self: Self) !void {
+    try self.connection.validate();
+    try self.queue.validate();
+    try self.store.validate();
+    try self.upload.validate();
+    for ([_]d.Object{ self.queue.interpretation.object, self.store.object, self.upload.object }) |o| try self.connection.object(o);
+    if (std.meta.eql(self.store.object, self.upload.object) or self.lease_ms == 0 or self.page_rows == 0 or self.page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryRequest;
+}
+
+fn operation(self: Self, round: u64, comptime purpose: []const u8) !d.Operation {
+    const digest = try p.Json.hashBounded("transit.query.queue." ++ purpose ++ ".v1", .{ self, round }, max_record);
+    return .{ .scope = self.connection.scope, .principal = self.connection.principal, .operation = std.mem.readInt(u64, digest[0..8], .big) | 1 };
+}
+fn claimFor(self: Self, round: u64) !p.StreamQueue.Claim {
+    return .{ .target = self.queue, .operation = try self.operation(round, "claim"), .maximum = 1, .lease_ms = self.lease_ms, .predicate = null };
+}
+
+pub fn enqueue(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, identity: d.Operation, request: Request) !p.StreamQueue.AppendReceipt {
+    try self.validate();
+    try publisher.connection.object(self.queue.interpretation.object);
+    if (publisher.connection.principal != identity.principal) return error.QueryIdentityMismatch;
+    try request.validate(self, identity, arena.allocator());
+    const bytes = try p.Json.valueAllocBounded(arena.allocator(), request, max_record);
+    const cells = [_]c.fuze.Types.Values.Cell{.{ .value = .{ .atom = .{ .bytes = bytes } } }};
+    const buffer = try arena.allocator().alloc(u8, max_record + 1024);
+    const payload = try c.storage.LogBatch.encode(schema(self.queue.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, buffer);
+    const append: p.StreamQueue.Append = .{ .target = self.queue, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
+    const response = try Queue.apply(arena, publisher, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
+    if (response != .operation or response.operation == null or response.operation.? != .enqueue) return error.QueryQueueUnresolved;
+    try response.operation.?.enqueue.requireAppend(append);
+    return response.operation.?.enqueue;
+}
+
+fn cursorKey(self: Self) ![32]u8 {
+    // A different deployment bound to this cursor must inspect the original
+    // configuration before it can touch accepted work.
+    return p.Json.hashBounded("transit.query.queue.cursor.v1", .{ self.connection, self.store.object, self.queue.interpretation.object, self.queue.partition }, max_record);
+}
+
+fn load(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient) !struct { KV.BinaryRow, Head } {
+    try self.validate();
+    if (!std.meta.eql(worker.connection, self.connection)) return error.QueryIdentityMismatch;
+    const row = try KV.readBinaryRow(arena, worker, self.store, &try self.cursorKey());
+    const raw = row.bytes orelse return .{ row, .{ .registration = self, .round = 1 } };
+    if (raw.len > max_record) return error.InvalidQueryRecord;
+    const head = (try p.Json.parseFromSliceOwned(Head, arena.allocator(), raw)).value;
+    if (!std.meta.eql(head.registration, self) or head.round == 0) return error.QueryIdentityMismatch;
+    if (head.pending) |pending| {
+        try pending.claim.requireClaim(try self.claimFor(head.round));
+        try pending.settlement.validate();
+        if (pending.claim.rows != 1 or !std.meta.eql(pending.settlement.lease.claim, pending.claim.claim.operation) or
+            !std.meta.eql(pending.settlement.lease.target, self.queue) or !std.meta.eql(pending.settlement.operation, try self.operation(head.round, "settle")) or pending.settlement.action != .ack) return error.InvalidQueryRecord;
+    }
+    return .{ row, head };
+}
+fn save(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient, row: KV.BinaryRow, head: Head) !void {
+    const key = try self.cursorKey();
+    const bytes = try p.Json.valueAllocBounded(arena.allocator(), head, max_record);
+    try KV.commitBinaryRows(arena, worker, self.store, "transit.query.queue.progress.v1", &.{row.put(&key, bytes)});
+}
+
+pub fn check(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient) !void {
+    _ = try self.load(arena, worker);
+    if ((try Queue.apply(arena, worker, .{ .observe = self.queue })) != .cut) return error.QueryQueueUnresolved;
+}
+
+/// Each invocation waits once or advances one durable phase. A lost Queue ACK
+/// or release is repeated only with its original operation and lease.
+pub fn step(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient, wait_ms: u32) !enum { idle, progressed, completed } {
+    const row, var head = try self.load(arena, worker);
+    if (row.bytes == null) {
+        try self.save(arena, worker, row, head);
+        return .progressed;
+    }
+    if (head.pending) |pending| {
+        const result = Queue.apply(arena, worker, .{ .mutate = .{ .work = .{ .settle = pending.settlement } } });
+        if (result) |observed| {
+            if (observed != .operation or observed.operation == null or observed.operation.? != .settle) return error.QueryQueueUnresolved;
+            try observed.operation.?.settle.settlement.requireSame(pending.settlement);
+        } else |err| switch (err) {
+            error.QueueLeaseExpired, error.QueueLeaseFenced => {},
+            else => return err,
+        }
+        const release: p.QueueRead.Release = .{ .claim = pending.claim, .operation = try self.operation(head.round, "release") };
+        const closed = try Queue.apply(arena, worker, .{ .mutate = .{ .work = .{ .release = release } } });
+        if (closed != .operation or closed.operation == null or closed.operation.? != .release) return error.QueryQueueUnresolved;
+        try closed.operation.?.release.requireRelease(release);
+        head.round = try std.math.add(u64, head.round, 1);
+        head.pending = null;
+        try self.save(arena, worker, row, head);
+        return .completed;
+    }
+    const claim = try self.claimFor(head.round);
+    const waited = try Queue.apply(arena, worker, .{ .wait = .{ .claim = claim, .milliseconds = wait_ms } });
+    if (waited == .timed_out) return .idle;
+    if (waited != .operation or waited.operation == null or waited.operation.? != .claim) return error.QueryQueueUnresolved;
+    const original = waited.operation.?.claim;
+    try original.requireClaim(claim);
+    const read = try Queue.apply(arena, worker, .{ .page = .{ .cursor = .{ .receipt = original, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = c.fuze.TableRow.max_bytes } } });
+    if (read != .page or read.page.rows.len != 1) return error.InvalidQueryRecord;
+    const selection = read.page.rows[0];
+    const cells = selection.value.cells;
+    if (cells.len != 1 or cells[0] != .value or cells[0].value != .atom or cells[0].value.atom != .bytes or cells[0].value.atom.bytes.len > max_record) return error.InvalidQueryRecord;
+    const request = (try p.Json.parseFromSliceOwned(Request, arena.allocator(), cells[0].value.atom.bytes)).value;
+    try request.validate(self, selection.operation, arena.allocator());
+    _ = try q.RetainedTableJob.run(worker, .{ .connection = worker.connection, .slot = request.slot, .page_rows = self.page_rows }, request.admission);
+    head.pending = .{ .claim = original, .settlement = .{ .operation = try self.operation(head.round, "settle"), .lease = selection.lease.original, .action = .ack } };
+    try self.save(arena, worker, row, head);
+    return .progressed;
+}

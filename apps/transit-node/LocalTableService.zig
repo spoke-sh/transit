@@ -189,6 +189,15 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     };
     var log_environment: c.DirectTransactionLog.Environment = .{};
     std.debug.assert(catalog.log_environment == null);
+    var document_secret: [32]u8 = undefined;
+    if (request.action == .transaction or request.transaction != null) {
+        self.documentSecret(&document_secret);
+        catalog.document_secret = &document_secret;
+    }
+    defer {
+        catalog.document_secret = null;
+        std.crypto.secureZero(u8, &document_secret);
+    }
     if (request.action == .transaction) {
         log_environment.authority = .{ .secret = undefined };
         self.streamAuthority(&log_environment.authority.?);
@@ -264,6 +273,12 @@ fn streamAuthority(self: *Self, output: *c.storage.LogRead.Authority) void {
     std.crypto.auth.hmac.sha2.HmacSha256.create(&output.secret, "transit.catalog.stream.cursor.v1\x00", &seed);
 }
 
+fn documentSecret(self: *Self, secret: *[32]u8) void {
+    var seed = self.registrar.key.secret_key.seed();
+    defer std.crypto.secureZero(u8, &seed);
+    std.crypto.auth.hmac.sha2.HmacSha256.create(secret, "transit.catalog.document.cursor.v1\x00", &seed);
+}
+
 fn executeDocumentSource(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentSourceService.Request) !c.DirectDocumentSourceService.Result {
     const self: *Self = @ptrCast(@alignCast(raw));
     const runtime = self.document_sources orelse return error.DocumentServiceUnavailable;
@@ -274,11 +289,9 @@ fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, 
     const self: *Self = @ptrCast(@alignCast(raw));
     var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
     defer scratch.deinit();
-    var seed = self.registrar.key.secret_key.seed();
-    defer std.crypto.secureZero(u8, &seed);
     var secret: [32]u8 = undefined;
+    self.documentSecret(&secret);
     defer std.crypto.secureZero(u8, &secret);
-    std.crypto.auth.hmac.sha2.HmacSha256.create(&secret, "transit.catalog.document.cursor.v1\x00", &seed);
     var temporary: ?c.DirectDocumentData.Cached = null;
     defer if (temporary) |*cached| cached.deinit();
     return c.DirectDocumentData.execute(scratch.allocator(), output, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, request);

@@ -75,6 +75,7 @@ pub const TableRow = @import("TableRow.zig");
 pub const TableSchema = @import("TableSchema.zig");
 pub const TableSchemaJson = @import("TableSchemaJson.zig");
 pub const TableSchemaProjection = @import("TableSchemaProjection.zig");
+pub const ViewDdl = @import("ViewDdl.zig");
 pub const TableSelect = @import("TableSelect.zig");
 pub const Timezone = @import("Timezone.zig");
 pub const TypeDiagnostic = @import("TypeDiagnostic.zig");

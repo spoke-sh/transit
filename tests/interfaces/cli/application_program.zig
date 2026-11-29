@@ -11,6 +11,7 @@ const Manifest = struct {
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
     const args = try init.minimal.args.toSlice(allocator);
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--captured-cells")) return @import("application_cell_source.zig").run(init, args[2]);
     if (args.len != 6) return error.Usage;
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], allocator, .limited(8192));
     const manifest = try std.json.parseFromSlice(Manifest, allocator, bytes, .{});

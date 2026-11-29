@@ -265,6 +265,11 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         .schema_projection => |value| try c.DirectSchemaProjection.validateResult(allocator, request.connection, request.action.schema_projection, value),
         .kv => |value| {
             try c.DirectKVResponse.validate(allocator, request.action.kv, value);
+            if (request.delegation) |grant| switch (value) {
+                .prefix => |page| grant.requireSource(page.page.interpretation.interpretation, page.page.accepted) catch return error.InvalidKVResponse,
+                .retained => |source| grant.requireSource(source.interpretation.interpretation, source.accepted) catch return error.InvalidKVResponse,
+                else => {},
+            };
             if (value == .value) try workspace(request, value.value.workspace, value.value.interpretation.interpretation, value.value.position, value.value.changed_lsn, null);
         },
         .kv_declaration => |value| try c.DirectKVResponse.declaration(allocator, request.action.kv_declaration, value),

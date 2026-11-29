@@ -42,6 +42,14 @@ against the plan. Stored SQL is provenance and is never reparsed during query,
 inspection or recovery. Source changes require explicit replacement. Nested
 views, cycles, definition-time aggregates, scalar computations and limits refuse.
 
+The ordinary declaration profile is `CREATE VIEW [schema.]name AS SELECT
+column [AS alias], ... FROM [schema.]table [AS alias] [WHERE predicate]` and
+`DROP VIEW [schema.]name [RESTRICT]`. Each output names a direct source column.
+The binder derives its descriptor, length limit, semantics and collation and
+assigns output ColumnIds in projection order. A source name is resolved before
+the immutable plan and dependency are bound. Wildcards, expressions, limits,
+nested views, replacement and cascading drops are outside this profile.
+
 Database SQL SELECT, DESCRIBE and EXPLAIN can resolve these views. Historical
 resolution selects the view and its Table dependency from the retained catalog
 before outer SQL compilation. Replacing or dropping the current view, renaming

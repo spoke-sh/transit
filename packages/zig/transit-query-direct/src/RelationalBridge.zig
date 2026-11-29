@@ -132,19 +132,23 @@ pub fn row(allocator: Allocator, value: f.RelationalExecution.Output, schema: f.
         .pair => |pair| .{ .pair = .{ .left = try v.hex(allocator, &try pair.left.encode()), .right = if (pair.right) |right| try v.hex(allocator, &try right.encode()) else null } },
         .group => |group| blk: {
             const keys = try allocator.alloc(?GroupScalar, group.len);
-            for (keys, group.values[0..group.len]) |*out, key| out.* = if (key) |scalar| try f.LogicalJson.atomToForeign(allocator, f.RelationalValues.cell(scalar).value.atom, switch (scalar) {
-                .integer => .int64,
-                .unsigned => .uint64,
-                .float => .float64,
-                .decimal => .{ .decimal = .{ .precision = 38, .scale = 0 } },
-                .boolean => .boolean,
-                .date => .date,
-                .time => .time,
-                .timestamp => .{ .timestamp = .utc },
-                .uuid => .uuid,
-                .text => .utf8,
-                .binary => .binary,
-            }) else null;
+            for (keys, group.values[0..group.len]) |*out, key| out.* = if (key) |scalar| key_value: {
+                const kind: f.Types.Type = switch (scalar) {
+                    .integer => .int64,
+                    .unsigned => .uint64,
+                    .float => .float64,
+                    .decimal => .{ .decimal = .{ .precision = 38, .scale = 0 } },
+                    .boolean => .boolean,
+                    .date => .date,
+                    .time => .time,
+                    .timestamp => .{ .timestamp = .utc },
+                    .uuid => .uuid,
+                    .text => .utf8,
+                    .binary => .binary,
+                    .json, .interval, .exceptional => return error.UnsupportedRelationalType,
+                };
+                break :key_value try f.LogicalJson.atomToForeign(allocator, (try f.RelationalValues.cell(scalar)).value.atom, kind);
+            } else null;
             break :blk .{ .group = keys };
         },
     } };
@@ -360,4 +364,16 @@ test "neutral output keeps full-width bag identity and exact signed and unsigned
     const json = try std.json.Stringify.valueAlloc(arena.allocator(), foreign, .{});
     const parsed = try f.QueryValues.parse(Row, arena.allocator(), json);
     try t.expectEqualDeep(foreign, parsed.value);
+}
+
+test "group identities reject projection-only scalars" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    var output: f.RelationalExecution.Output = .{ .identity = .{ .group = .{ .len = 1 } }, .len = 1 };
+    output.cells[0] = .null;
+    const schema: f.Types.Type = .{ .structure = &.{.{ .name = "count", .type = .int64 }} };
+    for ([_]f.RelationalValues.Literal{ .{ .json = "null" }, .{ .interval = .{ .months = 1, .days = 0, .nanos = 0 } } }) |literal| {
+        output.identity.group.values[0] = literal;
+        try std.testing.expectError(error.UnsupportedRelationalType, row(memory.allocator(), output, schema));
+    }
 }

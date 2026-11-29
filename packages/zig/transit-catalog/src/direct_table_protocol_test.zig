@@ -1089,7 +1089,7 @@ test "retained filter plan admission binds source schema collations and complete
 }
 
 test "direct KV consumes independently signed declaration and mutation commitments" {
-    const Fixture = struct { declaration: w.Request, mutation: w.Request, public_key: [32]u8, intent_digest: [32]u8, mutation_digest: [32]u8 };
+    const Fixture = struct { declaration: w.Request, mutation: w.Request, prefix: w.Request, public_key: [32]u8, intent_digest: [32]u8, mutation_digest: [32]u8 };
     const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-kv-v1.json"));
     defer parsed.deinit();
     const value = parsed.value;
@@ -1102,6 +1102,11 @@ test "direct KV consumes independently signed declaration and mutation commitmen
     try value.declaration.proof.verify(value.public_key);
     try value.mutation.validate(t.allocator);
     try value.mutation.proof.verify(value.public_key);
+    try value.prefix.validate(t.allocator);
+    try value.prefix.proof.verify(value.public_key);
+    var altered = value.prefix;
+    altered.action.kv.prefix.prefix.base64 = "";
+    try t.expectError(error.InvalidAuthorizationCredential, altered.validate(t.allocator));
     var changed = value.mutation;
     changed.action.kv.mutate.binding.identity.operation -= 1;
     try t.expectError(error.InvalidAuthorizationCredential, changed.validate(t.allocator));

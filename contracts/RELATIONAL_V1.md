@@ -843,3 +843,35 @@ or maintained execution contracts, or introduce implicit retention expiry.
 Native Station maintained deltas still merge results by canonical identity and
 reject ORDER BY at bundle admission. This limit does not apply to finite captures
 or managed DATAFLOW recomputation, whose retained revisions carry evaluation order.
+
+## JSON and INTERVAL in projected rows
+
+Literal tag 12 stores the original bounded JSON bytes with the same u32
+little-endian length prefix as text. Tag 13 stores signed months (i32), days
+(i32) and nanoseconds (i64), each little endian. Tag zero continues to denote
+SQL NULL. These encodings are used for retained output, materialization and
+checkpoint restore. The payload bytes contribute to the existing resident,
+spill and result budgets. JSON digit spellings and interval components survive
+copy and restore unchanged. Neither type admits sort, group, join or predicate
+comparison. A projection can carry either while a separate eligible key
+controls filtering or ordering.
+
+A projected exceptional cell uses tag 14, a little-endian u32 byte count,
+and the canonical schema-bound cell payload defined by the logical value
+codec. Its field comes from the captured source or output descriptor. The
+payload retains the original type-error kind and every conflict alternative
+in native counter/replica order. Missing is admitted only by an optional
+field. Table columns remain required fields. Receivers check the descriptor,
+alternative bounds and variable-byte budget when restoring the record.
+
+Maintained results emit a delta when a projected cell changes. Two type-error
+cells carrying the same observed type compare equal for this purpose. Two
+conflicts compare equal when every alternative has the same counter, replica
+and payload in the same order. Restoring or copying the alternatives preserves
+this equality.
+
+A projection can retain an exceptional payload while filtering or sorting by
+another column. A comparison of the exceptional operand reports its native
+type or conflict error. State predicates inspect the tag. SQL literal
+parameters keep their scalar/value rules. Readers predating tag 14 reject a
+record containing that tag.

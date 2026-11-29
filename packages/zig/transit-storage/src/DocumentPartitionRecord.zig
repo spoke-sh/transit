@@ -39,6 +39,7 @@ pub const Root = struct {
     replicas_root: ?pages.Reference,
     operations_root: ?pages.Reference,
     reads_root: ?pages.Reference,
+    transaction: ?p.Transaction.Pin = null,
     archive: ?History.Coverage = null,
     recovery: ?RecoveryReference = null,
 
@@ -49,6 +50,10 @@ pub const Root = struct {
     pub fn validate(self: Root) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.initialization.validate();
+        if (self.transaction) |handle| {
+            try self.initialization.target().requireOperation(handle.owner);
+            try handle.content.validate();
+        }
         try self.declared.validate();
         if (self.next_lsn <= 1 or self.changed_next_lsn == 0 or self.changed_next_lsn > self.next_lsn) return error.InvalidDocumentPartitionRecord;
         if (self.documents_root != null and self.changed_next_lsn <= 1) return error.InvalidDocumentPartitionRecord;
@@ -89,6 +94,10 @@ pub const Action = union(enum) {
     collection_read: doc.Read.Collection.Receipt,
     collection_release: doc.Read.Collection.ReleaseReceipt,
     declaration: Declaration.Stored,
+    transaction_prepare: p.Transaction.Pin,
+    transaction_resolve: p.Transaction.Decision,
+    transaction_pin: p.Transaction.Pin,
+    transaction_release: p.Transaction.Pin,
     archive: History.Coverage,
     recovery_checkpoint: RecoveryReference,
 };
@@ -152,6 +161,18 @@ pub const Record = struct {
                     return error.InvalidDocumentPartitionRecord;
                 }
             },
+            .transaction_prepare => |pin| {
+                if (self.evidence != null or !std.meta.eql(self.root.transaction, @as(?p.Transaction.Pin, pin))) return error.InvalidTransactionPreparation;
+            },
+            .transaction_resolve => |result| {
+                try result.validate();
+                if (self.evidence != null or self.root.transaction != null) return error.InvalidTransactionPreparation;
+            },
+            inline .transaction_pin, .transaction_release => |pin| {
+                try self.root.initialization.target().requireOperation(pin.owner);
+                try pin.content.validate();
+                if (self.root.reads_root == null or self.evidence != null) return error.InvalidDocumentPartitionRecord;
+            },
             .declaration => |v| {
                 try v.validate();
                 if (self.evidence != null or !std.meta.eql(v, self.root.declared)) {
@@ -212,7 +233,7 @@ pub fn decode(
     }
     const expected_kind: Log.FrameKind = switch (parsed.value.action) {
         .mutation, .deletion => .row_delta,
-        .checkpoint, .read, .read_release, .collection_read, .collection_release, .declaration, .archive, .recovery_checkpoint => .manifest_checkpoint,
+        .checkpoint, .read, .read_release, .collection_read, .collection_release, .declaration, .transaction_prepare, .transaction_resolve, .transaction_pin, .transaction_release, .archive, .recovery_checkpoint => .manifest_checkpoint,
     };
     if (frame.header.kind != expected_kind or
         frame.header.partition_id != partition or

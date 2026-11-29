@@ -220,9 +220,9 @@ class ApplicationFaults:
 def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
     retained_host = mode == "retained-host"
     if retained_host:
-        if len(artifacts) != 1:
-            raise ValueError("Retained query host proof requires the query-host executable")
-        query_host = str(Path(artifacts[0]).resolve())
+        if len(artifacts) != 2:
+            raise ValueError("Retained query proof requires the query host and Transit server executables")
+        query_host, query_server = (str(Path(value).resolve()) for value in artifacts)
         artifacts = ()
         mode = "retained-input"
     if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
@@ -255,7 +255,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if retained_host or mode in ("station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode == "resource-growth":
             # Match the installed native cache. The 139 live resources still
@@ -608,6 +608,22 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 state_transaction_faults.add(identity["operation"])
+                        if retained_host and response.status == 200 and "queue_originals" in fault:
+                            work = envelope["action"].get("queue", {}).get("mutate", {}).get("work", {})
+                            for phase in ("settle", "release"):
+                                if phase not in work:
+                                    continue
+                                parsed = json.loads(data)
+                                receipt = parsed["result"]["queue"]["operation"][phase]
+                                proposed = receipt["settlement" if phase == "settle" else "release"]
+                                assert proposed == work[phase], (proposed, work)
+                                first = fault["queue_originals"].setdefault(phase, [work[phase], receipt, 0])
+                                assert first[:2] == [work[phase], receipt]
+                                first[2] += 1
+                                if fault.get("queue_loss") == phase:
+                                    parsed["context"][0] ^= 1
+                                    data = json.dumps(parsed).encode()
+                                    fault["queue_loss"] = None
                         if retained_host and fault.get("terminal_host") and (("get" in kv and kv["get"]["object"]["object"] == 91703) or "pin" in envelope["action"]):
                             fault["terminal_reread"] = True
                         if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and "get" in kv:
@@ -1387,6 +1403,43 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                     assert not fault.get("terminal_reread")
                     fault["terminal_host"] = False
                     subprocess.run([caller, endpoint, "retained-input-host-verify", str(profile)], check=True, timeout=180)
+                    from runtime.station.transactional import wait_status
+                    subprocess.run([caller, endpoint, "retained-input-host-queue-setup", str(profile)], check=True, timeout=180)
+                    registration = json.loads(Path(str(profile) + ".query-queue").read_text())["registration"]
+                    role_path = Path(str(profile) + ".query-role")
+                    status_path = Path(str(profile) + ".query-status")
+                    role = dict(mode="query_queue", query_queue=registration, url=endpoint, realm=42, principal=102,
+                                seed_file=original["seed_file"], interval_ms=250, request_timeout_ms=30000, status_file=str(status_path))
+                    fault["queue_originals"] = {}
+                    for attempt in ("settle", "release", "recover", "idle"):
+                        role["boot"] = list(os.urandom(16))
+                        role_path.write_text(json.dumps(role))
+                        fault["queue_loss"] = attempt if attempt in ("settle", "release") else None
+                        child = subprocess.Popen([query_server, "__transit_role_v1", "station", str(role_path)])
+                        try:
+                            if attempt == "settle":
+                                wait_status(status_path, child, lambda s: s["boot"] == role["boot"] and s["ready"], timeout=60)
+                                subprocess.run([caller, endpoint, "retained-input-host-queue-enqueue", str(profile)], check=True, timeout=180)
+                            if attempt in ("settle", "release"):
+                                assert child.wait(timeout=180) != 0
+                                assert fault["queue_loss"] is None, (attempt, fault["queue_originals"])
+                            elif attempt == "recover":
+                                wait_status(status_path, child, lambda s: s["boot"] == role["boot"] and s["ready"]
+                                            and s["completed_passes"] == 1, timeout=180)
+                            else:
+                                initial = wait_status(status_path, child, lambda s: s["boot"] == role["boot"] and s["ready"], timeout=60)
+                                wait_status(status_path, child, lambda s: s["ready"] and s["observed_ms"] > initial["observed_ms"]
+                                            and s["completed_passes"] == 0, timeout=30)
+                        finally:
+                            if child.poll() is None:
+                                child.kill()
+                            child.wait(timeout=15)
+                        if attempt in ("settle", "release"):
+                            authority.kill()
+                            authority.wait(timeout=15)
+                            authority = start()
+                    assert all(fault["queue_originals"][phase][2] >= 2 for phase in ("settle", "release"))
+                    subprocess.run([caller, endpoint, "retained-input-host-queue-verify", str(profile)], check=True, timeout=180)
                     print("Installed query host recovered its original result after publication reply loss and completed pin cleanup.", flush=True)
                 assert fault["buffer_revoked"] and not fault["buffer_armed"]
                 print("Retained SELECT resumed the original three-page upload, reconciled four lost replies, "

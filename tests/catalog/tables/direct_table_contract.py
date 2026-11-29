@@ -238,7 +238,13 @@ with tempfile.TemporaryDirectory(prefix="transit-direct-contract-") as directory
     kv_mutation_digest = hashlib.sha256(b"transit.kv.mutation.v1\0" + canonical(kv_changes)).digest()
     kv_mutation = {"binding": {**kv_binding, "action": "insert", "intent": list(kv_mutation_digest)}, "changes": kv_changes}
     kv_mutation_request = signed_kv({"kv": {"mutate": kv_mutation}})
-    kv_fixture = {"declaration": kv_declaration_request, "mutation": kv_mutation_request, "public_key": public_key,
+    kv_prefix_request = signed_kv({"kv": {"prefix": {
+        "object": read_binding["interpretation"]["object"], "source": borrow_binding["target"]["snapshot"]["handle"],
+        "prefix": {"base64": base64.b64encode(b"\x00\xff").decode()}, "after": None,
+        "limits": {"rows": 3, "encoded_bytes": 4096},
+    }}})
+    kv_fixture = {"declaration": kv_declaration_request, "mutation": kv_mutation_request,
+                  "prefix": kv_prefix_request, "public_key": public_key,
                   "intent_digest": list(kv_digest), "mutation_digest": list(kv_mutation_digest)}
 
     stream_work = {"consume": {
@@ -460,6 +466,7 @@ validator.validate(log_request)
 validator.validate(tree_request)
 validator.validate(kv_declaration_request)
 validator.validate(kv_mutation_request)
+validator.validate(kv_prefix_request)
 for field in ("binding", "namespace", "name", "action"):
     invalid = copy.deepcopy(kv_declaration_request)
     del invalid["action"]["kv_declaration"]["declaration"][field]

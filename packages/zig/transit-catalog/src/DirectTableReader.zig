@@ -15,10 +15,25 @@ pub const Basis = struct {
     changed_lsn: u64,
     row_count: u64,
     authority: c.DirectReadAuthority,
+    kv_prefix: ?[32]u8 = null,
     workspace: ?c.protocol.Transaction.ReadView = null,
     catalog: ?d.Snapshot = null,
     /// Separate target interpretation; source evidence remains unchanged.
     projection: ?c.DirectSchemaProjection.Accepted = null,
+    pub fn jsonStringify(self: Basis, out: *std.json.Stringify) !void {
+        try out.beginObject();
+        inline for (@typeInfo(Basis).@"struct".field_names) |name| {
+            if (comptime !std.mem.eql(u8, name, "kv_prefix")) {
+                try out.objectField(name);
+                try c.protocol.Json.write(@field(self, name), out);
+            }
+        }
+        if (self.kv_prefix) |digest| {
+            try out.objectField("kv_prefix");
+            try c.protocol.Json.write(digest, out);
+        }
+        try out.endObject();
+    }
     fn from(source: w.Source) Basis {
         return .{ .snapshot = source.snapshot, .interpretation = source.interpretation, .accepted = source.accepted, .changed_lsn = source.changed_lsn, .row_count = source.row_count, .authority = source.authority, .workspace = source.workspace };
     }
@@ -83,6 +98,8 @@ allocator: std.mem.Allocator,
 connection: w.Connection,
 basis: Basis,
 schema: f.TableSchema.Owned,
+prefix: ?w.Binary = null,
+prefix_after: ?P.KeyRange.Cursor = null,
 after: ?P.SnapshotCursor = null,
 consumed: u64 = 0,
 complete: bool = false,
@@ -129,6 +146,19 @@ pub fn open(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot:
     defer response.deinit();
     return init(allocator, client.connection, response.value.result.snapshot);
 }
+pub fn openPrefix(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: w.Snapshot, prefix: w.Binary) !Self {
+    if (client.transaction != null) return error.UnsupportedTransactionRead;
+    const digest = try c.DirectKV.Prefix.signedPrefix(prefix);
+    if (client.delegation) |grant| if (!std.meta.eql(grant.binding.kv_prefix, @as(?[32]u8, digest))) return error.TableDelegationDenied;
+    const response = try client.call(.{ .kv = .{ .retained = .{ .object = snapshot.object, .source = snapshot.handle } } });
+    defer response.deinit();
+    var result = try init(allocator, client.connection, response.value.result.kv.retained);
+    errdefer result.deinit();
+    result.prefix = .{ .base64 = try allocator.dupe(u8, prefix.base64) };
+    result.basis.kv_prefix = digest;
+    return result;
+}
+
 pub fn openCatalog(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: d.Snapshot, object: u64) !Self {
     if (client.transaction != null) return error.UnsupportedHistoricalTransaction;
     const response = try c.DirectHistory.call(client, .{ .source = .{ .snapshot = snapshot, .object = object, .rows = true } });
@@ -200,6 +230,7 @@ fn initBound(allocator: std.mem.Allocator, connection: w.Connection, source: w.S
     return .{ .allocator = allocator, .connection = connection, .basis = basis, .schema = schema };
 }
 pub fn deinit(self: *Self) void {
+    if (self.prefix) |prefix| self.allocator.free(prefix.base64);
     if (self.filter) |*filter| {
         filter.plan.deinit();
         self.allocator.free(filter.wire.base64);
@@ -220,6 +251,15 @@ fn requireClient(self: *const Self, client: c.DirectTableClient) !void {
 /// result computed from cached rows. Cached data carries no authorization.
 pub fn check(self: *const Self, client: c.DirectTableClient) !void {
     try self.requireClient(client);
+    if (self.basis.kv_prefix) |digest| {
+        const snap = self.basis.snapshot;
+        const response = try client.call(.{ .kv = .{ .retained = .{ .object = snap.object, .source = snap.handle } } });
+        defer response.deinit();
+        var current = Basis.from(response.value.result.kv.retained);
+        current.kv_prefix = digest;
+        if (!std.meta.eql(current, self.basis)) return error.SourceChanged;
+        return;
+    }
     if (self.basis.catalog) |snapshot| {
         const response = try c.DirectHistory.call(client, .{ .source = .{ .snapshot = snapshot, .object = self.basis.snapshot.object.object, .rows = true } });
         defer response.deinit();
@@ -270,6 +310,26 @@ pub fn next(self: *Self, client: c.DirectTableClient, limits: P.ReadLimits) !?Ba
     if (self.complete) {
         try self.check(client);
         return null;
+    }
+    if (self.prefix) |prefix| {
+        var scratch: std.heap.ArenaAllocator = .init(self.allocator);
+        defer scratch.deinit();
+        const snap = self.basis.snapshot;
+        const after = if (self.prefix_after) |cursor| try w.KeyCursor.encode(scratch.allocator(), cursor) else null;
+        const response = try client.call(.{ .kv = .{ .prefix = .{ .object = snap.object, .source = snap.handle, .prefix = prefix, .after = after, .limits = limits } } });
+        defer response.deinit();
+        var lower: [f.Collation.max_sort_key_bytes]u8 = undefined;
+        var upper: [f.Collation.max_sort_key_bytes]u8 = undefined;
+        const bytes = try prefix.decode(scratch.allocator(), c.storage.KVPartition.max_key_bytes);
+        const interval = try c.storage.KVPartition.prefixRange(bytes, &lower, &upper);
+        var page = try self.decodeRange(response.value.result.kv.prefix.page, interval, self.prefix_after, limits);
+        errdefer page.deinit();
+        const consumed = try std.math.add(u64, self.consumed, page.batch.count);
+        if (consumed > self.basis.row_count or (bytes.len == 0 and page.batch.complete and consumed != self.basis.row_count)) return error.IncompleteSource;
+        self.consumed = consumed;
+        self.prefix_after = page.next;
+        self.complete = page.batch.complete;
+        return page.batch;
     }
     const response = try client.call(self.scanAction(self.after, limits));
     defer response.deinit();

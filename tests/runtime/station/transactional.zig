@@ -1942,11 +1942,22 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         if (directory.acknowledge(&arena, client, key)) |_| return error.ExpiredLeaseAcknowledged else |err| {
             if (err != error.QueueLeaseExpired and err != error.QueueLeaseFenced) return err;
         }
-        const selection = for (0..60) |i| {
-            const claim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "redelivered-claim", @intCast(i)), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
-            const attempt = (try Queue.apply(&arena, client, .{ .mutate = .{ .work = .{ .claim = claim } } })).operation.?.claim;
-            if (attempt.rows != 0) break attempt;
-            try init.io.sleep(.fromMilliseconds(250), .awake);
+        // Reclamation walks every prior case's durable queues. Wait on the
+        // original nonempty claim while that owner advances its bounded sweep.
+        const reclaim: p.StreamQueue.Claim = .{ .target = saved.actor.outbox, .operation = Actor.operation(client.connection, digest, 1, "redelivered-claim", 0), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = null };
+        const started = std.Io.Clock.awake.now(init.io);
+        const selection = while (started.durationTo(std.Io.Clock.awake.now(init.io)).toMilliseconds() < 120_000) {
+            _ = arena.reset(.retain_capacity);
+            const observed = try Queue.apply(&arena, client, .{ .wait = .{ .claim = reclaim, .milliseconds = c.client.WaitHint.max_ms } });
+            switch (observed) {
+                .timed_out => continue,
+                .operation => |accepted| {
+                    const result = accepted orelse return error.QueueRowDidNotRedeliver;
+                    if (result != .claim or result.claim.rows != 1) return error.InvalidQueueResponse;
+                    break result.claim;
+                },
+                else => return error.InvalidQueueResponse,
+            }
         } else return error.QueueRowDidNotRedeliver;
         const cursor: p.QueueRead.Cursor = .{ .receipt = selection, .next = 0 };
         const page = (try Queue.apply(&arena, client, .{ .page = .{ .cursor = cursor, .limits = .{ .rows = 1, .encoded_bytes = 32768 } } })).page;

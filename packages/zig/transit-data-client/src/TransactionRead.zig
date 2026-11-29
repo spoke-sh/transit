@@ -22,11 +22,15 @@ pub const Command = union(enum) {
     key: []const c.fuze.Types.Values.Cell,
 };
 pub const Action = union(enum) {
+    document_head: c.protocol.DocumentOperation.Target,
+    document_view: c.storage.DocumentTransaction.Read,
     kv: Native.KV,
     open_table: struct { allocator: std.mem.Allocator, table: Native.Table },
     table: struct { reader: *TableReader, command: Command },
 };
 pub const Result = union(enum) {
+    document_head: ?c.storage.DocumentPartition.DocumentHead,
+    document_view: c.storage.DocumentTransaction.ReadResult,
     kv: c.DirectKVClient.Read,
     opened: TableReader,
     description: Native.Description,
@@ -43,6 +47,16 @@ pub fn apply(state: c.DirectTransactionSession.State, client: c.DirectTableClien
     if (state.command != null) return error.TransactionSessionSettling;
     if (!std.meta.eql(state.begin.key.connection, client.connection)) return error.CatalogIdentityConflict;
     return switch (action) {
+        .document_view => |request| blk: {
+            const private = try c.DirectTransactionSession.privateClient(client, state.begin.key);
+            const decoded = try c.DirectDocumentClient.apply(output, private, .{ .transaction_view = request });
+            break :blk .{ .document_view = decoded.transaction_view };
+        },
+        .document_head => |target| blk: {
+            const private = try c.DirectTransactionSession.privateClient(client, state.begin.key);
+            const decoded = try c.DirectDocumentClient.apply(output, private, .{ .head = target });
+            break :blk .{ .document_head = decoded.head };
+        },
         .kv => |request| .{ .kv = try Native.get(output, client, state.begin.key, request) },
         .open_table => |request| .{ .opened = .{ .native = try Native.open(request.allocator, client, state.begin.key, request.table), .owner = owner } },
         .table => |request| blk: {

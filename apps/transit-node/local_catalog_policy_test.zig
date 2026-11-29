@@ -1760,6 +1760,21 @@ fn namedResourceDispatch(engine: *Engine, config: D.Configuration, owner_role: u
     _ = try command(engine, .{ .retire_resource = actual.resulting.?.resource });
 }
 
+fn createTransactionTable(service: *@import("LocalTableService.zig"), allocator: std.mem.Allocator, name: []const u8, id: u64, owner_role: u64) !p.DataLifecycle.Object {
+    const scope = service.configuration.scope;
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
+    const schema: c.fuze.TableSchema.Schema = .{ .object = id, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{1} };
+    const intent: D.Intent = .{ .kind = .table, .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .schema = schema, .owner = owner_role } } };
+    const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = scope, .principal = 101, .operation = id }, .target = .{ .scope = scope, .branch = 1, .object = id }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(allocator) };
+    var encoded: [65536]u8 = undefined;
+    const admitted = try dispatch(service, .{ .admit_ddl = .{ .binding = binding, .namespace = 1, .name = intent.name.slice(), .action = .{ .create = .{ .owner = owner_role, .schema = try c.DirectTableProtocol.Binary.encode(allocator, try schema.encode(&encoded)) } } } });
+    admitted.deinit();
+    const done = try dispatch(service, .{ .operation = .{ .binding = binding, .command = .execute, .steps = 4 } });
+    defer done.deinit();
+    try t.expect(done.value.result.ddl == .committed);
+    return binding.target;
+}
+
 fn transactionDispatch(service: *@import("LocalTableService.zig"), owner_role: u64) !void {
     const w = c.DirectTableProtocol;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
@@ -1769,17 +1784,8 @@ fn transactionDispatch(service: *@import("LocalTableService.zig"), owner_role: u
     // More Tables than a single native authorization Guard can hold. Each
     // scoped check is current, while the final disclosure checks their epoch.
     for (0..12) |i| {
-        const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
-        const schema: c.fuze.TableSchema.Schema = .{ .object = 100000 + i, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{1} };
         var name: [40]u8 = undefined;
-        const intent: D.Intent = .{ .kind = .table, .namespace = 1, .name = try .init(try std.fmt.bufPrint(&name, "tx_selected_{d}", .{i})), .action = .{ .create = .{ .schema = schema, .owner = owner_role } } };
-        const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = scope, .principal = 101, .operation = 100000 + i }, .target = .{ .scope = scope, .branch = 1, .object = 100000 + i }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(allocator) };
-        var encoded: [65536]u8 = undefined;
-        const admitted = try dispatch(service, .{ .admit_ddl = .{ .binding = binding, .namespace = 1, .name = intent.name.slice(), .action = .{ .create = .{ .owner = owner_role, .schema = try w.Binary.encode(allocator, try schema.encode(&encoded)) } } } });
-        admitted.deinit();
-        const done = try dispatch(service, .{ .operation = .{ .binding = binding, .command = .execute, .steps = 4 } });
-        defer done.deinit();
-        try t.expect(done.value.result.ddl == .committed);
+        _ = try createTransactionTable(service, allocator, try std.fmt.bufPrint(&name, "tx_selected_{d}", .{i}), 100000 + i, owner_role);
         _ = arena.reset(.retain_capacity);
     }
     const connection: w.Connection = .{ .scope = scope, .branch = 1, .audience = service.configuration.audience, .principal = 101, .role = null };
@@ -2205,6 +2211,18 @@ test "shared refusals distinguish current denial from storage and missing-owner 
 }
 
 test "log privileges enforce separate native domains and current disclosure rights" {
+    try partitionedPolicyFixture(.logs);
+}
+
+test "signed Document cuts retain exact heads and original read authority" {
+    try partitionedPolicyFixture(.document_commit);
+}
+
+test "signed Document cuts abort provisional writes when the Queue lease expires during preparation" {
+    try partitionedPolicyFixture(.document_expire);
+}
+
+fn partitionedPolicyFixture(comptime schedule: enum { logs, document_commit, document_expire }) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
@@ -2231,6 +2249,11 @@ test "log privileges enforce separate native domains and current disclosure righ
     const database = (try change(&engine, .{ .register_object = .{ .domain = database_domain, .owner = role, .binding = try c.TableAuthority.binding(scope, .database, 0) } })).?;
     const namespace = (try change(&engine, .{ .register_object = .{ .domain = schema_domain, .owner = role, .schema = c.TableAuthority.reference(database), .binding = try c.TableAuthority.binding(scope, .schema, 1) } })).?;
     const config: D.Configuration = .{ .scope = scope, .branch = 1, .partition = 1, .audience = 100, .authority = .{ .database_domain = database_domain, .schema_domain = schema_domain, .table_domain = table_domain, .stream_domain = stream_domain, .queue_domain = queue_domain, .kv_domain = kv_domain, .connection_domain = connection_domain, .source_domain = source_domain, .sink_domain = sink_domain, .document_domain = document_domain, .database = database, .initial_schema = 1, .initial_schema_authority = namespace }, .database_name = try c.TableAuthority.Name.init("main"), .initial_schema_name = try c.TableAuthority.Name.init("public") };
+    if (schedule != .logs) {
+        var service: @import("LocalTableService.zig") = .{ .engine = &engine, .configuration = config, .registrar = .{ .principal = 0, .key = try key(17) }, .options = .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } } };
+        (try dispatch(&service, .initialize)).deinit();
+        return documentTreeLifecycleDispatch(&service, role, schedule == .document_expire);
+    }
     var scratch: std.heap.ArenaAllocator = .init(t.allocator);
     defer scratch.deinit();
     const alloc = scratch.allocator();
@@ -2265,7 +2288,7 @@ test "log privileges enforce separate native domains and current disclosure righ
     }
 }
 
-fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64) !void {
+fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64, expire: bool) !void {
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
     const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
@@ -2298,8 +2321,8 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     defer decoded.deinit();
     try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
     try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
-    try documentSourceDispatch(service, value.declaration, role);
-    try documentDataDispatch(service, value.declaration);
+    if (!expire) try documentSourceDispatch(service, value.declaration, role);
+    try documentDataDispatch(service, value.declaration, role, expire);
 }
 
 fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, role: u64) !void {
@@ -2373,7 +2396,7 @@ fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: 
     try t.expectEqual(.closed, closed.value.result.document_source.observation.?.entry.phase);
 }
 
-fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition) !void {
+fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, role: u64, expire: bool) !void {
     const DData = c.DirectDocumentData;
     const selected = (try declared.genesis(0)).target();
     const target: p.DocumentOperation.Target = .{ .partition = selected, .document = @splat(7) };
@@ -2454,6 +2477,420 @@ fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.
     const release = try dispatchIdentity(service, .{ .document_data = .{ .apply = .{ .work = .{ .collection_release = .{ .target = selected, .operation = reader_op, .read = receipt.handle() } }, .payload = null } } }, null, null, 81, null, 181);
     defer release.deinit();
     try t.expectEqualDeep(receipt.handle(), release.value.result.document_data.receipt.?.collection_release.release.read);
+    try documentTransactionDispatch(service, declared, work.mutation, accepted, role, expire);
+}
+
+fn rollbackDocumentDeletion(service: *@import("LocalTableService.zig"), key_value: c.DirectClientToken.Key, retained: c.DirectTransactionDocumentWork.Request) !void {
+    const current = try dispatch(service, .{ .transaction = .{ .inspect = key_value } });
+    defer current.deinit();
+    const status = current.value.result.transaction.status;
+    const name = try c.TableAuthority.Name.init("retain_publication");
+    var original = retained.work.operation();
+    original.operation += 9900;
+    const save: c.DirectTransactionSavepoint.Request = .{ .transaction = status.begin.identity, .operation = original, .sequence = 1, .basis = status.revision, .action = .{ .create = name } };
+    const saved = try dispatch(service, .{ .transaction = .{ .savepoint = .{ .key = key_value, .request = save, .steps = 8 } } });
+    defer saved.deinit();
+    const basis = saved.value.result.transaction.savepoint.completed.?;
+    const read: c.DirectTableProtocol.Action = .{ .document_data = .{ .head = retained.work.target() } };
+    const visible = try dispatchContext(service, read, null, null, 29, .{ .key = key_value, .revision = basis });
+    defer visible.deinit();
+    original.operation += 1;
+    const deletion: p.DocumentOperation.Delete = .{ .expected = visible.value.result.document_data.head.?.basis(), .operation = original };
+    const staged = try dispatch(service, .{ .transaction = .{ .stage_document = .{ .key = key_value, .basis = basis, .sequence = status.last_statement + 1, .work = .{ .deletion = deletion }, .payload = null } } });
+    defer staged.deinit();
+    const request = staged.value.result.transaction.staged_document;
+    const executed = try dispatch(service, .{ .transaction = .{ .document_statement = .{ .key = key_value, .request = request, .execute = true } } });
+    defer executed.deinit();
+    try t.expect(executed.value.result.transaction.document_statement.?.provisional.state == null);
+    const later = try dispatch(service, .{ .transaction = .{ .inspect = key_value } });
+    defer later.deinit();
+    original.operation += 1;
+    const rollback: c.DirectTransactionSavepoint.Request = .{ .transaction = status.begin.identity, .operation = original, .sequence = 2, .basis = later.value.result.transaction.status.revision, .action = .{ .rollback = name } };
+    const command_value: c.DirectTableProtocol.Action = .{ .transaction = .{ .savepoint = .{ .key = key_value, .request = rollback, .steps = 8 } } };
+    const started = try dispatch(service, command_value);
+    defer started.deinit();
+    try t.expect(started.value.result.transaction.savepoint.completed == null);
+    const resumed = try dispatch(service, command_value);
+    defer resumed.deinit();
+    const restored = resumed.value.result.transaction.savepoint.completed orelse return error.TransactionControlPending;
+    const again = try dispatchContext(service, read, null, null, 29, .{ .key = key_value, .revision = restored });
+    defer again.deinit();
+    try t.expectEqualDeep(visible.value.result.document_data.head, again.value.result.document_data.head);
+    const remembered = try dispatch(service, .{ .transaction = .{ .document_outcome = .{ .key = key_value, .request = request } } });
+    defer remembered.deinit();
+    try t.expectEqualDeep(executed.value.result.transaction.document_statement, remembered.value.result.transaction.document_statement);
+    try t.expectError(error.DataIdentityConflict, dispatch(service, .{ .document_data = .{ .apply = .{ .work = .{ .deletion = deletion }, .payload = null } } }));
+}
+
+const PolicyLogFixture = struct {
+    const w = c.DirectTableProtocol;
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
+    const pk_columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
+    fn tableSchema(object: u64) c.fuze.TableSchema.Schema {
+        return .{ .object = object, .revision = 1, .next_column = 2, .columns = &pk_columns, .primary_key = &.{1} };
+    }
+    fn logSchema(object: u64) c.fuze.TableSchema.Schema {
+        return .{ .object = object, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} };
+    }
+    fn op(configuration: D.Configuration, id: u64) p.DataLifecycle.Operation {
+        return .{ .scope = configuration.scope, .principal = 101, .operation = id };
+    }
+    fn createTable(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8) !w.Definition {
+        var local: std.heap.ArenaAllocator = .init(t.allocator);
+        defer local.deinit();
+        const schema = tableSchema(object);
+        const intent: D.Intent = .{ .kind = .table, .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .schema = schema, .owner = role } } };
+        const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
+        var encoded: [8192]u8 = undefined;
+        (try dispatch(current, .{ .admit_ddl = .{ .binding = binding, .namespace = 1, .name = name, .action = .{ .create = .{ .owner = role, .schema = try w.Binary.encode(local.allocator(), try schema.encode(&encoded)) } } } })).deinit();
+        (try dispatch(current, .{ .operation = .{ .binding = binding, .command = .execute, .steps = 8 } })).deinit();
+        const metadata = try dispatch(current, .{ .lookup = .{ .namespace = 1, .name = name } });
+        errdefer metadata.deinit();
+        const out = try t.allocator.dupe(u8, metadata.value.result.lookup.?.schema.base64);
+        var def = metadata.value.result.lookup.?;
+        def.schema = .{ .base64 = out };
+        metadata.deinit();
+        return def;
+    }
+    fn createQueue(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, destination: ?p.DataLifecycle.Definition) !c.DirectLog.Definition {
+        var local: std.heap.ArenaAllocator = .init(t.allocator);
+        defer local.deinit();
+        const intent: c.DirectLog.Intent = .{ .kind = .queue, .namespace = 1, .name = try .init(name), .action = .{ .create = .{
+            .owner = role,
+            .schema = logSchema(object),
+            .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = .{ .queue = .{ .ordering = .unordered, .key_column = null, .lease_ms = 100, .maximum_lease_ms = 300_000, .maximum_attempts = 1, .backoff = .{ .initial_ms = 0, .maximum_ms = 0, .multiplier = 1 }, .dead_letter = destination } } },
+            .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 16 },
+        } } };
+        const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
+        (try dispatch(current, .{ .log_admit = try c.DirectLogProtocol.Ddl.encode(local.allocator(), .{ .binding = binding, .intent = intent }) })).deinit();
+        const response = try dispatch(current, .{ .log_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
+        defer response.deinit();
+        return response.value.result.log_operation.operation.resulting.?;
+    }
+    fn createStream(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, schema: c.fuze.TableSchema.Schema) !c.DirectLog.Definition {
+        var local: std.heap.ArenaAllocator = .init(t.allocator);
+        defer local.deinit();
+        const intent: c.DirectLog.Intent = .{ .kind = .stream, .namespace = 1, .name = try .init(name), .action = .{ .create = .{
+            .owner = role,
+            .schema = schema,
+            .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = .{ .stream = .{ .compact_key_column = null, .timestamp_column = null } } },
+            .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 16 },
+        } } };
+        const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
+        (try dispatch(current, .{ .log_admit = try c.DirectLogProtocol.Ddl.encode(local.allocator(), .{ .binding = binding, .intent = intent }) })).deinit();
+        const response = try dispatch(current, .{ .log_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
+        defer response.deinit();
+        return response.value.result.log_operation.operation.resulting.?;
+    }
+    fn createSourceObj(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, payload: c.SourceDeclaration.Payload) !c.DirectSource.State {
+        const value: c.DirectSource.Intent = .{ .kind = std.meta.activeTag(payload), .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .owner = role, .payload = payload } } };
+        const request: c.DirectSource.Request = .{ .intent = value, .binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try value.digest(t.allocator) } };
+        (try dispatch(current, .{ .source = .{ .declaration = .{ .request = request, .command = .reserve, .steps = 1 } } })).deinit();
+        const result = try dispatch(current, .{ .source = .{ .declaration = .{ .request = request, .command = .execute, .steps = 32 } } });
+        defer result.deinit();
+        return result.value.result.source.observation.operation.resulting.?;
+    }
+    fn signedCheckpoint(current: *Engine) !g.SignedRequest {
+        return g.sign(.{ .realm = 42, .principal = 0, .sequence = (try current.principal(0)).sequence + 1, .command = .checkpoint }, try key(17));
+    }
+};
+
+const DocumentLogInput = struct {
+    queue: p.StreamQueue.Partition,
+    stream: p.StreamQueue.Partition,
+    claim: p.StreamQueue.ClaimReceipt,
+    ack: p.StreamQueue.Settlement,
+    append: p.StreamQueue.Append,
+    payload: c.DirectTableProtocol.Binary,
+};
+
+fn documentLogInput(service: *@import("LocalTableService.zig"), scratch: std.mem.Allocator, role: u64) !DocumentLogInput {
+    const fixture = PolicyLogFixture;
+    const queue_object = 20930;
+    const stream_object = 20931;
+    const queue = try fixture.createQueue(service, role, queue_object, "publication_work", null);
+    const stream = try fixture.createStream(service, role, stream_object, "publication_events", fixture.logSchema(stream_object));
+    const source: p.StreamQueue.Partition = .{ .definition = g.current_definition, .interpretation = queue.stored.declaration.interpretation, .partition = 0 };
+    const destination: p.StreamQueue.Partition = .{ .definition = g.current_definition, .interpretation = stream.stored.declaration.interpretation, .partition = 0 };
+    const cells = [_]c.fuze.Types.Values.Cell{.{ .value = .{ .atom = .{ .signed = 17 } } }};
+    var buffer: [8192]u8 = undefined;
+    const enqueue = fixture.op(service.configuration, 20940);
+    const bytes = try c.storage.LogBatch.encode(fixture.logSchema(queue_object), enqueue, .queue, &.{.{ .cells = &cells }}, &buffer);
+    const enqueued = try dispatch(service, .{ .queue = .{ .mutate = .{ .work = .{ .enqueue = .{ .target = source, .operation = enqueue, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(bytes) } }, .payload = try .encode(scratch, bytes) } } });
+    defer enqueued.deinit();
+    const claimed = try dispatch(service, .{ .queue = .{ .mutate = .{ .work = .{ .claim = .{ .target = source, .operation = fixture.op(service.configuration, 20941), .maximum = 1, .lease_ms = 100, .predicate = null } }, .payload = null } } });
+    defer claimed.deinit();
+    const claim = claimed.value.result.queue.operation.?.claim;
+    const page = try dispatch(service, .{ .queue = .{ .page = .{ .cursor = .{ .receipt = claim, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 8192 } } } });
+    defer page.deinit();
+    try t.expectEqual(1, page.value.result.queue.page.rows.len);
+    const emit = fixture.op(service.configuration, 20943);
+    const event = try c.storage.LogBatch.encode(fixture.logSchema(stream_object), emit, .stream, &.{.{ .cells = &cells }}, &buffer);
+    return .{
+        .queue = source,
+        .stream = destination,
+        .claim = claim,
+        .ack = .{ .operation = fixture.op(service.configuration, 20942), .lease = page.value.result.queue.page.rows[0].lease.original, .action = .ack },
+        .append = .{ .target = destination, .operation = emit, .kind = .stream, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(event) },
+        .payload = try .encode(scratch, event),
+    };
+}
+fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), declaration: c.DirectDocumentTree.Definition, mutation: p.DocumentOperation.Mutation, accepted: p.DocumentOperation.MutationReceipt, role: u64, expire: bool) !void {
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = service.configuration.scope, .branch = 1, .audience = service.configuration.audience, .principal = 101, .role = null };
+    const token: c.DirectClientToken.Key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(117), .token = @splat(119) };
+    const object = mutation.target.partition.interpretation.object;
+    const selected = [_]p.Transaction.Target{
+        .{ .object = object, .kind = .document, .partition = 0 },
+        .{ .object = object, .kind = .document, .partition = 1 },
+    };
+    var original = mutation.operation;
+    original.operation += 10;
+    const begin: c.DirectTransactionRequest.Begin = .{ .key = token, .fingerprint = @splat(118), .operation = original, .namespace = 1, .mode = .read_only, .selection = .{ .explicit_objects = &selected }, .limits = c.DirectTransaction.default_limits, .deadline = null, .execution = null, .budget = .{} };
+    (try dispatch(service, .{ .transaction = .{ .begin = begin } })).deinit();
+    const acquired = try dispatch(service, .{ .transaction = .{ .acquire = token } });
+    defer acquired.deinit();
+    try t.expectEqual(2, acquired.value.result.transaction.acquired.cut.sources.count);
+    const progress = try dispatch(service, .{ .transaction = .{ .inspect = token } });
+    defer progress.deinit();
+    const context: c.DirectTransactionRead.Context = .{ .key = token, .revision = progress.value.result.transaction.status.revision };
+    var payload_bytes: [1024]u8 = undefined;
+    const payload = try c.storage.OrderedDocumentChange.encode(.{ .definition = g.definition_bytes, .document = mutation.target.document, .epoch = 1, .expected_revision = 1, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .kind = .text, .depth = 0, .value = "changed" }}, &payload_bytes);
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    var next = mutation;
+    next.operation.operation += 11;
+    next.lineage.base_revision = 1;
+    next.payload = c.storage.LogBatch.content(payload);
+    const changed = try dispatch(service, .{ .document_data = .{ .apply = .{ .work = .{ .mutation = next }, .payload = try .encode(arena.allocator(), payload) } } });
+    defer changed.deinit();
+    try t.expectEqual(2, changed.value.result.document_data.receipt.?.mutation.accepted_revision);
+    const head: c.DirectTableProtocol.Action = .{ .document_data = .{ .head = mutation.target } };
+    const live = try dispatch(service, head);
+    defer live.deinit();
+    try t.expectEqualDeep(changed.value.result.document_data.receipt.?.mutation.state, live.value.result.document_data.head.?.basis().state);
+    const frozen = try dispatchContext(service, head, null, null, 29, context);
+    defer frozen.deinit();
+    try t.expectEqualDeep(accepted.state, frozen.value.result.document_data.head.?.basis().state);
+    var absent = mutation.target;
+    absent.partition = (try declaration.genesis(1)).target();
+    const missing = try dispatchContext(service, .{ .document_data = .{ .head = absent } }, null, null, 29, context);
+    defer missing.deinit();
+    try t.expect(missing.value.result.document_data.head == null);
+    const again = try dispatch(service, .{ .transaction = .{ .acquire = token } });
+    defer again.deinit();
+    try t.expectEqualDeep(acquired.value.result.transaction.acquired, again.value.result.transaction.acquired);
+    var settlement = original;
+    settlement.operation += 3;
+    const settled = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = token, .operation = settlement, .command = .commit, .steps = 32 } } });
+    defer settled.deinit();
+    try t.expect(settled.value.result.transaction.status.cleanup_complete);
+    try t.expectEqual(.committed, settled.value.result.transaction.status.observation.decided.outcome);
+    try t.expectError(error.TransactionReadChanged, dispatchContext(service, head, null, null, 29, context));
+    var writing = begin;
+    const table = try createTransactionTable(service, arena.allocator(), "publications_audit", 20900, role);
+    const Clock = struct {
+        now: i64 = 100,
+        fn read(raw_clock: *anyopaque) !@import("transit_core").Time.Sample {
+            const sample: *@This() = @ptrCast(@alignCast(raw_clock));
+            return .{ .unix_ms = @intCast(sample.now), .error_ms = 1 };
+        }
+    };
+    var clock: Clock = .{};
+    const previous_clock = service.engine.clock;
+    defer service.engine.clock = previous_clock;
+    service.engine.clock = .{ .context = &clock, .read = Clock.read };
+    const logs = try documentLogInput(service, arena.allocator(), role);
+    const mixed = selected ++ [_]p.Transaction.Target{
+        .{ .kind = .table, .object = table, .partition = null },
+        .{ .kind = .queue, .object = logs.queue.interpretation.object, .partition = 0 },
+        .{ .kind = .stream, .object = logs.stream.interpretation.object, .partition = 0 },
+    };
+    writing.selection = .{ .explicit_objects = &mixed };
+    writing.mode = .serializable;
+    writing.key.token = @splat(121);
+    writing.operation.operation += 100;
+    (try dispatch(service, .{ .transaction = .{ .begin = writing } })).deinit();
+    (try dispatch(service, .{ .transaction = .{ .acquire = writing.key } })).deinit();
+    var prior_basis: c.DirectTransactionRead.Context = undefined;
+    var originals: [2]c.DirectTransactionDocumentWork.Request = undefined;
+    var results: [2]c.DirectTransactionDocumentWork.Outcome = undefined;
+    for (0..2) |ordinal| {
+        const current = try dispatch(service, .{ .transaction = .{ .inspect = writing.key } });
+        defer current.deinit();
+        const basis = current.value.result.transaction.status.revision;
+        prior_basis = .{ .key = writing.key, .revision = basis };
+        var insert = mutation;
+        insert.target.partition = (try declaration.genesis(@intCast(ordinal))).target();
+        insert.target.document = @splat(@intCast(16 + ordinal));
+        insert.operation.operation += 120 + ordinal;
+        const data = try c.storage.OrderedDocumentChange.encode(.{ .definition = g.definition_bytes, .document = insert.target.document, .epoch = 1, .expected_revision = 0, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .kind = .text, .depth = 0, .value = "private" }}, &payload_bytes);
+        insert.payload = c.storage.LogBatch.content(data);
+        const staged = try dispatch(service, .{ .transaction = .{ .stage_document = .{ .key = writing.key, .basis = basis, .sequence = ordinal + 1, .work = .{ .mutation = insert }, .payload = try .encode(arena.allocator(), data) } } });
+        defer staged.deinit();
+        originals[ordinal] = staged.value.result.transaction.staged_document;
+        const admitted = try dispatch(service, .{ .transaction = .{ .document_statement = .{ .key = writing.key, .request = originals[ordinal], .execute = false } } });
+        defer admitted.deinit();
+        try t.expect(admitted.value.result.transaction.document_statement == null);
+        const completed = try dispatch(service, .{ .transaction = .{ .document_statement = .{ .key = writing.key, .request = originals[ordinal], .execute = true } } });
+        defer completed.deinit();
+        results[ordinal] = completed.value.result.transaction.document_statement.?;
+        try t.expectEqual(1, results[ordinal].provisional.revision);
+        const published = try dispatch(service, .{ .document_data = .{ .head = insert.target } });
+        defer published.deinit();
+        try t.expect(published.value.result.document_data.head == null);
+        const updated_status = try dispatch(service, .{ .transaction = .{ .inspect = writing.key } });
+        defer updated_status.deinit();
+        const draft = try dispatchContext(service, .{ .document_data = .{ .head = insert.target } }, null, null, 29, .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision });
+        defer draft.deinit();
+        try t.expectEqualDeep(results[ordinal].provisional.state.?, draft.value.result.document_data.head.?.basis().state);
+        const page_context: c.DirectTransactionRead.Context = .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision };
+        var after: ?[16]u8 = null;
+        var found = false;
+        for (0..3) |_| {
+            const members: c.DirectTableProtocol.Action = .{ .document_data = .{ .transaction_view = .{ .members = .{ .target = insert.target.partition, .after = after, .limit = 1 } } } };
+            const response = try dispatchContext(service, members, null, null, 29, page_context);
+            defer response.deinit();
+            const page = response.value.result.document_data.transaction_view.members;
+            if (page.count != 0) {
+                const member = page.heads[0].?.basis();
+                after = member.target.document;
+                if (std.meta.eql(member.target, insert.target)) {
+                    try t.expectEqualDeep(results[ordinal].provisional.state.?, member.state);
+                    found = true;
+                }
+            }
+            if (page.complete) break;
+        } else return error.DocumentReadLimitExceeded;
+        try t.expect(found);
+        try t.expectError(error.TransactionReadChanged, dispatchContext(service, head, null, null, 29, prior_basis));
+    }
+    // Delete one of the provisional heads and insert its audit row together.
+    const observed = try dispatch(service, .{ .transaction = .{ .inspect = writing.key } });
+    defer observed.deinit();
+    const revision = observed.value.result.transaction.status.revision;
+    const draft = try dispatchContext(service, .{ .document_data = .{ .head = originals[0].work.target() } }, null, null, 29, .{ .key = writing.key, .revision = revision });
+    defer draft.deinit();
+    var delete_op = writing.operation;
+    delete_op.operation += 1210;
+    const deletion: p.DocumentOperation.Delete = .{ .operation = delete_op, .expected = draft.value.result.document_data.head.?.basis() };
+    const metadata = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
+    defer metadata.deinit();
+    const meta = metadata.value.result.lookup.?;
+    const schema_bytes = try meta.schema.decode(arena.allocator(), c.fuze.TableSchema.max_bytes);
+    var audit_schema = try c.fuze.TableSchema.decode(arena.allocator(), schema_bytes);
+    defer audit_schema.deinit();
+    var plan = try c.fuze.TableDml.compile(arena.allocator(), "INSERT INTO publications_audit VALUES (17)", "publications_audit", audit_schema.schema, null);
+    defer plan.deinit();
+    var audit = try c.DirectTableIntent.fromDml(arena.allocator(), connection, meta, 20901, plan.plan, .bulk);
+    defer audit.deinit();
+    const items = [_]c.DirectTransactionRequest.BatchWrite{
+        .{ .table = audit.parsed.value.work },
+        .{ .document = .{ .work = .{ .deletion = deletion } } },
+        .{ .log = .{ .work = .{ .queue_ack = logs.ack } } },
+        .{ .log = .{ .work = .{ .append = logs.append }, .payload = logs.payload } },
+    };
+    const batch = try dispatch(service, .{ .transaction = .{ .stage_batch = .{ .key = writing.key, .basis = revision, .sequence = 3, .items = &items } } });
+    defer batch.deinit();
+    const execute: c.DirectTableProtocol.Action = .{ .transaction = .{ .batch = .{ .key = writing.key, .items = batch.value.result.transaction.staged_batch.items } } };
+    const executed = try dispatch(service, execute);
+    defer executed.deinit();
+    const summary = executed.value.result.transaction.batch;
+    try t.expectEqual(4, summary.provisional_count);
+    try t.expectEqual(1, summary.log_settled_acks);
+    try t.expectEqual(1, summary.log_appended_rows);
+    try t.expectEqual(1, summary.rows_affected);
+    try t.expectEqual(1, summary.document_changes);
+    const repeated_batch = try dispatch(service, execute);
+    defer repeated_batch.deinit();
+    try t.expectEqualDeep(summary, repeated_batch.value.result.transaction.batch);
+    const invisible = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
+    defer invisible.deinit();
+    try t.expectEqual(0, invisible.value.result.lookup.?.row_count);
+    const out_before = try dispatch(service, .{ .stream = .{ .operation = .{ .append = logs.append } } });
+    defer out_before.deinit();
+    try t.expect(out_before.value.result.stream.operation == null);
+    const ack_before = try dispatch(service, .{ .queue = .{ .operation = .{ .settle = logs.ack } } });
+    defer ack_before.deinit();
+    try t.expect(ack_before.value.result.queue.operation == null);
+    try rollbackDocumentDeletion(service, writing.key, originals[1]);
+    var write_settlement = writing.operation;
+    write_settlement.operation += 190;
+    if (expire) {
+        const preparing = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = writing.key, .operation = write_settlement, .command = .commit, .steps = 1 } } });
+        defer preparing.deinit();
+        try t.expect(preparing.value.result.transaction.status.observation == .preparing);
+        const retry: c.DirectTableProtocol.Action = .{ .transaction = .{ .settle = .{ .key = writing.key, .operation = write_settlement, .command = .commit, .steps = 32 } } };
+        clock.now = @intCast(logs.ack.lease.expires_ms + 1);
+        try t.expectError(error.QueueTimeUnavailable, dispatch(service, retry));
+        clock.now = @intCast(logs.ack.lease.expires_ms + service.engine.genesis.max_clock_error_ms.? + 1);
+        const aborted = try dispatch(service, retry);
+        defer aborted.deinit();
+        try t.expectEqual(.aborted, aborted.value.result.transaction.status.observation.decided.outcome);
+        try t.expect(aborted.value.result.transaction.status.cleanup_complete);
+        const replay = try dispatch(service, retry);
+        defer replay.deinit();
+        try t.expectEqualDeep(aborted.value.result.transaction.status.observation.decided, replay.value.result.transaction.status.observation.decided);
+        for (originals) |saved| {
+            const head_after = try dispatch(service, .{ .document_data = .{ .head = saved.work.target() } });
+            defer head_after.deinit();
+            try t.expect(head_after.value.result.document_data.head == null);
+            const original_after = try dispatch(service, .{ .document_data = .{ .original = .{ .mutation = saved.work.mutation } } });
+            defer original_after.deinit();
+            try t.expect(original_after.value.result.document_data.receipt == null);
+        }
+        const still_empty = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
+        defer still_empty.deinit();
+        try t.expectEqual(0, still_empty.value.result.lookup.?.row_count);
+        const output = try dispatch(service, .{ .stream = .{ .operation = .{ .append = logs.append } } });
+        defer output.deinit();
+        try t.expect(output.value.result.stream.operation == null);
+        const ack = try dispatch(service, .{ .queue = .{ .operation = .{ .settle = logs.ack } } });
+        defer ack.deinit();
+        try t.expect(ack.value.result.queue.operation == null);
+        return;
+    }
+    var decided: ?p.Transaction.Decision = null;
+    for (0..20) |_| {
+        const advanced = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = writing.key, .operation = write_settlement, .command = .commit, .steps = 1 } } });
+        defer advanced.deinit();
+        const status = advanced.value.result.transaction.status;
+        if (status.observation == .decided) {
+            decided = status.observation.decided;
+            try t.expect(!status.cleanup_complete);
+            break;
+        }
+    }
+    try t.expectEqual(.committed, (decided orelse return error.TransactionDecisionMissing).outcome);
+    // Prepared Tables wait for cleanup. A separate Document reader can resolve
+    // its partition against the same recorded decision in this interval.
+    try t.expectError(error.TransactionPrepared, dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } }));
+    const removed = try dispatch(service, .{ .document_data = .{ .original = .{ .deletion = deletion } } });
+    defer removed.deinit();
+    try t.expectEqualDeep(deletion, removed.value.result.document_data.receipt.?.deletion.deletion);
+    const remaining = try dispatch(service, .{ .document_data = .{ .head = originals[1].work.target() } });
+    defer remaining.deinit();
+    try t.expectEqualDeep(results[1].provisional.state.?, remaining.value.result.document_data.head.?.basis().state);
+    const cleaned = try dispatch(service, .{ .transaction = .{ .advance = .{ .key = writing.key, .steps = 32 } } });
+    defer cleaned.deinit();
+    try t.expectEqualDeep(decided.?, cleaned.value.result.transaction.status.observation.decided);
+    try t.expect(cleaned.value.result.transaction.status.cleanup_complete);
+    const visible = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
+    defer visible.deinit();
+    try t.expectEqual(1, visible.value.result.lookup.?.row_count);
+    const out_after = try dispatch(service, .{ .stream = .{ .operation = .{ .append = logs.append } } });
+    defer out_after.deinit();
+    try out_after.value.result.stream.operation.?.append.requireAppend(logs.append);
+    const ack_after = try dispatch(service, .{ .queue = .{ .operation = .{ .settle = logs.ack } } });
+    defer ack_after.deinit();
+    try ack_after.value.result.queue.operation.?.settle.settlement.requireSame(logs.ack);
+    for (originals, results) |saved, reported| {
+        const recovered = try dispatch(service, .{ .transaction = .{ .document_outcome = .{ .key = writing.key, .request = saved } } });
+        defer recovered.deinit();
+        try t.expectEqualDeep(reported, recovered.value.result.transaction.document_statement.?);
+        const found = try dispatch(service, .{ .document_data = .{ .original = .{ .mutation = saved.work.mutation } } });
+        defer found.deinit();
+        try t.expectEqualDeep(reported.provisional.state.?, found.value.result.document_data.receipt.?.mutation.state);
+    }
 }
 
 fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !void {
@@ -2481,7 +2918,6 @@ fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !vo
     const found = try dispatch(&service, .{ .log_lookup = .{ .namespace = 1, .name = "registered_stream" } });
     defer found.deinit();
     try t.expectEqualDeep(finished.value.result.log_operation.operation.resulting.?, found.value.result.log_lookup.?.declaration);
-    try documentTreeLifecycleDispatch(&service, role);
     const retained_page = try streamPayloadDispatch(&service, found.value.result.log_lookup.?.declaration, intent.action.create.schema);
     const Revoke = struct {
         fn prepare(current: *Engine, id: u64) !u64 {
@@ -3665,77 +4101,7 @@ fn actorPopulationCollectionSchedule(service: *@import("LocalTableService.zig"),
     defer service.engine.clock = previous_clock;
     service.engine.clock = .{ .context = &clock, .read = Clock.read };
 
-    const Setup = struct {
-        const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
-        const pk_columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
-        fn tableSchema(object: u64) c.fuze.TableSchema.Schema {
-            return .{ .object = object, .revision = 1, .next_column = 2, .columns = &pk_columns, .primary_key = &.{1} };
-        }
-        fn logSchema(object: u64) c.fuze.TableSchema.Schema {
-            return .{ .object = object, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} };
-        }
-        fn op(configuration: D.Configuration, id: u64) p.DataLifecycle.Operation {
-            return .{ .scope = configuration.scope, .principal = 101, .operation = id };
-        }
-        fn createTable(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8) !w.Definition {
-            var local: std.heap.ArenaAllocator = .init(t.allocator);
-            defer local.deinit();
-            const schema = tableSchema(object);
-            const intent: D.Intent = .{ .kind = .table, .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .schema = schema, .owner = role } } };
-            const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
-            var encoded: [8192]u8 = undefined;
-            (try dispatch(current, .{ .admit_ddl = .{ .binding = binding, .namespace = 1, .name = name, .action = .{ .create = .{ .owner = role, .schema = try w.Binary.encode(local.allocator(), try schema.encode(&encoded)) } } } })).deinit();
-            (try dispatch(current, .{ .operation = .{ .binding = binding, .command = .execute, .steps = 8 } })).deinit();
-            const metadata = try dispatch(current, .{ .lookup = .{ .namespace = 1, .name = name } });
-            errdefer metadata.deinit();
-            const out = try t.allocator.dupe(u8, metadata.value.result.lookup.?.schema.base64);
-            var def = metadata.value.result.lookup.?;
-            def.schema = .{ .base64 = out };
-            metadata.deinit();
-            return def;
-        }
-        fn createQueue(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, destination: ?p.DataLifecycle.Definition) !c.DirectLog.Definition {
-            var local: std.heap.ArenaAllocator = .init(t.allocator);
-            defer local.deinit();
-            const intent: c.DirectLog.Intent = .{ .kind = .queue, .namespace = 1, .name = try .init(name), .action = .{ .create = .{
-                .owner = role,
-                .schema = logSchema(object),
-                .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = .{ .queue = .{ .ordering = .unordered, .key_column = null, .lease_ms = 100, .maximum_lease_ms = 300_000, .maximum_attempts = 1, .backoff = .{ .initial_ms = 0, .maximum_ms = 0, .multiplier = 1 }, .dead_letter = destination } } },
-                .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 16 },
-            } } };
-            const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
-            (try dispatch(current, .{ .log_admit = try c.DirectLogProtocol.Ddl.encode(local.allocator(), .{ .binding = binding, .intent = intent }) })).deinit();
-            const response = try dispatch(current, .{ .log_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
-            defer response.deinit();
-            return response.value.result.log_operation.operation.resulting.?;
-        }
-        fn createStream(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, schema: c.fuze.TableSchema.Schema) !c.DirectLog.Definition {
-            var local: std.heap.ArenaAllocator = .init(t.allocator);
-            defer local.deinit();
-            const intent: c.DirectLog.Intent = .{ .kind = .stream, .namespace = 1, .name = try .init(name), .action = .{ .create = .{
-                .owner = role,
-                .schema = schema,
-                .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = .{ .stream = .{ .compact_key_column = null, .timestamp_column = null } } },
-                .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 16 },
-            } } };
-            const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(local.allocator()) };
-            (try dispatch(current, .{ .log_admit = try c.DirectLogProtocol.Ddl.encode(local.allocator(), .{ .binding = binding, .intent = intent }) })).deinit();
-            const response = try dispatch(current, .{ .log_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
-            defer response.deinit();
-            return response.value.result.log_operation.operation.resulting.?;
-        }
-        fn createSourceObj(current: *@import("LocalTableService.zig"), role: u64, object: u64, name: []const u8, payload: c.SourceDeclaration.Payload) !c.DirectSource.State {
-            const value: c.DirectSource.Intent = .{ .kind = std.meta.activeTag(payload), .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .owner = role, .payload = payload } } };
-            const request: c.DirectSource.Request = .{ .intent = value, .binding = .{ .definition = g.current_definition, .identity = op(current.configuration, object), .target = .{ .scope = current.configuration.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try value.digest(t.allocator) } };
-            (try dispatch(current, .{ .source = .{ .declaration = .{ .request = request, .command = .reserve, .steps = 1 } } })).deinit();
-            const result = try dispatch(current, .{ .source = .{ .declaration = .{ .request = request, .command = .execute, .steps = 32 } } });
-            defer result.deinit();
-            return result.value.result.source.observation.operation.resulting.?;
-        }
-        fn signedCheckpoint(current: *Engine) !g.SignedRequest {
-            return g.sign(.{ .realm = 42, .principal = 0, .sequence = (try current.principal(0)).sequence + 1, .command = .checkpoint }, try key(17));
-        }
-    };
+    const Setup = PolicyLogFixture;
 
     // Declare >4 Tables, >4 Queues (+ DLQ) and >4 Streams so Resident's 4-slot
     // Table/Stream/Queue caches evict and reload under stripe recovery hints.

@@ -3,6 +3,7 @@
 const std = @import("std");
 const r = @import("transit_sql_frontend").Relational;
 const e = @import("RelationalExecution.zig");
+const logical = @import("transit_sql_frontend").Types.Values;
 const Output = @import("RelationalOutput.zig");
 const values = @import("transit_sql_frontend").RelationalValues;
 const native = @import("transit_protocol").Growth;
@@ -34,18 +35,38 @@ pub fn identityOrder(a: @FieldType(e.Output, "identity"), b: @FieldType(e.Output
         },
     };
 }
+fn sameScalar(a: logical.Value, b: logical.Value) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    return switch (a) {
+        .json => |bytes| std.mem.eql(u8, bytes, b.json),
+        .atom => |atom| switch (atom) {
+            .bytes => |bytes| b.atom == .bytes and std.mem.eql(u8, bytes, b.atom.bytes),
+            else => std.meta.eql(atom, b.atom),
+        },
+        else => false,
+    };
+}
 pub fn sameValues(a: e.Output, b: e.Output) bool {
     if (a.len != b.len or a.len > a.cells.len) return false;
     for (a.cells[0..a.len], b.cells[0..b.len]) |left, right| {
         if (std.meta.activeTag(left) != std.meta.activeTag(right)) return false;
-        if (left == .null) continue;
-        if (left != .value or left.value != .atom or right.value != .atom) return false;
-        const la = left.value.atom;
-        const ra = right.value.atom;
-        if (std.meta.activeTag(la) != std.meta.activeTag(ra)) return false;
-        if (la == .bytes) {
-            if (!std.mem.eql(u8, la.bytes, ra.bytes)) return false;
-        } else if (!std.meta.eql(la, ra)) return false;
+        switch (left) {
+            .missing, .null => {},
+            .type_error => |kind| if (kind != right.type_error) return false,
+            .value => |value| if (!sameScalar(value, right.value)) return false,
+            .conflict => |alternatives| {
+                if (alternatives.len != right.conflict.len) return false;
+                for (alternatives, right.conflict) |first, second| {
+                    if (first.counter != second.counter or first.replica != second.replica or
+                        std.meta.activeTag(first.value) != std.meta.activeTag(second.value)) return false;
+                    switch (first.value) {
+                        .null => {},
+                        .type_error => |kind| if (kind != second.value.type_error) return false,
+                        .value => |value| if (!sameScalar(value, second.value.value)) return false,
+                    }
+                }
+            },
+        }
     }
     return true;
 }

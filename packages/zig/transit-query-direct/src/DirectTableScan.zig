@@ -113,7 +113,7 @@ pub fn selectPoint(self: *Self, plan: f.LogicalQuery.Plan) void {
 pub fn selectAccess(self: *Self, plan: f.LogicalQuery.Plan) !void {
     // Historical sources evaluate the same plan over their original layout.
     // Current physical access paths require separate historical qualification.
-    if (self.view != null or self.reader.basis.catalog != null or self.reader.basis.projection != null) return;
+    if (self.reader.prefix != null or self.view != null or self.reader.basis.catalog != null or self.reader.basis.projection != null) return;
     self.selectPoint(plan);
     if (self.point_key == null) self.count_range = CountRange.qualify(self.reader.schema.schema, plan);
     if (self.point_key != null or self.count_range != null) return;
@@ -219,8 +219,8 @@ pub fn batchIdentity(self: *const Self) ?f.TableRow.Identity {
 /// Rewinds traverse the same retained identity index. The common sequential
 /// call uses the already buffered page; no new snapshot or name lookup occurs.
 pub fn nextAfter(self: *Self, after: ?f.TableRow.Identity) !?f.LogicalQuery.Row {
-    // Relational rewinds require identity order; only the finite count owner
-    // selects a range and it consumes next() without identity-based rewinds.
+    // Table scans seek in identity order. A KV prefix traverses key order and
+    // must recover the exact previous identity before returning its successor.
     std.debug.assert(self.count_range == null and self.reader.filter == null);
     try self.checkCancellation();
     if (std.meta.eql(after, self.after)) return self.next();
@@ -230,10 +230,18 @@ pub fn nextAfter(self: *Self, after: ?f.TableRow.Identity) !?f.LogicalQuery.Row 
     self.after = null;
     self.complete = false;
     self.reader.after = null;
+    self.reader.prefix_after = null;
     self.reader.consumed = 0;
     self.ordinal = 0;
     self.selected = 0;
     self.reader.complete = false;
+    if (self.reader.prefix != null) {
+        if (after == null) return self.next();
+        while (try self.nextBorrowed()) |_| {
+            if (std.meta.eql(after, self.after)) return self.next();
+        }
+        return error.SourceChanged;
+    }
     while (try self.next()) |value| {
         var row = value;
         if (after == null or f.RelationalExecution.identityOrder(self.after.?, after.?) == .gt) return row;

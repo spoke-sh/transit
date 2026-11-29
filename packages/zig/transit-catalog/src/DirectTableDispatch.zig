@@ -128,7 +128,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
         .kv => {
             var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
             defer scratch.deinit();
-            return .{ .kv = try c.DirectKV.apply(scratch.allocator(), allocator, catalog, action.kv, policy) };
+            return .{ .kv = try c.DirectKV.applyBound(scratch.allocator(), allocator, catalog, action.kv, policy, null, delegation) };
         },
         .kv_declaration => {
             var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
@@ -229,6 +229,11 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
                     .inspect => |key| .{ .status = try catalog.inspectTransaction(key, policy) },
                     .stage => |value| .{ .staged = try catalog.stageTransactionStatement(value.key, value.basis, value.sequence, value.work, policy) },
                     .stage_kv => |value| .{ .staged = try catalog.stageTransactionKV(value.key, value.basis, value.sequence, value.work, policy) },
+                    .stage_document => |value| staged: {
+                        const payload = if (value.payload) |encoded| try encoded.decode(catalog.allocator, c.storage.LogTransactionActions.max_payload_bytes) else null;
+                        defer if (payload) |bytes| catalog.allocator.free(bytes);
+                        break :staged .{ .staged_document = try catalog.stageTransactionDocument(value.key, value.basis, value.sequence, value.work, payload, policy) };
+                    },
                     .stage_log => |value| staged: {
                         const payload = if (value.payload) |encoded| try encoded.decode(catalog.allocator, c.storage.LogTransactionActions.max_payload_bytes) else null;
                         defer if (payload) |bytes| catalog.allocator.free(bytes);
@@ -241,6 +246,8 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
                         const active = try batch.copyTo(&items);
                         break :staged_batch .{ .staged_batch = .{ .items = try allocator.dupe(c.DirectTransactionWorkspace.StatementWork, active) } };
                     },
+                    .document_statement => |value| .{ .document_statement = if (value.execute) try catalog.executeTransactionDocument(value.key, value.request, policy) else try catalog.transactionDocumentStatement(value.key, value.request, .admit, policy) },
+                    .document_outcome => |value| .{ .document_statement = try catalog.transactionDocumentStatement(value.key, value.request, .inspect, policy) },
                     .log_statement => |value| .{ .log_statement = if (value.execute) try catalog.executeTransactionLog(value.key, value.request, policy) else try catalog.admitTransactionLog(value.key, value.request, policy) },
                     .log_outcome => |value| .{ .log_statement = try catalog.transactionLogOutcome(value.key, value.request, policy) },
                     .statement => |value| .{ .statement = if (value.execute) try catalog.executeTransactionStatement(value.key, value.request, policy) else try catalog.admitTransactionStatement(value.key, value.request, policy) },

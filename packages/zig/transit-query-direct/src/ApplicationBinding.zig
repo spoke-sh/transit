@@ -171,7 +171,7 @@ pub fn resource(self: Self, output: std.mem.Allocator, connection: w.Connection)
     const fields = try output.alloc(a.Types.Field, schema.columns.len);
     for (schema.columns, fields) |column, *field| field.* = .{
         .name = try output.dupe(u8, column.name),
-        .value = try q.ApplicationData.bindField(output, .{ .name = column.name, .type = column.type, .nullable = column.nullable }),
+        .value = try q.ApplicationData.bindField(output, column.field()),
     };
     result.fields = fields;
     const keys = try output.alloc([]const u8, schema.primary_key.len);

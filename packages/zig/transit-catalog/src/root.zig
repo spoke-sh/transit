@@ -215,6 +215,7 @@ pub const DirectTransactionControl = @import("DirectTransactionControl.zig");
 pub const DirectTransactionRequest = @import("DirectTransactionRequest.zig");
 pub const DirectTransaction = @import("DirectTransaction.zig");
 pub const DirectTransactionLog = @import("DirectTransactionLog.zig");
+pub const DirectTransactionDocumentWork = @import("DirectTransactionDocumentWork.zig");
 pub const DirectTransactionLogWork = @import("DirectTransactionLogWork.zig");
 pub const DirectQueueTransferPlan = @import("DirectQueueTransferPlan.zig");
 pub const DirectTransactionGraph = @import("DirectTransactionGraph.zig");
@@ -231,6 +232,7 @@ pub const DirectSourceClient = @import("DirectSourceClient.zig");
 pub const DirectSource = @import("DirectSource.zig");
 pub const SourceAuthority = @import("SourceAuthority.zig");
 
+pub const DirectPreparedView = @import("DirectPreparedView.zig");
 pub const DirectDefinition = @import("DirectDefinition.zig");
 
 pub const ManagedTableRecords = @import("ManagedTableRecords.zig");

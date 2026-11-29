@@ -32,6 +32,11 @@
       "contract": "contracts/APPLICATION_V1.md",
       "behavior": "Offline complete application parsing and graph validation; no publication."
     },
+    "view_ddl": {
+      "source": "packages/zig/transit-sql-frontend/src/ViewDdl.zig",
+      "contract": "contracts/CATALOG_DEFINITIONS_V1.md",
+      "behavior": "Parse ordinary view creation and retirement. Bind each creation against the fixture Table schema, with no catalog publication."
+    },
     "table_ddl": {
       "source": "packages/zig/transit-sql-frontend/src/TableDdl.zig",
       "contract": "contracts/TABLE_DDL_V1.md",
@@ -1234,6 +1239,74 @@
         "code": "sql.unsupported_statement",
         "category": "unsupported",
         "kind": "interface"
+      }
+    },
+    {
+      "id": "view-ddl-single",
+      "sql": "CREATE VIEW listed AS SELECT id FROM items",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "view-ddl-alias-filter",
+      "sql": "CREATE VIEW app.listed AS SELECT i.id AS key_id, i.value FROM app.items AS i WHERE i.id > 0",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "view-ddl-three-columns",
+      "sql": "CREATE VIEW view AS SELECT id AS first_id, value, id AS other_id FROM items",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "view-ddl-drop",
+      "sql": "DROP VIEW listed",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "view-ddl-drop-restrict",
+      "sql": "DROP VIEW app.listed RESTRICT",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "view-ddl-missing-as",
+      "sql": "CREATE VIEW listed SELECT id FROM items",
+      "profile": "view_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": false,
+      "expected": {
+        "accepted": false,
+        "code": "sql.invalid_sql_syntax",
+        "category": "syntax"
       }
     },
     {

@@ -36,6 +36,9 @@ pub fn stageKV(self: Self, key: c.DirectClientToken.Key, basis: c.protocol.DataL
 pub fn stageLog(self: Self, key: c.DirectClientToken.Key, basis: c.protocol.DataLifecycle.Position, sequence: u64, work: c.DirectTransactionLogWork.Work, payload: ?c.DirectTableProtocol.Binary) !c.DirectTransactionLogWork.Request {
     return (try self.call(.{ .stage_log = .{ .key = key, .basis = basis, .sequence = sequence, .work = work, .payload = payload } })).staged_log;
 }
+pub fn stageDocument(self: Self, key: c.DirectClientToken.Key, basis: c.protocol.DataLifecycle.Position, sequence: u64, work: c.storage.DocumentTransaction.Change, payload: ?c.DirectTableProtocol.Binary) !c.DirectTransactionDocumentWork.Request {
+    return (try self.call(.{ .stage_document = .{ .key = key, .basis = basis, .sequence = sequence, .work = work, .payload = payload } })).staged_document;
+}
 pub fn stageBatch(self: Self, key: c.DirectClientToken.Key, basis: c.protocol.DataLifecycle.Position, sequence: u64, items: []const w.BatchWrite) !w.StagedBatch {
     const response = try self.callResponse(.{ .stage_batch = .{ .key = key, .basis = basis, .sequence = sequence, .items = items } });
     defer response.deinit();
@@ -54,6 +57,15 @@ pub fn executeLog(self: Self, key: c.DirectClientToken.Key, request: c.DirectTra
 }
 pub fn logOutcome(self: Self, key: c.DirectClientToken.Key, request: c.DirectTransactionLogWork.Request) !?c.DirectTransactionLogWork.Outcome {
     return (try self.call(.{ .log_outcome = .{ .key = key, .request = request } })).log_statement;
+}
+pub fn admitDocument(self: Self, key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request) !?c.DirectTransactionDocumentWork.Outcome {
+    return (try self.call(.{ .document_statement = .{ .key = key, .request = request, .execute = false } })).document_statement;
+}
+pub fn executeDocument(self: Self, key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request) !c.DirectTransactionDocumentWork.Outcome {
+    return (try self.call(.{ .document_statement = .{ .key = key, .request = request, .execute = true } })).document_statement.?;
+}
+pub fn documentOutcome(self: Self, key: c.DirectClientToken.Key, request: c.DirectTransactionDocumentWork.Request) !?c.DirectTransactionDocumentWork.Outcome {
+    return (try self.call(.{ .document_outcome = .{ .key = key, .request = request } })).document_statement;
 }
 pub fn admit(self: Self, key: c.DirectClientToken.Key, request: c.DirectTransactionWorkspace.Request) !?c.storage.TableWorkspace.Outcome {
     return (try self.call(.{ .statement = .{ .key = key, .request = request, .execute = false } })).statement;

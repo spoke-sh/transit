@@ -49,9 +49,17 @@ pending_row: ?PreparedRow = null,
 /// `name` is the explicit SQL binding for this retained source, not a fresh
 /// catalog lookup. Neither opening nor cleanup acquires/releases a durable pin.
 pub fn openRetained(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: c.DirectTableProtocol.Snapshot, name: []const u8, text: []const u8, limits: Limits, cancellation: ?*const std.atomic.Value(bool), location: ?*f.Sql.Location, compute: Compute) !Self {
+    return openRetainedSource(allocator, client, snapshot, null, name, text, limits, cancellation, location, compute);
+}
+
+pub fn openRetainedSource(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: c.DirectTableProtocol.Snapshot, prefix: ?c.DirectTableProtocol.Binary, name: []const u8, text: []const u8, limits: Limits, cancellation: ?*const std.atomic.Value(bool), location: ?*f.Sql.Location, compute: Compute) !Self {
     try limits.validate();
     try client.connection.validate();
-    var scan = try Scan.open(allocator, client, snapshot, limits.requests, cancellation);
+    var scan = if (prefix) |value| blk: {
+        if (limits.requests < 2) return error.InvalidQueryBudget;
+        if (cancellation) |flag| if (flag.load(.acquire)) return error.Cancelled;
+        break :blk Scan{ .allocator = allocator, .client = client, .reader = try c.DirectTableReader.openPrefix(allocator, client, snapshot, value), .request_limit = limits.requests, .cancellation = cancellation };
+    } else try Scan.open(allocator, client, snapshot, limits.requests, cancellation);
     errdefer scan.deinit();
     const table_schema = scan.reader.schema.schema;
     try qualify(table_schema);

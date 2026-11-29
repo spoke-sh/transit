@@ -234,6 +234,17 @@ def captured_history(root, port, restart, catalog, faults, select_source):
 
 def historical_views(root, port, postgres, mysql_options, restart, catalog, faults):
     client = Client(root, port).open()
+    command(client, 'CREATE TABLE ddl_view_source (id INT64 PRIMARY KEY)')
+    command(client, 'INSERT INTO ddl_view_source VALUES (1),(2)')
+    create = 'CREATE VIEW ddl_view AS SELECT id AS shown FROM ddl_view_source WHERE id > 1'
+    token = list(os.urandom(16))
+    client.call(dict(execute=dict(sql=create, token=token)), discard_response=True)
+    client.close()
+    client = Client(root, port).open()
+    created, _ = command(client, create, token=token)
+    assert created['command'] == 'create_view' and created['identity']['kind'] == 'catalog_view', created
+    assert rows(client, 'SELECT shown FROM ddl_view')[0] == [[2]]
+    client.call(dict(execute=dict(sql=create.replace('id > 1', 'id > 0'), token=token)), error='SqlTokenConflict')
     command(client, 'CREATE TABLE view_source (id INT64 PRIMARY KEY, amount INT64)')
     command(client, 'INSERT INTO view_source VALUES (1,10),(2,20),(3,30)')
     # Qualifying rows precede many rejected pages. A borrowed output slice must
@@ -300,6 +311,19 @@ def historical_views(root, port, postgres, mysql_options, restart, catalog, faul
     client.close()
     restart()
     client = Client(root, port).open()
+    replay, _ = command(client, create, token=token)
+    assert replay['identity'] == created['identity'] and replay['owner_operation'] == created['owner_operation'], replay
+    assert rows(client, 'SELECT shown FROM ddl_view')[0] == [[2]]
+    drop = 'DROP VIEW ddl_view'
+    drop_token = list(os.urandom(16))
+    client.call(dict(execute=dict(sql=drop, token=drop_token)), discard_response=True)
+    client.close()
+    client = Client(root, port).open()
+    dropped_view, _ = command(client, drop, token=drop_token)
+    repeated, _ = command(client, drop, token=drop_token)
+    assert repeated['identity'] == dropped_view['identity'] and repeated['owner_operation'] == dropped_view['owner_operation'], repeated
+    assert dropped_view['command'] == 'drop_view'
+    command(client, 'DROP TABLE ddl_view_source')
     assert sample_read(client, query, faults, 'retained_view_gateway_restart_83_rows', encoded) == basis
     assert rows(client, query) == (expected, basis)
     assert rows(client, 'SELECT original_amount FROM retained_view')[0] == [[999]]

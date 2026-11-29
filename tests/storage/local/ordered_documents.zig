@@ -152,6 +152,57 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
         try t.expect((try owner.readOrderedPage(cursor, guard)) == null);
         if (i + 1 == fixtures.len) {
             const original = try profiles.OrderedInput.encode(descriptor, part, request, fixture.input, workspace, &output);
+            const transaction: p.Transaction.Identity = .{ .begin = op(882), .branch = 1 };
+            const cut = try owner.transactionGuard(guard);
+            const hold = try owner.pinTransaction(transaction, cut.source.observed, guard);
+            try t.expectEqualDeep(hold, try owner.pinTransaction(transaction, cut.source.observed, guard));
+            var selected = try s.TransactionDirectory.init(t.allocator, objects.objectStore(), transaction, .participants, 1, 2, 1024 * 1024);
+            defer selected.deinit();
+            try selected.put(.{ .participant = .{ .document = .{ .guard = cut, .actions = null } } });
+            const begin: p.Transaction.Begin = .{ .definition = p.Growth.current_definition, .identity = transaction, .mode = .serializable, .selection = .explicit_objects, .objects = try selected.seal(), .catalog = .{ .partition = 1, .next_lsn = 1 }, .limits = .{ .participants = 1, .statements = 4, .savepoints = 1, .resident_bytes = 64 * 1024 * 1024, .workspace_bytes = 64 * 1024 * 1024 }, .execution = null, .deadline = null };
+            const deletion: s.DocumentTransaction.Change = .{ .deletion = .{ .operation = op(950), .expected = read.cut } };
+            const stmt: p.Transaction.Statement = .{ .transaction = transaction, .sequence = 1, .intent = try deletion.digest() };
+            const live_appends = wal.appends;
+            const private = try owner.evaluateTransaction(begin, hold, null, stmt, deletion, "", guard);
+            try t.expectEqual(live_appends, wal.appends);
+            try t.expect(private.outcome.state == null);
+            try t.expectEqual(2, private.outcome.revision);
+            const held_source = try owner.inspectTransactionPin(hold, guard);
+            try t.expect((try owner.readTransaction(held_source, hold, private.workspace, .{ .head = target }, guard)).head.? == .deleted);
+            try t.expect((try owner.observeHead(target, guard)).? == .live);
+            try t.expect((try owner.originalOutcome(deletion.operation(), guard)) == null);
+            var replay_request = request;
+            replay_request.document = @splat(99);
+            const second_candidate = try profiles.OrderedInput.encode(descriptor, part, replay_request, fixture.input, workspace, &output);
+            var second = mutation;
+            second.target.document = replay_request.document;
+            second.operation = op(951);
+            second.payload = profiles.Profile.grammar(second_candidate.bytes);
+            const addition: s.DocumentTransaction.Change = .{ .mutation = second };
+            const next_stmt: p.Transaction.Statement = .{ .transaction = transaction, .sequence = 2, .intent = try addition.digest() };
+            const both = try owner.evaluateTransaction(begin, hold, private.workspace, next_stmt, addition, second_candidate.bytes, guard);
+            var action_index = try s.TreeStore.init(t.allocator, objects.objectStore(), 1);
+            defer action_index.deinit();
+            var edits = try s.TransactionDirectory.init(t.allocator, objects.objectStore(), transaction, .participants, 1, 1, 1024 * 1024);
+            defer edits.deinit();
+            const actions = s.DocumentTransactionActions;
+            const first_actions = try actions.append(&action_index, null, private.workspace, .{ .statement = stmt, .change = deletion, .outcome = private.outcome }, 1024 * 1024);
+            const saved_actions = try actions.load(objects.objectStore(), begin.identity, first_actions);
+            try edits.advanceActions(.{ .document = .{ .guard = cut, .actions = first_actions } }, null, first_actions);
+            const all = try actions.append(&action_index, saved_actions, both.workspace, .{ .statement = next_stmt, .change = addition, .outcome = both.outcome }, 1024 * 1024);
+            try edits.advanceActions(.{ .document = .{ .guard = cut, .actions = all } }, first_actions, all);
+            const restored_actions = try actions.load(objects.objectStore(), begin.identity, all);
+            try t.expectEqualDeep(private.outcome, (try actions.next(&action_index, restored_actions, null)).?.entry.outcome);
+            try t.expectEqualDeep(both.outcome, (try actions.next(&action_index, restored_actions, 1)).?.entry.outcome);
+            try t.expect((try actions.next(&action_index, restored_actions, 2)) == null);
+            try t.expect((try actions.next(&action_index, saved_actions, 1)) == null);
+            try t.expectEqual(live_appends, wal.appends);
+            try t.expectEqualDeep(both.outcome.state.?, (try owner.readTransaction(held_source, hold, both.workspace, .{ .head = second.target }, guard)).head.?.basis().state);
+            try t.expect((try owner.readTransaction(held_source, hold, private.workspace, .{ .head = second.target }, guard)).head == null);
+            try t.expect((try owner.observeHead(second.target, guard)) == null);
+            try t.expectError(error.TransactionStatementConflict, owner.evaluateTransaction(begin, hold, both.workspace, stmt, deletion, "", guard));
+            // Re-encode the original after the shared decoder workspace was reused.
+            _ = try profiles.OrderedInput.encode(descriptor, part, request, fixture.input, workspace, &output);
             var revised = prepared.definition;
             revised.revision = 2;
             revised.properties = "renamed";
@@ -161,10 +212,13 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             const next = try s.DocumentDeclaration.stage(objects.objectStore(), &adopted);
             try owner.adoptDeclaration(next, guard);
             try owner.adoptDeclaration(next, guard);
-            try t.expectEqual(before + 1, wal.appends);
+            try t.expectEqual(before + 2, wal.appends);
             owner.deinit();
             owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), initial, guard, .{ .read_secret = @splat(7) });
             try t.expectEqualDeep(next, owner.root.declared);
+            const frozen = try owner.inspectTransactionPin(hold, guard);
+            try t.expectEqualDeep(cut, frozen.guard);
+            try t.expect(frozen.heads != null and frozen.operations != null);
             try t.expectError(error.DocumentPartitionConflict, owner.adoptDeclaration(declared, guard));
             try t.expectEqualDeep(accepted, try owner.applyOrdered(mutation, original.bytes, guard));
             var obsolete = mutation;
@@ -207,6 +261,13 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             try t.expectError(error.DocumentPartitionConflict, owner.beginRead(current_read, guard));
             try t.expectEqualDeep(accepted, (try owner.originalOutcome(mutation.operation, guard)).?.mutation);
             _ = try owner.inspectOrderedNode(pinned, 1, guard);
+            try t.expectEqualDeep(cut, (try owner.inspectTransactionPin(hold, guard)).guard);
+            try owner.releaseTransactionPin(hold, guard);
+            try owner.releaseTransactionPin(hold, guard);
+            try t.expectError(error.DocumentTransactionSourceReleased, owner.pinTransaction(transaction, cut.source.observed, guard));
+            owner.deinit();
+            owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), initial, guard, .{ .read_secret = @splat(7) });
+            try t.expect((try owner.transactionPinState(transaction.begin, guard)).released);
         }
     }
 }

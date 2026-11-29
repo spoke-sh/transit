@@ -5,13 +5,15 @@ const std = @import("std");
 const ast = @import("ApplicationProgram.zig");
 const sql = @import("Sql.zig");
 pub const NativeDependencies = std.EnumSet(@import("NativeBinding.zig").Kind);
-pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure };
+pub const Kind = enum { null, boolean, integer, text, binary, uuid, timestamp, duration, json, record, rows, secret, protected_json, capability, failure, cell, date, decimal, interval };
 pub const Value = struct {
     kind: Kind,
     nullable: bool = false,
     protected: bool = false,
     fields: []const Field = &.{},
     bound: u8 = 0,
+    decimal: ?@import("Types.zig").Decimal = null,
+    descriptor: ?[32]u8 = null,
     pub fn public(kind: Kind) Value {
         return .{ .kind = kind };
     }
@@ -53,14 +55,14 @@ pub const Use = struct {
 /// including branches and failure handlers. These describe host support, never
 /// authority, readiness of a catalog dependency, or permission to dispatch.
 pub const Requirements = struct {
-    pub const Feature = enum { protected_values, effects, handoff, responses, pages, deadline };
+    pub const Feature = enum { protected_values, effects, handoff, responses, pages, deadline, cells };
     functions: std.EnumSet(ast.Function) = .empty,
     features: std.EnumSet(Feature) = .empty,
 
     /// Facilities implemented by the installed public-data host. Source target
     /// checking and host readiness use this same declaration; it grants no rights.
     pub fn publicData() Requirements {
-        return .{ .functions = .initMany(&.{ .random_token, .digest, .commitment, .now, .seconds, .current_revision, .url, .json_object, .s256, .length, .secure_equal, .operation_id, .json_value, .json_integer, .identity_digest }) };
+        return .{ .features = .initOne(.cells), .functions = .initMany(&.{ .cell_state, .cell_value, .cell_nullable, .cell_field, .random_token, .digest, .commitment, .now, .seconds, .current_revision, .url, .json_object, .s256, .length, .secure_equal, .operation_id, .json_value, .json_integer, .identity_digest }) };
     }
 
     pub fn requireAvailable(self: Requirements, available: Requirements) !void {
@@ -68,6 +70,7 @@ pub const Requirements = struct {
             self.features.differenceWith(available.features).count() != 0) return error.ApplicationHostUnavailable;
     }
     fn value(self: *Requirements, selected: Value) void {
+        if (selected.kind == .cell) self.features.insert(.cells);
         if (selected.protected or selected.kind == .secret or selected.kind == .protected_json or selected.kind == .capability)
             self.features.insert(.protected_values);
         for (selected.fields) |entry| self.value(entry.value);
@@ -134,7 +137,11 @@ pub fn bindForAnalysis(allocator: std.mem.Allocator, program: ast.Program, resou
         if (parameter.name.len == 0 or parameter.name.len > 255 or std.mem.indexOfScalar(u8, parameter.name, 0) != null) return error.InvalidColumnName;
         if (parameter.value.protected or parameter.value.fields.len != 0 or parameter.value.bound != 0) return error.ProgramTypeMismatch;
         switch (parameter.value.kind) {
-            .boolean, .integer, .text, .binary, .uuid, .timestamp, .duration, .json => {},
+            .decimal => {
+                const typ: @import("Types.zig").Type = .{ .decimal = parameter.value.decimal orelse return error.ProgramTypeMismatch };
+                try typ.validate(.{});
+            },
+            .boolean, .integer, .text, .binary, .uuid, .timestamp, .date, .duration, .interval, .json => {},
             else => return error.ProgramTypeMismatch,
         }
         // A parameter must not change unqualified Queue predicate resolution.
@@ -173,7 +180,7 @@ fn cloneFields(allocator: std.mem.Allocator, fields: []const Field, depth: usize
     if (depth == ast.max_depth or fields.len > ast.max_arguments) return error.ProgramTooComplex;
     const result = try allocator.alloc(Field, fields.len);
     for (fields, result, 0..) |source, *target, index| {
-        if (source.value.kind == .rows or source.value.bound != 0) return error.ProgramTypeMismatch;
+        if (source.value.kind == .cell or source.value.kind == .rows or source.value.bound != 0) return error.ProgramTypeMismatch;
         if (source.name.len == 0 or source.name.len > 255) return error.InvalidColumnName;
         for (fields[0..index]) |prior| if (std.mem.eql(u8, source.name, prior.name)) return error.DuplicateProgramField;
         target.* = source;
@@ -228,7 +235,7 @@ fn compatible(target: Value, value: Value) anyerror!void {
         if (!target.nullable) return error.ProgramNullabilityMismatch;
         return;
     }
-    if (target.kind != value.kind) return error.ProgramTypeMismatch;
+    if (target.kind != value.kind or (target.kind == .decimal and !std.meta.eql(target.decimal, value.decimal))) return error.ProgramTypeMismatch;
     // Nullable inputs are checked at the statement boundary. A SQL REQUIRE or
     // conditional can narrow them at runtime; null never becomes a default.
     if (target.kind == .record) {
@@ -247,6 +254,13 @@ fn record(self: *Self, resource_: Resource, nullable: bool) !Value {
     fields[fields.len - 1] = .{ .name = "_revision", .value = Value.public(.binary) };
     return .{ .kind = .record, .fields = fields, .nullable = nullable };
 }
+fn captured(self: *Self, payload: Value) !Value {
+    try public(payload);
+    if (payload.descriptor == null) return error.ProgramTypeMismatch;
+    const fields = try self.allocator.alloc(Field, 1);
+    fields[0] = .{ .name = "value", .value = payload };
+    return .{ .kind = .cell, .fields = fields, .descriptor = payload.descriptor };
+}
 fn select(self: *Self, query: ast.Select) !Value {
     const source = try self.resource(query.schema, query.target, null, .{ .resource = 0, .read = true });
     if (source.kind != .table and source.kind != .document) return error.ProgramResourceKindMismatch;
@@ -258,11 +272,23 @@ fn select(self: *Self, query: ast.Select) !Value {
     }
     const previous = self.columns;
     self.columns = source.fields;
+    if (query.cells) {
+        const context = try self.allocator.dupe(Field, source.fields);
+        for (query.columns orelse return error.InvalidProgramNode) |name| {
+            for (context) |*column| {
+                if (!std.mem.eql(u8, column.name, name)) continue;
+                if (column.value.kind == .cell) return error.DuplicateProgramField;
+                column.value = try self.captured(column.value);
+                break;
+            } else return error.UnknownProgramField;
+        }
+        self.columns = context;
+    }
     defer self.columns = previous;
     if (query.predicate) |predicate| try requireKind(try self.expression(predicate), .boolean);
     var result = if (query.columns) |names| blk: {
         const fields = try self.allocator.alloc(Field, names.len);
-        for (names, fields) |name, *entry| entry.* = .{ .name = try self.allocator.dupe(u8, name), .value = try field(.{ .kind = .record, .fields = source.fields }, name) };
+        for (names, fields) |name, *entry| entry.* = .{ .name = try self.allocator.dupe(u8, name), .value = try field(.{ .kind = .record, .fields = self.columns }, name) };
         break :blk Value{ .kind = .record, .fields = fields, .nullable = true };
     } else try self.record(source, true);
     if (query.many) |many| {
@@ -285,6 +311,23 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
         .text => Value.public(.text),
         .bytes => Value.public(.binary),
         .uuid => Value.public(.uuid),
+        .decimal => |v| .{ .kind = .decimal, .decimal = .{ .precision = v.precision, .scale = v.scale } },
+        .decimal_op => |op| blk: {
+            const left = try self.expression(op.left);
+            try requireKind(left, .decimal);
+            try public(left);
+            var nullable = left.nullable;
+            if (op.right) |rhs| {
+                const right = try self.expression(rhs);
+                try requireKind(right, .decimal);
+                try public(right);
+                nullable = nullable or right.nullable;
+            }
+            break :blk .{ .kind = .decimal, .decimal = op.result, .nullable = nullable };
+        },
+        .json => Value.public(.json),
+        .interval => Value.public(.interval),
+        .date => Value.public(.date),
         .timestamp => Value.public(.timestamp),
         .name => |name| blk: {
             for (self.symbols.items) |symbol| if (std.mem.eql(u8, symbol.name, name)) break :blk symbol.value;
@@ -295,7 +338,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
         .call => |invocation| try self.call(invocation.function, invocation.arguments),
         .unary => |unary| blk: {
             const operand = try self.expression(unary.operand);
-            if (operand.kind == .rows) return error.ProgramTypeMismatch;
+            if (operand.kind == .rows or operand.kind == .cell) return error.ProgramTypeMismatch;
             switch (unary.operator) {
                 .not_ => try requireKind(operand, .boolean),
                 .negate => try requireKind(operand, .integer),
@@ -306,7 +349,7 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
         .binary => |binary| blk: {
             const left = try self.expression(binary.left);
             const right = try self.expression(binary.right);
-            if (left.kind == .rows or right.kind == .rows) return error.ProgramTypeMismatch;
+            if (left.kind == .rows or right.kind == .rows or left.kind == .cell or right.kind == .cell) return error.ProgramTypeMismatch;
             var kind: Kind = .boolean;
             switch (binary.operator) {
                 .and_, .or_ => {
@@ -326,9 +369,10 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
                     }
                 },
                 else => {
+                    if (left.kind == .decimal and right.kind == .decimal and !std.meta.eql(left.decimal, right.decimal)) return error.ProgramTypeMismatch;
                     if (left.kind != .null and right.kind != .null and left.kind != right.kind) return error.ProgramTypeMismatch;
                     if (left.kind == .secret or right.kind == .secret or left.kind == .capability or right.kind == .capability or left.kind == .record) return error.ProtectedProgramValue;
-                    for ([_]Kind{ left.kind, right.kind }) |operand| if (operand == .json or operand == .protected_json or operand == .failure) return error.ProgramTypeMismatch;
+                    for ([_]Kind{ left.kind, right.kind }) |operand| if (operand == .json or operand == .interval or operand == .protected_json or operand == .failure) return error.ProgramTypeMismatch;
                 },
             }
             break :blk .{ .kind = kind, .protected = left.protected or right.protected, .nullable = left.nullable or right.nullable };
@@ -338,7 +382,8 @@ fn expression(self: *Self, node: *const ast.Expression) anyerror!Value {
             try requireKind(condition, .boolean);
             var yes = try self.expression(choice.yes);
             const no = try self.expression(choice.no);
-            if (yes.kind == .rows or no.kind == .rows) return error.ProgramTypeMismatch;
+            if (yes.kind == .rows or no.kind == .rows or yes.kind == .cell or no.kind == .cell) return error.ProgramTypeMismatch;
+            if (yes.kind == .decimal and no.kind == .decimal and !std.meta.eql(yes.decimal, no.decimal)) return error.ProgramTypeMismatch;
             const nullable = yes.kind == .null or no.kind == .null or yes.nullable or no.nullable;
             if (yes.kind == .null) yes = no else if (no.kind != .null and yes.kind != no.kind) return error.ProgramTypeMismatch;
             yes.nullable = nullable;
@@ -386,9 +431,12 @@ fn call(self: *Self, function: ast.Function, arguments: []const *ast.Expression)
     for (arguments, values[0..arguments.len]) |argument, *value| {
         value.* = try self.expression(argument);
         if (value.kind == .rows) return error.ProgramTypeMismatch;
+        if (value.kind == .cell and function != .cell_state and function != .cell_value and function != .cell_nullable and function != .cell_field) return error.ProgramTypeMismatch;
     }
     const args = values[0..arguments.len];
     const arity: ?usize = switch (function) {
+        .cell_state, .cell_value, .cell_nullable => 1,
+        .cell_field => 2,
         .now => 0,
         .secret, .random_token, .random_secret, .digest, .commitment, .seconds, .secret_current, .s256, .length, .bearer, .native_identity_allowed, .native_session_current, .native_binding_active => 1,
         .url, .http_query, .http_query_unique, .http_secret_query_unique, .http_secret_cookie_unique, .secure_equal, .operation_id, .json_value, .secret_json_value, .json_integer => 2,
@@ -398,6 +446,18 @@ fn call(self: *Self, function: ast.Function, arguments: []const *ast.Expression)
     };
     if (arity) |expected| if (args.len != expected) return error.ProgramArgumentMismatch;
     switch (function) {
+        .cell_state, .cell_value, .cell_nullable, .cell_field => {
+            if (args[0].kind != .cell or args[0].fields.len != 1) return error.ProgramTypeMismatch;
+            if (function == .cell_state) return Value.public(.text);
+            var payload = args[0].fields[0].value;
+            if (function == .cell_field) {
+                if (arguments[1].value != .text) return error.ProgramArgumentMismatch;
+                for (payload.fields) |member| if (std.mem.eql(u8, member.name, arguments[1].value.text)) return self.captured(member.value);
+                return error.UnknownProgramField;
+            }
+            if (function == .cell_value) payload.nullable = false;
+            return payload;
+        },
         .now => return Value.public(.timestamp),
         .secret => {
             try requireKind(args[0], .text);
@@ -866,4 +926,73 @@ test "bounded many rejects collection scalar coercions and escaped iterators in 
     var escaped = try ast.parse(t.allocator, "CREATE DATAFLOW act FROM QUEUE jobs AS request AS BEGIN BEGIN ATOMIC LET batch MANY(2) = SELECT id FROM items ORDER BY id; FOR item IN batch DO LET local = item.id; END FOR; LET x = item.id; END; END;", null);
     defer escaped.deinit();
     try t.expectError(error.UnknownProgramVariable, bind(t.allocator, escaped.program, &resources, null));
+}
+
+test "captured columns bind through retained syntax and require explicit extraction" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const resources = [_]Resource{
+        .{ .name = "jobs", .kind = .queue, .fields = &.{} },
+        .{ .name = "items", .kind = .table, .fields = &.{.{ .name = "note", .value = try ast.Schema.bindField(alloc, .{ .name = "note", .type = .utf8, .nullable = true }) }} },
+    };
+    const source = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN BEGIN ATOMIC LET selected = SELECT CELLS (note) FROM items WHERE CELL_STATE(note) = 'null'; LET value = CELL_NULLABLE(selected.note); END; END;";
+    var parsed = try ast.parse(t.allocator, source, null);
+    defer parsed.deinit();
+    const wire = try ast.Codec.encode(alloc, parsed.program, @splat(1));
+    var recovered = try ast.Codec.decode(t.allocator, wire);
+    defer recovered.deinit();
+    var bound = try bind(t.allocator, recovered.program, &resources, null);
+    defer bound.deinit();
+    const block_ = recovered.program.body.instructions[0].value.atomic;
+    try t.expectEqual(.cell, bound.values[block_[0].id].?.fields[0].value.kind);
+    try t.expectEqual(.text, bound.values[block_[1].id].?.kind);
+    try t.expect(bound.values[block_[1].id].?.nullable);
+    for ([_][]const u8{ "note = 'x'", "note IS NULL", "LENGTH(note) = 1" }) |invalid| {
+        const sql_text = try std.mem.replaceOwned(u8, alloc, source, "CELL_STATE(note) = 'null'", invalid);
+        var bad = try ast.parse(t.allocator, sql_text, null);
+        defer bad.deinit();
+        try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, bad.program, &resources, null));
+    }
+}
+
+test "ordered DATE literals use exact Gregorian days and refuse timestamp coercion" {
+    const t = std.testing;
+    const resources = [_]Resource{.{ .name = "jobs", .kind = .queue, .fields = &.{} }};
+    const source = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET day = DATE '2024-02-29'; REQUIRE day > DATE '1970-01-01' ELSE 'NotAfterEpoch'; END;";
+    var program = try ast.parse(t.allocator, source, null);
+    defer program.deinit();
+    const first = program.program.body.instructions[0];
+    try t.expectEqual(@as(i32, 19782), first.value.let.value.expression.value.date);
+    var bound = try bind(t.allocator, program.program, &resources, null);
+    defer bound.deinit();
+    try t.expectEqual(.date, bound.values[first.id].?.kind);
+    const invalid = try std.mem.replaceOwned(u8, t.allocator, source, "DATE '1970-01-01'", "TIMESTAMPTZ '1970-01-01T00:00:00Z'");
+    defer t.allocator.free(invalid);
+    var mismatch = try ast.parse(t.allocator, invalid, null);
+    defer mismatch.deinit();
+    try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, mismatch.program, &resources, null));
+}
+
+test "ordered JSON literals persist losslessly and validate unselected arms" {
+    const t = std.testing;
+    const prefix = "CREATE DATAFLOW act FROM QUEUE jobs AS req AS BEGIN LET raw = ";
+    const suffix = "; END;";
+    const json = "{\"wide\":9007199254740993,\"n\":null}";
+    var parsed = try ast.parse(t.allocator, prefix ++ "JSON '" ++ json ++ "'" ++ suffix, null);
+    defer parsed.deinit();
+    const encoded = try ast.Codec.encode(t.allocator, parsed.program, @splat(1));
+    defer t.allocator.free(encoded);
+    var decoded = try ast.Codec.decode(t.allocator, encoded);
+    defer decoded.deinit();
+    const first = decoded.program.body.instructions[0];
+    try t.expectEqualStrings(json, first.value.let.value.expression.value.json);
+    var bound = try bind(t.allocator, decoded.program, &.{.{ .name = "jobs", .kind = .queue, .fields = &.{} }}, null);
+    defer bound.deinit();
+    try t.expectEqual(.json, bound.values[first.id].?.kind);
+    try t.expectError(error.DuplicateField, ast.parse(t.allocator, prefix ++ "CASE WHEN TRUE THEN JSON 'null' ELSE JSON '{\"a\":1,\"\\u0061\":2}' END" ++ suffix, null));
+    var comparison = try ast.parse(t.allocator, prefix ++ "JSON 'null' = JSON 'null'" ++ suffix, null);
+    defer comparison.deinit();
+    try t.expectError(error.ProgramTypeMismatch, bind(t.allocator, comparison.program, &.{.{ .name = "jobs", .kind = .queue, .fields = &.{} }}, null));
 }

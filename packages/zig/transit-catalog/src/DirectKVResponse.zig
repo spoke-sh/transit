@@ -58,8 +58,11 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
         .observe => .definition,
         .mutate, .operation => .operation,
         .get => .value,
+        .prefix => .prefix,
+        .retained => .retained,
         .pin => .pin,
         .pin_status => .pin_status,
+        .hold => .hold,
         .release => .released,
     };
     if (std.meta.activeTag(result) != expected) return error.InvalidKVResponse;
@@ -93,6 +96,24 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
                 _ = try c.fuze.Types.Codec.decodeBoundInto(scratch.allocator(), .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable }, bytes);
             }
         },
+        .retained => |source| {
+            const expected_pin = request.retained;
+            if (!std.meta.eql(source.snapshot.handle, expected_pin.source) or !std.meta.eql(source.snapshot.object, expected_pin.object) or
+                !std.meta.eql(source.interpretation.interpretation.object, expected_pin.object) or source.workspace != null) return error.InvalidKVResponse;
+            try source.authority.validate();
+            try frontier(source.accepted, source.changed_lsn);
+            const bytes = try source.schema.decode(allocator, c.fuze.TableSchema.max_bytes);
+            defer allocator.free(bytes);
+            var decoded = try c.fuze.TableSchema.decode(allocator, bytes);
+            defer decoded.deinit();
+            try stored(source.interpretation, try s.KVDeclaration.validateSchema(decoded.schema));
+            if (decoded.schema.object != expected_pin.object.object or !std.meta.eql(try decoded.schema.fingerprint(), source.interpretation.schema_fingerprint)) return error.InvalidKVResponse;
+        },
+        .prefix => |page| {
+            var scratch: std.heap.ArenaAllocator = .init(allocator);
+            defer scratch.deinit();
+            _ = try page.decode(scratch.allocator(), request.prefix);
+        },
         .pin => |value| {
             try value.owner.validate();
             try value.content.validate();
@@ -106,6 +127,13 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
                 try handle.content.validate();
                 if (!std.meta.eql(handle.owner, request.pin_status.owner)) return error.InvalidKVResponse;
             }
+        },
+        .hold => |status| switch (status) {
+            .held => |handle| {
+                try handle.content.validate();
+                if (!std.meta.eql(handle.owner, request.hold.owner)) return error.InvalidKVResponse;
+            },
+            else => {},
         },
         .released => {},
     }

@@ -401,7 +401,7 @@ pub const Participant = union(enum) {
         access: enum { read, write },
     },
     log: struct { guard: LogGuard, actions: ?Directory },
-    document: struct { guard: DocumentGuard, access: enum { read, write } },
+    document: struct { guard: DocumentGuard, actions: ?Directory },
 
     pub fn guard(self: Participant) Guard {
         return switch (self) {
@@ -415,7 +415,7 @@ pub const Participant = union(enum) {
         return switch (self) {
             .state => |state| state.access == .write,
             .log => |log| log.actions != null,
-            .document => |document| document.access == .write,
+            .document => |document| document.actions != null,
         };
     }
 
@@ -436,6 +436,10 @@ pub const Participant = union(enum) {
             .document => |document| {
                 try document.guard.validate();
                 try identity.requireObject(document.guard.source.target.interpretation.object);
+                if (document.actions) |actions| {
+                    try actions.validate();
+                    if (actions.count == 0) return error.InvalidTransactionParticipant;
+                }
             },
         }
     }

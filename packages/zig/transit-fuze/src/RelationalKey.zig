@@ -48,6 +48,7 @@ pub fn validate(self: Self, plan: r.Plan) !void {
     for (self.values[0..self.len], keys) |value, reference| {
         var column = try plan.resolveColumn(reference);
         column.nullable = true;
+        if (plan.isGrouped() or plan.ordersByColumn(reference)) _ = try v.ordinary(value);
         try v.validate(value, column);
     }
     for (self.values[self.len..]) |value| if (value != null) return error.InvalidRelationalGroup;
@@ -56,6 +57,7 @@ pub fn validate(self: Self, plan: r.Plan) !void {
     _ = try v.payloadLength(self.sort_values[0..self.sort_len]);
     for (self.sort_values[0..self.sort_len], plan.order_by[0..self.sort_len]) |value, item| {
         var column = try plan.expressionColumn(item.expression);
+        _ = try v.ordinary(value);
         column.nullable = true;
         try v.validate(value, column);
     }
@@ -90,7 +92,9 @@ pub fn order(a: Self, b: Self, plan: r.Plan) !std.math.Order {
     }
     return pairOrder(a.pair.?, b.pair.?);
 }
-pub fn orderValue(a: v.Value, b: v.Value, column: @import("transit_sql_frontend").TableSchema.Column, direction: r.Direction, nulls: r.NullOrder) !std.math.Order {
+pub fn orderValue(raw_a: v.Value, raw_b: v.Value, column: @import("transit_sql_frontend").TableSchema.Column, direction: r.Direction, nulls: r.NullOrder) !std.math.Order {
+    const a = try v.ordinary(raw_a);
+    const b = try v.ordinary(raw_b);
     if (a == null) return if (b == null) .eq else if (nulls == .first) .lt else .gt;
     if (b == null) return if (nulls == .first) .gt else .lt;
     const result = try v.order(a, b, column);

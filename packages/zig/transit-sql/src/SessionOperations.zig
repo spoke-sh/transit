@@ -11,6 +11,7 @@ pub const Kind = enum(u8) {
     dataflow = 5,
     workload = 6,
     connector = 7,
+    catalog_view = 8,
     pub fn database(self: Kind) bool {
         return self == .table or self == .transaction or self == .workload;
     }
@@ -269,7 +270,7 @@ test "SQL recovery pagination crosses excluded branch pages without skipping ano
 pub fn beginOwned(source: *g.Client.Source, input: Begin, payload: []const u8) !Reference {
     if (try lookup(source.client.execution, source, input.nonce, input.fingerprint)) |existing| return existing;
     try source.client.execution.admittedBinding(input.binding);
-    if (input.kind != .connector) return error.InvalidSqlOperationReference;
+    if (input.kind != .connector and input.kind != .catalog_view) return error.InvalidSqlOperationReference;
     const caller = source.client.table(input.binding);
     const binary = try c.DirectTableProtocol.Binary.encode(caller.allocator, payload);
     defer caller.allocator.free(binary.base64);
@@ -294,7 +295,7 @@ pub fn readInline(source: *g.Client.Source, state: c.DirectClientToken.Progress,
     defer allocator.free(payload);
     const initial = try p.Json.parseFromSlice(Initial, allocator, payload);
     defer initial.deinit();
-    if (initial.value.body != null or initial.value.begin.kind != .connector) return error.InvalidSqlOperationReference;
+    if (initial.value.body != null or (initial.value.begin.kind != .connector and initial.value.begin.kind != .catalog_view)) return error.InvalidSqlOperationReference;
     return (initial.value.inline_body orelse return error.InvalidSqlOperationReference).decode(allocator, c.SourceDeclaration.max_bytes);
 }
 pub fn retain(source: *g.Client.Source, id: u64) !void {
