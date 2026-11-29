@@ -9,6 +9,7 @@ const Config = struct {
     seed_file: []const u8,
     binding: Job.Binding,
     admission: ?c.DirectReadDelegation = null,
+    vector: ?Job.VectorAdmission = null,
     request_timeout_ms: u32 = 5000,
 };
 
@@ -28,6 +29,6 @@ pub fn run(init: std.process.Init, diagnostics: *q.wire.observability.telemetry.
     data.timeout_ms = config.request_timeout_ms;
     data.observer = diagnostics;
     const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &native, .service = &data, .connection = config.binding.connection, .key = key };
-    const outcome = try Job.run(client, config.binding, config.admission);
+    const outcome = try Job.runIn(client, config.binding, config.admission, config.vector, .{ .io = init.io, .path = std.fs.path.dirname(path) orelse "." });
     diagnostics.event(.{ .name = "transit.query.retained_job", .operation = @tagName(outcome), .realm = client.connection.scope.realm });
 }

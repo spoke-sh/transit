@@ -563,18 +563,46 @@ pub fn resolve(sources: []const Source, qualifier: ?[]const u8, column_name: []c
 /// required Table heads at its recorded native coordinate, resolved through
 /// complete Table history. Neither evidence kind supplies authority or a lease.
 pub const Cut = struct {
-    /// Native KV resource revisions, direct Table partition frontiers, and
-    /// retained Stream partition slices are distinct atomic domains. This field
+    /// Native resource revisions, Table partitions, retained KV prefixes and
+    /// Stream partition slices have independent source coordinates. This field
     /// is mandatory in persisted vectors.
     domain: union(enum) {
         native_resource,
         table_partition: struct { branch: u64, object: u64, partition: u64 },
         stream_partition: struct { branch: u64, object: u64, partition: u64, from_offset: u64 },
+        kv_prefix: struct { branch: u64, object: u64, partition: u64, prefix: [32]u8 },
     },
     resource: u64,
     revision: u64,
     commitment: [32]u8,
     schema: [32]u8,
+
+    const Partition = struct { branch: u64, object: u64, partition: u64 };
+
+    fn partition(self: Cut) ?Partition {
+        return switch (self.domain) {
+            .native_resource => null,
+            inline else => |target| .{ .branch = target.branch, .object = target.object, .partition = target.partition },
+        };
+    }
+
+    fn sharesBasis(self: Cut, earlier: Cut) !bool {
+        const a = self.partition() orelse return if (earlier.domain == .native_resource) true else error.InconsistentRelationalCut;
+        const b = earlier.partition() orelse return error.InconsistentRelationalCut;
+        const same_partition = a.partition == b.partition;
+        const same_object = a.branch == b.branch and a.object == b.object;
+        if (std.meta.activeTag(self.domain) != std.meta.activeTag(earlier.domain)) {
+            if (same_partition or same_object) return error.InconsistentRelationalCut;
+            return false;
+        }
+        if (same_partition and !same_object) return error.InconsistentRelationalCut;
+        return switch (self.domain) {
+            .table_partition => if (same_object != same_partition) error.InconsistentRelationalCut else same_partition,
+            .stream_partition => |value| same_partition and value.from_offset == earlier.domain.stream_partition.from_offset and self.revision == earlier.revision,
+            .kv_prefix => |value| same_partition and std.mem.eql(u8, &value.prefix, &earlier.domain.kv_prefix.prefix) and self.revision == earlier.revision,
+            .native_resource => unreachable,
+        };
+    }
 };
 pub const Bound = struct {
     plan: Plan,
@@ -588,41 +616,18 @@ pub const Bound = struct {
             if (cut.resource != source.resource or
                 !std.mem.eql(u8, &cut.schema, &try source.schema.fingerprint())) return error.RelationalSourceChanged;
             if (std.mem.allEqual(u8, &cut.commitment, 0)) return error.InvalidRelationalCut;
-            if (cut.domain == .table_partition) {
-                const target = cut.domain.table_partition;
-                if (target.branch != 1 or target.object != source.schema.object or target.partition == 0 or cut.revision == 0) return error.InvalidRelationalCut;
-            } else if (cut.domain == .stream_partition) {
-                const target = cut.domain.stream_partition;
-                if (target.branch != 1 or target.object != source.schema.object or target.partition == 0 or target.from_offset > cut.revision) return error.InvalidRelationalCut;
+            if (cut.partition()) |target| {
+                if (target.branch != 1 or target.object != source.schema.object or target.partition == 0) return error.InvalidRelationalCut;
+                switch (cut.domain) {
+                    .stream_partition => |stream| if (stream.from_offset > cut.revision) return error.InvalidRelationalCut,
+                    .kv_prefix => |kv| if (cut.revision == 0 or std.mem.allEqual(u8, &kv.prefix, 0)) return error.InvalidRelationalCut,
+                    .table_partition => if (cut.revision == 0) return error.InvalidRelationalCut,
+                    .native_resource => unreachable,
+                }
             }
             var shared = false;
             for (self.cuts[0..i]) |earlier| if (cut.resource == earlier.resource) {
-                if ((cut.domain == .native_resource) != (earlier.domain == .native_resource)) return error.InconsistentRelationalCut;
-                switch (cut.domain) {
-                    .native_resource => {},
-                    .table_partition => |a| switch (earlier.domain) {
-                        .native_resource => unreachable,
-                        .table_partition => |b| {
-                            if ((a.partition == b.partition) != (a.branch == b.branch and a.object == b.object)) return error.InconsistentRelationalCut;
-                            if (a.partition != b.partition) continue;
-                        },
-                        .stream_partition => |b| {
-                            if (a.partition == b.partition or (a.branch == b.branch and a.object == b.object)) return error.InconsistentRelationalCut;
-                            continue;
-                        },
-                    },
-                    .stream_partition => |a| switch (earlier.domain) {
-                        .native_resource => unreachable,
-                        .table_partition => |b| {
-                            if (a.partition == b.partition or (a.branch == b.branch and a.object == b.object)) return error.InconsistentRelationalCut;
-                            continue;
-                        },
-                        .stream_partition => |b| {
-                            if (a.partition == b.partition and (a.branch != b.branch or a.object != b.object)) return error.InconsistentRelationalCut;
-                            if (a.partition != b.partition or a.from_offset != b.from_offset or cut.revision != earlier.revision) continue;
-                        },
-                    },
-                }
+                if (!try cut.sharesBasis(earlier)) continue;
                 if (cut.revision != earlier.revision or !std.mem.eql(u8, &cut.commitment, &earlier.commitment)) return error.InconsistentRelationalCut;
                 shared = true;
             };
@@ -654,6 +659,15 @@ pub const Bound = struct {
                         std.mem.writeInt(u64, &value, id, .little);
                         hash.update(&value);
                     }
+                },
+                .kv_prefix => |target| {
+                    hash.update(&.{3});
+                    inline for (.{ target.branch, target.object, target.partition }) |id| {
+                        var value: [8]u8 = undefined;
+                        std.mem.writeInt(u64, &value, id, .little);
+                        hash.update(&value);
+                    }
+                    hash.update(&target.prefix);
                 },
             }
             var coordinates: [16]u8 = undefined;

@@ -20,6 +20,14 @@ read access revalidates the sealed bytes before execution. Abandoning a
 partial upload preserves its terminal state. The SQL frontend's statement size
 limit bounds materialization for compilation.
 
+A retained query can reserve both input slots of a two-source plan in one KV
+decision. Each ordinal has its own signed delegation and permanent pin owner.
+A replacement can reopen a partially acquired vector, including a Table cut
+paired with a binary KV prefix. The two cuts can have independent acquisition
+times. A result writer includes both input revisions and the requester's
+combined current read privileges in its page decision. Closing changes both
+slots together, then releases each original pin independently.
+
 For a finite single-source SELECT, `RetainedTableSelect` checks the original
 statement, source name and execution limits before opening the retained cut.
 `fill` buffers one bounded batch. `disclose` verifies the active input,

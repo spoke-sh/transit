@@ -14,12 +14,31 @@ pub const Descriptor = struct {
     limits: Query.Limits,
     prefix: ?c.DirectTableProtocol.Binary = null,
     document: ?q.DirectDocumentRetention.Selection = null,
+    vector: ?q.DirectRelationalQuery.VectorRequest.Selection = null,
+
+    pub fn jsonStringify(self: Descriptor, out: anytype) !void {
+        try out.beginObject();
+        inline for (.{ "name", "statement", "limits", "prefix", "document" }) |field| {
+            try out.objectField(field);
+            try q.protocol.Json.write(@field(self, field), out);
+        }
+        if (self.vector) |vector| {
+            try out.objectField("vector");
+            try q.protocol.Json.write(vector, out);
+        }
+        try out.endObject();
+    }
 
     pub fn commitment(self: Descriptor, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
         try self.name.validate();
         try self.limits.validate();
         try self.statement.validate();
         if (self.statement.bytes > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
+        if (self.vector) |vector| {
+            if (self.document != null or self.prefix != null or vector.sources.len == 0 or
+                !std.mem.eql(u8, self.name.slice(), vector.sources[0].name.slice()) or !std.meta.eql(self.limits, vector.limits())) return error.InvalidQueryRequest;
+            return vector.commitment(allocator, self.statement);
+        }
         if (self.document) |document| {
             if (self.prefix != null) return error.InvalidQueryRequest;
             try document.validate(allocator);
@@ -49,8 +68,10 @@ pub const Request = struct {
     limits: Query.Limits,
     prefix: ?c.DirectTableProtocol.Binary = null,
     document: ?q.DirectDocumentRetention.Selection = null,
+    vector: ?q.DirectRelationalQuery.VectorRequest.Selection = null,
 
     pub fn requireSource(self: Request, grant: c.DirectReadDelegation) !void {
+        if (self.vector != null) return error.InvalidRelationalSources;
         if ((self.document != null) != (grant.binding.document != null)) return error.QueryIdentityMismatch;
         if (self.document) |value| try value.acquisition.require(grant);
         const prefix: ?[32]u8 = if (self.prefix) |wire| try c.DirectKV.Prefix.signedPrefix(wire) else null;
@@ -59,7 +80,7 @@ pub const Request = struct {
 
     pub fn descriptor(self: Request) !Descriptor {
         if (self.sql.len == 0 or self.sql.len > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
-        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits, .prefix = self.prefix, .document = self.document };
+        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits, .prefix = self.prefix, .document = self.document, .vector = self.vector };
     }
 
     pub fn commitment(self: Request, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
@@ -84,6 +105,7 @@ sequence: u64 = 0,
 disclosed: bool = false,
 
 pub fn open(input: Input, request: Request, compute: Query.Compute) !Self {
+    if (request.vector != null) return error.InvalidRelationalSources;
     const allocator = input.worker.allocator;
     if (!std.meta.eql(input.slot.request, try request.commitment(allocator))) return error.QueryIdentityMismatch;
     var scratch: std.heap.ArenaAllocator = .init(allocator);

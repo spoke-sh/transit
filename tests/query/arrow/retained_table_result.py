@@ -32,3 +32,6 @@ def verify(profile):
                     assert arrow_cell(batch.column(column), row, descriptor) == cell_bytes(cell, descriptor), (ordinal, column)
                 ordinal += 1
     assert ordinal == 41
+    joined_schema, joined_batches = read_stream(Path(f'{profile}.joined.arrow').read_bytes())
+    assert joined_schema.names == ['id']
+    assert [value for batch in joined_batches for value in batch.column(0).to_pylist()] == [9]

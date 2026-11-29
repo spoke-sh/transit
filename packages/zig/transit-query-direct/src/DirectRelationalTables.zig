@@ -28,6 +28,11 @@ requests: u64 = 0,
 request_limit: u64,
 closed: bool = false,
 projection: e.Projection = .{},
+vector: ?struct {
+    source: q.RetainedTableInput.Vector,
+    basis: [32]u8,
+    scratch: std.heap.ArenaAllocator,
+} = null,
 
 pub fn open(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshots: []const c.DirectTableProtocol.Snapshot, sources: []const r.Source, requests: u64, cancellation: ?*const std.atomic.Value(bool)) !Self {
     return openAt(allocator, client, snapshots, sources, requests, cancellation, null);
@@ -83,6 +88,7 @@ pub fn openPinsProjectedAt(allocator: std.mem.Allocator, client: c.DirectTableCl
     return self;
 }
 pub fn deinit(self: *Self) void {
+    if (self.vector) |*retained| retained.scratch.deinit();
     for (&self.scans) |*slot| if (slot.*) |*scan| scan.deinit();
     for (&self.stream_scans) |*slot| if (slot.*) |*scan| scan.deinit();
     self.* = undefined;
@@ -102,6 +108,21 @@ pub fn validate(self: *Self, bound: r.Bound) !void {
 }
 fn authorize(self: *Self) !void {
     if (self.closed) return error.QueryClosed;
+    if (self.vector) |*retained| {
+        for (self.scans[0..self.declarations.len]) |entry| {
+            if (entry) |scan| try scan.checkCancellation() else return error.InvalidRelationalSources;
+        }
+        // Reading the manifest and every receipt requires a signed KV call.
+        // The final native guard checks all current source privileges together.
+        const cost = 2 * (self.declarations.len + 1) + 1;
+        if (self.requests > self.request_limit or cost > self.request_limit - self.requests) return error.QueryPageBudget;
+        self.requests += cost;
+        _ = retained.scratch.reset(.retain_capacity);
+        const fence = try retained.source.publication(&retained.scratch);
+        if (!std.meta.eql(fence.basis, retained.basis)) return error.SourceChanged;
+        try fence.access.check(retained.source.first.worker.authority, fence.connection);
+        return;
+    }
     if (self.requests > self.request_limit or self.request_limit - self.requests < 2) return error.QueryPageBudget;
     var checks: [r.max_sources]c.DirectTableProtocol.ReadCheck = undefined;
     for (0..self.declarations.len) |i| {

@@ -25,13 +25,14 @@ fn op(client: c.DirectTableClient, id: u64) d.Operation {
 }
 const QueryQueue = q.direct.RetainedTableQueue;
 const Queued = struct { registration: QueryQueue, value: QueryQueue.Request };
-const PublicResult = struct { slot: Input.Slot, authority: c.DirectReadAuthority };
+const PublicResult = struct { slot: Input.Slot, authority: c.DirectReadAuthority, secondary: ?c.DirectReadAuthority = null };
 fn savePublicReference(init: std.process.Init, profile: []const u8, suffix: []const u8, client: c.DirectTableClient, reference: PublicResult) !void {
     const a = init.arena.allocator();
     const host = c.DirectHostValues;
     const data = .{
         .slot = try host.foreign(Input.Slot, a, reference.slot),
         .authority = try host.foreign(c.DirectReadAuthority, a, reference.authority),
+        .secondary = if (reference.secondary) |source| try host.foreign(c.DirectReadAuthority, a, source) else null,
         .connection = try c.DirectTableValues.Connection.foreign(a, client.connection),
     };
     try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.{s}", .{ profile, suffix }), .data = try p.Json.valueAlloc(a, data) });
@@ -113,6 +114,9 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     const input: Input = .{ .slot = saved.slot, .worker = worker };
     const delegated = try q.direct.DirectTableRetention.delegatedClient(worker, saved.grant);
     var upload: Upload = .{ .slot = saved.slot, .store = saved.upload, .client = client };
+    var vector: Input.Vector = .{ .first = input };
+    vector.first.slot.job.operation = 92071;
+    vector.first.slot.request = try (try vectorRequest(allocator)).commitment(allocator);
     if (std.mem.eql(u8, stage, "uploaded")) {
         try t.expectEqual(@as(u32, 1), (try upload.inspect(&arena)).parts);
         _ = try upload.append(&arena, 0, request.sql[0..Upload.page_bytes]);
@@ -146,7 +150,13 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         binding.purpose = try conflicting.slot.purpose();
         try t.expectError(error.QueryNamespaceInUse, conflicting.prepare(&arena, try c.DirectReadDelegation.prepare(client, binding)));
         try t.expectError(error.InvalidTableResponse, input.acquire(&arena));
+        try admitVector(&arena, vector, client, saved.grant, role);
     } else if (std.mem.eql(u8, stage, "retire")) {
+        try t.expectEqual(@as(usize, 2), try vector.count(&arena));
+        try t.expectEqual(.pinned, (try vector.member(0).inspect(&arena)).?);
+        try t.expectEqual(.acquiring, (try vector.member(1).inspect(&arena)).?);
+        try t.expectEqual(@as(u64, original_rows), (try vector.member(0).acquire(&arena)).row_count);
+        _ = try vector.member(1).acquireSource(&arena);
         const statement: w.Ddl = blk: {
             var ddl: w.Ddl = .{ .binding = .{ .definition = saved.slot.definition, .identity = op(client, 91815), .target = saved.grant.binding.interpretation.object, .action = .drop, .expected_definition = saved.grant.binding.interpretation, .expected_data = null, .intent = undefined }, .namespace = 1, .name = "samples", .action = .drop };
             ddl.binding.intent = try ddl.digest(allocator);
@@ -235,10 +245,12 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expectError(error.QueryClosed, input.acquire(&arena));
         try t.expectError(error.QueryClosed, query.disclose(client, &fields));
         try t.expectError(error.InvalidTableResponse, input.settle(&arena));
+        try verifyVectorPublication(init, &arena, vector, admin, role, profile);
     } else if (std.mem.eql(u8, stage, "revoke-result")) {
         const auth = (try input.receipt(&arena)).retained.relational.authority;
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
     } else if (std.mem.eql(u8, stage, "settle")) {
+        try finishVector(init, &arena, vector, client, admin, role, profile);
         var fresh = client;
         fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
         _ = try admin.change(.{ .rotate_credential = .{ .principal = 101, .expected_epoch = saved.grant.proof.claim.credential_epoch, .public_key = fresh.key.public_key.toBytes() } });
@@ -265,6 +277,10 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expect(result.cursor.index == 0 and result.cursor.rows == 0 and !result.cursor.done);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
         try savePublicReference(init, profile, "result-original", fresh, .{ .slot = saved.slot, .authority = auth });
+        try savePublicReference(init, profile, "result-joined", fresh, .{
+            .slot = vector.first.slot, .authority = (try vector.member(0).receipt(&arena)).retained.relational.authority,
+            .secondary = (try vector.member(1).receipt(&arena)).retained.relational.authority,
+        });
         var n: u64 = 0;
         var pages: usize = 0;
         while (true) {
@@ -439,6 +455,125 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     try t.expectError(error.QueryCancelled, reader.next(caller, arena.allocator()));
     _ = try input.beginClose(arena);
     try input.settle(arena);
+}
+
+fn vectorRequest(allocator: std.mem.Allocator) !q.direct.DirectRelationalQuery.VectorRequest {
+    const R = q.direct.DirectRelationalQuery.VectorRequest;
+    const sources = try allocator.alloc(R.Source, 2);
+    sources[0] = .{ .name = try .init("samples") };
+    sources[1] = .{ .name = try .init("vector_values"), .prefix = try w.Binary.encode(allocator, "a") };
+    return .{
+        .sql = "SELECT s.id AS id FROM samples AS s INNER JOIN vector_values AS v ON s.id = v.value ORDER BY id ASC",
+        .sources = sources,
+        .options = .{ .consistency = .per_resource_snapshot_vector, .budgets = .{ .resident_bytes = 16 * 1024 * 1024, .spill_bytes = 16 * 1024 * 1024, .result_bytes = 65536, .output_rows = 100, .work_steps = 100000, .source_pins = 2 }, .requests = 10000, .spill_work = 10000 },
+    };
+}
+
+fn admitVector(arena: *std.heap.ArenaAllocator, vector: Input.Vector, client: c.DirectTableClient, original: c.DirectReadDelegation, role: u64) !void {
+    const request_value = try vectorRequest(arena.allocator());
+    const selection = request_value.selection();
+    const upload: Upload = .{ .client = client, .slot = vector.first.slot, .store = vector.first.slot.upload.? };
+    const select: Select.Request = .{ .name = selection.sources[0].name.slice(), .sql = request_value.sql, .limits = selection.limits(), .vector = selection };
+    _ = try upload.begin(arena, try select.descriptor());
+    _ = try upload.append(arena, 0, request_value.sql);
+    _ = try upload.seal(arena);
+    const spec: c.storage.KVDeclaration.Spec = .{ .value_type = .int64, .nullable = false };
+    const data = try declareTyped(arena, client, role, 92100, 92072, "vector_values", spec);
+    const definition = data.interpretation.interpretation;
+    const mutation = try KV.prepareMutation(arena, .{ .definition = p.Growth.current_definition, .identity = op(client, 92075), .target = definition.object, .action = .insert, .expected_definition = definition, .expected_data = null, .intent = undefined }, spec, &.{
+        .{ .put = .{ .key = "a", .value = .{ .value = .{ .atom = .{ .signed = 9 } } }, .expect = .absent } },
+        .{ .put = .{ .key = "z", .value = .{ .value = .{ .atom = .{ .signed = 1 } } }, .expect = .absent } },
+    });
+    try t.expectEqual(@as(u64, 2), (try KV.apply(arena, client, .{ .mutate = mutation })).operation.?.outcome.affected);
+    const selected = (try KV.apply(arena, client, .{ .observe = data.interpretation.interpretation.object })).definition;
+    var table = original.binding;
+    table.owner = op(client, 92073);
+    table.purpose = try vector.first.slot.purpose();
+    var kv = table;
+    kv.owner = op(client, 92074);
+    kv.interpretation = selected.interpretation.interpretation;
+    kv.expected = selected.position;
+    kv.selection = .exact;
+    kv.kv_prefix = try c.DirectKV.Prefix.commitment("a");
+    kv.purpose = try vector.member(1).slot.purpose();
+    const members = [_]Input.Admission{ .{ .grant = try c.DirectReadDelegation.prepare(client, table) }, .{ .grant = try c.DirectReadDelegation.prepare(client, kv) } };
+    const settings = try client.call(.describe);
+    defer settings.deinit();
+    const policy = settings.value.result.description.authority;
+    const metadata = try client.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
+    defer metadata.deinit();
+    var authority: c.DirectReadAuthority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = metadata.value.result.lookup.?.authorization };
+    const subject: p.Authorization.Subject = .{ .signed = members[0].grant.proof };
+    const table_guard = try authority.readGuard(subject, .table);
+    authority.table = selected.authorization;
+    const access = try Input.Vector.Access.sign(client, try table_guard.merge(try authority.readGuard(subject, .kv)));
+    var conflicting = kv;
+    conflicting.owner = table.owner;
+    try t.expectError(error.QueryNamespaceInUse, vector.prepare(arena, &.{ members[0], .{ .grant = try c.DirectReadDelegation.prepare(client, conflicting) } }, access));
+    try t.expectError(error.QueryNotFound, vector.count(arena));
+    for (0..2) |i| try t.expect((try vector.member(i).inspect(arena)) == null);
+    try vector.prepare(arena, &members, access);
+    try vector.prepare(arena, &members, access);
+    try t.expectError(error.QueryIdentityMismatch, vector.prepare(arena, &.{ members[1], members[0] }, access));
+    _ = try vector.first.acquireSource(arena);
+    try t.expectError(error.IncompleteSource, vector.publication(arena));
+}
+
+fn verifyVectorPublication(init: std.process.Init, arena: *std.heap.ArenaAllocator, vector: Input.Vector, admin: anytype, role: u64, profile: []const u8) !void {
+    var temporary = try std.Io.Dir.cwd().createDirPathOpen(init.io, try std.fmt.allocPrint(arena.allocator(), "{s}/vector-spill", .{std.fs.path.dirname(profile) orelse "."}), .{});
+    defer temporary.close(init.io);
+    const requested = try vectorRequest(arena.allocator());
+    const relation = q.direct.DirectRelationalQuery;
+    var query = try relation.openVector(init.gpa, init.io, temporary, "joined", vector, requested, null);
+    defer query.deinit();
+    var row = (try query.next()) orelse return error.MissingJoinedRow;
+    defer row.deinit();
+    try t.expectEqual(@as(i128, 9), row.cells[0].value.atom.signed);
+    try t.expect(try query.next() == null);
+    var foreign = requested;
+    foreign.sql = "SELECT * FROM samples";
+    try t.expectError(error.QueryIdentityMismatch, relation.openVector(init.gpa, init.io, temporary, "changed", vector, foreign, null));
+    const original = try vector.publication(arena);
+    const selected = try vector.member(1).receipt(arena);
+    const resource = c.TableAuthority.reference(selected.retained.relational.authority.table);
+    const input = vector.first;
+    var writer = try Result.Writer.openVector(init.io, temporary, "joined-arrow", vector, requested, 1);
+    defer writer.deinit();
+    try writer.prepare();
+    _ = try admin.change(.{ .transfer_object = .{ .object = resource, .owner = 0 } });
+    try t.expectError(error.AccessDenied, writer.commit());
+    try t.expect(try Result.phase(input, arena) == null);
+    _ = try admin.change(.{ .transfer_object = .{ .object = resource, .owner = role } });
+    try t.expect(!try writer.commit());
+    try t.expectEqualDeep(original.basis, (try vector.publication(arena)).basis);
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(arena.allocator(), "{s}.vector-binding", .{profile}), .data = try p.Json.valueAlloc(arena.allocator(), q.direct.RetainedTableJob.Binding{ .connection = input.worker.connection, .slot = input.slot, .page_rows = 1 }) });
+}
+
+fn finishVector(init: std.process.Init, arena: *std.heap.ArenaAllocator, vector: Input.Vector, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
+    const input = vector.first;
+    const Job = q.direct.RetainedTableJob;
+    const binding: Job.Binding = .{ .connection = input.worker.connection, .slot = input.slot, .page_rows = 1 };
+    try t.expectEqual(.complete, try Job.runIn(input.worker, binding, null, null, .{ .io = init.io, .path = std.fs.path.dirname(profile) orelse "." }));
+    for (0..2) |i| try t.expectEqual(.closed, (try vector.member(i).inspect(arena)).?);
+    try t.expectError(error.QueryClosed, vector.publication(arena));
+    try t.expectEqual(.complete, try Job.runIn(input.worker, binding, null, null, null));
+    var reader = try Result.Reader.init(input);
+    defer reader.deinit();
+    const table = (try input.receipt(arena)).retained.relational.authority;
+    const weak = try Result.Access.read(client, input.slot, reader.cursor, table, .table);
+    try t.expectError(error.QueryDenied, reader.nextSigned(weak, arena.allocator()));
+    const page = try reader.next(client, arena.allocator());
+    try t.expect(page.rows == 1 and page.total == null);
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(arena.allocator(), "{s}.joined.arrow", .{profile}), .data = page.arrow });
+    const kv = (try vector.member(1).receipt(arena)).retained.relational.authority;
+    const resource = c.TableAuthority.reference(kv.table);
+    const cursor = reader.cursor;
+    _ = try admin.change(.{ .transfer_object = .{ .object = resource, .owner = 0 } });
+    if (reader.next(client, arena.allocator())) |_| return error.RevokedVectorDisclosed else |_| try t.expectEqualDeep(cursor, reader.cursor);
+    _ = try admin.change(.{ .transfer_object = .{ .object = resource, .owner = role } });
+    const terminal = try reader.next(client, arena.allocator());
+    try t.expect(terminal.rows == 0 and terminal.total.? == 1 and terminal.arrow.len > 0);
+    try t.expectEqual(.complete, try Result.cancel(input, client, arena));
 }
 
 /// Read an exact binary prefix through the worker after the live value changes.
@@ -674,7 +809,10 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
 }
 
 fn declare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u64, object: u64, operation: u64, name: []const u8) !c.DirectKV.Definition {
-    const declaration = try KV.prepareDeclaration(arena.allocator(), .{ .binding = .{ .definition = p.Growth.current_definition, .identity = op(client, operation), .target = .{ .scope = client.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = undefined }, .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .owner = role, .spec = .{ .value_type = .binary, .nullable = false } } } });
+    return declareTyped(arena, client, role, object, operation, name, .{ .value_type = .binary, .nullable = false });
+}
+fn declareTyped(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u64, object: u64, operation: u64, name: []const u8, spec: c.storage.KVDeclaration.Spec) !c.DirectKV.Definition {
+    const declaration = try KV.prepareDeclaration(arena.allocator(), .{ .binding = .{ .definition = p.Growth.current_definition, .identity = op(client, operation), .target = .{ .scope = client.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = undefined }, .namespace = 1, .name = try .init(name), .action = .{ .create = .{ .owner = role, .spec = spec } } });
     _ = try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .admit, .steps = 1 } });
     try t.expect((try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .execute, .steps = 64 } })).declaration.operation == .committed);
     return (try KV.apply(arena, client, .{ .observe = declaration.binding.target })).definition;

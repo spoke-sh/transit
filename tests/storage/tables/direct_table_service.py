@@ -1409,6 +1409,15 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                 for stage in ("setup", "uploaded", "retire", "resultcut", "recover", "settle"):
                     if stage == "settle":
                         fault["buffer_armed"] = True
+                    if retained_host and stage == "settle":
+                        path = root / "vector-query-host.json"
+                        seed = root / "vector-worker.seed"
+                        seed.touch(mode=0o600)
+                        seed.write_text("1f" * 32)
+                        binding = json.loads(Path(f"{profile}.vector-binding").read_bytes())
+                        path.write_text(json.dumps(dict(definition=binding["slot"]["definition"], url=endpoint,
+                                                        seed_file=str(seed), binding=binding, request_timeout_ms=30000)))
+                        subprocess.run([query_host, "--retained-table", str(path)], check=True, timeout=180)
                     subprocess.run([caller, endpoint, "retained-input-" + stage, str(profile)], check=True, timeout=180)
                     if stage in ("setup", "uploaded", "resultcut", "recover"):
                         drained = drain_tier()

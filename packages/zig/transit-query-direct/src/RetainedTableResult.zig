@@ -67,8 +67,59 @@ fn start(input: Input, basis: [32]u8, schema: [32]u8, page_rows: u8) Head {
     return .{ .slot = input.slot, .basis = basis, .schema = schema, .page_rows = page_rows, .pages = 0, .rows = 0, .chain = zero, .phase = .running };
 }
 
+const Evidence = struct {
+    basis: [32]u8,
+    connection: c.DirectTableProtocol.Connection,
+    guard: p.Authorization.Guard,
+    changes: []const Change,
+};
+
+fn evidence(input: Input, vector: ?Input.Vector, arena: *std.heap.ArenaAllocator, active: bool) !Evidence {
+    if (vector) |sources| {
+        const fence = try sources.evidence(arena, active);
+        return .{ .basis = fence.basis, .connection = fence.connection, .guard = fence.access.guard, .changes = fence.members };
+    }
+    const original = try arena.allocator().create(Input.Receipt);
+    original.* = try input.receipt(arena);
+    const changes = try arena.allocator().alloc(Change, @intFromBool(active));
+    if (active) changes[0] = try original.keepActive();
+    return .{ .basis = try original.retained.fingerprint(original.grant), .connection = original.grant.binding.connection, .guard = try original.executionGuard(), .changes = changes };
+}
+
+const VectorRows = struct {
+    query: *q.DirectRelationalQuery,
+    buffer: [q.DirectTableQuery.Batch.max_rows]f.RelationalExecution.Output = undefined,
+    count: u8 = 0,
+    complete: bool = false,
+
+    fn fill(self: *VectorRows, width: u8) !void {
+        while (self.count < width and !self.complete) {
+            const row = (try self.query.next()) orelse {
+                self.complete = true;
+                return;
+            };
+            self.buffer[self.count] = row;
+            self.count += 1;
+        }
+    }
+
+    fn clear(self: *VectorRows) void {
+        for (self.buffer[0..self.count]) |*row| row.deinit();
+        self.count = 0;
+    }
+
+    fn deinit(self: *VectorRows) void {
+        self.clear();
+        self.query.deinit();
+    }
+};
+
 pub const Writer = struct {
-    select: Select,
+    input: Input,
+    vector: ?Input.Vector,
+    stream: union(enum) { single: Select, vector: VectorRows },
+    sequence: u64 = 0,
+    consumed: u64 = 0,
     scratch: std.heap.ArenaAllocator,
     write_scratch: std.heap.ArenaAllocator,
     workspace: []u8,
@@ -76,15 +127,27 @@ pub const Writer = struct {
     page_rows: u8,
     previous: [32]u8 = zero,
     finished: bool = false,
-    pending: ?struct { changes: []const Change, guard: p.Authorization.Guard, digest: [32]u8, terminal: bool } = null,
+    pending: ?struct { changes: []const Change, guard: p.Authorization.Guard, digest: [32]u8, rows: u8, terminal: bool } = null,
 
     pub fn open(input: Input, request: Select.Request, page_rows: u8) !Writer {
         if (page_rows == 0 or page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryBudget;
+        var single = try Select.open(input, request, .{});
+        errdefer single.deinit();
+        return init(input, null, .{ .single = single }, page_rows);
+    }
+
+    pub fn openVector(io: std.Io, directory: std.Io.Dir, spill_name: []const u8, vector: Input.Vector, request: q.DirectRelationalQuery.VectorRequest, page_rows: u8) !Writer {
+        if (page_rows == 0 or page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryBudget;
+        const query = try q.DirectRelationalQuery.openVector(vector.first.worker.allocator, io, directory, spill_name, vector, request, null);
+        errdefer query.deinit();
+        return init(vector.first, vector, .{ .vector = .{ .query = query } }, page_rows);
+    }
+
+    fn init(input: Input, vector: ?Input.Vector, stream: @FieldType(Writer, "stream"), page_rows: u8) !Writer {
         const allocator = input.worker.allocator;
-        var select = try Select.open(input, request, .{});
-        errdefer select.deinit();
         var scratch: std.heap.ArenaAllocator = .init(allocator);
         errdefer scratch.deinit();
+        if ((try input.vectorOf(&scratch) != null) != (vector != null)) return error.QueryIdentityMismatch;
         const known = try headOf(input, try load(input, &scratch, null), scratch.allocator());
         const width = if (known) |head| blk: {
             if (head.phase == .cancelled) return error.QueryCancelled;
@@ -93,7 +156,7 @@ pub const Writer = struct {
         } else page_rows;
         const workspace = try allocator.alloc(u8, f.LogicalArrow.working_bytes);
         errdefer allocator.free(workspace);
-        return .{ .select = select, .scratch = scratch, .write_scratch = .init(allocator), .workspace = workspace, .output = try allocator.alloc(u8, f.LogicalArrow.segment_bytes), .page_rows = width };
+        return .{ .input = input, .vector = vector, .stream = stream, .scratch = scratch, .write_scratch = .init(allocator), .workspace = workspace, .output = try allocator.alloc(u8, f.LogicalArrow.segment_bytes), .page_rows = width };
     }
 
     /// Prepare is local computation and signed reads. The final KV request
@@ -103,20 +166,36 @@ pub const Writer = struct {
         _ = self.scratch.reset(.retain_capacity);
         const arena = &self.scratch;
         const allocator = arena.allocator();
-        const input = self.select.input;
-        const original = try input.receipt(arena);
-        const keep = try original.keepActive();
-        const basis = try original.retained.fingerprint(original.grant);
-        if (!std.mem.eql(u8, &basis, &self.select.fingerprint)) return error.SourceChanged;
-        if (self.select.buffer == null or self.select.disclosed) try self.select.fill(self.page_rows);
-        const batch = self.select.buffer.?;
+        const input = self.input;
+        const original = try evidence(input, self.vector, arena, true);
+        const basis = original.basis;
         var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
-        const schema = try self.select.schema(&fields);
         var rows: [q.DirectTableQuery.Batch.max_rows]f.LogicalArrow.Row = undefined;
-        for (batch.rows[0..batch.len], rows[0..batch.len]) |item, *row| row.* = .{ .cells = item.?.cells };
-        const bytes = try f.LogicalArrow.encode(schema, rows[0..batch.len], self.workspace, self.output);
+        var count: u8 = 0;
+        var complete = false;
+        const schema = switch (self.stream) {
+            .single => |*select| blk: {
+                if (!std.meta.eql(basis, select.fingerprint)) return error.SourceChanged;
+                if (select.buffer == null or select.disclosed) try select.fill(self.page_rows);
+                const batch = &select.buffer.?;
+                count = batch.len;
+                complete = batch.complete;
+                for (batch.rows[0..count], rows[0..count]) |item, *row| row.* = .{ .cells = item.?.cells };
+                break :blk try select.schema(&fields);
+            },
+            .vector => |*stream| blk: {
+                if (!std.meta.eql(basis, stream.query.tables.vector.?.basis)) return error.SourceChanged;
+                try stream.fill(self.page_rows);
+                count = stream.count;
+                complete = stream.complete;
+                for (stream.buffer[0..count], rows[0..count]) |*item, *row| row.* = .{ .cells = item.cells[0..item.len] };
+                break :blk try stream.query.schema(&fields);
+            },
+        };
+        const bytes = try f.LogicalArrow.encode(schema, rows[0..count], self.workspace, self.output);
         const fingerprint = try schema.fingerprint();
-        const page: Page = .{ .index = self.select.sequence, .first = self.select.rows - batch.len, .rows = batch.len, .terminal = batch.complete, .previous = self.previous, .bytes = c.storage.LogBatch.content(bytes) };
+        const page: Page = .{ .index = self.sequence, .first = self.consumed, .rows = count, .terminal = complete, .previous = self.previous, .bytes = c.storage.LogBatch.content(bytes) };
+        const total = try std.math.add(u64, self.consumed, count);
         const digest = try page.digest(input.slot, basis, fingerprint);
         const head_row = try load(input, arena, null);
         const page_row = try load(input, arena, page.index);
@@ -128,32 +207,31 @@ pub const Writer = struct {
         var changes: []const Change = &.{};
         if (page.index < head.pages) {
             if (!std.mem.eql(u8, page_row.bytes orelse return error.IncompleteQueryResult, encoded) or
-                (page.terminal and (page.index + 1 != head.pages or head.phase != .complete or head.rows != self.select.rows or !std.mem.eql(u8, &digest, &head.chain)))) return error.QueryIdentityMismatch;
+                (page.terminal and (page.index + 1 != head.pages or head.phase != .complete or head.rows != total or !std.mem.eql(u8, &digest, &head.chain)))) return error.QueryIdentityMismatch;
         } else {
             if (page.index != head.pages or head.phase != .running or head.rows != page.first or !std.mem.eql(u8, &head.chain, &self.previous) or page_row.bytes != null) return error.IncompleteQueryResult;
             head.pages += 1;
-            head.rows = self.select.rows;
+            head.rows = total;
             head.chain = digest;
             head.phase = if (page.terminal) .complete else .running;
             const head_key = try allocator.create([32]u8);
             head_key.* = try key(input.slot, null);
             const page_key = try allocator.create([32]u8);
             page_key.* = try key(input.slot, page.index);
-            const input_key = try allocator.dupe(u8, keep.put.key);
-            const owned = try allocator.alloc(Change, 3);
-            owned[0] = keep;
-            owned[0].put.key = input_key;
-            owned[1] = head_row.put(head_key, try p.Json.valueAllocBounded(allocator, head, 8192));
-            owned[2] = page_row.put(page_key, encoded);
+            const members = original.changes;
+            const owned = try allocator.alloc(Change, members.len + 2);
+            @memcpy(owned[0..members.len], members);
+            owned[members.len] = head_row.put(head_key, try p.Json.valueAllocBounded(allocator, head, 8192));
+            owned[members.len + 1] = page_row.put(page_key, encoded);
             changes = owned;
         }
-        self.pending = .{ .changes = changes, .guard = try original.executionGuard(), .digest = digest, .terminal = page.terminal };
+        self.pending = .{ .changes = changes, .guard = original.guard, .digest = digest, .rows = page.rows, .terminal = page.terminal };
     }
 
     pub fn commit(self: *Writer) !bool {
         if (self.finished) return true;
         const candidate = self.pending orelse return error.QueryBatchUnavailable;
-        const input = self.select.input;
+        const input = self.input;
         if (candidate.changes.len != 0) {
             _ = self.write_scratch.reset(.retain_capacity);
             KV.commitGuardedBinaryRows(&self.write_scratch, input.worker, input.slot.store, domain, candidate.changes, candidate.guard) catch |err| {
@@ -163,11 +241,16 @@ pub const Writer = struct {
                 if (!mayNeedOriginal(err)) return err;
                 const known = load(input, &self.write_scratch, null) catch return err;
                 const head = (try headOf(input, known, self.write_scratch.allocator())) orelse return err;
-                if (head.phase == .cancelled and head.pages <= self.select.sequence) return error.QueryCancelled;
+                if (head.phase == .cancelled and head.pages <= self.sequence) return error.QueryCancelled;
                 return err;
             };
         }
-        self.select.disclosed = true;
+        self.consumed += candidate.rows;
+        self.sequence += 1;
+        switch (self.stream) {
+            .single => |*select| select.disclosed = true,
+            .vector => |*stream| stream.clear(),
+        }
         self.previous = candidate.digest;
         self.finished = candidate.terminal;
         self.pending = null;
@@ -175,10 +258,12 @@ pub const Writer = struct {
     }
 
     pub fn deinit(self: *Writer) void {
-        const allocator = self.select.input.worker.allocator;
+        const allocator = self.input.worker.allocator;
         allocator.free(self.workspace);
         allocator.free(self.output);
-        self.select.deinit();
+        switch (self.stream) {
+            inline else => |*stream| stream.deinit(),
+        }
         self.scratch.deinit();
         self.write_scratch.deinit();
         self.* = undefined;
@@ -213,10 +298,12 @@ pub fn cancelSigned(input: Input, access: Access, arena: *std.heap.ArenaAllocato
     head.phase = .cancelled;
     const head_key = try key(input.slot, null);
     const put = row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192));
-    var changes: [2]Change = undefined;
+    const vector = try input.vectorOf(arena);
+    const members: []const Change = if (vector) |sources| try sources.prepareClose(arena) else if (closing.change) |*change| @as(*const [1]Change, change)[0..] else &.{};
+    const changes = try arena.allocator().alloc(Change, members.len + 1);
     changes[0] = put;
-    if (closing.change) |change| changes[1] = change;
-    KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes[0..if (closing.change != null) @as(usize, 2) else 1], access.guard) catch |err| {
+    @memcpy(changes[1..], members);
+    KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes, access.guard) catch |err| {
         if (!mayNeedOriginal(err)) return err;
         const observed = load(input, arena, null) catch return err;
         const actual = (try headOf(input, observed, arena.allocator())) orelse return err;
@@ -247,12 +334,8 @@ pub const Reader = struct {
         _ = self.scratch.reset(.retain_capacity);
         const arena = &self.scratch;
         const input = self.input;
-        const original = try input.receipt(arena);
-        const source = original.retained;
-        const access = switch (source) {
-            .relational => |r| try Access.read(viewer, input.slot, self.cursor, r.authority, if (original.grant.binding.kv_prefix == null) .table else .kv),
-            .document => |r| try Access.read(viewer, input.slot, self.cursor, r.authority, .document),
-        };
+        const original = try evidence(input, try input.vectorOf(arena), arena, false);
+        const access = try Access.readGuard(viewer, input.slot, self.cursor, original.guard);
         return self.nextSigned(access, output);
     }
 
@@ -262,12 +345,14 @@ pub const Reader = struct {
         try access.check(input.worker.authority, input.slot, action);
         _ = self.scratch.reset(.retain_capacity);
         const arena = &self.scratch;
-        const original = try input.receipt(arena);
-        try access.require(original.grant.binding.connection, try original.retained.guard(original.grant, access.guard.subject));
+        const original = try evidence(input, try input.vectorOf(arena), arena, false);
+        var required = original.guard;
+        required.subject = access.guard.subject;
+        try access.require(original.connection, required);
         const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
         if (head.phase == .cancelled) return error.QueryCancelled;
         if (head.phase != .complete) return error.IncompleteQueryResult;
-        if (!std.mem.eql(u8, &head.basis, &try original.retained.fingerprint(original.grant))) return error.SourceChanged;
+        if (!std.mem.eql(u8, &head.basis, &original.basis)) return error.SourceChanged;
         const source: Access.Source = .{ .basis = head.basis, .schema = head.schema };
         if (self.cursor.source) |expected| if (!std.meta.eql(expected, source)) return error.QueryIdentityMismatch;
         if (self.cursor.done) {

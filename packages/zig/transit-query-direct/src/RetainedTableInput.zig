@@ -109,25 +109,212 @@ pub fn prepare(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !Phas
 }
 
 pub fn prepareSource(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant, document: ?Document.Acquisition) !Phase {
-    const state: State = .{ .slot = self.slot, .grant = grant, .document = document, .phase = .acquiring };
-    try state.validate(arena.allocator(), self.slot);
-    const client = try self.requireWorker(grant);
-    try checkCurrent(client, grant, document);
+    const original: Admission = .{ .grant = grant, .document = document };
+    const state = try self.validateAdmission(arena, original);
     if (try self.load(arena)) |known| {
-        if (!std.meta.eql(known.state.grant, grant)) return error.QueryNamespaceInUse;
+        if (!std.meta.eql(known.state.grant, grant) or !std.meta.eql(known.state.document, document)) return error.QueryNamespaceInUse;
         return known.state.phase;
     }
-    const allocator = arena.allocator();
-    const key = try self.slot.key();
-    const claim_key = try ownerKey(grant);
-    const claim = try KV.readBinaryRow(arena, self.worker, self.slot.store, &claim_key);
-    if (claim.bytes != null) return error.QueryNamespaceInUse;
-    const identity = try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, grant.binding.owner }, max_record_bytes);
-    const encoded = try q.protocol.Json.valueAllocBounded(allocator, state, max_record_bytes);
-    const empty: KV.BinaryRow = .{ .bytes = null, .revision = null };
-    try KV.commitBinaryRows(arena, self.worker, self.slot.store, "transit.query.retained-table.write.v1", &.{ empty.put(&key, encoded), claim.put(&claim_key, identity) });
+    const changes = try self.admissionChanges(arena, state);
+    try KV.commitBinaryRows(arena, self.worker, self.slot.store, "transit.query.retained-table.write.v1", &changes);
     return .acquiring;
 }
+
+pub const Admission = struct { grant: Grant, document: ?Document.Acquisition = null };
+
+fn validateAdmission(self: Input, arena: *std.heap.ArenaAllocator, original: Admission) !State {
+    const state: State = .{ .slot = self.slot, .grant = original.grant, .document = original.document, .phase = .acquiring };
+    try state.validate(arena.allocator(), self.slot);
+    try checkCurrent(try self.requireWorker(original.grant), original.grant, original.document);
+    return state;
+}
+
+const Change = c.storage.KVPartition.Change;
+fn admissionChanges(self: Input, arena: *std.heap.ArenaAllocator, state: State) ![2]Change {
+    const allocator = arena.allocator();
+    const keys = try allocator.create([2][32]u8);
+    keys.* = .{ try self.slot.key(), try ownerKey(state.grant) };
+    const claim = try KV.readBinaryRow(arena, self.worker, self.slot.store, &keys[1]);
+    if (claim.bytes != null) return error.QueryNamespaceInUse;
+    const identity = try q.protocol.Json.valueAllocBounded(allocator, .{ self.slot, state.grant.binding.owner }, max_record_bytes);
+    const encoded = try q.protocol.Json.valueAllocBounded(allocator, state, max_record_bytes);
+    const empty: KV.BinaryRow = .{ .bytes = null, .revision = null };
+    return .{ empty.put(&keys[0], encoded), claim.put(&keys[1], identity) };
+}
+
+pub fn vectorOf(self: Input, arena: *std.heap.ArenaAllocator) !?Vector {
+    var first = self;
+    first.slot.source = 0;
+    const vector: Vector = .{ .first = first };
+    const row = try KV.readBinaryRow(arena, first.worker, first.slot.store, &try vector.key());
+    const bytes = row.bytes orelse return null;
+    const manifest = try vector.manifestOf(arena, bytes);
+    if (self.slot.source != 0 or manifest.count < 2) return error.QueryIdentityMismatch;
+    return vector;
+}
+
+/// Record every signed acquisition and permanent pin owner before permitting
+/// the first remote pin. Source ordinals follow the bound plan's order. A
+/// replacement reads the vector's length and resumes the same individual slots.
+pub const Vector = struct {
+    first: Input,
+
+    const max_sources = q.fuze.Relational.max_sources;
+    const Manifest = struct { first: Slot, count: u32, access: Access };
+
+    pub const Access = struct {
+        guard: q.protocol.Authorization.Guard,
+        signature: [64]u8,
+
+        fn query(connection: c.DirectTableProtocol.Connection, guard: q.protocol.Authorization.Guard) q.protocol.Growth.Query {
+            return .{ .realm = connection.scope.realm, .principal = connection.principal, .kind = .{ .authorization = .{ .role = connection.role, .kind = .{ .check = guard } } } };
+        }
+
+        pub fn sign(client: c.DirectTableClient, guard: q.protocol.Authorization.Guard) !Access {
+            try guard.validate();
+            if (client.delegation != null or client.borrow != null or client.closure != null or client.transaction != null or guard.subject != .signed) return error.QueryDenied;
+            const claim = guard.subject.signed.claim;
+            if (claim.realm != client.connection.scope.realm or claim.principal != client.connection.principal or
+                claim.role != client.connection.role or claim.audience != client.connection.audience) return error.QueryDenied;
+            return .{ .guard = guard, .signature = (try q.protocol.Growth.signQuery(query(client.connection, guard), client.key)).signature };
+        }
+
+        pub fn check(self: Access, transport: *c.client.Client, connection: c.DirectTableProtocol.Connection) !void {
+            const result = try transport.querySigned(.{ .query = query(connection, self.guard), .signature = self.signature });
+            if (result.realm != connection.scope.realm or result.body != .authorization or result.body.authorization.body != .check or
+                !self.guard.subject.matches(result.body.authorization.body.check)) return error.QueryDenied;
+        }
+    };
+
+    fn key(self: Vector) ![32]u8 {
+        if (self.first.slot.source != 0) return error.InvalidRelationalSources;
+        _ = try self.first.slot.purpose();
+        return q.protocol.Json.hashBounded("transit.query.retained-vector.v1", .{ self.first.slot.store, self.first.slot.job }, max_record_bytes);
+    }
+
+    pub fn member(self: Vector, ordinal: usize) Input {
+        var input = self.first;
+        input.slot.source = @intCast(ordinal);
+        return input;
+    }
+
+    fn manifestOf(self: Vector, arena: *std.heap.ArenaAllocator, bytes: []const u8) !Manifest {
+        if (bytes.len > max_record_bytes) return error.InvalidQueryRecord;
+        const manifest = (try q.protocol.Json.parseFromSliceOwned(Manifest, arena.allocator(), bytes)).value;
+        if (!std.meta.eql(manifest.first, self.first.slot)) return error.QueryIdentityMismatch;
+        if (manifest.count < 2 or manifest.count > max_sources) return error.InvalidQueryRecord;
+        try manifest.access.guard.validate();
+        return manifest;
+    }
+
+    fn manifestRow(self: Vector, arena: *std.heap.ArenaAllocator) !Manifest {
+        const row = try KV.readBinaryRow(arena, self.first.worker, self.first.slot.store, &try self.key());
+        return self.manifestOf(arena, row.bytes orelse return error.QueryNotFound);
+    }
+
+    pub fn count(self: Vector, arena: *std.heap.ArenaAllocator) !usize {
+        return (try self.manifestRow(arena)).count;
+    }
+
+    pub fn prepare(self: Vector, arena: *std.heap.ArenaAllocator, originals: []const Admission, access: Access) !void {
+        if (originals.len < 2 or originals.len > max_sources) return error.InvalidRelationalSources;
+        const key_bytes = try self.key();
+        const first = self.first;
+        const manifest = try KV.readBinaryRow(arena, first.worker, first.slot.store, &key_bytes);
+        if (manifest.bytes) |bytes| {
+            const previous = try self.manifestOf(arena, bytes);
+            if (originals.len != previous.count or !std.meta.eql(previous.access, access)) return error.QueryIdentityMismatch;
+            for (originals, 0..) |original, i| {
+                const known = (try self.member(i).require(arena)).state;
+                if (!std.meta.eql(known.grant, original.grant) or !std.meta.eql(known.document, original.document)) return error.QueryIdentityMismatch;
+            }
+            return;
+        }
+        if (access.guard.subject != .signed or !std.meta.eql(access.guard.subject.signed, originals[0].grant.proof)) return error.QueryIdentityMismatch;
+        try access.guard.validate();
+        try access.check(first.worker.authority, originals[0].grant.binding.connection);
+        var changes: [1 + 2 * max_sources]Change = undefined;
+        changes[0] = manifest.put(&key_bytes, try q.protocol.Json.valueAllocBounded(arena.allocator(), Manifest{ .first = first.slot, .count = @intCast(originals.len), .access = access }, max_record_bytes));
+        for (originals, 0..) |original, i| {
+            const binding = original.grant.binding;
+            if (!std.meta.eql(binding.connection, originals[0].grant.binding.connection) or
+                original.grant.proof.claim.credential_epoch != originals[0].grant.proof.claim.credential_epoch) return error.QueryIdentityMismatch;
+            for (originals[0..i]) |earlier| if (std.meta.eql(earlier.grant.binding.owner, binding.owner)) return error.QueryNamespaceInUse;
+            const input = self.member(i);
+            const state = try input.validateAdmission(arena, original);
+            const offset = 1 + 2 * i;
+            changes[offset..][0..2].* = try input.admissionChanges(arena, state);
+        }
+        try KV.commitBinaryRows(arena, first.worker, first.slot.store, "transit.query.retained-vector.admit.v1", changes[0 .. 1 + 2 * originals.len]);
+    }
+
+    pub const Fence = struct {
+        basis: [32]u8,
+        access: Access,
+        connection: c.DirectTableProtocol.Connection,
+        members: []const Change,
+    };
+
+    /// A page writer commits the member revision checks with its result. The
+    /// signed subject is the same requester and credential epoch for every
+    /// admission. The authority must satisfy their combined current privileges.
+    pub fn publication(self: Vector, arena: *std.heap.ArenaAllocator) !Fence {
+        return self.evidence(arena, true);
+    }
+
+    /// A complete result retains its original ordered basis and rights after pin release.
+    pub fn evidence(self: Vector, arena: *std.heap.ArenaAllocator, require_active: bool) !Fence {
+        const manifest = try self.manifestRow(arena);
+        const length = manifest.count;
+        const changes = try arena.allocator().alloc(Change, length);
+        const receipts = try arena.allocator().alloc(Receipt, length);
+        var cuts: [max_sources][32]u8 = undefined;
+        var combined: q.protocol.Authorization.Guard = undefined;
+        for (receipts, 0..) |*entry, i| {
+            entry.* = try self.member(i).receipt(arena);
+            if (require_active) changes[i] = try entry.keepActive();
+            const grant = entry.grant;
+            const first = receipts[0].grant;
+            if (!std.meta.eql(first.binding.connection, grant.binding.connection) or
+                first.proof.claim.credential_epoch != grant.proof.claim.credential_epoch) return error.QueryIdentityMismatch;
+            const guard = try entry.retained.guard(grant, .{ .signed = first.proof });
+            combined = if (i == 0) guard else try combined.merge(guard);
+            cuts[i] = try entry.retained.fingerprint(grant);
+        }
+        if (!std.meta.eql(combined, manifest.access.guard)) return error.QueryIdentityMismatch;
+        return .{
+            .basis = try q.protocol.Json.hashBounded("transit.query.retained-vector.basis.v1", .{ self.first.slot, cuts[0..length] }, max_record_bytes),
+            .access = manifest.access,
+            .connection = receipts[0].grant.binding.connection,
+            .members = if (require_active) changes else &.{},
+        };
+    }
+
+    /// All slots enter closing before release of any remote acquisition.
+    /// A concurrent publisher checking any member revision must observe this decision.
+    pub fn beginClose(self: Vector, arena: *std.heap.ArenaAllocator) !void {
+        const changes = try self.prepareClose(arena);
+        if (changes.len != 0) try KV.commitBinaryRows(arena, self.first.worker, self.first.slot.store, "transit.query.retained-vector.close.v1", changes);
+    }
+
+    pub fn prepareClose(self: Vector, arena: *std.heap.ArenaAllocator) ![]const Change {
+        const length = try self.count(arena);
+        const changes = try arena.allocator().alloc(Change, length);
+        var n: usize = 0;
+        for (0..length) |i| {
+            if ((try self.member(i).prepareClose(arena)).change) |change| {
+                changes[n] = change;
+                n += 1;
+            }
+        }
+        return changes[0..n];
+    }
+
+    pub fn settle(self: Vector, arena: *std.heap.ArenaAllocator) !void {
+        const length = try self.count(arena);
+        for (0..length) |i| try self.member(i).settle(arena);
+    }
+};
 
 fn load(self: Input, arena: *std.heap.ArenaAllocator) !?Loaded {
     _ = try self.slot.purpose();

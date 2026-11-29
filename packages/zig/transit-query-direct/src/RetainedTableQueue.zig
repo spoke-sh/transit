@@ -20,6 +20,20 @@ page_rows: u8,
 pub const Request = struct {
     slot: q.RetainedTableInput.Slot,
     admission: c.DirectReadDelegation,
+    vector: ?q.RetainedTableJob.VectorAdmission = null,
+
+    pub fn jsonStringify(self: Request, out: anytype) !void {
+        try out.beginObject();
+        try out.objectField("slot");
+        try q.protocol.Json.write(self.slot, out);
+        try out.objectField("admission");
+        try q.protocol.Json.write(self.admission, out);
+        if (self.vector) |value| {
+            try out.objectField("vector");
+            try q.protocol.Json.write(value, out);
+        }
+        try out.endObject();
+    }
 
     fn validate(self: Request, registration: Self, publisher: d.Operation, scratch: std.mem.Allocator) !void {
         try publisher.validate();
@@ -29,6 +43,18 @@ pub const Request = struct {
             !std.meta.eql(self.admission.binding.purpose, purpose) or self.admission.binding.connection.principal != publisher.principal)
             return error.QueryIdentityMismatch;
         try self.admission.validate(scratch);
+        if (self.vector) |vector| {
+            if (vector.members.len != q.fuze.Relational.max_sources or self.slot.source != 0 or
+                !std.meta.eql(vector.members[0].grant, self.admission)) return error.QueryIdentityMismatch;
+            for (vector.members, 0..) |member, i| {
+                var slot = self.slot;
+                slot.source = @intCast(i);
+                if (!std.meta.eql(member.grant.binding.connection, self.admission.binding.connection) or
+                    member.grant.binding.executor != registration.connection.principal or
+                    !std.meta.eql(member.grant.binding.purpose, try slot.purpose())) return error.QueryIdentityMismatch;
+                try member.grant.validate(scratch);
+            }
+        }
     }
 };
 
@@ -107,7 +133,11 @@ pub fn check(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableC
 
 /// Each invocation waits once or advances one durable phase. A lost Queue ACK
 /// or release is repeated only with its original operation and lease.
-pub fn step(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient, wait_ms: u32) !enum { idle, progressed, completed } {
+pub const Step = enum { idle, progressed, completed };
+pub fn step(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient, wait_ms: u32) !Step {
+    return self.stepIn(arena, worker, wait_ms, null);
+}
+pub fn stepIn(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableClient, wait_ms: u32, workspace: ?q.RetainedTableJob.Workspace) !Step {
     const row, var head = try self.load(arena, worker);
     if (row.bytes == null) {
         try self.save(arena, worker, row, head);
@@ -144,7 +174,7 @@ pub fn step(self: Self, arena: *std.heap.ArenaAllocator, worker: c.DirectTableCl
     if (cells.len != 1 or cells[0] != .value or cells[0].value != .atom or cells[0].value.atom != .bytes or cells[0].value.atom.bytes.len > max_record) return error.InvalidQueryRecord;
     const request = (try p.Json.parseFromSliceOwned(Request, arena.allocator(), cells[0].value.atom.bytes)).value;
     try request.validate(self, selection.operation, arena.allocator());
-    _ = try q.RetainedTableJob.run(worker, .{ .connection = worker.connection, .slot = request.slot, .page_rows = self.page_rows }, request.admission);
+    _ = try q.RetainedTableJob.runIn(worker, .{ .connection = worker.connection, .slot = request.slot, .page_rows = self.page_rows }, request.admission, request.vector, workspace);
     head.pending = .{ .claim = original, .settlement = .{ .operation = try self.operation(head.round, "settle"), .lease = selection.lease.original, .action = .ack } };
     try self.save(arena, worker, row, head);
     return .progressed;

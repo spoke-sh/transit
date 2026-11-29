@@ -26075,39 +26075,49 @@
     },
     "packages/zig/transit-query-direct/src/DirectRelationalQuery.zig": {
       "errors": {
+        "Cancelled": 1,
         "FailedRelationalQuery": 2,
         "InvalidQueryBudget": 1,
-        "InvalidRelationalSources": 2,
+        "InvalidQueryRequest": 1,
+        "InvalidRelationalSources": 4,
         "OutOfMemory": 1,
-        "RelationalResidentBudget": 2,
-        "RelationalSourceChanged": 6
+        "QueryIdentityMismatch": 2,
+        "QueryPageBudget": 1,
+        "RelationalResidentBudget": 3,
+        "RelationalSourceChanged": 7,
+        "SourceChanged": 1
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "VectorRequest.Selection.commitment()": "<inferred>",
+        "VectorRequest.commitment()": "<inferred>",
         "next()": "<inferred>",
         "openBoundPreparedPins()": "<inferred>",
         "openBoundPreparedRetained()": "<inferred>",
         "openPreparedRetained()": "<inferred>",
+        "openVector()": "<inferred>",
         "schema()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 11,
+        "try": 34,
         "catch": 1
       },
       "imports": [
+        "DirectTableScan.zig",
         "root.zig",
         "std"
       ]
     },
     "packages/zig/transit-query-direct/src/DirectRelationalTables.zig": {
       "errors": {
-        "InvalidRelationalSources": 5,
+        "InvalidRelationalSources": 6,
         "InvalidTransactionRead": 3,
         "QueryClosed": 3,
-        "QueryPageBudget": 5,
+        "QueryPageBudget": 6,
         "RelationalSourceChanged": 4,
+        "SourceChanged": 1,
         "TransactionReadChanged": 1,
         "UnknownRelationalSource": 2,
         "UnsupportedLogTransaction": 1
@@ -26130,7 +26140,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 24,
         "catch": 2
       },
       "imports": [
@@ -26724,6 +26734,8 @@
         "check()": "<inferred>",
         "context()": "<inferred>",
         "read()": "<inferred>",
+        "readGuard()": "<inferred>",
+        "readPair()": "<inferred>",
         "require()": "<inferred>",
         "sign()": "<inferred>",
         "subject()": "<inferred>",
@@ -26731,7 +26743,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 21,
         "catch": 0
       },
       "imports": [
@@ -26746,6 +26758,7 @@
       "outcomes": {
         "Action": [
           "read",
+          "read_pair",
           "cancel",
           "send"
         ],
@@ -26762,7 +26775,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 20,
         "catch": 0
       },
       "imports": [
@@ -26839,7 +26852,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 45,
+        "try": 46,
         "catch": 1
       },
       "imports": [
@@ -26851,14 +26864,15 @@
       "errors": {
         "IncompatibleDefinition": 1,
         "IncompleteSource": 2,
-        "InvalidQueryRecord": 6,
+        "InvalidQueryRecord": 8,
         "InvalidQueryRequest": 2,
+        "InvalidRelationalSources": 2,
         "QueryActive": 2,
         "QueryClosed": 3,
-        "QueryDenied": 1,
-        "QueryIdentityMismatch": 4,
-        "QueryNamespaceInUse": 3,
-        "QueryNotFound": 1,
+        "QueryDenied": 4,
+        "QueryIdentityMismatch": 12,
+        "QueryNamespaceInUse": 4,
+        "QueryNotFound": 2,
         "SourceChanged": 1
       },
       "outcomes": {
@@ -26882,10 +26896,23 @@
         "Source.fingerprint()": "<inferred>",
         "Source.guard()": "<inferred>",
         "State.validate()": "<inferred>",
+        "Vector.Access.check()": "<inferred>",
+        "Vector.Access.sign()": "<inferred>",
+        "Vector.beginClose()": "<inferred>",
+        "Vector.count()": "<inferred>",
+        "Vector.evidence()": "<inferred>",
+        "Vector.key()": "<inferred>",
+        "Vector.manifestOf()": "<inferred>",
+        "Vector.manifestRow()": "<inferred>",
+        "Vector.prepare()": "<inferred>",
+        "Vector.prepareClose()": "<inferred>",
+        "Vector.publication()": "<inferred>",
+        "Vector.settle()": "<inferred>",
         "acquire()": "<inferred>",
         "acquireSource()": "<inferred>",
         "activeSource()": "<inferred>",
         "admission()": "<inferred>",
+        "admissionChanges()": "<inferred>",
         "authorizeCleanup()": "<inferred>",
         "beginClose()": "<inferred>",
         "checkCurrent()": "<inferred>",
@@ -26901,11 +26928,13 @@
         "requireAdmission()": "<inferred>",
         "requireWorker()": "<inferred>",
         "save()": "<inferred>",
-        "settle()": "<inferred>"
+        "settle()": "<inferred>",
+        "validateAdmission()": "<inferred>",
+        "vectorOf()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 69,
+        "try": 110,
         "catch": 0
       },
       "imports": [
@@ -26917,20 +26946,27 @@
       "errors": {
         "IncompleteQueryResult": 1,
         "InvalidQueryRequest": 1,
+        "InvalidRelationalSources": 1,
         "MissingQueryAdmission": 1,
-        "MissingQueryUpload": 1
+        "MissingQueryUpload": 1,
+        "MissingRelationalWorkspace": 1,
+        "QueryIdentityMismatch": 4
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "executeVector()": "<inferred>",
         "resolve()": "anyerror",
         "run()": "<inferred>",
-        "settle()": "<inferred>"
+        "runIn()": "<inferred>",
+        "runVector()": "<inferred>",
+        "settle()": "<inferred>",
+        "settleVector()": "<inferred>"
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 14,
-        "catch": 5
+        "try": 31,
+        "catch": 7
       },
       "imports": [
         "root.zig",
@@ -26941,13 +26977,13 @@
       "errors": {
         "InvalidQueryRecord": 4,
         "InvalidQueryRequest": 1,
-        "QueryIdentityMismatch": 4,
+        "QueryIdentityMismatch": 6,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
         "QueueLeaseFenced": 1
       },
       "outcomes": {
-        "step().<enum>": [
+        "Step": [
           "idle",
           "progressed",
           "completed"
@@ -26955,6 +26991,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Request.jsonStringify()": "<inferred>",
         "Request.validate()": "<inferred>",
         "check()": "<inferred>",
         "claimFor()": "<inferred>",
@@ -26964,11 +27001,12 @@
         "operation()": "<inferred>",
         "save()": "<inferred>",
         "step()": "<inferred>",
+        "stepIn()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 48,
+        "try": 58,
         "catch": 0
       },
       "imports": [
@@ -26981,21 +27019,25 @@
         "AuthorityUnavailable": 1,
         "Conflict": 1,
         "IncompleteQueryResult": 8,
-        "InvalidQueryBudget": 1,
+        "InvalidQueryBudget": 2,
         "InvalidQueryRecord": 3,
         "InvalidTableResponse": 1,
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
         "QueryClosed": 1,
-        "QueryIdentityMismatch": 4,
+        "QueryIdentityMismatch": 5,
         "QueryPageBudget": 1,
-        "SourceChanged": 3
+        "SourceChanged": 4
       },
       "outcomes": {
         "Phase": [
           "running",
           "complete",
           "cancelled"
+        ],
+        "Writer.stream": [
+          "single",
+          "vector"
         ]
       },
       "error_sets": {},
@@ -27004,11 +27046,15 @@
         "Reader.init()": "<inferred>",
         "Reader.next()": "<inferred>",
         "Reader.nextSigned()": "<inferred>",
+        "VectorRows.fill()": "<inferred>",
         "Writer.commit()": "<inferred>",
+        "Writer.init()": "<inferred>",
         "Writer.open()": "<inferred>",
+        "Writer.openVector()": "<inferred>",
         "Writer.prepare()": "<inferred>",
         "cancel()": "<inferred>",
         "cancelSigned()": "<inferred>",
+        "evidence()": "<inferred>",
         "headOf()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
@@ -27016,7 +27062,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 67,
+        "try": 78,
         "catch": 4
       },
       "imports": [
@@ -27028,7 +27074,8 @@
     "packages/zig/transit-query-direct/src/RetainedTableSelect.zig": {
       "errors": {
         "InvalidQueryBudget": 1,
-        "InvalidQueryRequest": 3,
+        "InvalidQueryRequest": 4,
+        "InvalidRelationalSources": 2,
         "QueryBatchPending": 1,
         "QueryBatchUnavailable": 1,
         "QueryDenied": 1,
@@ -27044,6 +27091,7 @@
       "error_sets": {},
       "error_returns": {
         "Descriptor.commitment()": "<inferred>",
+        "Descriptor.jsonStringify()": "<inferred>",
         "Request.commitment()": "<inferred>",
         "Request.descriptor()": "<inferred>",
         "Request.requireSource()": "<inferred>",
@@ -27054,7 +27102,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 33,
         "catch": 0
       },
       "imports": [
@@ -35254,7 +35302,7 @@
         "IncompleteRelationalBasis": 1,
         "InconsistentRelationalCut": 6,
         "InvalidRelationalBudgets": 2,
-        "InvalidRelationalCut": 3,
+        "InvalidRelationalCut": 5,
         "InvalidRelationalFilterScope": 2,
         "InvalidRelationalGroups": 3,
         "InvalidRelationalJoin": 5,
@@ -35290,7 +35338,8 @@
         "Cut.domain": [
           "native_resource",
           "table_partition",
-          "stream_partition"
+          "stream_partition",
+          "kv_prefix"
         ],
         "Direction": [
           "asc",
@@ -35342,6 +35391,7 @@
         "AggregateState.observeDecimal()": "error { Overflow }",
         "Bound.fingerprint()": "<inferred>",
         "Bound.validate()": "<inferred>",
+        "Cut.sharesBasis()": "<inferred>",
         "Plan.encodePrepared()": "<inferred>",
         "Plan.expressionColumn()": "<inferred>",
         "Plan.fingerprint()": "<inferred>",
@@ -35367,7 +35417,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 108,
+        "try": 109,
         "catch": 3
       },
       "imports": [

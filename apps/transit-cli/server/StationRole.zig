@@ -88,9 +88,9 @@ pub const QueueWorker = union(enum) {
         };
         return true;
     }
-    fn step(self: QueueWorker, init: std.process.Init, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient, wait_ms: u32) !bool {
+    fn step(self: QueueWorker, init: std.process.Init, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient, wait_ms: u32, workspace: []const u8) !bool {
         return switch (self) {
-            .query => |v| (try v.step(arena, client, wait_ms)) == .completed,
+            .query => |v| (try v.stepIn(arena, client, wait_ms, .{ .io = init.io, .path = workspace })) == .completed,
             .outbox => |v| outboxStep(init, arena, v.selection, client, v.binding, wait_ms),
         };
     }
@@ -353,7 +353,7 @@ fn queueWork(init: std.process.Init, config: Config, worker: QueueWorker, client
     const wait_ms = @min(config.interval_ms, 1000);
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const progressed = worker.step(init, &scratch, client, wait_ms) catch |err| {
+        const progressed = worker.step(init, &scratch, client, wait_ms, std.fs.path.dirname(config.status_file) orelse ".") catch |err| {
             // Recover the durable round before submitting an original again.
             if ((!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) and
                 err != error.ActorProgressUnresolved and err != error.QueryQueueUnresolved and err != error.TransactionConflict) return err;
