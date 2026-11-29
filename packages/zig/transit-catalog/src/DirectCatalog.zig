@@ -4427,7 +4427,7 @@ fn stageDocumentBounded(self: *Self, progress: c.DirectClientToken.Progress, bas
     if (head.pending != null) return error.TransactionStatementPending;
     if (sequence != head.last_statement + 1) return error.TransactionStatementConflict;
     if (!std.meta.eql(basis, head.revision)) return error.TransactionReadChanged;
-    const target = work.target().partition;
+    const target = work.partition();
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
     const read = try self.documentAuthorization(scratch.allocator(), target, .read, policy);
@@ -4436,7 +4436,7 @@ fn stageDocumentBounded(self: *Self, progress: c.DirectClientToken.Progress, bas
     const request: DocumentWork.Request = .{ .statement = .{ .transaction = begin.identity, .sequence = sequence, .intent = try work.digest() }, .basis = basis, .guard = source.guard.document, .work = work };
     try request.validate();
     var staging: TransactionWorkspace.Staging = .{ .underlying = self.data_objects, .used = head.charged_bytes, .limit = begin.limits.workspace_bytes };
-    if ((work == .mutation) != (payload != null)) return error.InvalidTransactionWork;
+    if ((work.content() != null) != (payload != null)) return error.InvalidTransactionWork;
     try DocumentWork.stagePayload(staging.objects(), work, payload orelse "");
     try check(read.guard);
     try check(write.guard);
@@ -4467,7 +4467,7 @@ fn documentStatementBounded(self: *Self, progress: c.DirectClientToken.Progress,
     var head = if (command == .inspect) try self.transactionObservationHead(progress) orelse return null else try TransactionWorkspace.recover(self.allocator, self.data_objects, progress);
     const begin = head.acquired.cut.begin;
     if (!std.meta.eql(request.statement.transaction, begin.identity)) return error.TransactionIdentityConflict;
-    const target = request.work.target().partition;
+    const target = request.work.partition();
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
     const write = try self.documentAuthorization(scratch.allocator(), target, .mutate, policy);
@@ -4541,13 +4541,13 @@ fn evaluateDocumentWork(self: *Self, begin: p.Transaction.Begin, head: *Transact
     const actions = s.DocumentTransactionActions;
     const root = if (previous) |directory| try actions.load(self.data_objects, begin.identity, directory) else null;
     return evaluated: {
-        var view = try self.transactionDocumentView(definition, request.work.target().partition.partition, read_guard);
+        var view = try self.transactionDocumentView(definition, request.work.partition().partition, read_guard);
         defer view.deinit();
         const changed = view.evaluateTransaction(begin, source.pin, if (root) |r1| r1.workspace else null, request.statement, request.work, payload, write_guard) catch |err| {
             const reason: @FieldType(@FieldType(DocumentWork.Outcome, "rejected"), "reason") = switch (err) {
-                error.DocumentNotFound, error.DocumentDeleted, error.DocumentDeletionConflict, error.DocumentEpochFenced, error.DocumentMutationConflict, error.DocumentOperationConflict, error.DocumentReplicaConflict, error.DocumentRevisionConflict, error.DocumentReplicaFenced, error.DocumentReplicaSequenceGap => .conflict,
-                error.DocumentMutationLimitExceeded, error.DocumentConflictCapacity, error.DocumentPathCapacity, error.DocumentCandidateTooLarge, error.DocumentEvaluationBudget => .limit,
-                error.DocumentDependencyMissing, error.DocumentWrongDependency, error.DocumentTypeError, error.InvalidDocumentEncoding, error.InvalidDocumentLineage, error.InvalidOrderedChange, error.InvalidLogicalOperation => .invalid_change,
+                error.DocumentNotFound, error.DocumentDeleted, error.DocumentDeletionConflict, error.DocumentEpochFenced, error.DocumentMutationConflict, error.DocumentOperationConflict, error.DocumentReplicaConflict, error.DocumentRevisionConflict, error.DocumentReplicaFenced, error.DocumentReplicaSequenceGap, error.DuplicatePrimaryKey, error.TransactionConflict => .conflict,
+                error.DocumentMutationLimitExceeded, error.DocumentConflictCapacity, error.DocumentPathCapacity, error.DocumentCandidateTooLarge, error.DocumentEvaluationBudget, error.DocumentStatementScanLimit => .limit,
+                error.DocumentDependencyMissing, error.DocumentWrongDependency, error.DocumentTypeError, error.InvalidDocumentEncoding, error.InvalidDocumentLineage, error.InvalidOrderedChange, error.InvalidLogicalOperation, error.InvalidDocumentStatement, error.InvalidDocumentRow => .invalid_change,
                 else => return err,
             };
             break :evaluated .{ .rejected = .{ .statement = request.statement, .reason = reason } };
@@ -4950,7 +4950,7 @@ fn stageTransactionBatchBounded(self: *Self, progress: c.DirectClientToken.Progr
             },
             .document => |item_work| {
                 const work = item_work.work;
-                const target = work.target().partition;
+                const target = work.partition();
                 const read = try self.documentAuthorization(scratch.allocator(), target, .read, policy);
                 const write = try self.documentAuthorization(scratch.allocator(), target, .mutate, policy);
                 var read_fence: CutFence = .{ .underlying = read.guard, .epoch = &epoch };
@@ -5009,9 +5009,16 @@ fn recordBatchCompletion(summary: *c.DirectTransactionRequest.BatchSummary, stor
         .document => |completed| {
             summary.last_sequence = completed.request.statement.sequence;
             switch (completed.outcome) {
-                .provisional => {
+                .provisional => |provisional| {
                     summary.provisional_count += 1;
-                    summary.document_changes += 1;
+                    switch (provisional.result) {
+                        .edit => summary.document_changes += 1,
+                        .rows => |rows| {
+                            summary.document_changes = try std.math.add(u64, summary.document_changes, rows.changed);
+                            summary.rows_matched = try std.math.add(u64, summary.rows_matched, rows.matched);
+                            summary.rows_affected = try std.math.add(u64, summary.rows_affected, rows.changed);
+                        },
+                    }
                     return true;
                 },
                 .rejected => |rejected| {
@@ -5131,7 +5138,7 @@ fn executeTransactionBatchBounded(self: *Self, progress: c.DirectClientToken.Pro
                     prepared[idx] = .{ .state = .{ .source = source, .interpretation = frozen.root.declared(), .read = read_fence, .write = write_fence } };
                 },
                 .document => |request| {
-                    const target = request.work.target().partition;
+                    const target = request.work.partition();
                     const read = try self.documentAuthorization(guards_arena.allocator(), target, .read, policy);
                     const write = try self.documentAuthorization(guards_arena.allocator(), target, .mutate, policy);
                     var read_fence: CutFence = .{ .underlying = read.guard, .epoch = &epoch };

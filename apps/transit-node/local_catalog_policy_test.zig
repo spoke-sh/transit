@@ -2380,6 +2380,65 @@ fn signedDocumentRows(service: *@import("LocalTableService.zig"), declared: c.Di
     (try dispatchIdentity(service, .{ .check_set = &.{after} }, null, null, 81, null, 181)).deinit();
     _ = try change(service.engine, .{ .revoke = .{ .id = grant, .privileges = c.DocumentAuthority.read } });
     try t.expectError(error.Forbidden, dispatchIdentity(service, .{ .check_set = &.{after} }, null, null, 81, null, 181));
+    try signedDocumentRowStatements(service, schema, target.partition, alloc);
+}
+
+fn signedDocumentRowStatements(service: *@import("LocalTableService.zig"), schema: c.fuze.TableSchema.Schema, partition: p.DocumentOperation.Partition, alloc: std.mem.Allocator) !void {
+    const wire = c.DirectTableProtocol;
+    const connection: wire.Connection = .{ .scope = partition.interpretation.object.scope, .branch = partition.interpretation.object.branch, .audience = service.configuration.audience, .principal = 101, .role = null };
+    const token: c.DirectClientToken.Key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(51), .token = @splat(52) };
+    const selected = [_]p.Transaction.Target{.{ .object = partition.interpretation.object, .kind = .document, .partition = partition.partition }};
+    const begin: c.DirectTransactionRequest.Begin = .{ .key = token, .fingerprint = @splat(53), .operation = PolicyLogFixture.op(service.configuration, 17740), .namespace = 1, .mode = .serializable, .selection = .{ .explicit_objects = &selected }, .limits = c.DirectTransaction.default_limits, .deadline = null, .execution = null, .budget = .{} };
+    (try dispatch(service, .{ .transaction = .{ .begin = begin } })).deinit();
+    (try dispatch(service, .{ .transaction = .{ .acquire = token } })).deinit();
+    const status = try dispatch(service, .{ .transaction = .{ .inspect = token } });
+    defer status.deinit();
+    const context: c.DirectTransactionRead.Context = .{ .key = token, .revision = status.value.result.transaction.status.revision };
+    const guard = try dispatchContext(service, .{ .document_data = .{ .guard = partition } }, null, null, 29, context);
+    defer guard.deinit();
+    const sql = [_][]const u8{ "INSERT INTO publications VALUES (24), (25)", "UPDATE publications SET key = 27 WHERE key = 25", "DELETE FROM publications WHERE key = 24" };
+    var items: [sql.len]c.DirectTransactionRequest.BatchWrite = undefined;
+    for (sql, &items, 0..) |text, *item, i| {
+        var bound = try c.fuze.TableDml.compile(alloc, text, "publications", schema, null);
+        defer bound.deinit();
+        const encoded = try c.fuze.TableDmlCodec.encode(alloc, bound.plan, try alloc.alloc(u8, 8192));
+        const request: c.storage.DocumentRowStatement.Request = .{ .kind = std.meta.activeTag(bound.plan.action), .basis = guard.value.result.document_data.guard, .operation = PolicyLogFixture.op(service.configuration, 17742 + i), .plan = c.storage.LogBatch.content(encoded) };
+        item.* = .{ .document = .{ .work = .{ .rows = request }, .payload = try wire.Binary.encode(alloc, encoded) } };
+    }
+    const staged = try dispatch(service, .{ .transaction = .{ .stage_batch = .{ .key = token, .basis = context.revision, .sequence = 1, .items = &items } } });
+    defer staged.deinit();
+    const batch: wire.Action = .{ .transaction = .{ .batch = .{ .key = token, .items = staged.value.result.transaction.staged_batch.items } } };
+    const executed = try dispatch(service, batch);
+    defer executed.deinit();
+    const counts = executed.value.result.transaction.batch;
+    try t.expectEqual(3, counts.provisional_count);
+    try t.expectEqual(4, counts.rows_matched);
+    try t.expectEqual(4, counts.rows_affected);
+    try t.expectEqual(4, counts.document_changes);
+    const replay = try dispatch(service, batch);
+    defer replay.deinit();
+    try t.expectEqualDeep(counts, replay.value.result.transaction.batch);
+    const progress = try dispatch(service, .{ .transaction = .{ .inspect = token } });
+    defer progress.deinit();
+    const row: c.fuze.TableRow.Row = .{ .identity = .{ .origin = 101, .operation = 1, .ordinal = 0 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 27 } } }} };
+    var key_bytes: [512]u8 = undefined;
+    const read: wire.Action = .{ .document_data = .{ .row = .{ .target = partition, .selection = .{ .key = try wire.Binary.encode(alloc, try row.storageKey(schema, &key_bytes)) }, .source = null, .max_bytes = 2048 } } };
+    const private = try dispatchContext(service, read, null, null, 29, .{ .key = token, .revision = progress.value.result.transaction.status.revision });
+    defer private.deinit();
+    try t.expectEqual(2, private.value.result.document_data.row.head.?.basis().accepted_revision);
+    const missing = try dispatch(service, read);
+    defer missing.deinit();
+    try t.expect(missing.value.result.document_data.row.head == null);
+    const settle: wire.Action = .{ .transaction = .{ .settle = .{ .key = token, .operation = PolicyLogFixture.op(service.configuration, 17747), .command = .commit, .steps = 32 } } };
+    const complete = try dispatch(service, settle);
+    defer complete.deinit();
+    try t.expectEqual(.committed, complete.value.result.transaction.status.observation.decided.outcome);
+    const observed = try dispatch(service, read);
+    defer observed.deinit();
+    try t.expectEqualDeep(private.value.result.document_data.row.value, observed.value.result.document_data.row.value);
+    const original = try dispatch(service, .{ .document_data = .{ .original = .{ .rows = items[0].document.work.rows } } });
+    defer original.deinit();
+    try t.expectEqual(2, original.value.result.document_data.receipt.?.rows.changed);
 }
 
 fn frozenDocumentLookup(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition) !void {
@@ -2635,7 +2694,7 @@ fn rollbackDocumentDeletion(service: *@import("LocalTableService.zig"), key_valu
     const saved = try dispatch(service, .{ .transaction = .{ .savepoint = .{ .key = key_value, .request = save, .steps = 8 } } });
     defer saved.deinit();
     const basis = saved.value.result.transaction.savepoint.completed.?;
-    const read: c.DirectTableProtocol.Action = .{ .document_data = .{ .head = retained.work.target() } };
+    const read: c.DirectTableProtocol.Action = .{ .document_data = .{ .head = retained.work.mutation.target } };
     const visible = try dispatchContext(service, read, null, null, 29, .{ .key = key_value, .revision = basis });
     defer visible.deinit();
     original.operation += 1;
@@ -2645,7 +2704,7 @@ fn rollbackDocumentDeletion(service: *@import("LocalTableService.zig"), key_valu
     const request = staged.value.result.transaction.staged_document;
     const executed = try dispatch(service, .{ .transaction = .{ .document_statement = .{ .key = key_value, .request = request, .execute = true } } });
     defer executed.deinit();
-    try t.expect(executed.value.result.transaction.document_statement.?.provisional.state == null);
+    try t.expect(executed.value.result.transaction.document_statement.?.provisional.result.edit.state == null);
     const later = try dispatch(service, .{ .transaction = .{ .inspect = key_value } });
     defer later.deinit();
     original.operation += 1;
@@ -2878,7 +2937,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
         const completed = try dispatch(service, .{ .transaction = .{ .document_statement = .{ .key = writing.key, .request = originals[ordinal], .execute = true } } });
         defer completed.deinit();
         results[ordinal] = completed.value.result.transaction.document_statement.?;
-        try t.expectEqual(1, results[ordinal].provisional.revision);
+        try t.expectEqual(1, results[ordinal].provisional.result.edit.revision);
         const published = try dispatch(service, .{ .document_data = .{ .head = insert.target } });
         defer published.deinit();
         try t.expect(published.value.result.document_data.head == null);
@@ -2886,7 +2945,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
         defer updated_status.deinit();
         const draft = try dispatchContext(service, .{ .document_data = .{ .head = insert.target } }, null, null, 29, .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision });
         defer draft.deinit();
-        try t.expectEqualDeep(results[ordinal].provisional.state.?, draft.value.result.document_data.head.?.basis().state);
+        try t.expectEqualDeep(results[ordinal].provisional.result.edit.state.?, draft.value.result.document_data.head.?.basis().state);
         const page_context: c.DirectTransactionRead.Context = .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision };
         var after: ?[16]u8 = null;
         var found = false;
@@ -2899,7 +2958,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
                 const member = page.heads[0].?.basis();
                 after = member.target.document;
                 if (std.meta.eql(member.target, insert.target)) {
-                    try t.expectEqualDeep(results[ordinal].provisional.state.?, member.state);
+                    try t.expectEqualDeep(results[ordinal].provisional.result.edit.state.?, member.state);
                     found = true;
                 }
             }
@@ -2912,7 +2971,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
     const observed = try dispatch(service, .{ .transaction = .{ .inspect = writing.key } });
     defer observed.deinit();
     const revision = observed.value.result.transaction.status.revision;
-    const draft = try dispatchContext(service, .{ .document_data = .{ .head = originals[0].work.target() } }, null, null, 29, .{ .key = writing.key, .revision = revision });
+    const draft = try dispatchContext(service, .{ .document_data = .{ .head = originals[0].work.mutation.target } }, null, null, 29, .{ .key = writing.key, .revision = revision });
     defer draft.deinit();
     var delete_op = writing.operation;
     delete_op.operation += 1210;
@@ -2975,7 +3034,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
         defer replay.deinit();
         try t.expectEqualDeep(aborted.value.result.transaction.status.observation.decided, replay.value.result.transaction.status.observation.decided);
         for (originals) |saved| {
-            const head_after = try dispatch(service, .{ .document_data = .{ .head = saved.work.target() } });
+            const head_after = try dispatch(service, .{ .document_data = .{ .head = saved.work.mutation.target } });
             defer head_after.deinit();
             try t.expect(head_after.value.result.document_data.head == null);
             const original_after = try dispatch(service, .{ .document_data = .{ .original = .{ .mutation = saved.work.mutation } } });
@@ -3011,9 +3070,9 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
     const removed = try dispatch(service, .{ .document_data = .{ .original = .{ .deletion = deletion } } });
     defer removed.deinit();
     try t.expectEqualDeep(deletion, removed.value.result.document_data.receipt.?.deletion.deletion);
-    const remaining = try dispatch(service, .{ .document_data = .{ .head = originals[1].work.target() } });
+    const remaining = try dispatch(service, .{ .document_data = .{ .head = originals[1].work.mutation.target } });
     defer remaining.deinit();
-    try t.expectEqualDeep(results[1].provisional.state.?, remaining.value.result.document_data.head.?.basis().state);
+    try t.expectEqualDeep(results[1].provisional.result.edit.state.?, remaining.value.result.document_data.head.?.basis().state);
     const cleaned = try dispatch(service, .{ .transaction = .{ .advance = .{ .key = writing.key, .steps = 32 } } });
     defer cleaned.deinit();
     try t.expectEqualDeep(decided.?, cleaned.value.result.transaction.status.observation.decided);
@@ -3033,7 +3092,7 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
         try t.expectEqualDeep(reported, recovered.value.result.transaction.document_statement.?);
         const found = try dispatch(service, .{ .document_data = .{ .original = .{ .mutation = saved.work.mutation } } });
         defer found.deinit();
-        try t.expectEqualDeep(reported.provisional.state.?, found.value.result.document_data.receipt.?.mutation.state);
+        try t.expectEqualDeep(reported.provisional.result.edit.state.?, found.value.result.document_data.receipt.?.mutation.state);
     }
 }
 

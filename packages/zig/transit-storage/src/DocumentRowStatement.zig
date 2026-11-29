@@ -39,13 +39,14 @@ pub const Receipt = struct {
     request: Request,
     matched: u64,
     changed: u64,
+    changes_digest: [32]u8,
     accepted: d.Position,
 
     pub fn validate(self: Receipt) !void {
         try self.request.validate();
         try self.accepted.validate();
         const observed = self.request.basis.source.observed;
-        if (self.accepted.partition != observed.partition or self.accepted.next_lsn <= observed.next_lsn or self.changed > self.matched or
+        if (std.mem.allEqual(u8, &self.changes_digest, 0) or self.accepted.partition != observed.partition or self.accepted.next_lsn <= observed.next_lsn or self.changed > self.matched or
             (self.request.kind != .update and self.matched != self.changed)) return error.InvalidDocumentStatement;
     }
 };

@@ -165,8 +165,8 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             const live_appends = wal.appends;
             const private = try owner.evaluateTransaction(begin, hold, null, stmt, deletion, "", guard);
             try t.expectEqual(live_appends, wal.appends);
-            try t.expect(private.outcome.state == null);
-            try t.expectEqual(2, private.outcome.revision);
+            try t.expect(private.outcome.result.edit.state == null);
+            try t.expectEqual(2, private.outcome.result.edit.revision);
             const held_source = try owner.inspectTransactionPin(hold, guard);
             try t.expect((try owner.readTransaction(t.allocator, held_source, hold, private.workspace, .{ .head = target }, guard)).head.? == .deleted);
             try t.expect((try owner.observeHead(target, guard)).? == .live);
@@ -197,7 +197,7 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             try t.expect((try actions.next(&action_index, restored_actions, 2)) == null);
             try t.expect((try actions.next(&action_index, saved_actions, 1)) == null);
             try t.expectEqual(live_appends, wal.appends);
-            try t.expectEqualDeep(both.outcome.state.?, (try owner.readTransaction(t.allocator, held_source, hold, both.workspace, .{ .head = second.target }, guard)).head.?.basis().state);
+            try t.expectEqualDeep(both.outcome.result.edit.state.?, (try owner.readTransaction(t.allocator, held_source, hold, both.workspace, .{ .head = second.target }, guard)).head.?.basis().state);
             try t.expect((try owner.readTransaction(t.allocator, held_source, hold, private.workspace, .{ .head = second.target }, guard)).head == null);
             try t.expect((try owner.observeHead(second.target, guard)) == null);
             try t.expectError(error.TransactionStatementConflict, owner.evaluateTransaction(begin, hold, both.workspace, stmt, deletion, "", guard));

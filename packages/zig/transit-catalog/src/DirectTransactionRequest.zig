@@ -90,7 +90,7 @@ pub const BatchWrite = union(enum) {
             .document => |value| {
                 try value.work.validate();
                 try connection.owner(value.work.operation());
-                if ((value.work == .mutation) != (value.payload != null)) return error.InvalidTransactionWork;
+                if ((value.work.content() != null) != (value.payload != null)) return error.InvalidTransactionWork;
             },
             .log => |value| {
                 try value.work.validate();
@@ -328,7 +328,7 @@ pub const Request = union(enum) {
             .stage_document => |value| {
                 try value.basis.validate();
                 try value.work.validate();
-                if (value.basis.next_lsn == 0 or value.sequence == 0 or (value.work == .mutation) != (value.payload != null)) return error.InvalidTransactionWork;
+                if (value.basis.next_lsn == 0 or value.sequence == 0 or (value.work.content() != null) != (value.payload != null)) return error.InvalidTransactionWork;
                 try value.key.connection.owner(value.work.operation());
             },
             .stage_log => |value| {

@@ -906,7 +906,7 @@ noinline fn stepTransactionWorkspace(allocator: std.mem.Allocator, index: *s.Tre
         },
         .transaction_document_intent => |v| {
             try v.validate();
-            if (v.work == .mutation) try markContent(workspace, try c.DirectTransactionDocumentWork.payloadKey(v.work.mutation.payload, &key_buffer), v.work.mutation.payload);
+            if (v.work.content()) |payload| try markContent(workspace, try c.DirectTransactionDocumentWork.payloadKey(payload, &key_buffer), payload);
         },
         .document_transaction_actions => |*v| {
             const actions = s.DocumentTransactionActions;
@@ -921,8 +921,7 @@ noinline fn stepTransactionWorkspace(allocator: std.mem.Allocator, index: *s.Tre
             }
             if (try actions.next(index, root, v.after)) |item| {
                 try markContent(workspace, try actions.objectKey(item.content, &key_buffer), item.content);
-                if (item.entry.change == .mutation) {
-                    const payload = item.entry.change.mutation.payload;
+                if (item.entry.change.content()) |payload| {
                     try markContent(workspace, try c.DirectTransactionDocumentWork.payloadKey(payload, &key_buffer), payload);
                 }
                 v.after = item.entry.statement.sequence;

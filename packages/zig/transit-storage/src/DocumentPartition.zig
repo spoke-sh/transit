@@ -412,6 +412,10 @@ fn projectRow(self: *Self, memory: std.mem.Allocator, head: doc.Cut, logical: De
 /// Evaluate all matches against the original head directory. Candidate roots
 /// become visible together with the exact SQL counts at one WAL position.
 pub fn applyRowStatement(self: *Self, request: Statement.Request, payload: []const u8, guard: Guard) !Statement.Receipt {
+    return self.applyRowStatementAt(request, payload, null, guard);
+}
+
+fn applyRowStatementAt(self: *Self, request: Statement.Request, payload: []const u8, frozen: ?p.Transaction.DocumentGuard, guard: Guard) !Statement.Receipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try request.validate();
     try authorize(guard);
@@ -426,7 +430,10 @@ pub fn applyRowStatement(self: *Self, request: Statement.Request, payload: []con
     }
     try self.requireCurrent(target);
     if (self.root.declared.declaration.configuration.representation != .sql_row) return error.InvalidDocumentRow;
-    try request.basis.requireUnchanged(.{ .source = self.collectionCut() });
+    const current = self.collectionCut();
+    if (frozen) |begin| {
+        if (!self.private_evaluation or !std.meta.eql(request.basis, begin)) return error.TransactionConflict;
+    } else try request.basis.requireUnchanged(.{ .source = current });
     var declared = try Declaration.load(self.allocator, self.objects, self.root.declared);
     defer declared.deinit();
     var plan = try f.TableDmlCodec.decode(self.allocator, declared.definition.schema, payload);
@@ -439,12 +446,14 @@ pub fn applyRowStatement(self: *Self, request: Statement.Request, payload: []con
         .request = request,
         .plan = plan.plan,
         .original = original_root,
+        .source = current,
         .guard = guard,
         .scratch = .init(self.allocator),
         .remaining_rows = self.options.statement_scan_rows,
         .remaining_bytes = self.options.statement_scan_bytes,
     };
     defer evaluation.scratch.deinit();
+    evaluation.changes.update("transit.document.sql.changes.v1\x00");
     var next = evaluate: {
         const outer_private = self.private_evaluation;
         const outer_position = self.statement_position;
@@ -458,7 +467,7 @@ pub fn applyRowStatement(self: *Self, request: Statement.Request, payload: []con
         try evaluation.run();
         break :evaluate self.root;
     };
-    const result: Statement.Receipt = .{ .request = request, .accepted = position, .matched = evaluation.matched, .changed = evaluation.changed };
+    const result: Statement.Receipt = .{ .request = request, .accepted = position, .matched = evaluation.matched, .changed = evaluation.changed, .changes_digest = evaluation.changes.finalResult() };
     try result.validate();
     _ = try self.stageBytes("document-payloads", payload);
     const evidence = try Evidence.stage(self.objects, .{ .rows = result });
@@ -475,6 +484,8 @@ const RowEvaluation = struct {
     request: Statement.Request,
     plan: f.TableDml.Plan,
     original: Records.Root,
+    source: collection.Cut,
+    changes: std.crypto.hash.sha2.Sha256 = .init(.{}),
     guard: Guard,
     scratch: std.heap.ArenaAllocator,
     remaining_rows: u64,
@@ -499,7 +510,7 @@ const RowEvaluation = struct {
             const encoded = try f.Collation.encodePrimaryKeySortKey(self.plan.schema, key, false, &key_buffer);
             const value = try self.owner.rowDirectory().get(self.original.row_keys, encoded) orelse return;
             const id = try Row.indexDocument(value);
-            const head = try self.owner.lookupHeadAt(self.original.documents_root, self.request.basis.source, id) orelse return error.InvalidDocumentRow;
+            const head = try self.owner.lookupHeadAt(self.original.documents_root, self.source, id) orelse return error.InvalidDocumentRow;
             if (head != .live) return error.InvalidDocumentRow;
             try self.visit(head);
             return;
@@ -511,7 +522,7 @@ const RowEvaluation = struct {
             for (page.entries) |slot| {
                 const entry = slot orelse break;
                 if (entry.key.len != 16) return error.InvalidDocumentRow;
-                const head = try self.owner.decodeHeadAt(entry.value, self.request.basis.source, entry.key.data[0..16].*);
+                const head = try self.owner.decodeHeadAt(entry.value, self.source, entry.key.data[0..16].*);
                 try self.visit(head);
             }
             after = page.next;
@@ -545,7 +556,8 @@ const RowEvaluation = struct {
             if (std.mem.eql(u8, bytes, projected.bytes)) return;
             try self.writeBytes(row.identity, try self.child(), head.live.cut, bytes);
         } else {
-            _ = try self.owner.delete(.{ .operation = try self.child(), .expected = head.live.cut }, self.guard);
+            const receipt = try self.owner.delete(.{ .operation = try self.child(), .expected = head.live.cut }, self.guard);
+            self.recordChange("D", head.live.cut.target.document, receipt.deleted_revision, head.live.cut.state);
         }
         self.changed += 1;
     }
@@ -574,7 +586,19 @@ const RowEvaluation = struct {
             .payload = .{ .bytes = bytes.len, .sha256 = Evidence.hash(bytes) },
             .lineage = .{ .profile = definition.configuration.profile, .merge_epoch = epoch, .base_revision = if (previous) |cut| cut.accepted_revision else 0, .replica = replica, .parent_revision = null, .raw_span = null },
         };
-        _ = if (replica == null) try self.owner.applyOrdered(mutation, bytes, self.guard) else try self.owner.applyCausal(mutation, bytes, self.guard);
+        const receipt = if (replica == null) try self.owner.applyOrdered(mutation, bytes, self.guard) else try self.owner.applyCausal(mutation, bytes, self.guard);
+        self.recordChange("W", id, receipt.accepted_revision, receipt.state);
+    }
+
+    fn recordChange(self: *RowEvaluation, kind: *const [1]u8, id: [16]u8, revision: u64, state: d.Content) void {
+        self.changes.update(kind);
+        self.changes.update(&id);
+        var number: [8]u8 = undefined;
+        std.mem.writeInt(u64, &number, revision, .big);
+        self.changes.update(&number);
+        std.mem.writeInt(u64, &number, state.bytes, .big);
+        self.changes.update(&number);
+        self.changes.update(&state.sha256);
     }
 };
 
@@ -2090,19 +2114,9 @@ fn evaluatePreparation(self: *Self, binding: @import("TransactionDecisionLog.zig
         const entry = item.entry;
         count += 1;
         if (count > actions.count or try self.findOutcome(entry.change.operation()) != null) return error.TransactionConflict;
-        const result: Transaction.Provisional = switch (entry.change) {
-            .mutation => |mutation| blk: {
-                if (mutation.payload.bytes > self.root.declared.declaration.limits.change_bytes) return error.DocumentMutationLimitExceeded;
-                const bytes = try self.loadBytes(self.allocator, "document-payloads", mutation.payload);
-                defer self.allocator.free(bytes);
-                const accepted = if (mutation.lineage.profile == .causal_crdt) try self.applyCausal(mutation, bytes, guard) else try self.applyOrdered(mutation, bytes, guard);
-                break :blk .{ .statement = entry.statement, .target = mutation.target, .state = accepted.state, .revision = accepted.accepted_revision };
-            },
-            .deletion => |deletion| blk: {
-                const accepted = try self.deleteAt(deletion, original.next_lsn, guard);
-                break :blk .{ .statement = entry.statement, .target = deletion.expected.target, .state = null, .revision = accepted.deleted_revision };
-            },
-        };
+        const bytes = if (entry.change.content()) |content| try self.loadBytes(self.allocator, "document-payloads", content) else &.{};
+        defer self.allocator.free(bytes);
+        const result = try self.applyPrivateChange(entry.statement, entry.change, bytes, source.guard, original.next_lsn, guard);
         if (!std.meta.eql(result, entry.outcome) or self.root.next_lsn != try std.math.add(u64, original.next_lsn, count)) return error.InvalidTransactionPreparation;
         cursor = entry.statement.sequence;
     }
@@ -2711,7 +2725,7 @@ pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Trans
     if (begin.mode == .read_only) return error.ReadOnlyTransaction;
     if (!std.meta.eql(begin.identity, statement.transaction) or statement.sequence > begin.limits.statements or self.private_evaluation) return error.InvalidTransactionWorkspace;
     const frozen = try self.inspectTransactionPin(pin, guard);
-    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(change.target().partition, frozen.guard.source.target)) return error.TransactionObjectNotSelected;
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(change.partition(), frozen.guard.source.target)) return error.TransactionObjectNotSelected;
     const original = self.root;
     defer {
         self.root = original;
@@ -2734,22 +2748,31 @@ pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Trans
         self.root.changed_next_lsn = frozen.guard.source.changed_next_lsn;
     }
     if (try self.findOutcome(change.operation()) != null) return error.DocumentOperationConflict;
-    const outcome: Transaction.Provisional = switch (change) {
-        .mutation => |v| blk: {
-            const receipt = if (v.lineage.profile == .causal_crdt) try self.applyCausal(v, payload, guard) else try self.applyOrdered(v, payload, guard);
-            break :blk .{ .statement = statement, .target = v.target, .revision = receipt.accepted_revision, .state = receipt.state };
-        },
-        .deletion => |v| blk: {
-            if (payload.len != 0) return error.InvalidTransactionWork;
-            const receipt = try self.delete(v, guard);
-            break :blk .{ .statement = statement, .target = v.expected.target, .revision = receipt.deleted_revision, .state = null };
-        },
-    };
-    try outcome.validate();
+    const outcome = try self.applyPrivateChange(statement, change, payload, frozen.guard, null, guard);
     const workspace: Transaction.Workspace = .{ .definition = p.Growth.current_definition, .identity = begin.identity, .source = pin, .guard = frozen.guard, .roots = Transaction.Roots.fromPartition(self.root), .last_statement = statement.sequence, .position = self.root.position() };
     try workspace.validate();
     try authorize(guard);
     return .{ .workspace = workspace, .outcome = outcome };
+}
+
+fn applyPrivateChange(self: *Self, statement: p.Transaction.Statement, change: Transaction.Change, payload: []const u8, frozen: p.Transaction.DocumentGuard, workspace_floor: ?u64, guard: Guard) !Transaction.Provisional {
+    const outcome: Transaction.Provisional = .{ .statement = statement, .result = switch (change) {
+        .mutation => |v| blk: {
+            const receipt = if (v.lineage.profile == .causal_crdt) try self.applyCausal(v, payload, guard) else try self.applyOrdered(v, payload, guard);
+            break :blk .{ .edit = .{ .target = v.target, .revision = receipt.accepted_revision, .state = receipt.state } };
+        },
+        .deletion => |v| blk: {
+            if (payload.len != 0) return error.InvalidTransactionWork;
+            const receipt = try self.deleteAt(v, workspace_floor, guard);
+            break :blk .{ .edit = .{ .target = v.expected.target, .revision = receipt.deleted_revision, .state = null } };
+        },
+        .rows => |v| blk: {
+            const receipt = try self.applyRowStatementAt(v, payload, frozen, guard);
+            break :blk .{ .rows = .{ .target = change.partition(), .matched = receipt.matched, .changed = receipt.changed, .changes_digest = receipt.changes_digest } };
+        },
+    } };
+    try outcome.requireChange(statement, change);
+    return outcome;
 }
 
 pub fn readTransaction(self: *Self, output: std.mem.Allocator, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: ?Transaction.Workspace, request: Transaction.Read, guard: Guard) !Transaction.ReadResult {
@@ -2771,6 +2794,7 @@ pub fn readTransaction(self: *Self, output: std.mem.Allocator, frozen: Transacti
     }
     const limits = frozen.declared.declaration.limits;
     const result: Transaction.ReadResult = switch (request) {
+        .guard => .{ .guard = frozen.guard },
         .head => |target| .{ .head = try self.lookupHeadAt(heads, cut, target.document) },
         .row => |v| .{ .row = try self.rowAt(output, v, cut, heads, keys, frozen.declared) },
         .members => |v| members: {

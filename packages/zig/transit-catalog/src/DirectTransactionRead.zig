@@ -15,7 +15,7 @@ pub const Context = struct {
         try self.validate();
         switch (action) {
             .lookup, .kv_lookup, .log_lookup, .document_lookup, .document_tree_lookup, .check, .read_authority, .pin, .pin_status, .snapshot, .read_key, .scan, .column_scan, .filter_scan, .key_range, .release => {},
-            .document_data => |request| if (request != .head and request != .row and request != .transaction_view) return error.UnsupportedTransactionRead,
+            .document_data => |request| if (request != .head and request != .guard and request != .row and request != .transaction_view) return error.UnsupportedTransactionRead,
             .check_set => |values| for (values) |value| switch (value) {
                 .current_state, .current_document, .current_connector => return error.UnsupportedTransactionRead,
                 else => {},
@@ -66,6 +66,7 @@ pub fn apply(output: std.mem.Allocator, catalog: *c.DirectCatalog, policy: c.Dir
     }
     if (action == .document_data) {
         const request: c.storage.DocumentTransaction.Read = switch (action.document_data) {
+            .guard => |target| .{ .guard = target },
             .head => |target| .{ .head = target },
             .row => |row| .{ .row = row },
             .transaction_view => |view_request| view_request,
@@ -73,6 +74,7 @@ pub fn apply(output: std.mem.Allocator, catalog: *c.DirectCatalog, policy: c.Dir
         };
         const value = catalog.readTransactionDocument(output, head, request, policy) catch |err| return if (err == error.OutOfMemory and memory.exhausted) error.TransactionMemoryLimit else err;
         return .{ .document_data = switch (action.document_data) {
+            .guard => .{ .guard = value.guard },
             .head => .{ .head = value.head },
             .row => .{ .row = value.row },
             .transaction_view => .{ .transaction_view = value },

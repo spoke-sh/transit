@@ -19,10 +19,7 @@ pub const Entry = struct {
         return self.statement.transaction.begin;
     }
     pub fn validate(self: Entry) !void {
-        try self.change.requireStatement(self.statement);
-        try self.outcome.validate();
-        if (!std.meta.eql(self.statement, self.outcome.statement) or !std.meta.eql(self.change.target(), self.outcome.target) or
-            (self.change == .mutation) != (self.outcome.state != null)) return error.InvalidDocumentTransaction;
+        try self.outcome.requireChange(self.statement, self.change);
     }
 };
 pub const Root = struct {
@@ -58,7 +55,7 @@ fn key(sequence: u64) !pages.Key {
 pub fn append(index: *Store, prior: ?Root, workspace: T.Workspace, entry: Entry, budget: usize) !x.Directory {
     try workspace.validate();
     try entry.validate();
-    if (!std.meta.eql(entry.statement.transaction, workspace.identity) or !std.meta.eql(entry.change.target().partition, workspace.guard.source.target) or
+    if (!std.meta.eql(entry.statement.transaction, workspace.identity) or !std.meta.eql(entry.change.partition(), workspace.guard.source.target) or
         entry.statement.sequence != workspace.last_statement) return error.InvalidDocumentTransaction;
     if (prior) |known| {
         try known.validate();
@@ -83,6 +80,6 @@ pub fn next(index: *Store, root: Root, after: ?u64) !?Item {
     const content = try Directory.contentOf(slot.value);
     const entry = try EntryCodec.loadSource(index.store, .{ .owner = root.owner(), .content = content });
     if (!std.meta.eql(try key(entry.statement.sequence), slot.key) or !std.meta.eql(entry.statement.transaction, root.workspace.identity) or
-        !std.meta.eql(entry.change.target().partition, root.workspace.guard.source.target) or entry.statement.sequence > root.workspace.last_statement) return error.InvalidDocumentTransaction;
+        !std.meta.eql(entry.change.partition(), root.workspace.guard.source.target) or entry.statement.sequence > root.workspace.last_statement) return error.InvalidDocumentTransaction;
     return .{ .entry = entry, .content = content };
 }

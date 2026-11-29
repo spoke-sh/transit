@@ -14,7 +14,8 @@ pub const Request = struct {
         try self.work.requireStatement(self.statement);
         try self.basis.validate();
         try self.guard.validate();
-        if (self.basis.next_lsn == 0 or !std.meta.eql(self.work.target().partition, self.guard.source.target)) return error.InvalidTransactionWork;
+        if (self.work == .rows and !std.meta.eql(self.work.rows.basis, self.guard)) return error.InvalidTransactionWork;
+        if (self.basis.next_lsn == 0 or !std.meta.eql(self.work.partition(), self.guard.source.target)) return error.InvalidTransactionWork;
     }
 };
 pub const Outcome = union(enum) {
@@ -27,21 +28,16 @@ pub const Completed = struct {
     pub fn validate(self: Completed) !void {
         try self.request.validate();
         switch (self.outcome) {
-            .provisional => |v| {
-                try v.validate();
-                if (!std.meta.eql(v.statement, self.request.statement) or !std.meta.eql(v.target, self.request.work.target()) or
-                    (v.state != null) != (self.request.work == .mutation)) return error.InvalidTransactionWorkspace;
-            },
+            .provisional => |v| try v.requireChange(self.request.statement, self.request.work),
             .rejected => |v| if (!std.meta.eql(v.statement, self.request.statement)) return error.InvalidTransactionWorkspace,
         }
     }
 };
 pub fn stagePayload(objects: c.storage.TransitObjectStore.ObjectStore, work: T.Change, bytes: []const u8) !void {
-    if (work == .deletion) {
+    const expected = work.content() orelse {
         if (bytes.len != 0) return error.InvalidTransactionWork;
         return;
-    }
-    const expected = work.mutation.payload;
+    };
     if (!std.meta.eql(c.storage.LogBatch.content(bytes), expected) or bytes.len > c.DirectTableProtocol.max_work_bytes) return error.InvalidTransactionWork;
     var name: [96]u8 = undefined;
     const accepted = try objects.putImmutable(try payloadKey(expected, &name), bytes, expected.sha256);
@@ -53,8 +49,7 @@ pub fn payloadKey(content: d.Content, name: *[96]u8) ![]const u8 {
     return std.fmt.bufPrint(name, "document-payloads/{x}.data", .{&content.sha256});
 }
 pub fn loadPayload(allocator: std.mem.Allocator, objects: c.storage.TransitObjectStore.ObjectStore, work: T.Change) ![]const u8 {
-    if (work == .deletion) return &.{};
-    const expected = work.mutation.payload;
+    const expected = work.content() orelse return &.{};
     var name: [96]u8 = undefined;
     const path = try payloadKey(expected, &name);
     const meta = try objects.head(path) orelse return error.DocumentPartMissing;

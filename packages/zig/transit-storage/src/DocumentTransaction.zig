@@ -47,10 +47,21 @@ pub const Change = union(enum) {
     mutation: p.DocumentOperation.Mutation,
     deletion: p.DocumentOperation.Delete,
 
-    pub fn target(self: Change) p.DocumentOperation.Target {
+    rows: @import("DocumentRowStatement.zig").Request,
+
+    pub fn partition(self: Change) p.DocumentOperation.Partition {
         return switch (self) {
-            .mutation => |v| v.target,
-            .deletion => |v| v.expected.target,
+            .mutation => |v| v.target.partition,
+            .deletion => |v| v.expected.target.partition,
+            .rows => |v| v.basis.source.target,
+        };
+    }
+
+    pub fn content(self: Change) ?d.Content {
+        return switch (self) {
+            .mutation => |v| v.payload,
+            .rows => |v| v.plan,
+            .deletion => null,
         };
     }
 
@@ -82,7 +93,7 @@ pub const Change = union(enum) {
     pub fn requireStatement(self: Change, statement: x.Statement) !void {
         try statement.validate();
         const op = self.operation();
-        try statement.transaction.requireObject(self.target().partition.interpretation.object);
+        try statement.transaction.requireObject(self.partition().interpretation.object);
         if (op.principal != statement.transaction.begin.principal or std.meta.eql(op, statement.transaction.begin) or
             !std.meta.eql(statement.intent, try self.digest())) return error.TransactionStatementConflict;
     }
@@ -147,6 +158,7 @@ pub const Workspace = struct {
 /// Keyset reads are relative to the supplied lower bound in one exact
 /// transaction workspace. The caller must keep the same revision across pages.
 pub const Read = union(enum) {
+    guard: p.DocumentOperation.Partition,
     head: p.DocumentOperation.Target,
     row: @import("DocumentRow.zig").Read,
     members: struct { target: p.DocumentOperation.Partition, after: ?[16]u8, limit: u8 },
@@ -154,6 +166,7 @@ pub const Read = union(enum) {
 
     pub fn partition(self: Read) p.DocumentOperation.Partition {
         return switch (self) {
+            .guard => |v| v,
             .head => |v| v.partition,
             .row => |v| v.target,
             .members => |v| v.target,
@@ -162,7 +175,7 @@ pub const Read = union(enum) {
     }
     pub fn validate(self: Read) !void {
         switch (self) {
-            .head => |v| try v.validate(),
+            inline .head, .guard => |v| try v.validate(),
             .row => |v| {
                 try v.validate();
                 if (v.source != null) return error.InvalidTransactionRead;
@@ -182,6 +195,7 @@ pub const Read = union(enum) {
 const max_members = 8;
 const Head = p.DocumentOperation.Read.Collection.Head;
 pub const ReadResult = union(enum) {
+    guard: p.Transaction.DocumentGuard,
     head: ?Head,
     row: @import("DocumentRow.zig").View,
     members: struct { heads: [max_members]?Head = @splat(null), count: u8 = 0, complete: bool = false },
@@ -195,6 +209,11 @@ pub const ReadResult = union(enum) {
     pub fn validate(self: ReadResult, memory: std.mem.Allocator, request: Read) !void {
         try request.validate();
         switch (request) {
+            .guard => |target| {
+                if (self != .guard) return error.InvalidTransactionRead;
+                try self.guard.validate();
+                try self.guard.source.target.requireSame(target);
+            },
             .row => |v| {
                 if (self != .row) return error.InvalidTransactionRead;
                 try self.row.validate(memory, v);
@@ -242,15 +261,29 @@ pub const ReadResult = union(enum) {
 
 pub const Provisional = struct {
     statement: x.Statement,
-    target: p.DocumentOperation.Target,
-    revision: u64,
-    state: ?d.Content,
-    pub fn validate(self: Provisional) !void {
+    result: union(enum) {
+        edit: struct { target: p.DocumentOperation.Target, revision: u64, state: ?d.Content },
+        rows: struct { target: p.DocumentOperation.Partition, matched: u64, changed: u64, changes_digest: [32]u8 },
+    },
+
+    pub fn requireChange(self: Provisional, statement: x.Statement, change: Change) !void {
         try self.statement.validate();
-        try self.target.validate();
-        try self.statement.transaction.requireObject(self.target.partition.interpretation.object);
-        if (self.state) |v| try v.validate();
-        if (self.revision == 0) return error.InvalidTransactionWorkspace;
+        if (!std.meta.eql(statement, self.statement)) return error.TransactionStatementConflict;
+        try change.requireStatement(statement);
+        switch (self.result) {
+            .edit => |edit| {
+                const target = switch (change) {
+                    .mutation => |mutation| mutation.target,
+                    .deletion => |deletion| deletion.expected.target,
+                    .rows => return error.InvalidTransactionWorkspace,
+                };
+                if (!std.meta.eql(target, edit.target) or edit.revision == 0 or (change == .mutation) != (edit.state != null)) return error.InvalidTransactionWorkspace;
+                if (edit.state) |state| try state.validate();
+            },
+            .rows => |rows| {
+                if (change != .rows or !std.meta.eql(change.partition(), rows.target) or rows.changed > rows.matched or (change.rows.kind != .update and rows.changed != rows.matched) or std.mem.allEqual(u8, &rows.changes_digest, 0)) return error.InvalidTransactionWorkspace;
+            },
+        }
     }
 };
 
