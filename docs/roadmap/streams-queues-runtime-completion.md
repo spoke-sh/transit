@@ -201,6 +201,20 @@ remaining Station and maintained-query hosts and final paired qualification.
 [Installed actor ring](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/station_examples.py)
 · [Rust lifetime schedule](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/consumers/rust/rust_station_lifetime.py)
 
+### Retained two-source query recovery
+
+At runtime `cae524ec9` and SDK `431cadbf`, an installed replacement
+query host recovered a Table/KV join from its partial result using the signed
+worker binding alone. Its Table name had been reused and one binary KV prefix
+was selected. The worker committed the original joined row, verified its
+terminal count and closed both pins. Removing the KV grant prevented a
+buffered write and later withheld the terminal count from the requester.
+Restoring access reopened the original cursor. A separate PyArrow process
+decoded the joined integer as 9. All ten installed requesters signed and
+exchanged the joined data page, the empty terminal batch and the original
+cancellation in rotation. [Source and restart schedule](../../tests/query/execution/retained_table_input.zig)
+· [Installed requester schedule](https://github.com/spoke-sh/transit-sdks/blob/431cadbfb5252926deac1638c83677c9bc229b22/tests/sdk/retained_results.py)
+
 ### Account-wide Table write routing checkpoint
 
 A foreground single-partition Table write now publishes its original token,

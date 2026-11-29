@@ -150,8 +150,11 @@ Another process using the same identity can send those bytes. Each verified
 cursor carries cumulative rows and the preceding batch digest. Use its terminal
 flag and verified total to determine completion, including when the final Arrow
 batch has zero rows. The IPC bytes and cursor survive client shutdown.
+For a retained Table/KV join, prepare the read with both source references
+in their original order. The service checks both current grants against the
+same slot and cursor before returning rows or terminal counts.
 [Retained execution](queries.md#private-retained-table-execution)
-· [Installed requester programs](https://github.com/spoke-sh/transit-sdks/tree/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/consumers)
+· [Installed requester programs](https://github.com/spoke-sh/transit-sdks/tree/431cadbfb5252926deac1638c83677c9bc229b22/tests/sdk/consumers)
 
 ## Relational callers
 
