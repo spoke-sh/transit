@@ -30,3 +30,8 @@ the note. Both can inspect the resulting tombstone with their current grants.
 `text`, `accepted_change` and `release` commands work with a retained read.
 `head`, `resynchronize`, `checkpoint` and `delete` inspect or advance the
 declared Document. [Editor configuration and commands](main.zig)
+
+The Compose and Kubernetes/Substrate profiles run the same editing schedule
+against a tiered installation with independent editor credentials. Reference
+also replaces the physical editor worker before recovering its original
+request. [Placement and recovery](docs/placement.md)

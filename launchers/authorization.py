@@ -69,29 +69,38 @@ def station(changes, realm, workers, registrar):
         changes.apply(name + '-data-role', {'membership': dict(member=role, role=data, inherit=False, set=True)})
     registrar_role = changes.apply('registrar-login', {'create_role': dict(name=f'station/{ledger["pid"]}/registrar'.encode().hex(), login=True)})
     changes.apply('registrar-credential', {'bind_credential': dict(principal=registrar['principal'], role=registrar_role, public_key=registrar['public_key'], pid=None)})
-    domains = [changes.apply('domain-' + name, {'register_domain': dict(registrar=registrar['principal'], actions=mask, lifetime_resource=ledger['resource'])})
-               for name, mask in (('database', 1), ('schema', 3), ('table', 15), ('stream', 31), ('queue', 31), ('kv', 15), ('connection', 3), ('source', 1), ('sink', 3), ('document', 15))]
-
-    def binding(kind, identity):
-        return list(hashlib.sha256(b'transit.catalog.authorization.binding.v1\0' + bytes.fromhex(changes.definition)
-            + struct.pack('<QQQBQ', realm, ledger['resource'], 1, kind, identity)).digest())
-
-    database = changes.apply('database', {'register_object': dict(domain=domains[0], owner=roles['ledger'], schema=None, binding=binding(1, 0))})
-    schema = changes.apply('schema', {'register_object': dict(domain=domains[1], owner=roles['ledger'],
-        schema={'kind': 'domain', 'id': database}, binding=binding(2, 1))})
+    catalog = register_catalog(changes.apply, changes.definition, realm=realm, resource=ledger['resource'], owner=roles['ledger'],
+                               registrar=registrar['principal'], audience=ledger['pid'], database_name='ledger')
+    scope, profile = catalog['scope'], catalog['authority']
+    database, schema = profile['database'], profile['initial_schema_authority']
     for name, identity in (('connect', database), ('usage', schema)):
         changes.apply(name, {'grant': dict(object={'kind': 'domain', 'id': identity}, grantee=data, privileges=1)})
     for name, identity, privileges in (('connect', database, 1), ('create', schema, 3)):
         changes.apply('owner-' + name, {'grant': dict(object={'kind': 'domain', 'id': identity}, grantee=roles['ledger'], privileges=privileges)})
     changes.apply('table-defaults', {'default_grant': dict(creator=roles['ledger'], schema={'kind': 'domain', 'id': schema},
-        domain=domains[2], grantee=data, privileges=7)})
-    profile = dict(database_domain=domains[0], schema_domain=domains[1], table_domain=domains[2], stream_domain=domains[3], queue_domain=domains[4], kv_domain=domains[5], connection_domain=domains[6], source_domain=domains[7], sink_domain=domains[8], document_domain=domains[9],
-        database=database, initial_schema=1, initial_schema_authority=schema)
-    scope = dict(realm=realm, resource=ledger['resource'], catalog=1)
-    def name(value):
-        return dict(len=len(value), bytes=list(value.encode()) + [0] * (63 - len(value)))
-    catalog = dict(scope=scope, branch=1, partition=1, audience=ledger['pid'], authority=profile,
-        database_name=name('ledger'), initial_schema_name=name('public'))
+        domain=profile['table_domain'], grantee=data, privileges=7)})
     binding = dict(definition=changes.definition, scope=scope, branch=1, audience=ledger['pid'],
         namespace=1, object=1, owner_role=roles['ledger'], executor=ledger['principal'])
     return dict(authorization=dict(role=data, data=binding), catalog=catalog)
+
+
+def register_catalog(apply, definition, *, realm, resource, owner, registrar, audience, database_name):
+    """Register the direct data domains and bind their initial database and schema."""
+    domains = [apply('domain-' + name, {'register_domain': dict(registrar=registrar, actions=mask, lifetime_resource=resource)})
+               for name, mask in (('database', 1), ('schema', 3), ('table', 15), ('stream', 31), ('queue', 31), ('kv', 15), ('connection', 3), ('source', 1), ('sink', 3), ('document', 15))]
+
+    def binding(kind, identity):
+        return list(hashlib.sha256(b'transit.catalog.authorization.binding.v1\0' + bytes.fromhex(definition)
+            + struct.pack('<QQQBQ', realm, resource, 1, kind, identity)).digest())
+
+    database = apply('database', {'register_object': dict(domain=domains[0], owner=owner, schema=None, binding=binding(1, 0))})
+    schema = apply('schema', {'register_object': dict(domain=domains[1], owner=owner,
+        schema={'kind': 'domain', 'id': database}, binding=binding(2, 1))})
+    profile = dict(database_domain=domains[0], schema_domain=domains[1], table_domain=domains[2], stream_domain=domains[3], queue_domain=domains[4], kv_domain=domains[5], connection_domain=domains[6], source_domain=domains[7], sink_domain=domains[8], document_domain=domains[9],
+        database=database, initial_schema=1, initial_schema_authority=schema)
+    scope = dict(realm=realm, resource=resource, catalog=1)
+    def name(value):
+        return dict(len=len(value), bytes=list(value.encode()) + [0] * (63 - len(value)))
+    catalog = dict(scope=scope, branch=1, partition=1, audience=audience, authority=profile,
+        database_name=name(database_name), initial_schema_name=name('public'))
+    return catalog

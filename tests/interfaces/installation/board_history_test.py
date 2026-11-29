@@ -43,7 +43,8 @@ class HistoryRecovery(unittest.TestCase):
             replacement.start()
             self.addCleanup(replacement.stop)
 
-    def exchange(self, port, route, request, headers):
+    def exchange(self, port, route, request, headers, *, host):
+        self.assertEqual(host, "127.0.0.1")
         self.assertEqual((port, route), (1, '/table/v1'))
         action = request['action']['historical_catalog']
         self.actions.append(copy.deepcopy(action))
@@ -117,7 +118,8 @@ class HistoryRecovery(unittest.TestCase):
     def declarations(self, failures):
         requests = []
 
-        def exchange(port, route, request, headers):
+        def exchange(port, route, request, headers, *, host):
+            self.assertEqual(host, "127.0.0.1")
             action = request['action']
             if 'historical_catalog' in action:
                 raise DeclarationsFinished()

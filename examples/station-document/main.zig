@@ -33,7 +33,8 @@ const Command = union(enum) {
 };
 const Config = struct {
     catalog: data.Catalog.Config,
-    seed_file: []const u8,
+    seed_file: ?[]const u8 = null,
+    registration: ?struct { role: u64, challenge: [16]u8 } = null,
     directory: []const u8,
     target: doc.Target,
     replica: [16]u8,
@@ -168,16 +169,41 @@ const Editor = struct {
     }
 };
 
-pub fn main(init: std.process.Init) !void {
-    const alloc = init.arena.allocator();
-    const args = try init.minimal.args.toSlice(alloc);
-    if (args.len != 2) return error.ExpectedEditorConfiguration;
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], alloc, .limited(256 * 1024));
-    const config = (try p.Json.parseFromSlice(Config, alloc, bytes)).value;
-    try config.target.validate();
-    try config.catalog.connection.object(config.target.partition.interpretation.object);
-    var key = try c.client.readKey(init.gpa, init.io, config.seed_file);
+fn register(config: Config, init: std.process.Init, output: *std.Io.Writer) !p.Ed25519.KeyPair {
+    const activation = config.registration orelse return error.MissingRegistration;
+    const connection = config.catalog.connection;
+    if (config.seed_file != null or connection.principal == 0 or activation.role == 0 or
+        !std.mem.eql(u8, config.directory, "/runtime-data")) return error.InvalidRegistration;
+    var seed: [32]u8 = undefined;
+    defer std.crypto.secureZero(u8, &seed);
+    try init.io.randomSecure(&seed);
+    var key = try p.Ed25519.KeyPair.generateDeterministic(seed);
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    try std.json.Stringify.value(.{ .editor_registration = .{ .connection = connection, .challenge = activation.challenge, .role = activation.role, .public_key = key.public_key.toBytes() } }, .{}, output);
+    try output.writeByte('\n');
+    try output.flush();
+    var wire = c.client.Client.init(init.gpa, init.io, config.catalog.url);
+    defer wire.deinit();
+    wire.timeout_ms = 2000;
+    const auth: c.client.AuthorizationClient = .{ .transport = &wire, .realm = connection.scope.realm, .principal = connection.principal, .key = key };
+    const started = std.Io.Clock.awake.now(init.io);
+    while (started.durationTo(std.Io.Clock.awake.now(init.io)).toMilliseconds() < 120000) {
+        const observed = auth.read(.identity) catch |err| {
+            if (err != error.AccessDenied and err != error.Forbidden and !c.client.Client.unavailable(err)) return err;
+            try init.io.sleep(.fromMilliseconds(200), .awake);
+            continue;
+        };
+        const identity = observed.body.authorization.body.identity;
+        if (identity.principal != connection.principal or identity.login_role != activation.role) return error.ForeignDocumentEditor;
+        try std.json.Stringify.value(.{ .editor_authorized = .{ .challenge = activation.challenge, .epoch = identity.credential_epoch } }, .{}, output);
+        try output.writeByte('\n');
+        try output.flush();
+        return key;
+    }
+    return error.EditorRegistrationTimeout;
+}
+
+fn session(init: std.process.Init, config: Config, key: p.Ed25519.KeyPair, writer: *std.Io.Writer) !void {
     var context = try data.Context.init(init.gpa, init.io, .{ .catalogs = 2, .active = .{ .data = 1, .control = 1 } });
     defer {
         context.close(.none) catch unreachable;
@@ -190,10 +216,38 @@ pub fn main(init: std.process.Init) !void {
     defer store.deinit();
     var output = std.heap.ArenaAllocator.init(init.gpa);
     defer output.deinit();
+    const editor: Editor = .{ .config = config, .context = &context, .handle = handle, .recovery = .{ .store = &store }, .output = &output, .writer = writer };
+    try editor.run();
+}
+
+pub fn main(init: std.process.Init) !void {
+    const alloc = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(alloc);
+    const bootstrap = args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
+    if (!bootstrap and args.len != 2) return error.ExpectedEditorConfiguration;
+    const limit = 256 * 1024;
+    const bytes = if (bootstrap) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], alloc, .limited(limit));
+    if (bytes.len > limit) return error.ConfigurationTooLarge;
+    const config = (try p.Json.parseFromSlice(Config, alloc, bytes)).value;
+    try config.target.validate();
+    try config.catalog.connection.object(config.target.partition.interpretation.object);
+    if (bootstrap != (config.registration != null)) return error.InvalidRegistration;
     var buffer: [4096]u8 = undefined;
     var stdout = std.Io.File.stdout().writerStreaming(init.io, &buffer);
     defer stdout.interface.flush() catch {};
-    const editor: Editor = .{ .config = config, .context = &context, .handle = handle, .recovery = .{ .store = &store }, .output = &output, .writer = &stdout.interface };
-    try editor.run();
+    var key = if (bootstrap) try register(config, init, &stdout.interface) else try c.client.readKey(init.gpa, init.io, config.seed_file orelse return error.MissingSeedFile);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    const result = session(init, config, key, &stdout.interface);
+    if (config.registration) |expected| {
+        const failure: ?[]const u8 = if (result) |_| null else |err| @errorName(err);
+        try std.json.Stringify.value(.{ .editor_complete = .{ .challenge = expected.challenge, .failure = failure } }, .{}, &stdout.interface);
+        try stdout.interface.writeByte('\n');
+        try stdout.interface.flush();
+        // Keep this physical incarnation available for the operator's bounded
+        // result read and data-only suspension. No command is dispatched again.
+        std.crypto.secureZero(u8, std.mem.asBytes(&key));
+        try init.io.sleep(.fromSeconds(300), .awake);
+    }
+    try result;
     try stdout.interface.flush();
 }

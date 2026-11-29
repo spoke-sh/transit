@@ -83,7 +83,6 @@ the implementations listed below remain shared runtime libraries.
 | --- | --- |
 | [transit-sql-gateway](../../../apps/transit-sql-gateway/README.md) | Standalone SQL placement and operator controls over the shared SQL host |
 | [transit-flight-gateway](../../../apps/transit-flight-gateway/README.md) | Finite Table Flight SQL over a private HTTP/2 listener behind an explicit TLS edge |
-| [transit-station-document-worker](../../../apps/transit-station-document-worker/README.md) | authenticated Document writer and bounded maintenance |
 | [transit-station-grpc-worker](../../../apps/transit-station-grpc-worker/README.md) | finite RPC preparation/dispatch/capture worker |
 | [transit-station-http-worker](../../../apps/transit-station-http-worker/README.md) | finite HTTP preparation/dispatch/capture worker |
 | [transit-node](../../../apps/transit-node/README.md) | Internal server module: hosts core, native storage, signed ingress and trusted time |

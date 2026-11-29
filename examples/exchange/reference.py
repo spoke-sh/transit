@@ -217,7 +217,16 @@ class Reference(Compose):
         log = (self.work / (service + "-forward.log")).open("w+")
         forward = subprocess.Popen(["kubectl", *self.context, "-n", self.namespace, "port-forward", "service/" + service, f"{port}:8080"], stdout=log, stderr=subprocess.STDOUT)
         self.forwards[service] = (forward, port, log)
-        return f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if forward.poll() is not None:
+                raise RuntimeError(f"Port forward for {service} exited before accepting connections")
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=.25):
+                    return f"http://127.0.0.1:{port}"
+            except (ConnectionError, TimeoutError):
+                time.sleep(.05)
+        raise TimeoutError(f"Port forward for {service} did not start")
 
     def address(self, service, network=None):
         return self.get("service", service)["spec"]["clusterIP"]
@@ -256,7 +265,7 @@ class Reference(Compose):
 
     def actor(self, handle):
         actor = json.loads(self.ate("get", "actor", handle["name"], "-a", self.namespace))
-        assert actor["metadata"]["uid"] == handle["uid"] and actor["actorTemplate"] == {"atespace": self.namespace, "name": handle["name"]}
+        assert actor["metadata"]["uid"] == handle["uid"] and actor["actorTemplate"] == {"atespace": self.namespace, "name": handle.get("template_name", handle["name"])}
         if actor["status"]["state"] == "ACTOR_STATE_RUNNING":
             assert actor["status"]["currentActorTemplateUid"] == handle["template_uid"]
         return actor
@@ -292,7 +301,7 @@ class Reference(Compose):
         assert after["status"]["workerAssignment"] == before["status"]["workerAssignment"] and after["status"]["state"] == "ACTOR_STATE_RUNNING"
         return output
 
-    def launch_actor(self, template):
+    def launch_actor(self, template, *, extra_hosts=()):
         name = template["metadata"]["name"]
         path = self.work / (name + "-template.json")
         path.write_text(json.dumps(template))
@@ -301,20 +310,23 @@ class Reference(Compose):
         handle = {"name": name, "uid": actor["metadata"]["uid"], "template_uid": created["metadata"]["uid"]}
         self.actors.append(handle)
         policy = self.work / "caller-egress.json"
-        policy.write_text(json.dumps({"rules": [{"hostnames": {"patterns": ["node." + self.namespace + ".svc.cluster.local"]}}]}))
+        policy.write_text(json.dumps({"rules": [{"hostnames": {"patterns": ["node." + self.namespace + ".svc.cluster.local", *extra_hosts]}}]}))
         self.ate("create", "egress-policy", name, "-a", self.namespace, "-f", policy)
         assert json.loads(self.ate("get", "egress-policy", name, "-a", self.namespace))["rules"] == json.loads(policy.read_text())["rules"]
+        self.resume_actor(name)
+        return handle
+
+    def resume_actor(self, name):
         deadline = time.monotonic() + 120
         while True:
             try:
                 self.ate("resume", "actor", name, "-a", self.namespace)
-                break
+                return
             except RuntimeError as error:
                 if "ResourceExhausted" not in str(error) or time.monotonic() >= deadline: raise
                 # A killed worker needs replacement capacity; a recorded Transit
                 # owner is not a promise that the provider can place it yet.
                 time.sleep(1)
-        return handle
 
     def register(self, config):
         for handle in self.actors:
@@ -471,6 +483,6 @@ ip6tables -w -A OUTPUT -j REJECT
                 if time.monotonic() >= deadline: raise TimeoutError("Actor did not suspend for cleanup")
                 time.sleep(.2)
             self.delete_owned("actor", handle["name"], handle["uid"], deadline)
-            self.delete_owned("actor-template", handle["name"], handle["template_uid"], deadline)
+            self.delete_owned("actor-template", handle.get("template_name", handle["name"]), handle["template_uid"], deadline)
         self.ate("delete", "atespace", self.namespace, missing=True)
         self.kube("delete", "namespace", self.namespace, "--wait=true", timeout=180)

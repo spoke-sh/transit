@@ -13,13 +13,13 @@ supply arbitrary transactions across resources.
 
 [Direct Tables](tables.md) accept typed schemas and rows through their own data
 partition. Table acceptance and native input progress are separate decisions.
-Station Documents add accepted structured/text changes and immutable indexes
-within the native resource boundary.
+[Direct Documents](documents.md) publish causal or versioned structured changes
+through the partition selected by the declared collection.
 
-[Table transactions](sql/transactions.md) compose multiple direct Tables under
-one local common cut and commit decision. Native KV/Document state and native
-input acknowledgments do not participate. A handler's independent Table call
-therefore does not extend its native turn boundary.
+A direct transaction can bind a common cut across participating Tables, KV,
+Documents, Streams and Queues. The decision records their writes and selected
+input progress together. A handler that submits a separate Table call creates
+an independent operation. [Transaction boundaries](sql/transactions.md)
 
 Named KV uses `DirectKVClient` and the shared direct catalog. Its `KVPartition`
 accepts typed values, byte-exact keys and atomic batches over paged WAL/segment
@@ -40,21 +40,13 @@ with `DirectTransactionClient.stageKV`, read their private changes and settle
 through one common decision. SQL BEGIN continues to select Tables. Native
 Station state and input acknowledgments remain outside this transaction boundary.
 
-Named Document declarations use `DirectResourceClient` and the shared
-direct catalog. Save the complete declaration before admission. Its observable
-phases separate name reservation, preparation of the original caller's native
-allocation, accepted allocation and completed initialization/publication. The
-caller supplies an existing writer, explicit lifetime policy and Document
-configuration. Preview and inspection publish nothing.
-
-`transit-station-app.NamedResource` initializes the actual resource through
-private Station turns. The catalog exposes the name after checking that accepted
-initialization against the original allocation and current native lifetime.
-Rename preserves object identity. Logical DROP removes the binding while native
-data retirement remains a separate authorized operation. Cancelling partial
-creation retains any allocated resource ID for cleanup; it does not undo native
-acceptance. See the [named resource API](../../../packages/zig/transit-station-app/docs/named-resources.md)
-for the sequence, permissions, recovery and bounds.
+Declare a Document collection with SQL or the signed Document tree operation.
+The Catalog reserves the name and partition range, initializes the partitions
+and publishes their verified genesis. Rename retains object identity. DROP
+retires the collection while existing pins and original receipts keep their
+own definitions and authority checks. Inspect the original declaration to
+resume or diagnose incomplete initialization.
+[Document declaration](sql/create-document.md) · [Document lifecycle](documents.md)
 
 Declared source dependencies use the direct catalog's explicit
 [definition graph](tables.md#schema-lifecycle-and-retained-reads). Register each

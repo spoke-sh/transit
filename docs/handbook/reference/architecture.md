@@ -33,10 +33,9 @@ does not establish completion, and a completed result does not establish that it
 includes newer input. The [system model](../internals/system-model.md#declarations-and-observations)
 explains those distinctions and their implementation owners.
 
-Today these operations have separate owners. The Table catalog supplies its
-named lifecycle, KV and Documents have resource/service APIs, and typed query
-owners supply captured and maintained execution. A common declarative catalog
-and automatic scheduling across these owners are not implemented. SQL, SDKs
+The direct Catalog owns the named lifecycle of Tables, KV, Documents, Streams
+and Queues. Each partition owns accepted data and its original receipts. Typed
+query owners bind source cuts and publish execution progress. SQL, SDKs
 and Board expose their documented portions of the lifecycle.
 
 ## Responsibilities
@@ -52,7 +51,8 @@ each owner's boundary.
 | [Protocol and core](native.md) | Identity, ordering, current grants, fencing, lifecycle and atomic commit decisions | No application handlers, provider types or query execution |
 | [Client](callers.md) | Canonical requests, signatures, bounded reads, private proposals and exact retry | Application code still validates its domain rules |
 | [Direct Table owner](tables.md) | Names, immutable definitions, row acceptance and retained data cuts | Reuses current native authorization; direct rows do not pass through actor turns |
-| [Station](station.md) | Behaviors, durable calls, names, supervision and Document services | Builds above the client; no alternate execution authority |
+| [Document partitions](documents.md) | Structured edits, causal merges, versioned trees, retained reads and original outcomes | Admission follows the declared collection and current Document grant |
+| [Station](station.md) | Behaviors, durable calls, names and supervision | Builds above the client; no alternate execution authority |
 | [Fuze](queries.md) | Typed finite plans, source adapters, bounded execution and Arrow output | No raw storage credentials or kernel authority; no DataFusion/Acero runtime |
 | [Shared SQL service](sql-sessions.md) | Independent logical sessions, account coordination and durable operation recovery for console and database clients | Temporary connection/session state is separate from accepted operation history |
 | [Connectors](connectors.md) | Authorized external attempts and durable capture | Replay reads outcomes; it does not redispatch |

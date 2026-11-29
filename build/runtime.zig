@@ -41,7 +41,6 @@ pub const Context = struct {
     client_host: *std.Build.Step.Compile,
     serving_client: *std.Build.Step.Compile,
     query_host: *std.Build.Step.Compile,
-    document_worker: *std.Build.Step.Compile,
     grpc_worker: *std.Build.Step.Compile,
     http_worker: *std.Build.Step.Compile,
     grpc_bindings: *std.Build.Step.Compile,
@@ -193,10 +192,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         }
     }
     var query_host: *std.Build.Step.Compile = undefined;
-    const document_worker = b.addExecutable(.{ .name = "transit-station-document-worker", .root_module = b.createModule(.{ .root_source_file = b.path("apps/transit-station-document-worker/main.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_document", .module = document.module("transit_station_document") }, .{ .name = "telemetry", .module = telemetry.module("telemetry") } } }) });
-    const install_document_worker = b.addInstallArtifact(document_worker, .{});
-    apps_step.dependOn(&install_document_worker.step);
-    b.step("transit-station-document-worker", "Install the growing Document writer").dependOn(&install_document_worker.step);
     const grpc_worker = b.addExecutable(.{ .name = "transit-station-grpc-worker", .root_module = b.createModule(.{ .root_source_file = b.path("apps/transit-station-grpc-worker/main.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }, .{ .name = "telemetry", .module = telemetry.module("telemetry") } } }) });
     grpc_worker.root_module.addImport("transactional_grpc_internal", station_grpc.module("transactional_grpc_internal"));
     const install_grpc_worker = b.addInstallArtifact(grpc_worker, .{});
@@ -307,7 +302,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .client_host = client_host,
         .serving_client = serving_client,
         .query_host = query_host,
-        .document_worker = document_worker,
         .grpc_worker = grpc_worker,
         .http_worker = http_worker,
         .grpc_bindings = grpc_bindings,

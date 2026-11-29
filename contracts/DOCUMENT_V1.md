@@ -10,10 +10,9 @@ foreign definition markers before execution.
 The reflected [data lifecycle schema](data-lifecycle-v1.schema.json) owns exact
 field shapes; the [shared fixture](../packages/zig/transit-protocol/src/fixtures/document-v1.json)
 exercises full-width 64-bit and 128-bit identities, causal CRDT and versioned
-lineage, finite merge-window checkpoints, and pinned read cursors. The installed
-[Station Document v1 service contract](STATION_DOCUMENT_V1.md) remains active
-until the common transaction decision owner composes Station turn outputs with
-direct partition commits.
+lineage, finite merge-window checkpoints, and pinned read cursors. The installed service admits edits through the signed direct Catalog. A common
+transaction can compose Document changes with Table mutations, Stream appends
+and Queue settlement. [Signed Document operations](DIRECT_TABLE_V1.md#document-partition-data)
 
 ## Declarations, profiles, and routing
 
@@ -272,10 +271,8 @@ authentication are independent checks. The host owns the private persistent
 signing key and must supply it before activation after bounded recovery. Rotation
 invalidates old cursors, but the authorized owner can issue a new cursor from
 the same live receipt without acquiring a replacement pin. Neither elapsed time,
-process exit nor key loss releases pins. Installed service integration must own
-key persistence, rotation, original-operation recovery and explicit pin cleanup;
-this component does not introduce an installed Document endpoint or change the
-Station lifecycle.
+process exit nor key loss releases pins. The installed service persists the partition cursor key. Original-operation
+inspection and explicit pin release use the signed data route.
 
 ## Protected source staging
 
@@ -302,13 +299,11 @@ source profile; existing complete-record KV attachment does not supply it.
 
 ## Integrated causal map-tree storage slice
 
-`DocumentPartition.applyCausal` is a storage-component operation, not an installed
-Document service or another selectable public engine. It evaluates the canonical
-change below, seals `DocumentIndex` records in `.tseg`, and submits the derived
+The signed Document service calls `DocumentPartition.applyCausal` to evaluate
+the canonical change below, seals `DocumentIndex` records in `.tseg`, and submits the derived
 root and conflict count through the partition's single fenced WAL append. The
 opaque `applyMutation` receipt-owner seam cannot introduce or replace a logical
-root. Opaque checkpoints cannot replace logical roots either. Existing installed
-Station operations retain their current contract until their coordinated cutover.
+root. A logical checkpoint verifies the prior head, merge epoch and retained state.
 
 ### Canonical input
 
@@ -451,8 +446,8 @@ authority before reading and again before disclosure, including missing and
 terminal results. Successful pages retain no pointer into scratch or caches.
 
 These storage-component cursors do not replace the shared installed caller ABI.
-Collection scans, list/text editing, BP navigation, adaptive shredding, versioned
-merge, SQL and the Station caller migration have separate contracts.
+Collection scans, list/text editing, BP navigation and versioned merge each
+carry their original cut and per-page budgets.
 The signed transaction read and write operations are described below.
 
 
@@ -555,9 +550,8 @@ It adds no persisted layout, cursor format or installed endpoint.
 
 The existing retained graph follows both layouts into their directories and all
 reachable segments, including raw parts and topology. Opaque mutations and caller
-checkpoints cannot replace either logical layout. Three-way merges, incremental text edits and adaptive subcolumns remain outside
-this increment. This component does not replace the
-installed Station Document lifecycle, native/SDK routes or SQL capability.
+checkpoints cannot replace either logical layout. Direct tree edits, three-way merges and SQL row mutations use the signed
+Document operations described below.
 
 A partition adopts the catalog's published definition with a fenced declaration
 record. Adoption preserves all head, revision, replica, outcome and pin roots.

@@ -247,7 +247,7 @@ follow a second concrete implementation, not a speculative plugin system.
 
 | Entry point | Role |
 | --- | --- |
-| [transit-station-document-worker](../../apps/transit-station-document-worker/README.md) | M17 authenticated Document writer and bounded maintenance; local/Compose/reference recovery qualified |
+| [transit-station-document-worker](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/apps/transit-station-document-worker/README.md) | M17 authenticated Document writer and bounded maintenance; local/Compose/reference recovery qualified |
 | [transit-station-grpc-worker](../../apps/transit-station-grpc-worker/README.md) | M16 qualified finite RPC preparation/dispatch/capture worker |
 | [transit-station-http-worker](../../apps/transit-station-http-worker/README.md) | M15 qualified finite HTTP preparation/dispatch/capture worker |
 | [transit-node](../../apps/transit-node/README.md) | Hosts core with Ursula, signed ingress, trusted time; separate maintenance mode |

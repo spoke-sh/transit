@@ -2,13 +2,12 @@
 
 Documents accept structured changes and collaborative plain text into one durable
 state resource. An editor's tentative change, a mergeable candidate and an
-accepted revision are distinct states. The fenced writer and current resource
-policy still decide acceptance; mergeability never grants write permission.
+accepted revision are distinct states. The partition checks the submitted definition, replica lineage and current
+Document grant before it records a change.
 
 The [Document library](../../../packages/zig/transit-document/README.md) owns the
-deterministic change codec and merge evaluator independently of Station. The
-installed service supplies its immutable index, publication and acceptance
-boundary; extracting the evaluator does not change that service's lifecycle.
+deterministic change codec and merge evaluator independently of Station. The installed Catalog routes each signed edit to the partition that owns its
+immutable index and accepted history.
 A signed Catalog caller can declare a partitioned causal or versioned Document
 tree, inspect its pending initialization and look up the resulting schema. The
 name becomes visible after the Catalog verifies genesis on every reserved
@@ -50,8 +49,8 @@ Current head inspection distinguishes absent, live and deleted IDs; partition
 guards detect logical changes without acquiring a common transaction snapshot.
 Independent partition reads do not constitute an atomic collection snapshot.
 Ordered structural inspection returns parent/child/sibling and
-subtree metadata from persisted topology with bounded resident memory. These are
-storage-library operations; the installed service lifecycle remains separate.
+subtree metadata from persisted topology with bounded resident memory. The signed Document service exposes these reads through the collection's
+published definition.
 
 The offline [Document profile library](../../../packages/zig/transit-document-profiles/README.md)
 interprets JSON, a declared UTF-8 XML subset and MIME entity framing with bounded
@@ -83,18 +82,13 @@ operation/target/profile/source commitments remain fixed; cancellation, sink
 failure and late source verification failure invalidate the candidate. Offline
 verification does not publish a Document or verify that an edit base exists.
 
-Start with the [Document example](../../../examples/station-document/README.md) and
-[service guide](../../../packages/zig/transit-station-document/docs/service.md).
-The [shared-notebook recipe](../guides/workload-examples.md#share-an-incident-notebook-with-zig)
-shows revision-bound field reads. Path/sequence access and separately versioned
-search/analytical projections are architectural priorities; arbitrary search is
-not part of the current Document interface. See [workloads](workloads.md) and
-[performance](performance.md) for the planned structures and measurement limits.
-
-The [named-resource lifecycle](state.md#state-and-higher-level-resources) binds a
-catalog identity to an actual initialized Document. Its explicit allocation,
-reservation, service creation and publication steps remain separately observable.
-The catalog marker does not replace current Document access or merge authority.
+The two-editor example prepares a change offline, recovers a lost acceptance
+reply, resolves competing titles and reads the Unicode body. The shared data
+client stores the original request, updates its receipt after observation and
+opens retained reads under the caller's current grant.
+[Collaborative editor](../../../examples/station-document/README.md) ·
+[Shared-notebook recipe](../guides/workload-examples.md#share-an-incident-notebook-with-zig) ·
+[Caller recovery](../../../packages/zig/transit-data-client/README.md)
 
 The relational query bridge can project a typed path from a retained
 Document revision. Supply the receipt, field descriptor and either a causal
@@ -158,23 +152,26 @@ creates a new object. Removing a parent detaches its descendants; concurrent
 descendant edits remain history but cannot resurrect the removed parent.
 Move/reparent and cycles are unsupported.
 
-Lists and text use stable element IDs and a predecessor relation, with
-deterministic descending-ID order for concurrent siblings. Deletion marks the
-named element; insertion after a deleted anchor remains ordered. Text elements
-are Unicode scalar values, not graphemes; there is no normalization. A scalar
-UTF-8 string value is different from growing editable text.
+Lists and text use stable insertion identities. A text edit selects a span
+and UTF-8 byte offsets at scalar boundaries. Concurrent inserts at an anchor
+are ordered by birth epoch, replica sequence, replica ID and operation ordinal,
+all descending. Erasing part of a span preserves inserts anchored in that part.
+[Causal sequence encoding](../../../contracts/DOCUMENT_V1.md#canonical-input)
 
 ## Acceptance and bounds
 
-A change contains up to eight operations. Inline strings/binary are limited to
-96 bytes, and a field has an eight-unresolved-assignment quota. Refusal does not
-accept a prefix or silently expire old conflicts. Exact encoding and all bounds
-are in the [Document contract](../../../contracts/STATION_DOCUMENT_V1.md).
+The collection declares byte and operation budgets for a change, a path-depth
+limit, read work and byte budgets, and an unresolved-conflict limit. The placed
+editor example admits 32 operations and 65,536 encoded bytes per change. An
+oversized change leaves the prior head intact. Individual values can span
+immutable storage records and multiple read pages.
+[Document declaration and bounds](../../../contracts/DOCUMENT_V1.md#declarations-profiles-and-routing)
 
-Immutable index nodes and change bytes are staged through bounded publication.
-Only the final validated Document head accepts the change and binds its index
-root, versions and history floor. Intermediate node publication is not partial
-acceptance. Interrupted jobs recover or receive explicit disposition.
+The partition stages index records privately and records the accepted revision,
+root and original-operation receipt in its WAL. A transaction can stage a
+Document alongside a Table write, Stream append or Queue acknowledgment and
+settle them through one common decision.
+[Document transaction participation](../../../contracts/DOCUMENT_V1.md)
 
 Checkpoint roots preserve causal and deletion evidence as well as visible values.
 Default history is unlimited. An opted-in finite merge window advances the
@@ -183,32 +180,17 @@ a resynchronization requirement; stale edits cannot resurrect deleted values.
 
 ## Read, query and recover
 
-An accepted reference fixes resource, Document, epoch, type and accepted revision.
-Bounded path reads distinguish missing, null, value, object and conflict. Sequence
-reads return an item, continuation/progress or end; keep the exact snapshot and
-bound traversal work, including steps that do not yield a visible element.
+A revision read binds the collection interpretation, Document ID, accepted
+revision, read owner and cut. A retained field can be missing, null, a value,
+a type error or a conflict. Every page checks the live pin and the caller's
+current grant, including an empty or terminal page.
 
-Each disclosure checks current policy and history/lifecycle bounds. Retaining an
-old reference does not bypass compaction or retirement. Unified [query v1](queries.md)
-reads declared accepted projections with five-state cells; it does not include
-tentative edits or convert conflicts into arbitrary winners.
-
-The [remote caller guide](../../../packages/zig/transit-station-document/docs/remote.md)
-binds an allowed replica, frozen request and original reply route. All ten non-Zig
-SDK targets support Document changes and reads. The service runs locally, in
-Compose and in the reference deployment. It uses the Transit Document format;
-external CRDT wire formats are unsupported. See [the package](../../../packages/zig/transit-station-document/README.md)
-for exact APIs.
-
-The storage library also has an integrated causal map-tree component:
-`DocumentPartition.applyCausal` derives accepted state from canonical changes and
-persists it in bounded `.tseg` records. It supports full document/replica identities,
-nested map assignments, observed removals and paged large string/binary values;
-exact causal retries retain their first revision. Pinned path pages distinguish
-value, null, missing, type error and conflict and recheck authority before
-disclosure. See the [partition guide](../../../packages/zig/transit-storage/docs/document-partitions.md#evaluated-causal-map-trees)
-for its format, bounds and exclusions. This component does not change the installed
-Document API described above.
+Save the original edit before sending it. After a disconnect, use its operation
+identity and canonical work to observe the outcome. Once access is restored,
+the same receipt remains available after a checkpoint or deletion. Releasing
+a read is a separate signed operation with its own recoverable receipt.
+[Direct Document operations](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data) ·
+[Partition storage and bounded reads](../../../packages/zig/transit-storage/docs/document-partitions.md#evaluated-causal-map-trees)
 
 The same storage owner supports conditional versioned ordered trees through
 `applyOrdered`: create, complete replacement and ordinal-path subtree replacement.

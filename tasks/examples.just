@@ -61,12 +61,10 @@ grpc-reference:
 
 # Two editors and a writer on a client network isolated from the native disk owner.
 document-compose:
-    zig build transit-client-host
     python3 -B examples/station-document/run.py --profile compose
 
-# Two Substrate editor identities and a trusted writer in an owned namespace.
+# Two direct Document editors in an owned Substrate namespace.
 document-reference:
-    zig build transit-client-host
     python3 -B examples/station-document/run.py --profile reference
 
 # Finite SQL over synthetic Unicode data; exact caller and worker/disk recovery.

@@ -45,7 +45,7 @@ def native(key, realm, principal, value, sequence=None):
     return dict(request=body, signature=key.sign(hashlib.sha256(b'transit.request.v1\0' + compact(body)).digest()))
 
 
-def post(port, path, value, expected=200, headers=None, retry_unavailable=False):
+def post(port, path, value, expected=200, headers=None, retry_unavailable=False, host='127.0.0.1'):
     deadline = time.monotonic() + 15
     query = value.get('query') if isinstance(value, dict) else None
     kind = query.get('kind') if isinstance(query, dict) else None
@@ -53,7 +53,7 @@ def post(port, path, value, expected=200, headers=None, retry_unavailable=False)
     refusals = 0
     while True:
         try:
-            result = exchange(port, path, value, headers)
+            result = exchange(port, path, value, headers, host=host)
         except (ConnectionError, TimeoutError):
             if not retry_unavailable or time.monotonic() >= deadline:
                 raise
@@ -79,8 +79,8 @@ def post(port, path, value, expected=200, headers=None, retry_unavailable=False)
     return json.loads(data)
 
 
-def exchange(port, path, value, headers):
-    connection = HTTPConnection('127.0.0.1', port, timeout=7)
+def exchange(port, path, value, headers, *, host='127.0.0.1'):
+    connection = HTTPConnection(host, port, timeout=7)
     try:
         connection.request('POST', path, compact(value), headers or {'Content-Type': 'application/json'})
         response = connection.getresponse()

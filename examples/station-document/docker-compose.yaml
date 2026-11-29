@@ -24,27 +24,18 @@ services:
   left:
     <<: *runtime
     image: '${EXCHANGE_CALLER_IMAGE:?}'
-    command: [/left/config.json]
+    command: [/editor/config.json]
     volumes:
-      - '${EXCHANGE_WORK:?}/left:/left:ro'
-      - '${EXCHANGE_WORK:?}/left-activations:/activations'
+      - '${EXCHANGE_WORK:?}/left:/editor:ro'
+      - '${EXCHANGE_WORK:?}/left-originals:/originals'
     networks: [client]
   right:
     <<: *runtime
     image: '${EXCHANGE_CALLER_IMAGE:?}'
-    command: [/right/config.json]
+    command: [/editor/config.json]
     volumes:
-      - '${EXCHANGE_WORK:?}/right:/right:ro'
-      - '${EXCHANGE_WORK:?}/right-activations:/activations'
-    networks: [client]
-  writer:
-    <<: *runtime
-    image: '${EXCHANGE_CONNECTOR_IMAGE:?}'
-    command: [/writer/config.json]
-    environment: {LOG_LEVEL: warn}
-    volumes:
-      - '${EXCHANGE_WORK:?}/writer:/writer:ro'
-      - '${EXCHANGE_WORK:?}/writer-activations:/activations'
+      - '${EXCHANGE_WORK:?}/right:/editor:ro'
+      - '${EXCHANGE_WORK:?}/right-originals:/originals'
     networks: [client]
   caller-probe:
     <<: *runtime

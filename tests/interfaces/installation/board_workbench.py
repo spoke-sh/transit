@@ -42,8 +42,9 @@ def direct_client(fixture, definition, connection, seed):
     key = ExistingKey(key_directory, seed)
     port = fixture.config['ports']['node']
     realm, principal = connection['scope']['realm'], connection['principal']
+    host = getattr(fixture, 'node_host', '127.0.0.1')
     identity = post(port, '/v1/query', native(key, realm, principal,
-        dict(authorization=dict(role=None, kind=dict(identity={})))))['body']['authorization']['body']['identity']
+        dict(authorization=dict(role=None, kind=dict(identity={})))), host=host)['body']['authorization']['body']['identity']
 
     def direct(action, expected=200):
         body = dict(definition=definition, connection=connection, nonce=[91]*16,
@@ -54,7 +55,7 @@ def direct_client(fixture, definition, connection, seed):
                      credential_epoch=identity['credential_epoch'], role=None,
                      audience=connection['audience'], context=list(context))
         signature = key.sign(hashlib.sha256(b'transit.authorization.subject.v1\0' + compact(claim)).digest())
-        status, data = exchange(port, '/table/v1', dict(body, proof=dict(claim=claim, signature=signature)), None)
+        status, data = exchange(port, '/table/v1', dict(body, proof=dict(claim=claim, signature=signature)), None, host=host)
         response = json.loads(data)
         if status == 409 and response == {'err': 'Conflict'} and (
                 'historical_catalog' in action or 'declaration' in action.get('descriptor', {})):
@@ -93,22 +94,18 @@ def document_pages(request, action):
     raise AssertionError('Document discovery did not reach the end of the fixture')
 
 
-def qualify_documents(fixture, definition, connection, seed, request):
-    direct, identity = direct_client(fixture, definition, connection, seed)
-    object_id = (1 << 64) - 104
-    name = 'field_notes'
-    operation = (1 << 64) - 390
+def document_create(definition, connection, owner, object_id, operation, name, *, profile, partitions, window):
     column = dict(id=1, name='id', type={'int64': {}}, nullable=False, default=None,
                   max_characters=None, encoding='plain', collation='none',
                   semantics=dict(rounding=None, metric=None, timezone=None, spatial=None))
     schema = dict(object=object_id, revision=1, next_column=2, columns=[column], primary_key=[],
                   integrity=dict(next_id=1, checks=[], foreign_keys=[]))
-    config = dict(representation='tree', partitioning=dict(count=2, key_column=1, hash='sha256_64'), profile='versioned',
+    config = dict(representation='tree', partitioning=dict(count=partitions, key_column=1, hash='sha256_64'), profile=profile,
                   shredding=dict(frequent_path_threshold=8, max_shredded_columns=4, default_collation='utf8_binary'),
-                  retention=dict(max_age_ms=None, merge_window_revisions=None))
+                  retention=dict(max_age_ms=None, merge_window_revisions=window))
     limits = dict(change_bytes=65536, operations_per_change=32, path_depth=16, read_steps=4096,
                   read_bytes=262144, unresolved_conflicts=16)
-    create = dict(owner=identity['login_role'], schema=schema, configuration=config, limits=limits)
+    create = dict(owner=owner, schema=schema, configuration=config, limits=limits)
     named = dict(len=len(name), bytes=list(name.encode())+[0]*(63-len(name)))
     intent = dict(kind='document', namespace=1, name=named, action=dict(create=create))
     binding = dict(definition=definition, identity=dict(scope=connection['scope'],
@@ -119,6 +116,17 @@ def qualify_documents(fixture, definition, connection, seed, request):
                    prerequisite=None)
     wire_create = dict(create, schema=dict(base64=base64.b64encode(integer_schema(object_id, 'id')).decode()))
     work = dict(binding=binding, kind='document', namespace=1, name=name, action=dict(create=wire_create))
+    return work
+
+
+def qualify_documents(fixture, definition, connection, seed, request):
+    direct, identity = direct_client(fixture, definition, connection, seed)
+    object_id = (1 << 64) - 104
+    name = 'field_notes'
+    operation = (1 << 64) - 390
+    work = document_create(definition, connection, identity['login_role'], object_id, operation, name,
+                           profile='versioned', partitions=2, window=None)
+    binding = work['binding']
     original = direct(dict(document_tree_admit=work))['document_tree_admitted']
     assert original['phase'] == 'admitted' and original['binding'] == binding
     pending, = document_pages(request, 'document_operations')
