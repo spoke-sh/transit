@@ -22880,7 +22880,7 @@
         "DocumentReadConflict": 3,
         "InvalidDocumentCoverage": 4,
         "InvalidDocumentCursor": 1,
-        "InvalidDocumentRead": 4,
+        "InvalidDocumentRead": 6,
         "InvalidDocumentRelease": 2
       },
       "outcomes": {},
@@ -22896,12 +22896,13 @@
         "Release.validate()": "<inferred>",
         "ReleaseReceipt.requireRelease()": "<inferred>",
         "ReleaseReceipt.validate()": "<inferred>",
+        "Request.requireRange()": "<inferred>",
         "Request.requireSame()": "<inferred>",
         "Request.validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 28,
+        "try": 30,
         "catch": 2
       },
       "imports": [
@@ -41777,12 +41778,14 @@
           "apply",
           "finish",
           "fail",
-          "retry_blocked"
+          "retry_blocked",
+          "release_input"
         ],
         "Result": [
           "done",
           "state",
           "result",
+          "released",
           "ready",
           "value",
           "row",
@@ -41812,7 +41815,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 64,
+        "try": 69,
         "catch": 0
       },
       "imports": [
@@ -45636,11 +45639,11 @@
     "packages/zig/transit-station/src/transactional/Runner.zig": {
       "errors": {
         "ActorDependencyUnresolved": 1,
-        "ActorIdentityConflict": 13,
-        "ActorInputUnavailable": 1,
+        "ActorIdentityConflict": 14,
+        "ActorInputUnavailable": 2,
         "ActorNotInitialized": 2,
         "ActorProgressConflict": 3,
-        "ActorProgressUnresolved": 8,
+        "ActorProgressUnresolved": 10,
         "ActorSavepointUnsupported": 1,
         "ActorScopeActive": 1,
         "ActorScopeClosed": 1,
@@ -45649,7 +45652,7 @@
         "AuthorityUnavailable": 8,
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
-        "InvalidQueueReadRelease": 1,
+        "InvalidQueueReadRelease": 2,
         "TransactionConflict": 5,
         "TurnCapacity": 2,
         "UnexpectedReplySource": 1,
@@ -45708,6 +45711,7 @@
         "bootstrap()": "<inferred>",
         "cellActor()": "<inferred>",
         "cellBytes()": "<inferred>",
+        "claimTurn()": "<inferred>",
         "declare()": "<inferred>",
         "failHandler()": "<inferred>",
         "failTurn()": "<inferred>",
@@ -45725,6 +45729,7 @@
         "publish()": "<inferred>",
         "recover()": "<inferred>",
         "releaseClaimRead()": "<inferred>",
+        "releaseInputRead()": "<inferred>",
         "requireScope()": "<inferred>",
         "reset()": "<inferred>",
         "retryBlocked()": "<inferred>",
@@ -45733,7 +45738,7 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 145,
+        "try": 148,
         "catch": 13
       },
       "imports": [
@@ -46710,7 +46715,7 @@
         "DocumentCheckpointConflict": 1,
         "DocumentCheckpointRequired": 1,
         "DocumentConflictLimitExceeded": 1,
-        "DocumentDeleted": 1,
+        "DocumentDeleted": 2,
         "DocumentDeletionConflict": 3,
         "DocumentDepthLimitExceeded": 1,
         "DocumentEpochFenced": 4,
@@ -46720,14 +46725,14 @@
         "DocumentLogicalEvaluationRequired": 3,
         "DocumentLogicalLayoutMismatch": 6,
         "DocumentMutationLimitExceeded": 5,
-        "DocumentNotFound": 2,
+        "DocumentNotFound": 3,
         "DocumentOperationConflict": 15,
         "DocumentPartMissing": 1,
         "DocumentPartitionConflict": 6,
         "DocumentPathCapacity": 3,
         "DocumentPositionExhausted": 1,
         "DocumentProfilePartConflict": 1,
-        "DocumentReadConflict": 9,
+        "DocumentReadConflict": 11,
         "DocumentReadLimitExceeded": 16,
         "DocumentReadMissing": 3,
         "DocumentReadReleased": 1,
@@ -46871,6 +46876,7 @@
         "requireRecoveryBudget()": "<inferred>",
         "requireTransactionMembership()": "<inferred>",
         "resolveTransaction()": "<inferred>",
+        "retainedMember()": "<inferred>",
         "revisionKey()": "<inferred>",
         "selectCheckpoint()": "<inferred>",
         "signCausal()": "<inferred>",
@@ -46882,7 +46888,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 573,
+        "try": 580,
         "catch": 9
       },
       "imports": [
@@ -47004,7 +47010,7 @@
         "DocumentReadMissing": 1,
         "IncompatibleDefinition": 2,
         "InvalidDocumentCursor": 1,
-        "InvalidDocumentRead": 8,
+        "InvalidDocumentRead": 7,
         "InvalidDocumentReadSecret": 1
       },
       "outcomes": {},
@@ -47022,7 +47028,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 26,
+        "try": 22,
         "catch": 0
       },
       "imports": [
