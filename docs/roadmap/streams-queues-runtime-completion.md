@@ -142,23 +142,17 @@ coordinated final SDK qualification remain open.
 
 ### Account-wide Table write routing checkpoint
 
-The proposed single-WAL path needs one arbitration point for each
-account/token across Table partitions and Catalog DDL. Hold its reservation
-from the absence check until the accepted original is visible to other
-submitters. Append the original binding, fingerprint, mutation and
-authoritative counts in the eligible Table's fenced frame. Rebuild the
-secondary mapping under a replacement writer epoch before serving an unbound
-lookup. An implementation needs a durable inventory of every eligible owner,
-including retired partitions that still contain accepted originals, and paged
-recovery progress. Apply the same exclusion to Catalog-owned operations.
-
-The routing model covers same-partition, cross-partition and Catalog choices.
-It produces counterexamples for admitting a rival before index publication,
-opening admission before all routes are covered, and committing a pre-crash
-writer ticket after replacement. The concrete Catalog fixture runs both winner
-orders for a Table INSERT and a conditional KV DROP across lost replies and
-reopen. G.1 still needs the combined storage frame, bounded reconstruction,
-and physical restart proofs. [Routing model and scope](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
+A foreground single-partition Table write now publishes its original token,
+mutation or refusal, and exact counts in one Table WAL decision. Its token,
+operation and quota index roots travel with that decision. DDL and deferred
+admission still bind through the Catalog. Under a replacement writer the service
+checks the retained Table inventory, including renamed and retired owners, in
+bounded steps before arbitrating another token. The disk fixture recovers
+interleaved Catalog and Table decisions, including a lost successful reply.
+Both Catalog-first and Table-first submissions also execute through the signed
+service. The matched SQL latency targets and final revision qualification remain
+open. [Direct Table contract](../../contracts/DIRECT_TABLE_V1.md) ·
+[Finite routing models](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
 
 ## First implementation unit — transactional Exchange capture
 

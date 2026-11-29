@@ -2,9 +2,9 @@
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 \* One frozen statement, three row slots, one independent later INSERT.
-\* "combined" is a candidate atomic acceptance+decision, not installed SQL.
+\* "combined" models the atomic token and Table decision for eligible DML.
 \* Durable publication is an assumption discharged separately by Wal.tla and
-\* disk/object tests. TRUNCATE is a proposed contract, never executable evidence.
+\* disk/object tests. TRUNCATE publishes an empty successor at its accepted cut.
 CONSTANTS Kind, Variant, Path, CheckOriginal, CheckBasis, CheckAtomic,
           CheckCounts, CheckFence, CheckPolicy, CheckDisclosure, CheckStable,
           CheckRetention, CheckDurability

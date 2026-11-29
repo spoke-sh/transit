@@ -2336,7 +2336,7 @@
         "tests/verification/models/write_lifecycle_state.zig",
         "tests/verification/models/write_lifecycle_model.py"
       ],
-      "profile": "Three row slots and one independent INSERT; separate two-submission token profiles; current split acceptance and proposed combined acceptance/TRUNCATE",
+      "profile": "Three row slots and one independent INSERT; separate two-submission token profiles; separate Catalog admission, combined Table acceptance and TRUNCATE",
       "tasks": [
         "test::write-lifecycle-model"
       ],
@@ -2345,7 +2345,7 @@
         "Separate account/token/Table/fingerprint races and name replacement",
         "Removed guards for identity, binding, atomic visibility, counts, durability, authority, retention and terminal stability; lifecycle and token counterexamples replayed against TablePartition and DirectCatalog"
       ],
-      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. TRUNCATE and combined Catalog/Table acceptance are proposals. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
+      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
       "model": "tests/verification/models/WriteLifecycle.tla",
       "qualification": "Source/configuration/tool/binary hashes, exhausted state counts, complete counterexamples and replay results are retained under .cache/verification/write-lifecycle-model/ and CI artifacts."
     },

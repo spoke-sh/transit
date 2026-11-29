@@ -216,7 +216,7 @@ def main():
         evidence["binary_sha256"] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
         evidence["status"] = "passed"
         print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles) + 3} finite profiles exhausted; "
-              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(routing_guards)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
+              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(routing_guards)} negative controls detected.")
         print(f"Evidence: {destination.relative_to(ROOT)}")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")

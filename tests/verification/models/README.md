@@ -457,12 +457,12 @@ a trace-depth cutoff. UPDATE uses constant assignments, matching the executable
 compiler. No-op, empty and invalid-work profiles distinguish matched from changed
 counts and complete rejection from partial publication.
 
-Twenty safety profiles cover INSERT/UPDATE/DELETE/TRUNCATE under separate
-acceptance and candidate combined acceptance. TRUNCATE is a **proposed** atomic
-empty successor that preserves object/definition identity and advances the data
-frontier even when empty. It has no runtime adapter. Combined acceptance is also
-a proposal: this model does not claim a shared Catalog/Table commit is installed.
-Neither profile changes an executable contract or authorizes removing a sync.
+Twenty safety profiles cover INSERT/UPDATE/DELETE/TRUNCATE under separate and
+combined acceptance. TRUNCATE publishes an empty successor, retains the original
+object and definition, and advances the data frontier even when the Table was
+empty. Foreground single-partition DML can commit the accepted token, mutation
+and counts together. Deferred admission and DDL have separate Catalog decisions.
+[Table decision contract](../../../contracts/DIRECT_TABLE_V1.md)
 
 [WriteTokens.tla](WriteTokens.tla) independently explores two concurrent callers
 with identical versus conflicting requests, separate accounts/tokens, different
@@ -471,7 +471,7 @@ account/token operation and frozen object. They abstract Catalog storage and
 bound requests, not production cardinality. Separating the token and row models
 controls exploration size; their composition is an unproved obligation.
 
-[WriteTokenRouting.tla](WriteTokenRouting.tla) explores the proposed combined
+[WriteTokenRouting.tla](WriteTokenRouting.tla) explores the combined
 commit for two conflicting writes sharing one account/token. The second write
 can target the same Table partition, a different one, or Catalog DDL. A
 reservation spans admission through publication of the in-memory token index.
@@ -484,9 +484,9 @@ also needs bounded reconstruction and a fence shared by all admission paths.
 The Zig trace fixture runs both winner orders for a real Table INSERT racing a
 conditional KV DROP through the current Catalog token owner. It loses the
 winning reply, reopens the memory-backed WAL, rejects the rival and compares
-the entire recovered receipt including its original position. The proposed
-single-frame Table publication still needs a storage implementation and disk
-recovery proof.
+the entire recovered receipt including its original position. The signed service fixture also exercises both orders of a
+CREATE racing a foreground Table write and verifies the original operation,
+counts, and absence of the losing CREATE. [Signed service fixture](../../catalog/tables/direct_table_prepared.zig)
 
 Fifteen controls remove original-operation, frozen-basis, atomic-publication,
 count, epoch, execution-right, disclosure, terminal-stability, retention,
