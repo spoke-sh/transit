@@ -2588,7 +2588,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 35,
+        "try": 36,
         "catch": 3
       },
       "imports": [
@@ -5235,7 +5235,7 @@
         "TransactionObjectNotSelected": 9,
         "TransactionOperationRequired": 31,
         "TransactionPreparationMissing": 5,
-        "TransactionPrepared": 7,
+        "TransactionPrepared": 8,
         "TransactionReadChanged": 9,
         "TransactionRecordClosed": 2,
         "TransactionRecordPending": 3,
@@ -5303,6 +5303,10 @@
           "state",
           "log",
           "document"
+        ],
+        "openPhysical().usage": [
+          "maintenance",
+          "client_evidence"
         ],
         "rowOperation().action": [
           "admit",
@@ -5542,6 +5546,7 @@
         "open()": "<inferred>",
         "openBranch()": "<inferred>",
         "openHistory()": "<inferred>",
+        "openPhysical()": "<inferred>",
         "openTransaction()": "<inferred>",
         "operationGuard()": "<inferred>",
         "operationGuardWithRowState()": "<inferred>",
@@ -5733,7 +5738,7 @@
       "open_error_set_uses": 15,
       "propagation": {
         "try": 3335,
-        "catch": 43
+        "catch": 44
       },
       "imports": [
         "DirectCatalogIntent.zig",
@@ -5945,7 +5950,6 @@
         "catch": 0
       },
       "imports": [
-        "DocumentHostValues.zig",
         "root.zig",
         "std"
       ]
@@ -7368,6 +7372,27 @@
       "open_error_set_uses": 0,
       "propagation": {
         "try": 16,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectHostValues.zig": {
+      "errors": {
+        "InvalidCatalogIdentity": 1,
+        "InvalidCatalogInteger": 3
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "foreign()": "<inferred>",
+        "native()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 20,
         "catch": 1
       },
       "imports": [
@@ -11301,27 +11326,6 @@
         "std"
       ]
     },
-    "packages/zig/transit-catalog/src/DocumentHostValues.zig": {
-      "errors": {
-        "InvalidCatalogIdentity": 1,
-        "InvalidCatalogInteger": 3
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "foreign()": "<inferred>",
-        "native()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 18,
-        "catch": 1
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-catalog/src/ErasureAndWorkload.zig": {
       "errors": {
         "AccessRevokedOnResultDisclosure": 1,
@@ -12705,6 +12709,7 @@
         "DirectDocumentTree.zig",
         "DirectHistory.zig",
         "DirectHistoryDirectory.zig",
+        "DirectHostValues.zig",
         "DirectIntent.zig",
         "DirectKV.zig",
         "DirectKVClient.zig",
@@ -41757,22 +41762,93 @@
         "transit_station"
       ]
     },
+    "packages/zig/transit-station-bindings/src/Behavior.zig": {
+      "errors": {
+        "ActorIdentityConflict": 1,
+        "BehaviorAlreadyBound": 1,
+        "TurnCapacity": 2
+      },
+      "outcomes": {
+        "Action": [
+          "bind",
+          "bootstrap",
+          "inspect",
+          "open",
+          "apply",
+          "finish",
+          "fail",
+          "retry_blocked"
+        ],
+        "Result": [
+          "done",
+          "state",
+          "result",
+          "ready",
+          "value",
+          "row",
+          "correlation",
+          "waiting"
+        ],
+        "Work": [
+          "get",
+          "put",
+          "delete",
+          "journal",
+          "emit",
+          "read_table",
+          "table",
+          "cast",
+          "call",
+          "reply",
+          "waiting",
+          "cancel_wait"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "apply()": "<inferred>",
+        "init()": "<inferred>",
+        "runWork()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 64,
+        "catch": 0
+      },
+      "imports": [
+        "station_transaction",
+        "std",
+        "transit_catalog"
+      ]
+    },
     "packages/zig/transit-station-bindings/src/CatalogAbi.zig": {
       "errors": {
-        "IncompatibleDefinition": 1,
+        "ActorIdentityConflict": 1,
+        "ActorNotInitialized": 1,
+        "ActorScopeActive": 1,
+        "ActorScopeClosed": 1,
+        "ActorScopeMismatch": 1,
+        "BehaviorAlreadyBound": 2,
+        "BehaviorNotBound": 2,
+        "IncompatibleDefinition": 2,
+        "InvalidBehaviorRequest": 1,
         "InvalidCatalogPrepared": 1,
-        "OutOfMemory": 2
+        "OutOfMemory": 2,
+        "TurnCapacity": 1
       },
       "outcomes": {},
       "error_sets": {},
-      "error_returns": {},
+      "error_returns": {
+        "runBehavior()": "<inferred>"
+      },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 0,
-        "catch": 10
+        "try": 1,
+        "catch": 15
       },
       "imports": [
         "Abi.zig",
+        "Behavior.zig",
         "std",
         "transit_catalog",
         "transit_data_client"
@@ -42130,6 +42206,7 @@
           "logical_codec",
           "unified_query",
           "catalog",
+          "behavior",
           "grpc_codec",
           "growing_grpc_read",
           "http_codec",
@@ -45565,18 +45642,26 @@
         "ActorProgressConflict": 3,
         "ActorProgressUnresolved": 8,
         "ActorSavepointUnsupported": 1,
+        "ActorScopeActive": 1,
+        "ActorScopeClosed": 1,
+        "ActorScopeMismatch": 1,
         "ActorStatementRefused": 4,
         "AuthorityUnavailable": 8,
         "HandlerStopped": 1,
+        "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 1,
-        "TransactionConflict": 7,
+        "TransactionConflict": 5,
         "TurnCapacity": 2,
         "UnexpectedReplySource": 1,
         "UnexpectedTimeoutSource": 1,
         "UnknownCorrelation": 2
       },
       "outcomes": {
-        "Handler.failure": [
+        "Dispatch": [
+          "result",
+          "ready"
+        ],
+        "Failure": [
           "block_input",
           "stop"
         ],
@@ -45623,24 +45708,32 @@
         "bootstrap()": "<inferred>",
         "cellActor()": "<inferred>",
         "cellBytes()": "<inferred>",
+        "declare()": "<inferred>",
         "failHandler()": "<inferred>",
+        "failTurn()": "<inferred>",
         "finish()": "<inferred>",
         "finishClaimRelease()": "<inferred>",
+        "finishTurn()": "<inferred>",
         "init()": "<inferred>",
         "inspect()": "<inferred>",
         "load()": "<inferred>",
+        "mailboxPredicate()": "<inferred>",
+        "openTurn()": "<inferred>",
         "point()": "<inferred>",
         "prepareAppend()": "<inferred>",
         "preprocessTurn()": "<inferred>",
         "publish()": "<inferred>",
         "recover()": "<inferred>",
         "releaseClaimRead()": "<inferred>",
+        "requireScope()": "<inferred>",
+        "reset()": "<inferred>",
         "retryBlocked()": "<inferred>",
-        "save()": "<inferred>"
+        "save()": "<inferred>",
+        "turnBody()": "<inferred>"
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 121,
+        "try": 145,
         "catch": 13
       },
       "imports": [
@@ -45852,6 +45945,7 @@
         "put()": "<inferred>",
         "putFramework()": "<inferred>",
         "readTable()": "<inferred>",
+        "readTableRow()": "<inferred>",
         "reply()": "<inferred>",
         "scheduleSupervisorBackoff()": "<inferred>",
         "sendEnvelope()": "<inferred>",
@@ -45861,7 +45955,7 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 50,
+        "try": 51,
         "catch": 0
       },
       "imports": [
@@ -46420,7 +46514,7 @@
         "DocumentCandidateGenerationExhausted": 1,
         "DocumentCandidateTooLarge": 1,
         "DocumentIdentityMismatch": 1,
-        "DocumentKeyCollision": 2,
+        "DocumentKeyCollision": 3,
         "DocumentScratchBudget": 2,
         "DocumentSegmentBudget": 3,
         "IncompatibleDefinition": 1,
@@ -46460,7 +46554,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 49,
+        "try": 52,
         "catch": 3
       },
       "imports": [
@@ -50534,9 +50628,9 @@
         "InvalidDataIndexReference": 2,
         "InvalidPageBatch": 1,
         "InvalidPageCacheBudget": 1,
-        "InvalidStorageBudget": 2,
+        "InvalidStorageBudget": 1,
         "MissingDataIndexObject": 1,
-        "NoStorageCandidate": 3,
+        "NoStorageCandidate": 4,
         "ObjectDigestMismatch": 1,
         "ObjectSizeMismatch": 1,
         "ObjectTooLarge": 1,
@@ -50545,6 +50639,7 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "attachBatch()": "<inferred>",
         "begin()": "<inferred>",
         "beginBatch()": "<inferred>",
         "flush()": "<inferred>",
@@ -50557,7 +50652,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 23,
+        "try": 25,
         "catch": 1
       },
       "imports": [
