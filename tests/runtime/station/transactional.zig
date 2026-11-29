@@ -142,7 +142,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
                 try save(init, try std.fmt.allocPrint(allocator, "{s}.service", .{path}), registration);
             }
             capture.endpoint = try HttpWorker.endpointDigest(init.gpa, init.io, endpoint, 1);
-            capture.policy = try HttpWorker.policyDigest(httpScope(case));
+            capture.policy = try HttpWorker.policyDigest(httpScope(case), httpCredentials(case));
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
@@ -1975,9 +1975,21 @@ fn serverServicesVerify(init: std.process.Init, client: c.DirectTableClient, adm
 fn caseMissingBegin(case: Case) bool {
     return case == .head;
 }
+fn httpCredentials(case: Case) []const HttpWorker.http.Credentials.Grant {
+    return if (case == .http_success) &.{.{ .binding = "peer", .version = 1, .header = "Authorization" }} else &.{};
+}
+fn httpRequest(case: Case, body_bytes: usize) HttpWorker.http.Request {
+    const scope = httpScope(case);
+    return .{ .method = scope.method, .target = switch (case) {
+        .source_http => &.{.{ .literal = "/feed" }},
+        .http_other_outbox => &.{.{ .literal = "/independent" }},
+        else => &.{.{ .literal = "/committed" }},
+    }, .headers = if (case == .http_success) &.{.{ .name = "Authorization", .value = &.{ .{ .literal = "Bearer " }, .{ .secret = .{ .binding = "peer", .version = 1 } } } }} else &.{}, .body_bytes = body_bytes };
+}
 fn httpScope(case: Case) HttpWorker.http.Service.Scope {
     return switch (case) {
         .source_http => .{ .method = .GET, .target = "/feed" },
+        .http_success => .{ .method = .POST, .target = "/committed", .headers = &.{"Authorization"} },
         .http_other_outbox => .{ .method = .POST, .target = "/independent" },
         else => .{ .method = .POST, .target = "/committed" },
     };
@@ -2042,8 +2054,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             defer anchors.deinit(a);
             endpoint.ca_file = null;
             const scope = httpScope(saved.case);
-            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
-            const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = large_value.len };
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope, .credentials = httpCredentials(saved.case) };
+            const request = httpRequest(saved.case, large_value.len);
             var metadata: [HttpWorker.http.Request.maximum_head_bytes]u8 = undefined;
             var writer: std.Io.Writer = .fixed(&metadata);
             try request.provenance(&writer);
@@ -2085,8 +2097,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             const endpoint = try peerEndpoint(init, path, saved.case);
             const scope = httpScope(saved.case);
             const body: []const u8 = if (saved.case == .source_http) "" else &large_value;
-            const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = body.len };
-            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
+            const request = httpRequest(saved.case, body.len);
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope, .credentials = httpCredentials(saved.case) };
             for (0..3) |ordinal| {
                 try t.expectEqual(ordinal == 2, try HttpWorker.prepareMember(&arena, init.io, client, capture, route, request, body, @intCast(ordinal)));
             }
@@ -2142,7 +2154,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             const config_rpc: RpcWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .route = route }, .files = &files };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), config_rpc);
         } else {
-            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = httpScope(saved.case) } };
+            const files: []const HttpWorker.http.Credentials.File = if (saved.case == .http_success) &.{.{ .binding = "peer", .version = 1, .header = "Authorization", .file = try std.fmt.allocPrint(arena.allocator(), "{s}.credential", .{path}) }} else &.{};
+            const worker_config: HttpWorker.Config = .{ .definition = p.Growth.current_definition, .url = client.authority.url, .seed_file = try std.fmt.allocPrint(arena.allocator(), "{s}.seed", .{path}), .binding = .{ .connection = client.connection, .source = key, .directory = directory, .endpoint = try peerEndpoint(init, path, saved.case), .endpoint_revision = 1, .scope = httpScope(saved.case), .credentials = httpCredentials(saved.case), .files = files } };
             try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.worker", .{path}), worker_config);
         }
         return;
@@ -2261,16 +2274,20 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         };
         try save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.inspection", .{path}), selected);
     }
-    if (std.mem.eql(u8, phase, "rpcverify")) {
-        var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
+    const http_reference = std.mem.eql(u8, phase, "httpreplay");
+    if (http_reference or std.mem.eql(u8, phase, "rpcverify")) {
+        const cursor = try capture.open(&arena, client);
+        try t.expectEqual(Capture.Disposition.observed, cursor.disposition.?);
         const a = arena.allocator();
         var viewer = client.connection;
         viewer.principal = 7422;
         try save(init, try std.fmt.allocPrint(a, "{s}.replay", .{path}), .{
             .connection = try c.DirectHostValues.foreign(c.DirectTableProtocol.Connection, a, viewer),
             .capture = try c.DirectHostValues.foreign(Capture, a, capture),
-            .chain = try c.DirectHostValues.foreign([32]u8, a, replay.cursor.basis.chain),
+            .chain = try c.DirectHostValues.foreign([32]u8, a, cursor.basis.chain),
         });
+        if (http_reference) return;
+        var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
         const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);
         const sha = try rpcFile(init, path, "secret-sha256", 32);
         const status = try std.fmt.parseInt(u32, try rpcFile(init, path, "status", 2), 10);
@@ -2544,7 +2561,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         return exerciseCapture(init, other, admin, role, try load(init, path), path, phase);
     }
     if (std.mem.eql(u8, phase, "setup")) {
-        if (case == .rpc) {
+        if (case == .rpc or case == .http_success) {
             const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(47));
             _ = try admin.change(.{ .bind_credential = .{ .principal = 7422, .role = role, .public_key = key.public_key.toBytes() } });
         }

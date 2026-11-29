@@ -12,6 +12,12 @@ pub const Binding = struct {
     endpoint_revision: u64,
     endpoint: http.Transport.Endpoint,
     scope: http.Service.Scope,
+    credentials: []const http.Credentials.Grant = &.{},
+    files: []const http.Credentials.File = &.{},
+
+    fn route(self: Binding) Route {
+        return .{ .endpoint = self.endpoint, .revision = self.endpoint_revision, .scope = self.scope, .credentials = self.credentials };
+    }
 
     pub fn validate(self: Binding) !void {
         try self.connection.validate();
@@ -19,8 +25,8 @@ pub const Binding = struct {
         try self.directory.outbox.validate();
         try self.connection.object(self.directory.control.object);
         try self.connection.object(self.directory.outbox.interpretation.object);
-        const route: Route = .{ .endpoint = self.endpoint, .revision = self.endpoint_revision, .scope = self.scope };
-        try route.validate();
+        try self.route().validate();
+        try http.Credentials.validateFiles(self.credentials, self.files);
     }
 };
 /// Actor-scoped service registration. The native Queue selection supplies the
@@ -28,14 +34,16 @@ pub const Binding = struct {
 pub const OutboxBinding = struct {
     actor: @FieldType(Capture.Outbox, "actor"),
     route: Route,
+    files: []const http.Credentials.File = &.{},
 
     pub fn binding(self: OutboxBinding, source: [32]u8) Binding {
-        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .endpoint_revision = self.route.revision, .endpoint = self.route.endpoint, .scope = self.route.scope };
+        return .{ .connection = self.actor.connection, .directory = .{ .control = self.actor.control, .outbox = self.actor.outbox }, .source = source, .endpoint_revision = self.route.revision, .endpoint = self.route.endpoint, .scope = self.route.scope, .credentials = self.route.credentials, .files = self.files };
     }
 
     pub fn validate(self: OutboxBinding) !void {
         try self.actor.validate();
         try self.route.validate();
+        try http.Credentials.validateFiles(self.route.credentials, self.files);
     }
 };
 pub const Config = struct { definition: p.Growth.Definition, url: []const u8, seed_file: []const u8, binding: Binding };
@@ -68,8 +76,10 @@ fn endpointCommitment(endpoint: http.Transport.Endpoint, revision: u64, trust: ?
         .response_headers = endpoint.response_headers,
     }, http.Request.maximum_head_bytes);
 }
-pub fn policyDigest(scope: http.Service.Scope) ![32]u8 {
-    return p.Json.hashBounded("transit.station.http.transactional.scope.v1", scope, http.Request.maximum_head_bytes);
+pub fn policyDigest(scope: http.Service.Scope, credentials: []const http.Credentials.Grant) ![32]u8 {
+    if (credentials.len == 0) return p.Json.hashBounded("transit.station.http.transactional.scope.v1", scope, http.Request.maximum_head_bytes);
+    try http.Credentials.validateGrants(credentials, null);
+    return p.Json.hashBounded("transit.station.http.transactional.credential-scope.v1", .{ scope, credentials }, http.Request.maximum_head_bytes);
 }
 const Exchange = struct {
     capture: Capture,
@@ -106,9 +116,12 @@ pub const Route = struct {
     endpoint: http.Transport.Endpoint,
     revision: u64,
     scope: http.Service.Scope,
+    credentials: []const http.Credentials.Grant = &.{},
 
     pub fn validate(self: Route) !void {
         try self.endpoint.validate();
+        try http.Credentials.validateGrants(self.credentials, null);
+        if (self.credentials.len != 0 and !self.endpoint.tls) return error.HttpCredentialRequiresTls;
         if (self.revision == 0 or self.scope.target.len == 0 or self.scope.target[0] != '/' or self.scope.headers.len > http.Request.maximum_headers or
             self.endpoint.request_bytes > http.RequestRecord.maximum_body_bytes or self.endpoint.tls != (self.endpoint.ca_file != null))
             return error.InvalidHttpEndpoint;
@@ -117,10 +130,7 @@ pub const Route = struct {
 
 fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {
     if (req.body_bytes > route.endpoint.request_bytes or req.body_bytes > http.RequestRecord.maximum_body_bytes) return error.HttpRequestTooLarge;
-    for (req.headers) |field| {
-        for ([_][]const u8{ "authorization", "proxy-authorization", "cookie" }) |reserved| if (std.ascii.eqlIgnoreCase(field.name, reserved)) return error.InvalidHttpCredential;
-        for (field.value) |piece| if (piece == .secret) return error.MissingHttpCredential;
-    }
+    try http.Credentials.validateRequest(route.credentials, route.endpoint.tls, req, null);
     const rendered = try req.render(route.endpoint.host, route.endpoint.port, head_buffer, null, true);
     try http.Service.validateRequest(route.scope, req, rendered);
     return rendered;
@@ -140,7 +150,7 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
     try capture.validate();
     if (route.revision == 0 or req.body_bytes != body.len or capture.protocol != http.protocol_format or
         !std.meta.eql(capture.endpoint, try endpointCommitment(route.endpoint, route.revision, trust)) or
-        !std.meta.eql(capture.policy, try policyDigest(route.scope))) return error.InvalidHttpRequest;
+        !std.meta.eql(capture.policy, try policyDigest(route.scope, route.credentials))) return error.InvalidHttpRequest;
     var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
     const rendered = try render(route, req, &head_buffer);
     const template = try p.Json.valueAllocBounded(arena.allocator(), req, http.Request.maximum_head_bytes);
@@ -183,7 +193,7 @@ fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectT
             .request_template => {
                 if (member.evidence.ordinal != 0 or member.bytes.len > http.Request.maximum_head_bytes) return error.InvalidHttpRequest;
                 const req = (try p.Json.parseFromSliceOwned(http.Request, allocator, member.bytes)).value;
-                expected_head = try render(.{ .endpoint = binding.endpoint, .scope = binding.scope, .revision = binding.endpoint_revision }, req, &head_buffer);
+                expected_head = try render(binding.route(), req, &head_buffer);
                 body = try allocator.alloc(u8, @intCast(req.body_bytes));
                 template = req;
             },
@@ -208,7 +218,7 @@ pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTabl
     if (!std.meta.eql(client.connection, binding.connection)) return error.InvalidHttpEndpoint;
     const capture = try Capture.discover(arena, client, binding.directory, binding.source);
     if (capture.writer != client.connection.principal or capture.protocol != http.protocol_format or
-        !std.meta.eql(try policyDigest(binding.scope), capture.policy)) return error.HttpEndpointChanged;
+        !std.meta.eql(try policyDigest(binding.scope, binding.credentials), capture.policy)) return error.HttpEndpointChanged;
     try capture.checkExecutor(arena, client);
     const progress = try capture.inspect(arena, client);
     if (progress.phase == .ready and !try capture.dispatchReserved(arena, client) and
@@ -240,7 +250,9 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
             var work: Exchange = .{ .arena = .init(gpa), .attempt = attempt, .capture = capture, .client = client, .ordinal = status.coverage.members };
             defer work.arena.deinit();
             var body: std.Io.Reader = .fixed(req.body);
-            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, null, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check, .trust = if (binding.endpoint.tls) &trust.bundle else null });
+            var secrets: http.Credentials.Resolver = .{ .io = io, .gpa = gpa, .files = binding.files };
+            defer secrets.deinit();
+            const result = http.Transport.execute(gpa, io, binding.endpoint, req.template, &body, .{ .context = &secrets, .resolve = http.Credentials.Resolver.resolve }, .{ .context = &work, .segment = Exchange.record }, .{ .context = &work, .check = Exchange.check, .trust = if (binding.endpoint.tls) &trust.bundle else null });
             if (result) |response| {
                 const terminal = work.completion orelse return error.InvalidHttpFraming;
                 if (terminal.status != response.status or terminal.response_bytes != response.bytes or terminal.request_bytes != req.body.len) return error.InvalidHttpFraming;

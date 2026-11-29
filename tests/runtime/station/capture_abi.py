@@ -39,6 +39,11 @@ def public_capture(library, host, file, url, *, complete=False):
                 route = request['route']
                 altered = dict(request, route=dict(route, endpoint=dict(route['endpoint'], ca_file=str(file('pem')))))
                 refused({'prepare': dict(proposal, ordinal=0, request={protocol: altered})})
+                if http:
+                    grant, = route['credentials']
+                    for edit in (dict(version='2'), dict(header='X-Other')):
+                        changed = dict(request, route=dict(route, credentials=[dict(grant, **edit)]))
+                        refused({'prepare': dict(proposal, ordinal=0, request={protocol: changed})})
                 for ordinal in range(capture['limits']['segments']):
                     action = {'prepare': dict(proposal, ordinal=ordinal)}
                     part = command(action)['prepared']

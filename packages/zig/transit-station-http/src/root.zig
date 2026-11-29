@@ -5,6 +5,7 @@ pub const Request = http.Request;
 pub const Transport = @import("Transport.zig");
 pub const ReplayWithClient = @import("Replay.zig").WithClient;
 pub const Replay = ReplayWithClient(exchange.Client);
+pub const Credentials = @import("Credentials.zig");
 pub const Policy = @import("Policy.zig");
 pub const RequestRecord = @import("RequestRecord.zig");
 pub const Service = @import("Service.zig");
@@ -30,4 +31,5 @@ test {
     _ = @import("http_test.zig");
     _ = @import("service_test.zig");
     _ = Transport;
+    _ = Credentials;
 }

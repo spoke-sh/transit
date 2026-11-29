@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import secrets
 import ssl
 import subprocess
 import threading
@@ -353,12 +354,16 @@ def exercise_outbox(caller, transit, base, profile, url, restart, requests, expe
                 claim_release_reply_lost=True, peer_requests=1, owner_sigkill_restarts=5, passed=True)
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None):
+    if consumer and (bindings or case != "http_success"):
+        raise ValueError("The installed caller requires its own HTTP Exchange")
     expected_request = bytes([255]) * 1024
     response_body = bytes((n * 7 + 11) % 256 for n in range(8193))
     received = threading.Event()
     finish = threading.Event()
     requests = []
+
+    credential = secrets.token_hex(24) if case == 'http_success' else None
 
     class Peer(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -367,6 +372,10 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             pass
 
         def do_POST(self):
+            if credential is not None:
+                if self.headers.get("Authorization") != "Bearer " + credential:
+                    self.send_error(403)
+                    return
             requests.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
             received.set()
             if case == "http_unknown":
@@ -374,6 +383,8 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
                 return
             self.send_response(200)
             self.send_header("Content-Length", str(len(response_body)))
+            if credential is not None:
+                self.send_header("Set-Cookie", "session=" + credential)
             self.end_headers()
             self.wfile.write(response_body)
 
@@ -397,6 +408,11 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
     seed = Path(f"{base}.seed")
     seed.touch(mode=0o600)
     seed.write_text(bytes([29] * 32).hex())
+    credential_file = Path(f"{base}.credential")
+    if credential is not None:
+        with credential_file.open("x") as out:
+            os.fchmod(out.fileno(), 0o600)
+            out.write(credential)
     child = None
     try:
         if case == "http_outbox":
@@ -406,11 +422,16 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
         def file(suffix):
             return Path(f"{base}.{suffix}")
         phase("setup")
-        public = bindings and case == "http_success"
+        public = (bindings or consumer) and case == "http_success"
         if public:
             from runtime.station.capture_abi import public_capture
             phase("proposal")
-            public_capture(*bindings, file, url)
+            if consumer:
+                file("status").write_text("200")
+                file("expected").write_bytes(len(response_body).to_bytes(4, "little") + response_body)
+                consumer("prepare", url, Path(base))
+            else:
+                public_capture(*bindings, file, url)
         else:
             phase("stage")
             phase("freeze")
@@ -426,6 +447,11 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             assert rejected.returncode != 0 and b"HttpEndpointChanged" in rejected.stderr
             assert requests == []
             ca.write_bytes(original_ca)
+            wrong = json.loads(json.dumps(worker_config))
+            wrong["binding"]["files"][0]["header"] = "X-Unrelated"
+            file("wrong-grant").write_text(json.dumps(wrong))
+            denied = subprocess.run([worker, "--transactional", str(file("wrong-grant"))], capture_output=True, timeout=30)
+            assert denied.returncode and b"HttpCredentialNotGranted" in denied.stderr and not requests
         expected_count = 0 if case in ("http_pre_dispatch", "http_authorized") else 1
         with CapacityProxy(url, HTTP_FAULTS[case]) if case in HTTP_FAULTS else nullcontext() as proxy:
             if proxy is not None:
@@ -442,6 +468,8 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
                 finish.set()
             else:
                 assert child.wait(timeout=60) == 0
+        if credential is not None:
+            credential_file.unlink()
         if case in tls_cases:
             Path(base + ".pem").unlink()
         expected_requests = [("/committed", expected_request)] * expected_count
@@ -463,7 +491,12 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
         restart()
         subprocess.run(cmd, check=True, timeout=60)
         if public:
-            public_capture(*bindings, file, url, complete=True)
+            if consumer:
+                phase("httpreplay")
+                consumer("replay", url, Path(base))
+                consumer("complete", url, Path(base))
+            else:
+                public_capture(*bindings, file, url, complete=True)
             phase("httpverifypublic")
         else:
             phase("httpverify")
@@ -471,6 +504,21 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             from interfaces.board.station_capture import inspect
             inspect(board, profile, url, file, phase, state_name="actor_state_http_success",
                     status=200, terminal_code=200, browser=browser)
+        if credential is not None:
+            # Scan the retained installation with a bounded overlap so an
+            # expanded header crossing a read boundary cannot evade the check.
+            needle = credential.encode()
+            retained = 0
+            for artifact in (profile.parent / "native").rglob("*"):
+                if artifact.is_file():
+                    retained += 1
+                    with artifact.open("rb") as source:
+                        overlap = b""
+                        while chunk := source.read(65536):
+                            data = overlap + chunk
+                            assert needle not in data, "Expanded credential in retained installation"
+                            overlap = data[-(len(needle)-1):]
+            assert retained > 0
         assert requests == expected_requests
     finally:
         finish.set()

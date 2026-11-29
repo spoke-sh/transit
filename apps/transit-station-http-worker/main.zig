@@ -9,7 +9,7 @@ const p = s.protocol;
 const g = p.Growth;
 const Server = s.GenServer;
 const Turn = s.Turn;
-const Credential = struct { binding: []const u8, version: u64, header: []const u8, file: []const u8 };
+const Credential = http.Credentials.File;
 const RetryPolicy = http.Policy.Retry;
 const Config = struct {
     url: []const u8,
@@ -37,73 +37,14 @@ const Config = struct {
     cancel_policy: ?http.Policy.Action = null,
     followup: ?http.Service.FollowupTarget = null,
 };
-fn validationFailure(failure: ?*?http.Service.Rejection, detail: http.Service.Rejection, err: anyerror) anyerror {
-    if (failure) |slot| if (slot.* == null) {
-        slot.* = detail.causedBy(err);
-    };
-    return err;
+const validationFailure = http.Credentials.validationFailure;
+const Secrets = http.Credentials.Resolver;
+fn validateSecrets(config: Config, request: http.Request, failure: ?*?http.Service.Rejection) !void {
+    for (config.credentials) |credential| {
+        if (credential.file.len == 0) return validationFailure(failure, http.Service.Rejection.detail(.denied, .decode, "policy.credentials", .{ .text = "credential file" }, .redacted, error.InvalidHttpCredential), error.InvalidHttpCredential);
+    }
+    try http.Credentials.validateRequest(config.credentials, config.endpoint.tls, request, failure);
 }
-const Secrets = struct {
-    gpa: std.mem.Allocator,
-    io: std.Io,
-    config: Config,
-    values: [16]?[]u8 = @splat(null),
-    fn deinit(self: *Secrets) void {
-        for (self.values) |value| if (value) |bytes| {
-            std.crypto.secureZero(u8, bytes);
-            self.gpa.free(bytes);
-        };
-    }
-    fn validate(config: Config, request: http.Request) !void {
-        return validateDiagnostic(config, request, null);
-    }
-    fn validateDiagnostic(config: Config, request: http.Request, failure: ?*?http.Service.Rejection) !void {
-        if (config.credentials.len > 16) return validationFailure(failure, http.Service.Rejection.detail(.denied, .maximum, "policy.credentials", .{ .unsigned = 16 }, .{ .unsigned = config.credentials.len }, error.HttpCredentialCapacity), error.HttpCredentialCapacity);
-        for (config.credentials, 0..) |credential, i| {
-            var path_bytes: [64]u8 = undefined;
-            const path = try std.fmt.bufPrint(&path_bytes, "policy.credentials[{d}]", .{i});
-            if (credential.version == 0 or credential.binding.len == 0 or credential.file.len == 0) return validationFailure(failure, http.Service.Rejection.detail(.denied, .decode, path, .{ .text = "binding, nonzero version and file" }, .redacted, error.InvalidHttpCredential), error.InvalidHttpCredential);
-            http.validateHeader(credential.header, "") catch |err| return validationFailure(failure, http.Service.Rejection.detail(.denied, .decode, path, .{ .text = "valid credential header name" }, .redacted, err), err);
-            for (config.credentials[0..i]) |previous| if (std.mem.eql(u8, previous.binding, credential.binding)) return validationFailure(failure, http.Service.Rejection.detail(.denied, .occupied, path, .{ .text = "unique credential binding" }, .redacted, error.DuplicateHttpCredential), error.DuplicateHttpCredential);
-        }
-        for (request.headers, 0..) |header, index| for (header.value, 0..) |piece, piece_index| if (piece == .secret) {
-            var path_bytes: [80]u8 = undefined;
-            const path = try std.fmt.bufPrint(&path_bytes, "request.headers[{d}].value[{d}]", .{ index, piece_index });
-            if (!config.endpoint.tls) return validationFailure(failure, http.Service.Rejection.detail(.denied, .equal, "policy.tls", .{ .text = "true" }, .{ .text = "false" }, error.HttpCredentialRequiresTls), error.HttpCredentialRequiresTls);
-            const secret = piece.secret;
-            const binding = for (config.credentials) |credential| {
-                if (std.mem.eql(u8, credential.binding, secret.binding) and credential.version == secret.version) break credential;
-            } else return validationFailure(failure, http.Service.Rejection.detail(.denied, .available, path, .{ .text = "authorized credential reference" }, .redacted, error.HttpCredentialNotGranted), error.HttpCredentialNotGranted);
-            if (!std.ascii.eqlIgnoreCase(header.name, binding.header)) return validationFailure(failure, http.Service.Rejection.detail(.denied, .equal, path, .redacted, .redacted, error.HttpCredentialNotGranted), error.HttpCredentialNotGranted);
-        };
-        for (request.headers, 0..) |header, index| {
-            var credential_header = false;
-            for ([_][]const u8{ "authorization", "cookie", "x-api-key" }) |name| if (std.ascii.eqlIgnoreCase(header.name, name)) {
-                credential_header = true;
-            };
-            for (config.credentials) |credential| if (std.ascii.eqlIgnoreCase(header.name, credential.header)) {
-                credential_header = true;
-            };
-            const has_reference = for (header.value) |piece| {
-                if (piece == .secret) break true;
-            } else false;
-            if (credential_header and !has_reference) {
-                var path_bytes: [64]u8 = undefined;
-                const path = try std.fmt.bufPrint(&path_bytes, "request.headers[{d}]", .{index});
-                return validationFailure(failure, http.Service.Rejection.detail(.denied, .policy, path, .{ .text = "credential reference" }, .redacted, error.HttpCredentialReferenceRequired), error.HttpCredentialReferenceRequired);
-            }
-        }
-    }
-    fn resolve(raw: *anyopaque, secret: http.Request.Secret) ![]const u8 {
-        const self: *Secrets = @ptrCast(@alignCast(raw));
-        for (self.config.credentials, 0..) |credential, i| if (credential.version == secret.version and std.mem.eql(u8, credential.binding, secret.binding)) {
-            if (self.values[i] == null) self.values[i] = try std.Io.Dir.cwd().readFileAlloc(self.io, credential.file, self.gpa, .limited(4096));
-            // Exact credential file bytes: implicit trimming would alter secrets.
-            return self.values[i].?;
-        };
-        return error.HttpCredentialNotGranted;
-    }
-};
 const Prepared = http.Policy.Prepared;
 fn trustDigest(gpa: std.mem.Allocator, io: std.Io, endpoint: http.Transport.Endpoint) !?[32]u8 {
     if (!endpoint.tls) return null;
@@ -179,7 +120,7 @@ const Driver = struct {
         if (request.body_bytes != reference.body_bytes) return .{ .rejected = http.Service.Rejection.detail(.invalid_request, .equal, "request.body_bytes", .{ .unsigned = reference.body_bytes }, .{ .unsigned = request.body_bytes }, null) };
         if (request.body_bytes > self.config.endpoint.request_bytes) return .{ .rejected = http.Service.Rejection.detail(.invalid_request, .maximum, "request.body_bytes", .{ .unsigned = self.config.endpoint.request_bytes }, .{ .unsigned = request.body_bytes }, null) };
         var validation: ?http.Service.Rejection = null;
-        Secrets.validateDiagnostic(self.config, request, &validation) catch |err| return .{ .rejected = validation orelse return err };
+        validateSecrets(self.config, request, &validation) catch |err| return .{ .rejected = validation orelse return err };
         var header: [http.Request.maximum_head_bytes]u8 = undefined;
         const rendered = http.renderDiagnostic(request, self.config.endpoint.host, self.config.endpoint.port, &header, null, false, &validation) catch |err| return .{ .rejected = validation orelse return err };
         var scope_failure: ?http.Service.Rejection = null;
@@ -300,7 +241,7 @@ fn prepare(driver: *Driver, failure: ?*?http.Service.Rejection) !void {
     const request = if (public_request) |value| value.value else config.request orelse return error.MissingHttpRequest;
     const maximum_body = @min(@as(u64, 65536), config.endpoint.request_bytes);
     if (request.body_bytes > maximum_body) return validationFailure(failure, http.Service.Rejection.detail(.invalid_request, .maximum, "request.body_bytes", .{ .unsigned = maximum_body }, .{ .unsigned = request.body_bytes }, error.HttpRequestTooLarge), error.HttpRequestTooLarge);
-    try Secrets.validateDiagnostic(config, request, failure);
+    try validateSecrets(config, request, failure);
     const prior = driver.reader.inspect(ex.resource, ex.id) catch |err| if (err == error.ExchangeNotFound) null else return err;
     if (prior) |d| if (d.phase != .preparing and d.phase != .ready) return error.ExchangeClosed;
     const deadline = if (prior) |d| d.reconcile_before_ms else config.reconcile_before_ms orelse return error.MissingReconciliationDeadline;
@@ -440,7 +381,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
             // Explicit finite request buffer in this first executable profile;
             // neither response buffering nor durable group count scales with it.
             if (prepared.request.body_bytes > 65536) return error.HttpRequestTooLarge;
-            try Secrets.validate(config, prepared.request);
+            try validateSecrets(config, prepared.request, null);
             if (config.admission) |policy| {
                 var header: [http.Request.maximum_head_bytes]u8 = undefined;
                 try http.Service.validateRequest(policy.scope, prepared.request, try prepared.request.render(config.endpoint.host, config.endpoint.port, &header, null, false));
@@ -457,7 +398,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
             if (effect.attempt != receipt.position or effect.executor != config.principal) return error.InvalidExchangeAttempt;
             try driver.apply(.{ .bind = effect });
             var body: std.Io.Reader = .fixed(body_buffer[0..count]);
-            var secrets: Secrets = .{ .gpa = init.gpa, .io = init.io, .config = config };
+            var secrets: Secrets = .{ .gpa = init.gpa, .io = init.io, .files = config.credentials };
             defer secrets.deinit();
             var endpoint = config.endpoint;
             const remaining = descriptor.reconcile_before_ms -| now(init.io);

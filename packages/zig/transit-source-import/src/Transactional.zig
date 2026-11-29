@@ -111,7 +111,7 @@ pub const Origin = struct {
         }, .target = saved.source.http.path };
         if (value.writer != saved.source.executor or value.protocol != http.protocol_format or
             !std.meta.eql(try value.digest(), saved.origin.original.declaration) or !std.meta.eql(value.endpoint, self.expected.endpoint) or
-            !std.meta.eql(value.policy, try http_worker.policyDigest(scope))) return error.SourceOriginalUnverified;
+            !std.meta.eql(value.policy, try http_worker.policyDigest(scope, &.{}))) return error.SourceOriginalUnverified;
         return value;
     }
 

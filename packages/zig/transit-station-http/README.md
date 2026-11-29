@@ -158,3 +158,7 @@ checks, response framing and terminal records. Applications prepare bounded
 members in declared storage and freeze their coverage in the caller transaction.
 The installed [worker](../../../apps/transit-station-http-worker/README.md#transactional-http-worker)
 owns native admission recovery, a single dispatch and the caller notification.
+
+### Header credentials in transactional HTTP
+
+An HTTP route can grant a versioned credential reference to a particular request header. The Exchange binds the list of grants to the route policy digest and freezes the template with its reference. The installed worker maps each grant to an absolute credential file. It checks the target, TLS trust and header grant before authorizing the attempt. Only the fresh attempt reads the file and expands the header for the peer. Captured request metadata contains the reference. A replacement can settle an observed attempt after the credential file and trust bundle have been removed.
