@@ -149,9 +149,9 @@ fn unified(init: std.process.Init, name: []const u8, path: []const u8) !void {
     for (types, 0..) |tag, index| {
         columns[index] = .{ .name = try m.Name.init(@tagName(tag)), .type = tag };
         conflicts[index] = .{
-            .{ .counter = std.math.maxInt(u64), .replica = 1, .value = .{ .value = values[index] } },
-            .{ .counter = std.math.maxInt(u64), .replica = 2, .value = .null },
-            .{ .counter = std.math.maxInt(u64), .replica = 3, .value = .{ .type_error = .list } },
+            .{ .counter = std.math.maxInt(u64), .replica = (@as(u128, 1) << 96) + 1, .ordinal = 1, .value = .{ .value = values[index] } },
+            .{ .counter = std.math.maxInt(u64), .replica = (@as(u128, 1) << 96) + 1, .ordinal = 65535, .value = .null },
+            .{ .counter = std.math.maxInt(u64), .replica = std.math.maxInt(u128), .value = .{ .type_error = .list } },
         };
         cells[0][index] = .missing;
         cells[1][index] = .null;

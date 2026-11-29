@@ -14,7 +14,7 @@ import pyarrow as pa
 
 def field(name, datatype):
     alternative = pa.struct([pa.field("counter", pa.uint64(), nullable=False),
-        pa.field("replica", pa.uint64(), nullable=False), pa.field("state", pa.uint8(), nullable=False),
+        pa.field("replica", pa.binary(16), nullable=False), pa.field("ordinal", pa.uint16(), nullable=False), pa.field("state", pa.uint8(), nullable=False),
         pa.field("kind", pa.uint8(), nullable=False), pa.field("value", datatype)])
     return pa.field(name, pa.struct([pa.field("state", pa.uint8(), nullable=False),
         pa.field("kind", pa.uint8(), nullable=False), pa.field("value", datatype),
@@ -71,7 +71,7 @@ def run(binary):
             fields = []
             for column, datatype in types.items():
                 alternative = pa.struct([pa.field("counter", pa.uint64(), nullable=False),
-                    pa.field("replica", pa.uint64(), nullable=False), pa.field("state", pa.uint8(), nullable=False),
+                    pa.field("replica", pa.binary(16), nullable=False), pa.field("ordinal", pa.uint16(), nullable=False), pa.field("state", pa.uint8(), nullable=False),
                     pa.field("kind", pa.uint8(), nullable=False), pa.field("value", datatype)])
                 fields.append(pa.field(column, pa.struct([pa.field("state", pa.uint8(), nullable=False),
                     pa.field("kind", pa.uint8(), nullable=False), pa.field("value", datatype),
@@ -88,9 +88,9 @@ def run(binary):
                         dict(state=2, kind=8, value=None, alternatives=[]),
                         dict(state=3, kind=tag, value=value, alternatives=[]),
                         dict(state=4, kind=0, value=None, alternatives=[
-                            dict(counter=2**64-1, replica=1, state=3, kind=tag, value=value),
-                            dict(counter=2**64-1, replica=2, state=1, kind=7, value=None),
-                            dict(counter=2**64-1, replica=3, state=2, kind=9, value=None)])]
+                            dict(counter=2**64-1, replica=(2**96+1).to_bytes(16, "big"), ordinal=1, state=3, kind=tag, value=value),
+                            dict(counter=2**64-1, replica=(2**96+1).to_bytes(16, "big"), ordinal=65535, state=1, kind=7, value=None),
+                            dict(counter=2**64-1, replica=(2**128-1).to_bytes(16, "big"), ordinal=0, state=2, kind=9, value=None)])]
                     assert [row[column] for row in actual] == expected
                 assert math.copysign(1, actual[3]["float64"]["value"]) == -1
                 assert math.copysign(1, actual[4]["float64"]["alternatives"][0]["value"]) == -1
@@ -112,7 +112,7 @@ def run(binary):
                 changed("hidden-value", lambda rows: rows[0]["int64"].update(value=17))
                 changed("single-conflict", lambda rows: rows[4]["int64"].update(alternatives=rows[4]["int64"]["alternatives"][:1]))
                 changed("conflict-order", lambda rows: rows[4]["int64"]["alternatives"].reverse())
-                changed("conflict-zero", lambda rows: rows[4]["int64"]["alternatives"][0].update(replica=0))
+                changed("conflict-zero", lambda rows: rows[4]["int64"]["alternatives"][0].update(replica=bytes(16), ordinal=1))
                 changed("conflict-missing", lambda rows: rows[4]["int64"]["alternatives"][0].update(state=0, kind=0, value=None))
                 changed("hidden-alternatives", lambda rows: rows[0]["int64"].update(alternatives=rows[4]["int64"]["alternatives"]))
                 changed("nan", lambda rows: rows[3]["float64"].update(value=float("nan")))

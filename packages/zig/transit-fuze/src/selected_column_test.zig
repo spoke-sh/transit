@@ -81,8 +81,13 @@ fn fixture(out: []u8) []u8 {
         0, 1, 2, 3, 4, 0, // tags
         @backingInt(Types.Kind.utf8), // type-error detail
         2, 0, // conflict count
-        1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, // (1,2,null)
-        2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, // (2,1,value)
+        1, 0, 0, 0, 0, 0, 0, 0, // sequence 1 (little-endian)
+        0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, // opaque replica
+        254, 255, 0, // ordinal 65534, null
+        2, 0, 0, 0, 0, 0, 0, 0, // sequence 2
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 1,
+        9, 0, 2, // ordinal 9, value
         2, 0, 0, 0, 3, 99, // canonical int8
         2, 0, 0, 0, 3, 7, // first value
         2, 0, 0, 0, 3, 0xfd, // last value = -3
@@ -104,6 +109,8 @@ test "selected column independent bytes reject skipped corruption truncation and
     const a = arena.allocator();
     const selected = try p.decodeColumnPageSelected(t.allocator, a, column, encoded, &.{ 0, 4, 5 });
     try t.expectEqual(@as(i128, 7), selected.cells[0].value.atom.signed);
+    try t.expectEqual(@as(u128, 1) << 127 | 2, selected.cells[1].conflict[0].replica);
+    try t.expectEqual(@as(u16, 65534), selected.cells[1].conflict[0].ordinal);
     try t.expectEqual(@as(u64, 2), selected.cells[1].conflict[1].counter);
     try t.expectEqual(@as(i128, 99), selected.cells[1].conflict[1].value.value.atom.signed);
     try t.expectEqual(@as(i128, -3), selected.cells[2].value.atom.signed);
@@ -178,6 +185,8 @@ test "selected column borrowed independent bytes reject skipped corruption and p
     defer arena.deinit();
     const selected = try p.decodeColumnPageBorrowingBytes(t.allocator, arena.allocator(), column, encoded, &.{ 0, 4, 5 });
     try t.expectEqual(@as(i128, 7), selected.cells[0].value.atom.signed);
+    try t.expectEqual(@as(u128, 1) << 127 | 2, selected.cells[1].conflict[0].replica);
+    try t.expectEqual(@as(u16, 65534), selected.cells[1].conflict[0].ordinal);
     try t.expectEqual(@as(u64, 2), selected.cells[1].conflict[1].counter);
     try t.expectEqual(@as(i128, 99), selected.cells[1].conflict[1].value.value.atom.signed);
     try t.expectEqual(@as(i128, -3), selected.cells[2].value.atom.signed);

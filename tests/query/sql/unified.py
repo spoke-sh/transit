@@ -20,8 +20,8 @@ def source_rows():
     rows = []
     for n in range(70):
         optional = [cell(7, state=1), cell(0, state=0), cell(1, state=2),
-                    cell(0, state=4, conflicts=[dict(counter=1, replica=1, state=1, kind=7, value=None),
-                         dict(counter=2, replica=2**64-1, state=3, kind=5, value='東京')])][n % 4]
+                    cell(0, state=4, conflicts=[dict(counter=1, replica=(1).to_bytes(16, 'big'), ordinal=0, state=1, kind=7, value=None),
+                         dict(counter=2, replica=(2**64-1).to_bytes(16, 'big'), ordinal=0, state=3, kind=5, value='東京')])][n % 4]
         rows.append([cell(1, n-35), cell(2, 2**64-1-n), cell(3, -0.0 if n == 0 else n+0.5),
                      cell(4, n % 2 == 0), cell(7, state=1) if n % 5 == 0 else
                      cell(5, "it's 東京" if n % 2 == 0 else 'a\\b'),

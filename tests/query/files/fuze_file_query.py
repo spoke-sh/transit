@@ -97,7 +97,13 @@ def cell_bytes(cell, typ):
     if state == 'type_error':
         return bytes([2, KINDS[content]])
     if state == 'conflict':
-        return bytes([4, len(content)]) + b''.join(struct.pack('<QQ', int(a['counter']), int(a['replica'])) + cell_bytes(a['value'], typ) for a in content)
+        out = bytearray([4, len(content)])
+        for alternative in content:
+            out.extend(struct.pack('<Q', int(alternative['counter'])))
+            out.extend(int(alternative['replica']).to_bytes(16, 'big'))
+            out.extend(struct.pack('<H', alternative['ordinal']))
+            out.extend(cell_bytes(alternative['value'], typ))
+        return bytes(out)
     assert state == 'value'
     kind, params = next(iter(typ.items()))
     shape, value = next(iter(content.items()))

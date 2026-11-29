@@ -510,7 +510,7 @@ pub fn populateConflictCell(
     const alt_s = try makeAlternative(source_lsn, source_branch_id, source_cell);
     const alt_t = try makeAlternative(eff_target_lsn, target_branch_id, target_cell);
 
-    if (alt_s.counter < alt_t.counter or (alt_s.counter == alt_t.counter and alt_s.replica < alt_t.replica)) {
+    if (alt_s.before(alt_t)) {
         row_out.conflict_alternatives[col_idx] = .{ alt_s, alt_t };
     } else {
         row_out.conflict_alternatives[col_idx] = .{ alt_t, alt_s };
@@ -859,7 +859,7 @@ pub fn evaluateTopologicalEditConflict(
     if (src_changed and tgt_changed and (!same_target or !edit.preserves_manifold_closure)) {
         const alt_s = try makeAlternative(edit.source_lsn, edit.source_branch_id, .{ .value = .{ .atom = .{ .bytes = &edit.source_wkb_digest } } });
         const alt_t = try makeAlternative(edit.target_lsn, edit.target_branch_id, .{ .value = .{ .atom = .{ .bytes = &edit.target_wkb_digest } } });
-        if (alt_s.counter < alt_t.counter or (alt_s.counter == alt_t.counter and alt_s.replica < alt_t.replica)) {
+        if (alt_s.before(alt_t)) {
             out_alternatives.* = .{ alt_s, alt_t };
         } else {
             out_alternatives.* = .{ alt_t, alt_s };
@@ -901,7 +901,7 @@ pub fn evaluateScene3DClashConflict(
     if (dist < clash.required_clearance or clash.source_bbox3d.intersects(clash.target_bbox3d)) {
         const alt_s = try makeAlternative(clash.source_lsn, clash.source_branch_id, .{ .value = .{ .atom = .{ .bytes = clash.source_transform_bytes } } });
         const alt_t = try makeAlternative(clash.target_lsn, clash.target_branch_id, .{ .value = .{ .atom = .{ .bytes = clash.target_transform_bytes } } });
-        if (alt_s.counter < alt_t.counter or (alt_s.counter == alt_t.counter and alt_s.replica < alt_t.replica)) {
+        if (alt_s.before(alt_t)) {
             out_alternatives.* = .{ alt_s, alt_t };
         } else {
             out_alternatives.* = .{ alt_t, alt_s };

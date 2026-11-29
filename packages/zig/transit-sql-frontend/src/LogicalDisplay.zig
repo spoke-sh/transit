@@ -57,7 +57,9 @@ pub fn cell(out: *std.Io.Writer, value: t.Values.Cell, expected: t.Type) anyerro
             try out.writeAll("CONFLICT[");
             for (alternatives, 0..) |alternative, i| {
                 if (i != 0) try out.writeAll(", ");
-                try out.print("{d}@{d}: ", .{ alternative.counter, alternative.replica });
+                try out.print("{d}@{d}", .{ alternative.counter, alternative.replica });
+                if (alternative.ordinal != 0) try out.print("#{d}", .{alternative.ordinal});
+                try out.writeAll(": ");
                 try cell(out, switch (alternative.value) {
                     .null => .null,
                     .type_error => |kind| .{ .type_error = kind },

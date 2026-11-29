@@ -82,23 +82,24 @@ pub fn CausalTree(comptime Index: type) type {
             return a.depth;
         }
         pub const Status = enum { value, null_value, missing, type_error, conflict };
-        pub const View = struct { status: Status, slot: ?Index.Key = null, count: u32 = 0 };
+        pub const View = struct { status: Status, depth: u16, encountered: ?m.Kind = null, slot: ?Index.Key = null, count: u32 = 0 };
         pub fn lookup(self: *Self, store: anytype, path: []const []const u8) !View {
             if (path.len == 0 or path.len > self.limits.depth) return error.DocumentPathCapacity;
             var object: m.Dot = .root;
             for (path, 0..) |name, i| {
                 if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalOperation;
+                const path_depth: u16 = @intCast(i + 1);
                 const slot = try fieldKey(object, name);
-                const value = try self.get(store, slot) orelse return .{ .status = .missing };
+                const value = try self.get(store, slot) orelse return .{ .status = .missing, .depth = path_depth };
                 const metadata = try decodeField(value);
                 if (metadata.name_bytes != name.len) return error.DocumentKeyCollision;
                 try self.sameChunks(store, 'N', slot, name);
-                if (metadata.count == 0) return .{ .status = .missing };
-                if (metadata.count > 1) return .{ .status = .conflict, .slot = slot, .count = metadata.count };
+                if (metadata.count == 0) return .{ .status = .missing, .depth = path_depth };
+                if (metadata.count > 1) return .{ .status = .conflict, .depth = path_depth, .slot = slot, .count = metadata.count };
                 const dot = try self.active(store, slot, 0);
                 const assigned = try self.assignment(store, dot);
-                if (i + 1 == path.len) return .{ .status = if (assigned.kind == .null_value) .null_value else .value, .slot = slot, .count = 1 };
-                if (assigned.kind != .map) return .{ .status = .type_error };
+                if (i + 1 == path.len) return .{ .status = if (assigned.kind == .null_value) .null_value else .value, .depth = path_depth, .slot = slot, .count = 1 };
+                if (assigned.kind != .map) return .{ .status = .type_error, .depth = path_depth, .encountered = assigned.kind };
                 object = dot;
             }
             unreachable;

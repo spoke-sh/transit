@@ -28,11 +28,11 @@ def arrow_fixture(producer):
         columns.append(dict(name=name, type={name: {}}, nullable=True, optional=True))
         for state in range(5):
             rows[state][name] = dict(state=state, kind=[0, 0, 25, tag, 0][state], value=values[name] if state == 3 else None, alternatives=[])
-        rows[4][name]['alternatives'] = [dict(counter=2**64-1, replica=1, state=3, kind=tag, value=values[name]),
-            dict(counter=2**64-1, replica=2, state=1, kind=0, value=None)]
+        rows[4][name]['alternatives'] = [dict(counter=2**64-1, replica=(2**96+1).to_bytes(16, 'big'), ordinal=1, state=3, kind=tag, value=values[name]),
+            dict(counter=2**64-1, replica=(2**96+1).to_bytes(16, 'big'), ordinal=2, state=1, kind=0, value=None)]
         wanted = [{'missing': {}}, {'null': {}}, {'type_error': 'map'}, {'value': {'atom': scalar[name]}}, {'conflict': [
-            dict(counter=str(2**64-1), replica='1', value={'value': {'atom': scalar[name]}}),
-            dict(counter=str(2**64-1), replica='2', value={'null': {}})]}]
+            dict(counter=str(2**64-1), replica=str(2**96+1), ordinal=1, value={'value': {'atom': scalar[name]}}),
+            dict(counter=str(2**64-1), replica=str(2**96+1), ordinal=2, value={'null': {}})]}]
         for target, cell in zip(expected_rows, wanted, strict=True): target.append(cell)
 
     def ipc(data):
@@ -44,7 +44,7 @@ def arrow_fixture(producer):
             path.write_text(json.dumps(dict(columns=columns, rows=expected_rows if data else [])))
             generated = subprocess.run([producer, '--batch', str(path)], capture_output=True, check=True, timeout=30).stdout
         physical = pa.ipc.open_stream(generated).schema
-        assert physical.metadata[b'transit.definition'] == b'transit.fuze.logical-arrow.v1.2026-11-01.companions'
+        assert physical.metadata[b'transit.definition'] == b'transit.fuze.logical-arrow.v1.2026-11-29.causal-dots'
         assert physical.metadata[b'transit.logical_schema'] == descriptor({'structure': columns}).hex().encode()
         batches = list(pa.ipc.open_stream(generated))
         assert len(batches) == 1 and batches[0].num_rows == (5 if data else 0)

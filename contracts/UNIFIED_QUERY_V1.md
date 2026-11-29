@@ -97,7 +97,7 @@ not establish new v1 operator correctness.
 
 Arrow represents each projected column as a non-null struct containing a state,
 actual kind, nullable typed value, and a non-null list of alternatives. Each
-alternative contains counter/replica identity, state, actual kind and nullable
+alternative contains the u64 counter, 16-byte replica, u16 operation ordinal, state, actual kind and nullable
 typed value. This gives primitive values and nested struct/list layouts one
 schema while preserving all five outcomes. Empty results still carry the exact
 schema. Batches and total results have separate limits; durable cardinality is
@@ -551,7 +551,7 @@ decimal strings without leading zeros or negative zero. Float64 uses exactly
 eight little-endian bytes encoded as hex; non-finite values reject. Binary and
 encoded bundles use hex. UTF-8 remains text. Projection indices are JSON integer
 arrays. Missing, null, type error, value and ordered conflicts remain distinct
-tagged values, including the full-width counter/replica pair of each alternative.
+tagged values, including the full-width counter, replica and ordinal of each alternative.
 
 Neutral plans include `output_names`: null retains all default names; otherwise
 the array has exactly one entry per projection position. A null entry retains

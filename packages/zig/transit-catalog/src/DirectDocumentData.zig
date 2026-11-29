@@ -284,7 +284,23 @@ pub const Result = union(enum) {
                     if (!std.meta.eql(v.cursor.path, page.cursor.path) or (page.dot == null) != (page.kind == null) or
                         page.data.len != page.cursor.bytes - v.cursor.bytes or page.cursor.assignment < v.cursor.assignment or
                         page.cursor.assignment > page.alternatives) return error.InvalidDocumentResponse;
-                    if (page.dot) |dot| try dot.validate(false);
+                    if (page.depth == 0 or page.depth > v.path.len or
+                        (page.encountered != null) != (page.status == .type_error)) return error.InvalidDocumentResponse;
+                    switch (page.status) {
+                        .value, .null_value => if (page.depth != v.path.len or page.alternatives != 1 or page.dot == null or
+                            (page.kind == .null_value) != (page.status == .null_value)) return error.InvalidDocumentResponse,
+                        .conflict => if (page.alternatives < 2 or page.dot == null) return error.InvalidDocumentResponse,
+                        .missing, .type_error => if (page.alternatives != 0 or page.dot != null or page.total_bytes != 0 or
+                            !page.cursor.complete or (page.status == .type_error and (page.depth == v.path.len or page.encountered == .map))) return error.InvalidDocumentResponse,
+                    }
+                    if (page.dot) |dot| {
+                        try dot.validate(false);
+                        const end = page.offset + page.data.len;
+                        const finished = end == page.total_bytes;
+                        if ((!finished and page.data.len == 0) or page.cursor.offset != (if (finished) @as(u32, 0) else end) or
+                            page.cursor.assignment != (std.math.add(u32, v.cursor.assignment, @intFromBool(finished)) catch return error.InvalidDocumentResponse) or
+                            page.cursor.complete != (page.cursor.assignment == page.alternatives)) return error.InvalidDocumentResponse;
+                    }
                 } else {
                     if (!std.meta.eql(v.cursor.selection, page.cursor.selection) or v.cursor.section != page.section or
                         v.cursor.ordinal != page.ordinal or page.cursor.ordinal < v.cursor.ordinal) return error.InvalidDocumentResponse;

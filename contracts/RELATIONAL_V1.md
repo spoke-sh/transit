@@ -860,13 +860,13 @@ A projected exceptional cell uses tag 14, a little-endian u32 byte count,
 and the canonical schema-bound cell payload defined by the logical value
 codec. Its field comes from the captured source or output descriptor. The
 payload retains the original type-error kind and every conflict alternative
-in native counter/replica order. Missing is admitted only by an optional
+in native counter, replica and ordinal order. Missing is admitted only by an optional
 field. Table columns remain required fields. Receivers check the descriptor,
 alternative bounds and variable-byte budget when restoring the record.
 
 Maintained results emit a delta when a projected cell changes. Two type-error
 cells carrying the same observed type compare equal for this purpose. Two
-conflicts compare equal when every alternative has the same counter, replica
+conflicts compare equal when every alternative has the same counter, replica, ordinal
 and payload in the same order. Restoring or copying the alternatives preserves
 this equality.
 

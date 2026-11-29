@@ -114,7 +114,9 @@ def arrow_cell(array, i, typ):
     entries = alternatives.values
     result = bytes([4, end - start])
     for n in range(start, end):
-        result += struct.pack('<QQ', entries.field('counter')[n].as_py(), entries.field('replica')[n].as_py())
+        result += struct.pack('<Q', entries.field('counter')[n].as_py())
+        result += entries.field('replica')[n].as_py()
+        result += struct.pack('<H', entries.field('ordinal')[n].as_py())
         result += arrow_cell(entries, n, typ)
     return result
 
@@ -122,7 +124,7 @@ def arrow_cell(array, i, typ):
 def read_stream(data):
     assert data.endswith(b'\xff\xff\xff\xff\0\0\0\0'), 'missing explicit end marker'
     reader = pa.ipc.open_stream(data)
-    assert reader.schema.metadata[b'transit.definition'] == b'transit.fuze.logical-arrow.v1.2026-11-01.companions'
+    assert reader.schema.metadata[b'transit.definition'] == b'transit.fuze.logical-arrow.v1.2026-11-29.causal-dots'
     batches = list(reader)
     for batch in batches:
         batch.validate(full=True)
@@ -231,7 +233,7 @@ def main():
             assert arrow_cell(batches[0].column(0), 0, {'uint64': {}}) == cell_bytes({'value': {'atom': {'unsigned': str(expected)}}}, {'uint64': {}})
         # Neutral JSON bridge covers variants and conflicts not produced by files.
         for typ, cell in recursive_cases():
-            for variant in [cell, {'null': {}}, {'missing': {}}, {'type_error': 'utf8'}, {'conflict': [{'counter': '9007199254740993', 'replica': '18446744073709551615', 'value': cell}, {'counter': '18446744073709551615', 'replica': '1', 'value': {'null': {}}}]}]:
+            for variant in [cell, {'null': {}}, {'missing': {}}, {'type_error': 'utf8'}, {'conflict': [{'counter': '9007199254740993', 'replica': '340282366920938463463374607431768211455', 'ordinal': 65535, 'value': cell}, {'counter': '18446744073709551615', 'replica': '1', 'ordinal': 0, 'value': {'null': {}}}]}]:
                 path = work / 'value.json'
                 path.write_text(json.dumps({'definition': DEFINITION.decode(), 'field': {'name': 'x', 'type': typ, 'nullable': True, 'optional': True, 'max_characters': None}, 'cell': variant}))
                 p = subprocess.run([BRIDGE, str(path)], capture_output=True, timeout=30)

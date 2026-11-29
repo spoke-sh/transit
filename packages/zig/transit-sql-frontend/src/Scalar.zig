@@ -38,11 +38,7 @@ pub const Scalar = union(Type) {
         };
     }
 };
-pub const Alternative = struct {
-    counter: u64,
-    replica: u64,
-    value: union(enum) { null, type_error: Kind, value: Scalar },
-};
+pub const Alternative = @import("ConflictAlternative.zig").Alternative(Kind, Scalar);
 pub const State = enum(u8) { missing = 0, null = 1, type_error = 2, value = 3, conflict = 4 };
 pub const Cell = union(State) {
     missing,
@@ -56,10 +52,10 @@ pub const Cell = union(State) {
             .conflict => |values| {
                 if (values.len < 2 or values.len > max_conflicts) return error.InvalidConflict;
                 for (values, 0..) |value, index| {
-                    if (value.counter == 0 or value.replica == 0) return error.InvalidConflict;
+                    if (!value.validIdentity()) return error.InvalidConflict;
                     if (index > 0) {
                         const previous = values[index - 1];
-                        if (value.counter < previous.counter or (value.counter == previous.counter and value.replica <= previous.replica)) return error.InvalidConflict;
+                        if (!previous.before(value)) return error.InvalidConflict;
                     }
                     switch (value.value) {
                         .value => |scalar| try scalar.validate(expected),

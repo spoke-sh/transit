@@ -107,8 +107,8 @@ def check(caller, *, capabilities=True):
         documents.append((json.loads(value['json']), value['bytes']))
     for typ, cell in recursive_cases():
         for variant in [cell, {'null': {}}, {'missing': {}}, {'type_error': 'utf8'}, {'conflict': [
-            {'counter': '9007199254740993', 'replica': '18446744073709551615', 'value': cell},
-            {'counter': '18446744073709551615', 'replica': '1', 'value': {'null': {}}}]}]:
+            {'counter': '9007199254740993', 'replica': '340282366920938463463374607431768211455', 'ordinal': 65535, 'value': cell},
+            {'counter': '18446744073709551615', 'replica': '1', 'ordinal': 0, 'value': {'null': {}}}]}]:
             doc = {'definition': DEFINITION.decode(), 'field': {'name': 'value', 'type': typ, 'nullable': True, 'optional': True}, 'cell': variant}
             desc = descriptor(typ)
             expected = b'FVL1' + struct.pack('<H', len(desc)) + desc + b'\3' + cell_bytes(variant, typ)

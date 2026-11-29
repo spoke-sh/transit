@@ -9,7 +9,7 @@ int64 output profile. Each source and transport owns its admission bounds.
 ## Schema and physical representations
 
 The mandatory schema metadata `transit.definition` is
-`transit.fuze.logical-arrow.v1.2026-11-01.companions`. `transit.logical_schema` contains the
+`transit.fuze.logical-arrow.v1.2026-11-29.causal-dots`. `transit.logical_schema` contains the
 lowercase hex `FTY1` descriptor of the root struct, including the mandatory current
 [logical type definition](FUZE_TYPES_V1.md). Logical meaning follows that
 descriptor, never inference from an Arrow physical type. Missing/foreign
@@ -24,7 +24,7 @@ means unknown; observed null/Document text/character use 31/32/33. These are not
 descriptor tags. These kind semantics
 belong to this explicitly identified logical profile. A non-value has a null
 payload; only conflicts have nonempty alternatives. An alternative is a non-null
-struct of `counter:uint64`, `replica:uint64`, `state:uint8`, `kind:uint8` and nullable
+struct of `counter:uint64`, `replica:fixed_size_binary[16]`, `ordinal:uint16`, `state:uint8`, `kind:uint8` and nullable
 `value:PAYLOAD`. It admits only null/type-error/value and retains canonical ordered
 nonzero assignment identities. No conflict winner is selected.
 

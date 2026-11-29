@@ -137,7 +137,7 @@ JSON and duplicate decoded object keys. It accepts caller-owned allocation;
 `Json.validate` uses a bounded 1 MiB scratch buffer. Neither performs I/O.
 
 `FTY1` is magic, u8 definition-string length, UTF-8 definition, then one recursive
-descriptor. The current definition is `transit.fuze.types.v1.2026-11-08.capability-handles`. Tags
+descriptor. The current definition is `transit.fuze.types.v1.2026-11-29.causal-dots`. Tags
 1–27 are int64, uint64, float64, boolean, UTF-8, binary, int8, int16, int32,
 int128, uint8, uint16, uint32, uint128, float32, decimal, date, time, timestamp,
 interval, UUID, struct, list, array, map, tagged union and JSON. Scalars have no
@@ -209,8 +209,8 @@ success or failure. Their bytes, type/value bounds and definition checks are
 identical to the separately owned entry points. Callers must not retain their
 returned slices beyond that arena's lifetime.
 Cell states are 0 missing, 1 null, 2 type-error plus actual type tag, 3 value,
-4 conflict. Conflict is u8 count and ordered alternatives, each u64 counter,
-u64 replica and state 1/2/3 with its corresponding payload. Scalar integers use
+4 conflict. Conflict is u8 count and ordered alternatives, each little-endian u64 counter,
+16-byte replica ID, little-endian u16 operation ordinal and state 1/2/3 with its corresponding payload. Scalar integers use
 their exact width; floats use IEEE bits; decimal uses signed i128 coefficient;
 boolean is exactly 0/1; UTF-8/binary/JSON use u32 byte length; date/time/timestamp
 use i32/u64/i64; interval uses i32 months, i32 days and i64 nanoseconds; UUID is
@@ -271,7 +271,8 @@ descriptor fingerprints are identical to the binary codec.
 
 `CELL` has exactly one of `missing:{}`, `null:{}`, `type_error:KIND`,
 `value:VALUE`, or `conflict:[ALTERNATIVE...]`. Alternatives carry canonical
-decimal-string `counter`/`replica` and a `value` cell restricted to null, type
+decimal-string `counter` (u64) and `replica` (u128 interpreted big-endian),
+a numeric u16 `ordinal` and a `value` cell restricted to null, type
 error or value. `VALUE` selects `atom`, `structure`, `list`, `array`, `map`,
 `tagged_union` or `json`. Struct/list/array contain cells in declared order;
 maps contain `key` atoms and `value` cells; unions have integer `index` and

@@ -1,8 +1,8 @@
 {
   "definition": "transit.fuze.relational.v1.2026-11-05.signed-joins",
   "identity": {
-    "prepared": "13cd52a986a22acf3cf486abd788e91a263db25fd02c4c5f973a4b9091806351",
-    "bound": "02a11281f04f07d61ae637dba0cdf85c0ba2761e4c68d0677e7dd57a7563a6e2"
+    "prepared": "6e2e401c8a72580f9310f3d9763c2be38d3bfc2b0a2127db7edf01ad993b46a7",
+    "bound": "ea4e4cd99eb45654bb9398817f5c8307cb3be864776db56db1aa74c2b8a104be"
   },
   "nulls": [
     {

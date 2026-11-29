@@ -1,6 +1,7 @@
 //! Owned decoding of complete canonical logical Arrow segments. Exact schema
 //! bytes are checked before the IPC reader interprets untrusted type metadata.
 const std = @import("std");
+const stamp = @import("ConflictArrow.zig");
 const f = @import("root.zig");
 const t = f.Types;
 const v = t.Values;
@@ -325,18 +326,20 @@ fn cell(expected: t.Type, data: *const a.ArrayData, index: usize, depth: usize, 
     defer counters.release();
     var replicas = try field(entries.data(), 1);
     defer replicas.release();
-    var alt_states = try field(entries.data(), 2);
+    var ordinals = try field(entries.data(), 2);
+    defer ordinals.release();
+    var alt_states = try field(entries.data(), 3);
     defer alt_states.release();
-    var alt_kinds = try field(entries.data(), 3);
+    var alt_kinds = try field(entries.data(), 4);
     defer alt_kinds.release();
-    var values = try field(entries.data(), 4);
+    var values = try field(entries.data(), 5);
     defer values.release();
     for (alternatives, 0..) |*out, i| {
         if (entries.data().isNull(i)) return error.InvalidArrowResult;
         try budget.child(depth);
         const alt_state = std.enums.fromInt(t.State, try primitive(u8, alt_states.data(), i)) orelse return error.InvalidArrowResult;
         const alt = try ordinary(expected, alt_state, try primitive(u8, alt_kinds.data(), i), values.data(), i, depth, budget);
-        out.* = .{ .counter = try primitive(u64, counters.data(), i), .replica = try primitive(u64, replicas.data(), i), .value = switch (alt) {
+        out.* = .{ .counter = try primitive(u64, counters.data(), i), .replica = try stamp.readReplica(replicas.data(), i), .ordinal = try stamp.readOrdinal(ordinals.data(), i), .value = switch (alt) {
             .null => .null,
             .type_error => |actual| .{ .type_error = actual },
             .value => |payload| .{ .value = payload },

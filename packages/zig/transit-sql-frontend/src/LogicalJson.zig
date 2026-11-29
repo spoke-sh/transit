@@ -29,7 +29,7 @@ pub const Cell = union(types.State) {
     value: Value,
     conflict: []const Alternative,
 };
-pub const Alternative = struct { counter: []const u8, replica: []const u8, value: union(enum) { null, type_error: types.Kind, value: Value } };
+pub const Alternative = struct { counter: []const u8, replica: []const u8, ordinal: u16, value: union(enum) { null, type_error: types.Kind, value: Value } };
 pub const Entry = struct { key: Atom, value: Cell };
 pub const Range = struct {
     is_empty: bool,
@@ -239,7 +239,7 @@ fn nativeCell(allocator: std.mem.Allocator, cell: Cell, expected: types.Type, de
             const result = try allocator.alloc(values.Alternative, alternatives.len);
             for (result, alternatives) |*out, item| {
                 try budget.child(depth);
-                out.* = .{ .counter = std.math.cast(u64, try unsigned(item.counter)) orelse return error.Overflow, .replica = std.math.cast(u64, try unsigned(item.replica)) orelse return error.Overflow, .value = switch (item.value) {
+                out.* = .{ .counter = std.math.cast(u64, try unsigned(item.counter)) orelse return error.Overflow, .replica = try unsigned(item.replica), .ordinal = item.ordinal, .value = switch (item.value) {
                     .null => .null,
                     .type_error => |tag| .{ .type_error = tag },
                     .value => |value| .{ .value = try nativeValue(allocator, value, expected, depth, budget) },
@@ -350,7 +350,7 @@ pub fn foreignCell(allocator: std.mem.Allocator, cell: values.Cell, expected: ty
         .value => |value| .{ .value = try foreignValue(allocator, value, expected) },
         .conflict => |alternatives| blk: {
             const result = try allocator.alloc(Alternative, alternatives.len);
-            for (result, alternatives) |*out, item| out.* = .{ .counter = try decimal(allocator, item.counter), .replica = try decimal(allocator, item.replica), .value = switch (item.value) {
+            for (result, alternatives) |*out, item| out.* = .{ .counter = try decimal(allocator, item.counter), .replica = try decimal(allocator, item.replica), .ordinal = item.ordinal, .value = switch (item.value) {
                 .null => .null,
                 .type_error => |tag| .{ .type_error = tag },
                 .value => |value| .{ .value = try foreignValue(allocator, value, expected) },

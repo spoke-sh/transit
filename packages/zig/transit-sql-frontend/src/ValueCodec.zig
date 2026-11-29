@@ -72,7 +72,8 @@ fn writeCell(cell: v.Cell, expected: types.Type, writer: *std.Io.Writer) anyerro
             try writer.writeByte(@intCast(alternatives.len));
             for (alternatives) |alternative| {
                 try writer.writeInt(u64, alternative.counter, .little);
-                try writer.writeInt(u64, alternative.replica, .little);
+                try writer.writeInt(u128, alternative.replica, .big);
+                try writer.writeInt(u16, alternative.ordinal, .little);
                 switch (alternative.value) {
                     .null => try writer.writeByte(1),
                     .type_error => |actual| try writer.writeAll(&.{ 2, @backingInt(actual) }),
@@ -233,7 +234,8 @@ fn readCell(reader: *Reader, expected: types.Type, depth: usize) anyerror!v.Cell
             for (alternatives) |*alternative| {
                 try reader.child(depth);
                 alternative.counter = try reader.reader.takeInt(u64, .little);
-                alternative.replica = try reader.reader.takeInt(u64, .little);
+                alternative.replica = try reader.reader.takeInt(u128, .big);
+                alternative.ordinal = try reader.reader.takeInt(u16, .little);
                 alternative.value = switch (try reader.reader.takeByte()) {
                     1 => .null,
                     2 => .{ .type_error = std.enums.fromInt(types.Kind, try reader.reader.takeByte()) orelse return error.InvalidValueEncoding },

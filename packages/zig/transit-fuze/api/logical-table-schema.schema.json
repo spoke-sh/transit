@@ -22,10 +22,10 @@
           "$ref": "#/$defs/T3"
         },
         "primary_key": {
-          "$ref": "#/$defs/T58"
+          "$ref": "#/$defs/T59"
         },
         "integrity": {
-          "$ref": "#/$defs/T59"
+          "$ref": "#/$defs/T60"
         }
       },
       "required": [
@@ -77,13 +77,13 @@
           "$ref": "#/$defs/T13"
         },
         "encoding": {
-          "$ref": "#/$defs/T39"
-        },
-        "collation": {
           "$ref": "#/$defs/T40"
         },
-        "semantics": {
+        "collation": {
           "$ref": "#/$defs/T41"
+        },
+        "semantics": {
+          "$ref": "#/$defs/T42"
         }
       },
       "required": [
@@ -1157,17 +1157,26 @@
         "replica": {
           "$ref": "#/$defs/T2"
         },
-        "value": {
+        "ordinal": {
           "$ref": "#/$defs/T38"
+        },
+        "value": {
+          "$ref": "#/$defs/T39"
         }
       },
       "required": [
         "counter",
         "replica",
+        "ordinal",
         "value"
       ]
     },
     "T38": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "T39": {
       "oneOf": [
         {
           "type": "object",
@@ -1207,7 +1216,7 @@
         }
       ]
     },
-    "T39": {
+    "T40": {
       "type": "string",
       "enum": [
         "plain",
@@ -1222,7 +1231,7 @@
         "ebcdic"
       ]
     },
-    "T40": {
+    "T41": {
       "type": "string",
       "enum": [
         "none",
@@ -1234,21 +1243,21 @@
         "ebcdic_1047_nopad"
       ]
     },
-    "T41": {
+    "T42": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "rounding": {
-          "$ref": "#/$defs/T42"
+          "$ref": "#/$defs/T43"
         },
         "metric": {
-          "$ref": "#/$defs/T44"
+          "$ref": "#/$defs/T45"
         },
         "timezone": {
-          "$ref": "#/$defs/T46"
+          "$ref": "#/$defs/T47"
         },
         "spatial": {
-          "$ref": "#/$defs/T50"
+          "$ref": "#/$defs/T51"
         }
       },
       "required": [
@@ -1258,17 +1267,17 @@
         "spatial"
       ]
     },
-    "T42": {
+    "T43": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T43"
+          "$ref": "#/$defs/T44"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T43": {
+    "T44": {
       "type": "string",
       "enum": [
         "reject",
@@ -1276,17 +1285,17 @@
         "toward_zero"
       ]
     },
-    "T44": {
+    "T45": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T45"
+          "$ref": "#/$defs/T46"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T45": {
+    "T46": {
       "type": "string",
       "enum": [
         "l2_squared",
@@ -1295,22 +1304,22 @@
         "hamming"
       ]
     },
-    "T46": {
+    "T47": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T47"
+          "$ref": "#/$defs/T48"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T47": {
+    "T48": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "version": {
-          "$ref": "#/$defs/T48"
+          "$ref": "#/$defs/T49"
         },
         "zone": {
           "$ref": "#/$defs/T2"
@@ -1325,7 +1334,7 @@
         "tzif_hex"
       ]
     },
-    "T48": {
+    "T49": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1333,7 +1342,7 @@
           "$ref": "#/$defs/T2"
         },
         "digest": {
-          "$ref": "#/$defs/T49"
+          "$ref": "#/$defs/T50"
         }
       },
       "required": [
@@ -1341,7 +1350,7 @@
         "digest"
       ]
     },
-    "T49": {
+    "T50": {
       "type": "array",
       "minItems": 32,
       "maxItems": 32,
@@ -1349,17 +1358,17 @@
         "$ref": "#/$defs/T8"
       }
     },
-    "T50": {
+    "T51": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T51"
+          "$ref": "#/$defs/T52"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T51": {
+    "T52": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1370,22 +1379,22 @@
           "$ref": "#/$defs/T14"
         },
         "local_frame": {
-          "$ref": "#/$defs/T52"
-        },
-        "axes": {
           "$ref": "#/$defs/T53"
         },
-        "manifold": {
+        "axes": {
           "$ref": "#/$defs/T54"
+        },
+        "manifold": {
+          "$ref": "#/$defs/T55"
         },
         "linear_unit_nm": {
           "$ref": "#/$defs/T2"
         },
         "vertical_datum": {
-          "$ref": "#/$defs/T55"
+          "$ref": "#/$defs/T56"
         },
         "precision": {
-          "$ref": "#/$defs/T56"
+          "$ref": "#/$defs/T57"
         }
       },
       "required": [
@@ -1399,7 +1408,7 @@
         "precision"
       ]
     },
-    "T52": {
+    "T53": {
       "type": "array",
       "minItems": 16,
       "maxItems": 16,
@@ -1407,7 +1416,7 @@
         "$ref": "#/$defs/T8"
       }
     },
-    "T53": {
+    "T54": {
       "type": "string",
       "enum": [
         "xy",
@@ -1416,14 +1425,14 @@
         "longitude_latitude_height"
       ]
     },
-    "T54": {
+    "T55": {
       "type": "string",
       "enum": [
         "planar",
         "wgs84_ellipsoid"
       ]
     },
-    "T55": {
+    "T56": {
       "type": "string",
       "enum": [
         "none",
@@ -1431,7 +1440,7 @@
         "wgs84_ellipsoid"
       ]
     },
-    "T56": {
+    "T57": {
       "oneOf": [
         {
           "type": "object",
@@ -1453,25 +1462,25 @@
           ],
           "properties": {
             "binary_grid": {
-              "$ref": "#/$defs/T57"
+              "$ref": "#/$defs/T58"
             }
           }
         }
       ]
     },
-    "T57": {
+    "T58": {
       "type": "integer",
       "minimum": -32768,
       "maximum": 32767
     },
-    "T58": {
+    "T59": {
       "type": "array",
       "maxItems": 65536,
       "items": {
         "$ref": "#/$defs/T2"
       }
     },
-    "T59": {
+    "T60": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1479,22 +1488,22 @@
           "$ref": "#/$defs/T14"
         },
         "checks": {
-          "$ref": "#/$defs/T60"
+          "$ref": "#/$defs/T61"
         },
         "foreign_keys": {
-          "$ref": "#/$defs/T67"
+          "$ref": "#/$defs/T68"
         }
       },
       "required": []
     },
-    "T60": {
+    "T61": {
       "type": "array",
       "maxItems": 65536,
       "items": {
-        "$ref": "#/$defs/T61"
+        "$ref": "#/$defs/T62"
       }
     },
-    "T61": {
+    "T62": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1505,7 +1514,7 @@
           "$ref": "#/$defs/T2"
         },
         "atoms": {
-          "$ref": "#/$defs/T62"
+          "$ref": "#/$defs/T63"
         },
         "validated": {
           "$ref": "#/$defs/T12"
@@ -1518,14 +1527,14 @@
         "validated"
       ]
     },
-    "T62": {
+    "T63": {
       "type": "array",
       "maxItems": 65536,
       "items": {
-        "$ref": "#/$defs/T63"
+        "$ref": "#/$defs/T64"
       }
     },
-    "T63": {
+    "T64": {
       "oneOf": [
         {
           "type": "object",
@@ -1535,7 +1544,7 @@
           ],
           "properties": {
             "compare_literal": {
-              "$ref": "#/$defs/T64"
+              "$ref": "#/$defs/T65"
             }
           }
         },
@@ -1547,7 +1556,7 @@
           ],
           "properties": {
             "compare_columns": {
-              "$ref": "#/$defs/T66"
+              "$ref": "#/$defs/T67"
             }
           }
         },
@@ -1577,7 +1586,7 @@
         }
       ]
     },
-    "T64": {
+    "T65": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1585,7 +1594,7 @@
           "$ref": "#/$defs/T2"
         },
         "op": {
-          "$ref": "#/$defs/T65"
+          "$ref": "#/$defs/T66"
         },
         "literal": {
           "$ref": "#/$defs/T22"
@@ -1597,7 +1606,7 @@
         "literal"
       ]
     },
-    "T65": {
+    "T66": {
       "type": "string",
       "enum": [
         "lt",
@@ -1608,7 +1617,7 @@
         "neq"
       ]
     },
-    "T66": {
+    "T67": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1616,7 +1625,7 @@
           "$ref": "#/$defs/T2"
         },
         "op": {
-          "$ref": "#/$defs/T65"
+          "$ref": "#/$defs/T66"
         },
         "right_column": {
           "$ref": "#/$defs/T2"
@@ -1628,14 +1637,14 @@
         "right_column"
       ]
     },
-    "T67": {
+    "T68": {
       "type": "array",
       "maxItems": 65536,
       "items": {
-        "$ref": "#/$defs/T68"
+        "$ref": "#/$defs/T69"
       }
     },
-    "T68": {
+    "T69": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1646,7 +1655,7 @@
           "$ref": "#/$defs/T2"
         },
         "local_columns": {
-          "$ref": "#/$defs/T58"
+          "$ref": "#/$defs/T59"
         },
         "target_object": {
           "$ref": "#/$defs/T2"
@@ -1655,19 +1664,19 @@
           "$ref": "#/$defs/T2"
         },
         "target_definition": {
-          "$ref": "#/$defs/T69"
+          "$ref": "#/$defs/T70"
         },
         "target_columns": {
-          "$ref": "#/$defs/T58"
+          "$ref": "#/$defs/T59"
         },
         "on_delete": {
-          "$ref": "#/$defs/T70"
+          "$ref": "#/$defs/T71"
         },
         "on_update": {
-          "$ref": "#/$defs/T70"
+          "$ref": "#/$defs/T71"
         },
         "enforcement": {
-          "$ref": "#/$defs/T71"
+          "$ref": "#/$defs/T72"
         }
       },
       "required": [
@@ -1683,7 +1692,7 @@
         "enforcement"
       ]
     },
-    "T69": {
+    "T70": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1719,7 +1728,7 @@
         "digest"
       ]
     },
-    "T70": {
+    "T71": {
       "type": "string",
       "enum": [
         "restrict",
@@ -1728,7 +1737,7 @@
         "set_null"
       ]
     },
-    "T71": {
+    "T72": {
       "type": "string",
       "enum": [
         "staged_awaiting_index",

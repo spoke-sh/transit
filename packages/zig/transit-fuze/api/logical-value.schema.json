@@ -7,7 +7,7 @@
       "additionalProperties": false,
       "properties": {
         "definition": {
-          "const": "transit.fuze.types.v1.2026-11-08.capability-handles"
+          "const": "transit.fuze.types.v1.2026-11-29.causal-dots"
         },
         "field": {
           "$ref": "#/$defs/T2"
@@ -1075,17 +1075,26 @@
         "replica": {
           "$ref": "#/$defs/T1"
         },
-        "value": {
+        "ordinal": {
           "$ref": "#/$defs/T34"
+        },
+        "value": {
+          "$ref": "#/$defs/T35"
         }
       },
       "required": [
         "counter",
         "replica",
+        "ordinal",
         "value"
       ]
     },
     "T34": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "T35": {
       "oneOf": [
         {
           "type": "object",

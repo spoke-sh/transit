@@ -1,6 +1,7 @@
 //! Bounded nested IPC. Source values borrow input; arrays/schema live only until
 //! encoding finishes. The returned stream borrows output, never workspace.
 const std = @import("std");
+const stamp = @import("ConflictArrow.zig");
 const f = @import("root.zig");
 const m = f.Unified;
 const a = f.arrow;
@@ -10,7 +11,7 @@ const u8_type: a.DataType = .{ .uint8 = {} };
 const u64_type: a.DataType = .{ .uint64 = {} };
 const Layout = struct {
     primitive: a.DataType,
-    alternatives: [5]a.Field,
+    alternatives: [6]a.Field,
     alternative_type: a.DataType,
     list_type: a.DataType,
     fields: [4]a.Field,
@@ -26,7 +27,8 @@ const Layout = struct {
         };
         self.alternatives = .{
             .{ .name = "counter", .data_type = &u64_type, .nullable = false },
-            .{ .name = "replica", .data_type = &u64_type, .nullable = false },
+            .{ .name = "replica", .data_type = &stamp.replica_type, .nullable = false },
+            .{ .name = "ordinal", .data_type = &stamp.ordinal_type, .nullable = false },
             .{ .name = "state", .data_type = &u8_type, .nullable = false },
             .{ .name = "kind", .data_type = &u8_type, .nullable = false },
             .{ .name = "value", .data_type = &self.primitive, .nullable = true },
@@ -96,7 +98,8 @@ fn columnArray(allocator: std.mem.Allocator, layout: *Layout, data_type: m.Type,
     var values: [m.max_rows]?m.Scalar = @splat(null);
     var lengths: [m.max_rows]usize = @splat(0);
     var counters: [m.max_rows * m.max_conflicts]u64 = undefined;
-    var replicas: [m.max_rows * m.max_conflicts]u64 = undefined;
+    var replicas: [m.max_rows * m.max_conflicts]u128 = undefined;
+    var ordinals: [m.max_rows * m.max_conflicts]u16 = undefined;
     var alt_states: [m.max_rows * m.max_conflicts]u8 = undefined;
     var alt_kinds: [m.max_rows * m.max_conflicts]u8 = undefined;
     var alt_values: [m.max_rows * m.max_conflicts]?m.Scalar = @splat(null);
@@ -118,6 +121,7 @@ fn columnArray(allocator: std.mem.Allocator, layout: *Layout, data_type: m.Type,
                 for (alternatives) |alternative| {
                     counters[count] = alternative.counter;
                     replicas[count] = alternative.replica;
+                    ordinals[count] = alternative.ordinal;
                     alt_states[count] = @backingInt(switch (alternative.value) {
                         .null => m.State.null,
                         .value => m.State.value,
@@ -143,15 +147,17 @@ fn columnArray(allocator: std.mem.Allocator, layout: *Layout, data_type: m.Type,
     defer value_array.release();
     var counter_array = try integerArray(a.UInt64Builder, allocator, counters[0..count]);
     defer counter_array.release();
-    var replica_array = try integerArray(a.UInt64Builder, allocator, replicas[0..count]);
+    var replica_array = try stamp.encode(allocator, replicas[0..count]);
     defer replica_array.release();
+    var ordinal_array = try integerArray(a.UInt16Builder, allocator, ordinals[0..count]);
+    defer ordinal_array.release();
     var alt_state_array = try integerArray(a.UInt8Builder, allocator, alt_states[0..count]);
     defer alt_state_array.release();
     var alt_kind_array = try integerArray(a.UInt8Builder, allocator, alt_kinds[0..count]);
     defer alt_kind_array.release();
     var alt_value_array = try scalarArray(data_type, allocator, alt_values[0..count]);
     defer alt_value_array.release();
-    var alternatives = try structure(allocator, &layout.alternatives, &.{ counter_array, replica_array, alt_state_array, alt_kind_array, alt_value_array }, count);
+    var alternatives = try structure(allocator, &layout.alternatives, &.{ counter_array, replica_array, ordinal_array, alt_state_array, alt_kind_array, alt_value_array }, count);
     defer alternatives.release();
     var list_builder = try a.ListBuilder.init(allocator, rows.len, layout.list_type.list.value_field);
     defer list_builder.deinit();

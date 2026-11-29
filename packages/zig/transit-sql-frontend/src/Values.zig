@@ -4,7 +4,7 @@ const std = @import("std");
 const types = @import("Types.zig");
 const sem = types.Semantics;
 pub const Atom = sem.Atom;
-pub const Alternative = struct { counter: u64, replica: u64, value: union(enum) { null, type_error: types.Kind, value: Value } };
+pub const Alternative = @import("ConflictAlternative.zig").Alternative(types.Kind, Value);
 pub const Cell = union(types.State) {
     missing,
     null,
@@ -157,10 +157,10 @@ fn checkCell(cell: Cell, expected: types.Type, nullable: bool, optional: bool, d
             if (alternatives.len < 2 or alternatives.len > types.Query.max_conflicts) return error.InvalidConflict;
             for (alternatives, 0..) |alternative, i| {
                 try budget.child(depth);
-                if (alternative.counter == 0 or alternative.replica == 0) return error.InvalidConflict;
+                if (!alternative.validIdentity()) return error.InvalidConflict;
                 if (i > 0) {
                     const previous = alternatives[i - 1];
-                    if (previous.counter > alternative.counter or (previous.counter == alternative.counter and previous.replica >= alternative.replica)) return error.InvalidConflict;
+                    if (!previous.before(alternative)) return error.InvalidConflict;
                 }
                 switch (alternative.value) {
                     .null => if (!nullable) return error.NullNotAllowed,
@@ -263,7 +263,7 @@ pub fn fromQuery(allocator: std.mem.Allocator, expected: types.Query.Type, value
         .type_error => |kind| .{ .type_error = types.Kind.fromQuery(kind) },
         .conflict => |alternatives| blk: {
             const result = try allocator.alloc(Alternative, alternatives.len);
-            for (result, alternatives) |*out, in| out.* = .{ .counter = in.counter, .replica = in.replica, .value = switch (in.value) {
+            for (result, alternatives) |*out, in| out.* = .{ .counter = in.counter, .replica = in.replica, .ordinal = in.ordinal, .value = switch (in.value) {
                 .null => .null,
                 .type_error => |kind| .{ .type_error = types.Kind.fromQuery(kind) },
                 .value => |scalar| .{ .value = try queryValue(allocator, scalar) },

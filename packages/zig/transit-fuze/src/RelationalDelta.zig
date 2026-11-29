@@ -57,7 +57,7 @@ pub fn sameValues(a: e.Output, b: e.Output) bool {
             .conflict => |alternatives| {
                 if (alternatives.len != right.conflict.len) return false;
                 for (alternatives, right.conflict) |first, second| {
-                    if (first.counter != second.counter or first.replica != second.replica or
+                    if (first.counter != second.counter or first.replica != second.replica or first.ordinal != second.ordinal or
                         std.meta.activeTag(first.value) != std.meta.activeTag(second.value)) return false;
                     switch (first.value) {
                         .null => {},

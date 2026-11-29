@@ -1,6 +1,7 @@
 //! Finite v1 IPC decoding. All Arrow allocations use fixed workspace. Returned
 //! scalar bytes are copied into caller-owned result storage, never that workspace.
 const std = @import("std");
+const stamp = @import("ConflictArrow.zig");
 const f = @import("root.zig");
 const m = f.Unified;
 const a = f.arrow;
@@ -61,11 +62,13 @@ fn alternatives(data_type: m.Type, values: a.ArrayRef, allocator: std.mem.Alloca
     defer counters.release();
     var replicas = try structure.field(1);
     defer replicas.release();
-    var states = try structure.field(2);
+    var ordinals = try structure.field(2);
+    defer ordinals.release();
+    var states = try structure.field(3);
     defer states.release();
-    var kinds = try structure.field(3);
+    var kinds = try structure.field(4);
     defer kinds.release();
-    var content = try structure.field(4);
+    var content = try structure.field(5);
     defer content.release();
     for (0..data.length) |index| {
         if (data.isNull(index)) return error.InvalidArrowResult;
@@ -74,7 +77,8 @@ fn alternatives(data_type: m.Type, values: a.ArrayRef, allocator: std.mem.Alloca
         const cell = try valueCell(data_type, state, kind, content.data(), index, allocator);
         output[index] = .{
             .counter = try integer(counters.data(), index),
-            .replica = try integer(replicas.data(), index),
+            .replica = try stamp.readReplica(replicas.data(), index),
+            .ordinal = try stamp.readOrdinal(ordinals.data(), index),
             .value = switch (cell) {
                 .null => .null,
                 .value => |value| .{ .value = value },

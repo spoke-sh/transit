@@ -39,7 +39,7 @@ pub fn decode(bytes: []const u8, field: t.Field, alternatives: []t.Values.Altern
 test "bounded projected state payloads preserve identities, constraints and source bytes" {
     const field: t.Field = .{ .name = "data", .nullable = true, .optional = true, .type = .json };
     const cases = [_]t.Values.Cell{ .missing, .{ .type_error = .binary }, .{ .conflict = &.{
-        .{ .replica = 4, .counter = 1, .value = .{ .value = .{ .json = "{\"n\":9007199254740993}" } } },
+        .{ .replica = std.math.maxInt(u128), .counter = 1, .ordinal = 17, .value = .{ .value = .{ .json = "{\"n\":9007199254740993}" } } },
         .{ .replica = 3, .counter = 9, .value = .null },
     } } };
     var wire: [128]u8 = undefined;

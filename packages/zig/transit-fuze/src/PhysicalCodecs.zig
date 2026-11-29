@@ -277,7 +277,8 @@ pub fn encodeColumnPage(allocator: std.mem.Allocator, column: TableSchema.Column
             try writer.writeInt(u16, @intCast(alts.len), .little);
             for (alts) |alt| {
                 try writer.writeInt(u64, alt.counter, .little);
-                try writer.writeInt(u64, alt.replica, .little);
+                try writer.writeInt(u128, alt.replica, .big);
+                try writer.writeInt(u16, alt.ordinal, .little);
                 switch (alt.value) {
                     .null => try writer.writeByte(0),
                     .type_error => |kind| {
@@ -564,7 +565,8 @@ fn decodeInto(comptime borrow_plain: bool, scratch: std.mem.Allocator, column: T
                 const alts = try details.alloc(Values.Alternative, alt_count);
                 for (alts) |*alt| alt.* = .{
                     .counter = try reader.takeInt(u64, .little),
-                    .replica = try reader.takeInt(u64, .little),
+                    .replica = try reader.takeInt(u128, .big),
+                    .ordinal = try reader.takeInt(u16, .little),
                     .value = switch (try reader.takeByte()) {
                         0 => .null,
                         1 => .{ .type_error = std.enums.fromInt(Types.Kind, try reader.takeByte()) orelse return error.InvalidColumnPage },

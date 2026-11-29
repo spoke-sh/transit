@@ -57,9 +57,29 @@ pub const Open = struct {
     pub const json_schema_sequence_bounds = .{ .bindings = r.max_sources, .snapshots = r.max_sources };
 };
 pub const Reference = struct { definition: q.protocol.Growth.Definition, id: []const u8, plan: []const u8, basis: []const u8 };
+const document = q.protocol.DocumentOperation;
+const host = c.DirectHostValues;
+pub const DocumentProjection = struct {
+    route: u8,
+    receipt: host.Value(document.Read.Receipt),
+    path: []const []const u8,
+    field: f.Types.Field,
+    pub const json_schema_sequence_bounds = .{ .path = 65535 };
+};
+pub const DocumentValue = struct {
+    definition: q.protocol.Growth.Definition = q.protocol.Growth.current_definition,
+    basis: []const u8,
+    cut: host.Value(document.Cut),
+    field: f.Types.Field,
+    cell: f.LogicalJson.Cell,
+    steps: u32,
+    bytes: u32,
+    requests: []const u8,
+};
 pub const Action = union(enum) {
     capabilities,
     explain: Statement,
+    project_document: DocumentProjection,
     open: Open,
     page: struct { reference: Reference, ordinal: []const u8 },
     close: Reference,
@@ -105,7 +125,7 @@ pub const Row = struct {
     pub const json_schema_sequence_bounds = .{ .cells = r.max_outputs };
 };
 pub const Page = struct { reference: Reference, ordinal: []const u8, row: ?Row, complete_coverage: bool };
-pub const Result = union(enum) { capabilities: Capabilities, explained: Description, opened: Opened, page: Page, closed };
+pub const Result = union(enum) { capabilities: Capabilities, explained: Description, opened: Opened, page: Page, document: DocumentValue, closed };
 fn id(text: []const u8) ![16]u8 {
     if (text.len != 32) return error.InvalidQueryRequest;
     for (text) |byte| if (!std.ascii.isDigit(byte) and !(byte >= 'a' and byte <= 'f')) return error.InvalidQueryRequest;
@@ -242,10 +262,34 @@ pub const Session = struct {
             std.fmt.bufPrint(&buffer, "{s}", .{std.fmt.bytesToHex(failed.pair.left.encode() catch return, .lower)}) catch return;
         detail.text(.source_key, .execution, keys) catch {};
     }
+    fn projectDocument(self: *Session, output: Allocator, input: DocumentProjection) !DocumentValue {
+        if (input.route >= self.clients.len) return error.InvalidRelationalSources;
+        var memory: q.QueryMemory = .{ .parent = self.allocator, .limit = @intCast(self.options.budgets.resident_bytes) };
+        var retained: std.heap.ArenaAllocator = .init(memory.allocator());
+        defer retained.deinit();
+        var scratch: std.heap.ArenaAllocator = .init(memory.allocator());
+        defer scratch.deinit();
+        const receipt = try host.native(document.Read.Receipt, retained.allocator(), input.receipt);
+        const selection: q.DirectDocumentProjection.Selection = .{ .receipt = receipt, .path = input.path, .field = input.field };
+        const basis = try q.protocol.Json.hashBounded("transit.query.document.scalar.v1\x00", selection, c.DirectTableProtocol.max_request_bytes);
+        var client = self.clients[input.route];
+        client.allocator = memory.allocator();
+        const value = try q.DirectDocumentProjection.read(&retained, &scratch, client, selection, self.options.requests, self.options.budgets.result_bytes, self.options.budgets.work_steps);
+        return .{
+            .basis = try v.hex(output, &basis),
+            .cut = try host.foreign(document.Cut, output, receipt.cut),
+            .field = try c.client.LocalEndpoint.clone(output, input.field),
+            .cell = try f.LogicalJson.foreignCell(output, value.cell, input.field.type),
+            .steps = value.steps,
+            .bytes = value.bytes,
+            .requests = try v.decimal(output, value.requests),
+        };
+    }
     pub fn apply(self: *Session, allocator: Allocator, action: Action, location: ?*f.Sql.Location) !Result {
         var routes: [r.max_sources]c.DirectTableClient = undefined;
         switch (action) {
             .capabilities => return .{ .capabilities = .{} },
+            .project_document => |input| return .{ .document = try self.projectDocument(allocator, input) },
             .explain => |statement| {
                 const compilation = try q.DirectRelationalCompilation.prepare(self.allocator, try self.selected(statement, &routes), statement.namespace, statement.sql, .interactive, self.options, location);
                 defer compilation.deinit();

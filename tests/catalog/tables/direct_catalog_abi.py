@@ -7,6 +7,7 @@ import base64
 import copy
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 from catalog.tables.catalog_abi import CONTRACT, Native, Port, check_profiles
@@ -60,14 +61,14 @@ def attach_source(call, target, identity, offset):
     return attachment, original
 
 
-def open_document_pin(client, definition, connection, schema, family, offset):
+def declare_document(client, definition, connection, schema, family, offset, profile):
     def call(action):
         return client.call(dict(documents=action))['documents']
-    name = 'documents_' + family
+    name = f'documents_{profile}_{family}'
     schema = {**schema, 'object': str((1 << 64) - 100 - offset), 'primary_key': []}
     operation = str((1 << 64) - 2000 - offset)
     configuration = dict(partitioning=dict(count=1, key_column=schema['columns'][0]['id'], hash='sha256_64'),
-                         profile='versioned', shredding=dict(frequent_path_threshold=8, max_shredded_columns=4,
+                         profile=profile, shredding=dict(frequent_path_threshold=8, max_shredded_columns=4,
                                                              default_collation='utf8_binary'),
                          retention=dict(max_age_ms=None, merge_window_revisions=None))
     limits = dict(change_bytes=65536, operations_per_change=32, path_depth=16, read_steps=4096,
@@ -89,11 +90,58 @@ def open_document_pin(client, definition, connection, schema, family, offset):
     target = dict(definition=definition, interpretation=metadata['declaration']['stored']['declaration']['interpretation'], partition=0)
     assert call(dict(data=dict(head=dict(partition=target, document='01' * 16))))['data']['head'] is None
     identity = dict(scope=connection['scope'], principal=connection['principal'], operation=str(int(operation) - 100))
+    return call, saved, target, identity
+
+
+def open_document_pin(client, definition, connection, schema, family, offset):
+    call, saved, target, identity = declare_document(client, definition, connection, schema, family, offset, 'versioned')
     work = dict(collection_read=dict(target=target, operation=identity, max_steps=128, max_bytes=65536, page_heads=4, page_bytes=8192))
     receipt = call(dict(data=dict(apply=dict(work=work, payload=None))))['data']['receipt']['collection_read']
     assert receipt['request'] == work['collection_read']
     cursor = call(dict(data=dict(collection_cursor=receipt)))['data']['collection_cursor']
     return saved, receipt, cursor, attach_source(call, target, identity, offset)
+
+
+def project_causal_document(client, query, definition, connection, schema, family, offset):
+    call, _, partition, owner = declare_document(client, definition, connection, schema, family, offset + 60, 'causal_crdt')
+    doc_id = bytes.fromhex('31' * 16)
+    replica = (2**120 + 25).to_bytes(16, 'big')
+    target = dict(partition=partition, document=doc_id.hex())
+    fields = [(b'price', 2, struct.pack('<q', -23)), (b'note', 0, b''),
+              (b'currency', 5, b'CAD'), (b'currency', 5, b'EUR')]
+
+    # Construct the canonical DCHANGE1 body independently of the native decoder.
+    body = bytearray(b'DCHANGE1' + bytes.fromhex(definition) + doc_id + struct.pack('<Q', 1)
+                     + replica + struct.pack('<QQH', 1, 0, len(fields)))
+    for name, tag, value in fields:
+        body.extend(bytes(26) + struct.pack('<I', len(name)) + name + struct.pack('<HBI', 0, tag, len(value)) + value)
+    data = lambda action: call(dict(data=action))['data']
+    mutation = dict(target=target, operation=owner, operations=len(fields),
+                    lineage=dict(profile='causal_crdt', merge_epoch='1', base_revision='0', parent_revision=None,
+                                 replica=dict(id=replica.hex(), epoch='1', sequence='1', preceding_sequence='0'), raw_span=None),
+                    payload=dict(bytes=str(len(body)), sha256=hashlib.sha256(body).hexdigest()))
+    accepted = data(dict(apply=dict(work=dict(mutation=mutation),
+                                    payload=dict(base64=base64.b64encode(body).decode()))))['receipt']['mutation']
+    assert accepted['accepted_revision'] == '1'
+    read = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-1)},
+                from_revision='1', through_revision='1', max_steps=4096, max_bytes=262144, collection=None)
+    receipt = data(dict(apply=dict(work=dict(read=read), payload=None)))['receipt']['read']
+    alternatives = [dict(counter='1', replica=str(int.from_bytes(replica, 'big')), ordinal=i,
+                         value={'value': {'atom': {'utf8': value.decode()}}}) for i, (_, _, value) in enumerate(fields) if i >= 2]
+    cases = [(['price'], 'int64', {'value': {'atom': {'signed': '-23'}}}),
+             (['note'], 'utf8', {'null': {}}), (['absent'], 'utf8', {'missing': {}}),
+             (['price', 'unit'], 'utf8', {'type_error': 'int64'}),
+             (['price'], 'utf8', {'type_error': 'int64'}), (['currency'], 'utf8', {'conflict': alternatives})]
+    for path, kind, expected in cases:
+        field = dict(name='projected', type={kind: {}}, nullable=True, optional=True, max_characters=None)
+        action = dict(project_document=dict(route=0, receipt=receipt, path=path, field=field))
+        observed = query(action)['document']
+        assert observed['field'] == field and observed['cut'] == receipt['cut']
+        assert observed['cell'] == expected and observed['steps'] > 0 and int(observed['requests']) >= 3, observed
+    cursor = data(dict(cursor=receipt))['cursor']
+    release = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-2)}, read=cursor['read'])
+    assert data(dict(apply=dict(work=dict(read_release=release), payload=None)))['receipt']['read_release']['release'] == release
+    assert query(action, 'Conflict')['protocol_error'] == 'QueryExpired'
 
 
 def recover_document_pin(client, original):
@@ -233,6 +281,7 @@ def exercise(library, host, root, authority, service, profile, restart, policy):
             metadata = client.call(dict(lookup=dict(namespace=1, name=name)))['metadata']
             assert metadata['row_count'] == '0'
             document_pin = root / f'{family}-document-pin.json'
+            project_causal_document(client, query_call, definition, connection, metadata['schema'], family, offset)
             document_pin.write_text(json.dumps(open_document_pin(client, definition, connection, metadata['schema'], family, offset)))
             columns = {column['name']: column['id'] for column in metadata['schema']['columns']}
             def assignment(column, atom):

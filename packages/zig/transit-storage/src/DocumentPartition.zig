@@ -994,6 +994,9 @@ pub const CausalCursor = struct {
 };
 pub const CausalPage = struct {
     status: LogicalTree.Status,
+    /// One-based segment where traversal resolved, failed, or met a conflict.
+    depth: u16,
+    encountered: ?LogicalChange.Kind,
     alternatives: u32,
     dot: ?LogicalChange.Dot = null,
     kind: ?LogicalChange.Kind = null,
@@ -1080,7 +1083,7 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
         error.DocumentEvaluationBudget => return error.DocumentReadLimitExceeded,
         else => return err,
     };
-    var page: CausalPage = .{ .status = view.status, .alternatives = view.count, .cursor = cursor };
+    var page: CausalPage = .{ .status = view.status, .depth = view.depth, .encountered = view.encountered, .alternatives = view.count, .cursor = cursor };
     if (view.slot) |slot| {
         if (cursor.assignment >= view.count) return error.InvalidDocumentCursor;
         const assigned = try logical_tree.assignmentAt(&self.logical_store, slot, cursor.assignment);

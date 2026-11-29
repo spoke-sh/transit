@@ -1,6 +1,7 @@
 //! Bounded Arrow IPC export for logical values. The caller owns admission,
 //! authority, publication and result completeness; this codec owns neither.
 const std = @import("std");
+const stamp = @import("ConflictArrow.zig");
 const f = @import("root.zig");
 const t = f.Types;
 const v = t.Values;
@@ -8,7 +9,7 @@ const a = f.arrow;
 pub const working_bytes = f.Unified.Arrow.working_bytes;
 pub const segment_bytes = f.Unified.Arrow.segment_bytes;
 pub const max_rows = f.Unified.max_rows;
-pub const definition = "transit.fuze.logical-arrow.v1.2026-11-01.companions";
+pub const definition = "transit.fuze.logical-arrow.v1.2026-11-29.causal-dots";
 const u8_type: a.DataType = .{ .uint8 = {} };
 const u64_type: a.DataType = .{ .uint64 = {} };
 const bool_type: a.DataType = .{ .bool = {} };
@@ -95,9 +96,9 @@ const Layout = struct {
             },
         };
         self.alternatives = .{ .struct_ = .{ .fields = try allocator.dupe(a.Field, &.{
-            .{ .name = "counter", .data_type = &u64_type, .nullable = false }, .{ .name = "replica", .data_type = &u64_type, .nullable = false },
-            .{ .name = "state", .data_type = &u8_type, .nullable = false },    .{ .name = "kind", .data_type = &u8_type, .nullable = false },
-            .{ .name = "value", .data_type = &self.value, .nullable = true },
+            .{ .name = "counter", .data_type = &u64_type, .nullable = false },           .{ .name = "replica", .data_type = &stamp.replica_type, .nullable = false },
+            .{ .name = "ordinal", .data_type = &stamp.ordinal_type, .nullable = false }, .{ .name = "state", .data_type = &u8_type, .nullable = false },
+            .{ .name = "kind", .data_type = &u8_type, .nullable = false },               .{ .name = "value", .data_type = &self.value, .nullable = true },
         }) } };
         self.list = .{ .list = .{ .value_field = .{ .name = "item", .data_type = &self.alternatives, .nullable = false } } };
         self.cell = .{ .struct_ = .{ .fields = try allocator.dupe(a.Field, &.{
@@ -344,7 +345,8 @@ fn column(allocator: std.mem.Allocator, layout: *const Layout, cells: []const v.
         if (cell == .conflict) count += cell.conflict.len;
     }
     const counters = try allocator.alloc(u64, count);
-    const replicas = try allocator.alloc(u64, count);
+    const replicas = try allocator.alloc(u128, count);
+    const ordinals = try allocator.alloc(u16, count);
     const alt_states = try allocator.alloc(u8, count);
     const alt_kinds = try allocator.alloc(u8, count);
     const alt_data = try allocator.alloc(?v.Value, count);
@@ -358,6 +360,7 @@ fn column(allocator: std.mem.Allocator, layout: *const Layout, cells: []const v.
             };
             counters[at] = alt.counter;
             replicas[at] = alt.replica;
+            ordinals[at] = alt.ordinal;
             alt_states[at] = @backingInt(std.meta.activeTag(alternative));
             alt_kinds[at] = kind(alternative, layout.logical);
             alt_data[at] = if (alternative == .value) alternative.value else null;
@@ -372,8 +375,10 @@ fn column(allocator: std.mem.Allocator, layout: *const Layout, cells: []const v.
     defer value_array.release();
     var counter_array = try integers(a.UInt64Builder, allocator, counters);
     defer counter_array.release();
-    var replica_array = try integers(a.UInt64Builder, allocator, replicas);
+    var replica_array = try stamp.encode(allocator, replicas);
     defer replica_array.release();
+    var ordinal_array = try integers(a.UInt16Builder, allocator, ordinals);
+    defer ordinal_array.release();
     var alt_state_array = try integers(a.UInt8Builder, allocator, alt_states);
     defer alt_state_array.release();
     var alt_kind_array = try integers(a.UInt8Builder, allocator, alt_kinds);
@@ -382,7 +387,7 @@ fn column(allocator: std.mem.Allocator, layout: *const Layout, cells: []const v.
     defer alt_value_array.release();
     const valid = try allocator.alloc(?u8, @max(count, cells.len));
     @memset(valid, 1);
-    var alternatives = try structure(allocator, layout.alternatives.struct_.fields, &.{ counter_array, replica_array, alt_state_array, alt_kind_array, alt_value_array }, valid[0..count]);
+    var alternatives = try structure(allocator, layout.alternatives.struct_.fields, &.{ counter_array, replica_array, ordinal_array, alt_state_array, alt_kind_array, alt_value_array }, valid[0..count]);
     defer alternatives.release();
     var builder = try a.ListBuilder.init(allocator, cells.len, layout.list.list.value_field);
     defer builder.deinit();

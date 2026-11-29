@@ -327,3 +327,15 @@ of recovery phases and successful result-page staging. Hosts configure it before
 starting workers and never reset it during work. The private SQL deployment
 inspection composes it with the catalog's owned-record counters; neither supplies
 completion or cleanup authority. See the [measurement semantics](../../../docs/handbook/reference/observability.md).
+
+
+### Retained Document scalar reads
+
+The relational bridge's `project_document` action accepts a route, an exact
+single-revision receipt, a causal map path and a Fuze field descriptor. It uses
+the signed cursor to assemble one cell in a bounded arena and checks the live
+pin again after assembly. Paths can return boolean, int64, uint64, float64,
+UTF-8 or binary values. Traversal through a scalar reports its observed kind.
+An ancestor conflict retains the identities of the competing assignments.
+Request, work, resident-memory and result-byte limits apply to the entire
+projection. The caller owns the revision pin and its release.

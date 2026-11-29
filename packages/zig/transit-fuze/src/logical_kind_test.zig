@@ -8,6 +8,11 @@ fn converted(allocator: std.mem.Allocator, input: t.Query.Cell) !void {
     const cell = try t.Values.fromQuery(arena.allocator(), .utf8, input);
     try cell.validate(.{ .name = "x", .type = .utf8, .nullable = true, .optional = true }, .{});
     try e.expectEqual(input.conflict.len, cell.conflict.len);
+    for (input.conflict, cell.conflict) |source, restored| {
+        try e.expectEqual(source.replica, restored.replica);
+        try e.expectEqual(source.counter, restored.counter);
+        try e.expectEqual(source.ordinal, restored.ordinal);
+    }
     try e.expectEqual(.unknown, cell.conflict[0].value.type_error);
     try e.expectEqual(.text, cell.conflict[1].value.type_error);
     try e.expectEqual(.character, cell.conflict[2].value.type_error);
@@ -22,7 +27,7 @@ test "scalar adapters preserve source kinds conflicts and independent owned byte
     }
     var text = "東京".*;
     const input: t.Query.Cell = .{ .conflict = &.{
-        .{ .counter = 1, .replica = std.math.maxInt(u64), .value = .{ .type_error = .unknown } },
+        .{ .counter = 1, .replica = std.math.maxInt(u128), .ordinal = 65535, .value = .{ .type_error = .unknown } },
         .{ .counter = 2, .replica = 1, .value = .{ .type_error = .text } },
         .{ .counter = 3, .replica = 1, .value = .{ .type_error = .character } },
         .{ .counter = std.math.maxInt(u64), .replica = 1, .value = .{ .value = .{ .utf8 = &text } } },

@@ -15,7 +15,7 @@ import struct
 import uuid
 
 FIXTURE = ROOT / 'packages/zig/transit-fuze/src/fixtures/types.json'
-DEFINITION = b'transit.fuze.types.v1.2026-11-08.capability-handles'
+DEFINITION = b'transit.fuze.types.v1.2026-11-29.causal-dots'
 TAGS = dict(zip(('int64 uint64 float64 boolean utf8 binary int8 int16 int32 int128 '
                  'uint8 uint16 uint32 uint128 float32 decimal date time timestamp '
                  'interval uuid structure list array map tagged_union json range multirange vector capability').split(), range(1, 32)))

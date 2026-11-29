@@ -14,6 +14,7 @@ pub const RetainedTableSelect = @import("RetainedTableSelect.zig");
 pub const DirectTableRetention = @import("DirectTableRetention.zig");
 pub const DirectTableQuery = @import("DirectTableQuery.zig");
 pub const DirectTablePrepared = @import("DirectTablePrepared.zig");
+pub const DirectDocumentProjection = @import("DirectDocumentProjection.zig");
 pub const DirectStreamSliceScan = @import("DirectStreamSliceScan.zig");
 pub const DirectRelationalCompilation = @import("DirectRelationalCompilation.zig");
 pub const DirectRelationalTables = @import("DirectRelationalTables.zig");
