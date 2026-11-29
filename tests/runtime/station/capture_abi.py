@@ -80,3 +80,87 @@ def public_capture(library, host, file, url, *, complete=False):
             port.close()
     finally:
         native.close()
+
+
+def installed_replay(library, host, file, url, expected, status, protocol, phase):
+    from catalog.tables.catalog_abi import Native, Port
+    from query.unified.unified_abi import Failure
+    from runtime.station.transactional import CapacityProxy
+
+    reference = json.loads(file('replay').read_text())
+    conn = reference.pop('connection')
+    request = dict(open=dict(reference, policy='captured'))
+    seed = file('seed').parent / 'caller.seed'
+    seed.touch(mode=0o600)
+    seed.write_text(bytes([47] * 32).hex())
+    assert int(conn['principal']) != int(reference['capture']['writer'])
+    for native in (True, False):
+        armed = None
+        revoked = []
+        def interrupt(envelope, response):
+            nonlocal armed
+            action = envelope['action']
+            if not isinstance(action, dict) or not armed:
+                return False
+            if (armed == 'member' and 'published_page' in action.get('stream', {}) or
+                    armed == 'terminal' and 'check' in action):
+                assert 'result' in response
+                phase('revokemembers')
+                revoked.append(armed)
+                armed = None
+            return False
+
+        with CapacityProxy(url, hold_direct=interrupt) as proxy:
+            client = (Native(library, url, conn, seed_byte=47, service_url=proxy.url) if native
+                      else Port(host, seed.parent, url, conn, service_url=proxy.url))
+            call = (lambda value: client.invoke(client.api.station_replay_call, value)) if native else (lambda value: client.exchange(dict(replay=value)))
+            def refused(action, expected_status=None):
+                try:
+                    call(action)
+                except Failure as error:
+                    if expected_status is not None:
+                        assert error.status == expected_status, (error.status, error.detail)
+                    return
+                raise AssertionError('invalid capture replay accepted')
+            try:
+                refused(dict(open=dict(request['open'], chain='00'*32)))
+                opened = call(request)['opened']
+                scope = opened['scope']
+                refused(request, 9)
+                refused(dict(next=str(int(scope)+1)))
+                body = bytearray()
+                message_count = 0
+                for ordinal in range(opened['coverage']['members']):
+                    if ordinal == 1:
+                        armed = 'member'
+                        refused(dict(next=scope), 4)
+                        assert revoked == ['member']
+                        phase('restoremembers')
+                    member = call(dict(next=scope))['member']
+                    assert member['ordinal'] == ordinal
+                    kind = member['kind'][protocol]
+                    raw = base64.b64decode(member['bytes']['base64'], validate=True)
+                    if kind == 'response_body':
+                        body.extend(raw)
+                    if kind == 'response_message':
+                        message_count += 1
+                armed = 'terminal'
+                refused(dict(next=scope), 4)
+                assert revoked == ['member', 'terminal']
+                phase('restoremembers')
+                complete = call(dict(next=scope))['complete']
+                assert complete['coverage'] == opened['coverage']
+                assert complete['terminal'][protocol]['status'] == status
+                assert body == b''.join(expected)
+                if protocol == 'grpc':
+                    assert message_count == len(expected)
+                else:
+                    assert int(complete['terminal']['http']['response_bytes']) == len(body)
+                refused(dict(next=scope))
+                assert call(dict(close=scope)) == {'closed': {}}
+                replacement = call(request)['opened']
+                assert replacement['scope'] != scope
+                refused(dict(next=scope))
+                call(dict(close=replacement['scope']))
+            finally:
+                client.close()

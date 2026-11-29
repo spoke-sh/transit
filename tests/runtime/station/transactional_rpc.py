@@ -13,7 +13,7 @@ import sys
 import grpc
 
 from runner.paths import ROOT
-from runtime.station.transactional import CapacityProxy, wait_status
+from runtime.station.transactional import CapacityProxy, notification_fault, wait_status
 from runtime.station.capture_abi import public_capture
 from storage.tables.direct_table_service import run
 
@@ -54,105 +54,6 @@ def run_outbox(transit, base, url, phase, *, replacement=False):
             if child.poll() is None:
                 child.terminate()
                 child.wait(timeout=15)
-
-
-def installed_replay(library, host, file, url, expected, status):
-    from catalog.tables.catalog_abi import Native, Port
-    from query.unified.unified_abi import Failure
-
-    reference = json.loads(file('replay').read_text())
-    conn = reference.pop('connection')
-    request = dict(open=dict(reference, policy='captured'))
-    seed = file('seed').parent / 'caller.seed'
-    seed.touch(mode=0o600)
-    seed.write_text(bytes([47] * 32).hex())
-    assert int(conn['principal']) != int(reference['capture']['writer'])
-    for native in (True, False):
-        client = Native(library, url, conn, seed_byte=47) if native else Port(host, seed.parent, url, conn)
-        call = (lambda value: client.invoke(client.api.station_replay_call, value)) if native else (lambda value: client.exchange(dict(replay=value)))
-        try:
-            def refused(action):
-                try:
-                    call(action)
-                except Failure:
-                    return
-                raise AssertionError('invalid capture replay accepted')
-            refused(dict(open=dict(request['open'], chain='00'*32)))
-            opened = call(request)['opened']
-            scope = opened['scope']
-            refused(dict(next=str(int(scope)+1)))
-            body = bytearray()
-            message_count = 0
-            for ordinal in range(opened['coverage']['members']):
-                member = call(dict(next=scope))['member']
-                assert member['ordinal'] == ordinal
-                kind = member['kind']['grpc']
-                raw = base64.b64decode(member['bytes']['base64'], validate=True)
-                if kind == 'response_body':
-                    body.extend(raw)
-                if kind == 'response_message':
-                    message_count += 1
-            complete = call(dict(next=scope))['complete']
-            assert complete['coverage'] == opened['coverage']
-            assert complete['terminal']['grpc']['status'] == status
-            assert body == b''.join(expected) and message_count == len(expected)
-            refused(dict(next=scope))
-            assert call(dict(close=scope)) == {'closed': {}}
-            replacement = call(request)['opened']
-            assert replacement['scope'] != scope
-            refused(dict(next=scope))
-            call(dict(close=replacement['scope']))
-        finally:
-            client.close()
-
-
-def notification_fault(worker, url, file, phase, fault, restart, seen, tx):
-    """Lose the actual signed Queue publication, then recover its original receipt."""
-    target = json.loads(file("config").read_bytes())["input"]["target"]
-    config = json.loads(file("worker").read_bytes())
-    receipts = []
-    retired = []
-
-    def notification(envelope):
-        action = envelope.get("action")
-        if not isinstance(action, dict):
-            return None
-        enqueue = action.get("queue", {}).get("mutate", {}).get("work", {}).get("enqueue")
-        return enqueue if enqueue and enqueue["target"] == target else None
-
-    def before(envelope):
-        if fault == "retirement" and notification(envelope):
-            assert seen == [tx] and not retired
-            phase("rpcretire")
-            retired.append(True)
-
-    def accepted(envelope, response):
-        append = notification(envelope)
-        if append:
-            receipt = response["result"]["queue"]["operation"]["enqueue"]
-            assert receipt["append"] == append
-            receipts.append(receipt)
-            return len(receipts) == 1
-        return False
-
-    def command(proxy):
-        file("proxy").write_text(json.dumps(config | {"url": proxy.url}))
-        return [worker, "--transactional", str(file("proxy"))]
-
-    with CapacityProxy(url, before_direct=before, hold_direct=accepted) as proxy:
-        with subprocess.Popen(command(proxy)) as child:
-            try:
-                assert proxy.stopped.wait(timeout=90), "Missing committed caller notification"
-            finally:
-                child.kill()
-                child.wait(timeout=15)
-            assert child.returncode == -signal.SIGKILL
-    assert len(receipts) == 1 and seen == [tx]
-    assert bool(retired) == (fault == "retirement")
-    restart()
-    with CapacityProxy(url, hold_direct=accepted) as replacement:
-        subprocess.run(command(replacement), check=True, timeout=180)
-    assert receipts == [receipts[0], receipts[0]] and seen == [tx]
 
 
 def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None, fault=None):
@@ -292,10 +193,11 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         if fault != "retirement":
             consumer("complete", url, base)
     if fault == "retirement":
-        phase("rpcretired")
+        phase("retiredcaller")
 
     if bindings:
-        installed_replay(*bindings, file, url, rx, status.value[0])
+        from runtime.station.capture_abi import installed_replay
+        installed_replay(*bindings, file, url, rx, status.value[0], "grpc", phase)
         public_capture(*bindings, file, url, complete=True)
     if board:
         from interfaces.board.station_capture import inspect

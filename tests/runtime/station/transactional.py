@@ -30,7 +30,7 @@ HTTP_FAULTS = {
     "http_sealed": ("observe", "before"),
     "http_observed": ("observe", "after"),
 }
-HTTP_CASES = ("http_success", "http_unknown", "http_outbox", "http_followups", *HTTP_FAULTS)
+HTTP_CASES = ("http_success", "http_unknown", "http_failure", "http_partial", "http_outbox", "http_followups", *HTTP_FAULTS)
 ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture", "preparation") + HTTP_CASES
 
 
@@ -433,7 +433,58 @@ def exercise_followups(caller, transit, profile, url, restart):
     return dict(case=case, peer_requests=len(received), owner_sigkill_restarts=6, passed=True)
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None):
+def notification_fault(worker, url, file, phase, fault, restart, seen, tx):
+    """Lose the actual signed Queue publication, then recover its original receipt."""
+    target = json.loads(file("config").read_bytes())["input"]["target"]
+    config = json.loads(file("worker").read_bytes())
+    receipts = []
+    retired = []
+
+    def notification(envelope):
+        action = envelope.get("action")
+        if not isinstance(action, dict):
+            return None
+        enqueue = action.get("queue", {}).get("mutate", {}).get("work", {}).get("enqueue")
+        return enqueue if enqueue and enqueue["target"] == target else None
+
+    def before(envelope):
+        if fault == "retirement" and notification(envelope):
+            assert seen == [tx] and not retired
+            phase("retirecaller")
+            retired.append(True)
+
+    def accepted(envelope, response):
+        append = notification(envelope)
+        if append:
+            receipt = response["result"]["queue"]["operation"]["enqueue"]
+            assert receipt["append"] == append
+            receipts.append(receipt)
+            return len(receipts) == 1
+        return False
+
+    def command(proxy):
+        file("proxy").write_text(json.dumps(config | {"url": proxy.url}))
+        return [worker, "--transactional", str(file("proxy"))]
+
+    with CapacityProxy(url, before_direct=before, hold_direct=accepted) as proxy:
+        with subprocess.Popen(command(proxy)) as child:
+            try:
+                assert proxy.stopped.wait(timeout=90), "Missing committed caller notification"
+            finally:
+                child.kill()
+                child.wait(timeout=15)
+            assert child.returncode == -signal.SIGKILL
+    assert len(receipts) == 1 and seen == [tx]
+    assert bool(retired) == (fault == "retirement")
+    restart()
+    with CapacityProxy(url, hold_direct=accepted) as replacement:
+        subprocess.run(command(replacement), check=True, timeout=180)
+    assert receipts == [receipts[0], receipts[0]] and seen == [tx]
+
+
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None, fault=None):
+    if fault is not None and (case != "http_success" or fault not in ("published", "retirement")):
+        raise ValueError("Invalid HTTP notification fault schedule")
     if consumer and (bindings or case != "http_success"):
         raise ValueError("The installed caller requires its own HTTP Exchange")
     expected_request = bytes([255]) * 1024
@@ -460,11 +511,20 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             if case == "http_unknown":
                 finish.wait(timeout=60)
                 return
+            if case == "http_failure":
+                self.close_connection = True
+                return
             self.send_response(200)
             self.send_header("Content-Length", str(len(response_body)))
             if credential is not None:
                 self.send_header("Set-Cookie", "session=" + credential)
             self.end_headers()
+            if case == "http_partial":
+                self.wfile.write(response_body[:4096])
+                self.wfile.flush()
+                finish.wait(timeout=60)
+                self.close_connection = True
+                return
             self.wfile.write(response_body)
 
     base = f"{profile}.station-{case}"
@@ -532,21 +592,46 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             denied = subprocess.run([worker, "--transactional", str(file("wrong-grant"))], capture_output=True, timeout=30)
             assert denied.returncode and b"HttpCredentialNotGranted" in denied.stderr and not requests
         expected_count = 0 if case in ("http_pre_dispatch", "http_authorized") else 1
-        with CapacityProxy(url, HTTP_FAULTS[case]) if case in HTTP_FAULTS else nullcontext() as proxy:
-            if proxy is not None:
-                scoped_config = Path(f"{base}.proxy-worker")
-                scoped_config.write_text(json.dumps(worker_config | {"url": proxy.url}))
-                child = subprocess.Popen([worker, "--transactional", str(scoped_config)])
-                assert proxy.stopped.wait(timeout=60), f"{case}: worker did not reach {proxy.stop_at}"
+        checkpoint = None
+        def committed_capture(envelope, response):
+            nonlocal checkpoint
+            action = envelope.get("action")
+            if not received.is_set() or not isinstance(action, dict) or "mutate" not in action.get("kv", {}):
+                return False
+            assert "kv" in response["result"]
+            phase("httpcheckpoint")
+            observed = json.loads(file("checkpoint").read_bytes())
+            if case == "http_partial":
+                reached = observed["body_bytes"] == 4096
             else:
-                child = subprocess.Popen(cmd)
-                assert received.wait(timeout=45), f"{case}: peer did not receive the committed request"
-            if case != "http_success":
-                child.kill()
-                assert child.wait(timeout=15) == -signal.SIGKILL
-                finish.set()
-            else:
-                assert child.wait(timeout=60) == 0
+                reached = observed["failure"] is not None and observed["failure"]["reason"] == "transport_failure"
+            if reached:
+                checkpoint = observed
+            return reached
+
+        proxy_context = nullcontext()
+        if case in ("http_partial", "http_failure"):
+            proxy_context = CapacityProxy(url, hold_direct=committed_capture)
+        elif case in HTTP_FAULTS:
+            proxy_context = CapacityProxy(url, HTTP_FAULTS[case])
+        if fault:
+            notification_fault(worker, url, file, phase, fault, restart, requests, ("/committed", expected_request))
+        else:
+            with proxy_context as proxy:
+                if proxy is not None:
+                    scoped_config = Path(f"{base}.proxy-worker")
+                    scoped_config.write_text(json.dumps(worker_config | {"url": proxy.url}))
+                    child = subprocess.Popen([worker, "--transactional", str(scoped_config)])
+                    assert proxy.stopped.wait(timeout=60), f"{case}: worker did not reach {proxy.stop_at}"
+                else:
+                    child = subprocess.Popen(cmd)
+                    assert received.wait(timeout=45), f"{case}: peer did not receive the committed request"
+                if case != "http_success":
+                    child.kill()
+                    assert child.wait(timeout=15) == -signal.SIGKILL
+                    finish.set()
+                else:
+                    assert child.wait(timeout=60) == 0
         if credential is not None:
             credential_file.unlink()
         if case in tls_cases:
@@ -573,12 +658,28 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             if consumer:
                 phase("httpreplay")
                 consumer("replay", url, Path(base))
-                consumer("complete", url, Path(base))
+                if fault != "retirement":
+                    consumer("complete", url, Path(base))
             else:
-                public_capture(*bindings, file, url, complete=True)
-            phase("httpverifypublic")
+                from runtime.station.capture_abi import installed_replay
+                phase("httpreplay")
+                installed_replay(*bindings, file, url, [response_body], 200, "http", phase)
+                if fault != "retirement":
+                    public_capture(*bindings, file, url, complete=True)
+            phase("retiredcaller" if fault == "retirement" else "httpverifypublic")
         else:
-            phase("httpverify")
+            phase("retiredcaller" if fault == "retirement" else "httpverify")
+        if case in ("http_partial", "http_failure"):
+            assert checkpoint is not None
+            phase("httpcheckpoint")
+            restored = json.loads(file("checkpoint").read_bytes())
+            for key in ("body_bytes", "native", "coverage"):
+                assert restored[key] == checkpoint[key], (key, restored, checkpoint)
+            if case == "http_failure":
+                assert restored["failure"] == checkpoint["failure"]
+            else:
+                assert restored["failure"]["reason"] == "recovered_incomplete"
+                assert restored["failure"]["prefix"] == checkpoint["coverage"]
         if board:
             from interfaces.board.station_capture import inspect
             inspect(board, profile, url, file, phase, state_name="actor_state_http_success",
@@ -608,7 +709,8 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
         server.server_close()
         thread.join(timeout=15)
         assert not thread.is_alive()
-    return dict(case=case, peer_requests=len(requests), worker_sigkill=case != "http_success", owner_sigkill_restarts=3, passed=True)
+    return dict(case=case, notification_fault=fault, peer_requests=len(requests),
+                worker_sigkill=bool(fault) or case != "http_success", owner_sigkill_restarts=3 + int(bool(fault)), passed=True)
 
 
 def exercise_preparation(caller, profile, url, restart, consumer=None):
