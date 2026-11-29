@@ -5714,7 +5714,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3285,
+        "try": 3286,
         "catch": 43
       },
       "imports": [
@@ -6426,7 +6426,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 443,
+        "try": 444,
         "catch": 1
       },
       "imports": [
@@ -12365,7 +12365,8 @@
         "Mutation.action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ]
       },
       "error_sets": {},
@@ -21259,7 +21260,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 64,
+        "try": 65,
         "catch": 0
       },
       "imports": [
@@ -21925,7 +21926,7 @@
         "InvalidDataDefinition": 5,
         "InvalidDataIdentity": 2,
         "InvalidDataOperation": 1,
-        "InvalidDataPosition": 4,
+        "InvalidDataPosition": 5,
         "InvalidPublicationLimits": 1,
         "InvalidResourceInitialization": 4,
         "InvalidSnapshotCoverage": 2
@@ -21938,7 +21939,8 @@
           "drop",
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ],
         "Commit.ingestion": [
           "point",
@@ -23313,6 +23315,7 @@
           "insert_rows",
           "update_rows",
           "delete_rows",
+          "truncate_table",
           "grant_privilege",
           "verify_query",
           "create_dataflow",
@@ -35738,7 +35741,7 @@
         "CellTooLarge": 1,
         "DuplicateAssignment": 2,
         "InvalidMutationColumns": 6,
-        "InvalidMutationPlan": 1,
+        "InvalidMutationPlan": 2,
         "InvalidParameterIndex": 2,
         "InvalidRowWidth": 1,
         "MutationBatchTooLarge": 5,
@@ -35755,12 +35758,14 @@
         "Action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ],
         "Syntax.action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ]
       },
       "error_sets": {},
@@ -35796,7 +35801,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 111,
+        "try": 114,
         "catch": 5
       },
       "imports": [
@@ -35838,7 +35843,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 75,
+        "try": 76,
         "catch": 0
       },
       "imports": [
@@ -38307,8 +38312,8 @@
     },
     "packages/zig/transit-sql-results/src/root.zig": {
       "errors": {
-        "InvalidCommandCompletion": 12,
-        "InvalidCommandCounts": 2,
+        "InvalidCommandCompletion": 11,
+        "InvalidCommandCounts": 3,
         "InvalidResultRow": 1,
         "MissingWorkloadCoverage": 1,
         "MissingWorkloadEvidence": 1,
@@ -38322,6 +38327,7 @@
           "insert",
           "update",
           "delete",
+          "truncate",
           "put",
           "create_table",
           "alter_table",
@@ -40124,6 +40130,7 @@
           "insert",
           "update",
           "delete",
+          "truncate",
           "put",
           "get",
           "create",
@@ -40308,7 +40315,7 @@
         "SqlTransactionPending": 1,
         "TransactionIdentityConflict": 1,
         "TransactionOperationRequired": 2,
-        "UnsupportedTransactionStatement": 11
+        "UnsupportedTransactionStatement": 13
       },
       "outcomes": {
         "Request": [
@@ -49129,7 +49136,7 @@
         "InvalidKVOperation": 4,
         "InvalidTableKey": 6,
         "InvalidTableMutationIntent": 13,
-        "InvalidTableStatementIntent": 1,
+        "InvalidTableStatementIntent": 2,
         "KVValueTooLarge": 1,
         "TableBatchTooLarge": 1,
         "TableMutationIntentMissing": 1,
@@ -49174,7 +49181,7 @@
     "packages/zig/transit-storage/src/TableEvidence.zig": {
       "errors": {
         "IncompatibleDefinition": 2,
-        "InvalidTableEvidence": 17,
+        "InvalidTableEvidence": 18,
         "TableEvidenceMissing": 1
       },
       "outcomes": {
@@ -49339,7 +49346,7 @@
         "InvalidTableCompactionBudget": 1,
         "InvalidTableDeclaration": 1,
         "InvalidTableFlushBudget": 1,
-        "InvalidTableHistory": 50,
+        "InvalidTableHistory": 52,
         "InvalidTableIdentity": 1,
         "InvalidTableInterpretation": 15,
         "InvalidTableKey": 3,
@@ -49351,7 +49358,7 @@
         "InvalidTableRowReference": 38,
         "InvalidTableSegment": 2,
         "InvalidTableSnapshotCursor": 13,
-        "InvalidTableStatementIntent": 1,
+        "InvalidTableStatementIntent": 2,
         "InvalidTransactionDecision": 2,
         "InvalidTransactionPreparation": 7,
         "InvalidTransactionRead": 1,
@@ -49483,6 +49490,7 @@
         "expireHistory()": "<inferred>",
         "filteredCursorFingerprint()": "<inferred>",
         "filteredCursorSource()": "<inferred>",
+        "finishStatement()": "<inferred>",
         "flush()": "<inferred>",
         "flushThrough()": "<inferred>",
         "flushThroughRows()": "<inferred>",
@@ -49583,7 +49591,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 760,
+        "try": 761,
         "catch": 19
       },
       "imports": [
@@ -51058,7 +51066,7 @@
       "signedNumber": "( PLUS | MINUS ) ? NUMBER",
       "signedInteger": "( PLUS | MINUS ) ? INTEGER",
       "limitClause": "LIMIT ( INTEGER | PARAMETER )",
-      "mutationStatement": "INSERT INTO qualifiedName ( LPAREN identifier ( COMMA identifier ) * RPAREN ) ? VALUES mutationRow ( COMMA mutationRow ) * | UPDATE qualifiedName SET assignment ( COMMA assignment ) * whereClause ? | DELETE FROM qualifiedName whereClause ?",
+      "mutationStatement": "INSERT INTO qualifiedName ( LPAREN identifier ( COMMA identifier ) * RPAREN ) ? VALUES mutationRow ( COMMA mutationRow ) * | UPDATE qualifiedName SET assignment ( COMMA assignment ) * whereClause ? | TRUNCATE TABLE qualifiedName | DELETE FROM qualifiedName whereClause ?",
       "assignment": "columnReference EQ mutationValue",
       "mutationValue": "DEFAULT | literal",
       "mutationRow": "LPAREN mutationValue ( COMMA mutationValue ) * RPAREN",
@@ -51335,6 +51343,7 @@
       "INSERT": "'INSERT'",
       "UPDATE": "'UPDATE'",
       "DELETE": "'DELETE'",
+      "TRUNCATE": "'TRUNCATE'",
       "SET": "'SET'",
       "VALUES": "'VALUES'",
       "CREATE": "'CREATE'",
