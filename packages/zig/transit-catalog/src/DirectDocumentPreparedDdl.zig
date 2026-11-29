@@ -165,7 +165,7 @@ pub fn bindPrepared(self: *const Self, allocator: std.mem.Allocator, client: c.D
                         else blk: {
                             const columns = try a.create([f.TableSchema.max_columns]f.TableSchema.Column);
                             const after = (try f.TableEvolution.apply(before, change, columns)).after;
-                            try c.storage.DocumentDeclaration.requireSchemaEvolution(before, after);
+                            try c.storage.DocumentDeclaration.requireRepresentationEvolution(config.representation, before, after);
                             break :blk after;
                         };
                         config.retention = .{ .max_age_ms = alter.policy.retention_max_age_ms, .merge_window_revisions = alter.policy.merge_window_revisions };

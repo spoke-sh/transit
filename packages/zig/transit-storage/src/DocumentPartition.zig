@@ -282,7 +282,7 @@ fn declarationRoot(self: *Self, declared: Declaration.Stored) !Records.Root {
         var previous = try Declaration.load(self.scratch.allocator(), self.objects, self.root.declared);
         defer previous.deinit();
         if (owned.definition.schema.revision -| previous.definition.schema.revision > next.interpretation.revision - prior.interpretation.revision) return error.DocumentPartitionConflict;
-        try Declaration.requireSchemaEvolution(previous.definition.schema, owned.definition.schema);
+        try Declaration.requireRepresentationEvolution(next.configuration.representation, previous.definition.schema, owned.definition.schema);
     }
     var root = self.root;
     root.next_lsn = (try self.nextPosition()).next_lsn;
@@ -397,11 +397,7 @@ fn projectRow(self: *Self, memory: std.mem.Allocator, head: doc.Cut, logical: De
     const row = (try f.TableRow.decodeInto(memory, before, bytes)).row();
     if (!std.meta.eql(try Row.documentId(logical.declaration.interpretation.object, row.identity), head.target.document)) return error.InvalidDocumentRow;
     if (same) return .{ .row = row, .bytes = bytes };
-    try Declaration.requireSchemaEvolution(before, schema);
-    var initials: [f.TableSchema.max_columns]f.TableSchemaProjection.Initial = undefined;
-    const added = schema.columns[before.columns.len..];
-    for (added, initials[0..added.len]) |column, *initial| initial.* = .{ .column = column.id, .value = column.initial() };
-    const mapping = try f.TableSchemaProjection.init(before, schema, initials[0..added.len]);
+    const mapping = try Declaration.rowProjection(before, schema);
     const cells = try memory.alloc(f.Types.Values.Cell, schema.columns.len);
     const projected: f.TableRow.Row = .{ .identity = row.identity, .cells = try mapping.row(row.cells, cells) };
     const size = try projected.encodedSize(schema);

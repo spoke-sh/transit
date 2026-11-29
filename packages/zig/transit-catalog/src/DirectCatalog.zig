@@ -808,7 +808,7 @@ fn validatePartitionRequest(self: *Self, comptime Domain: type, request: Domain.
             if (Domain == DocumentTree) {
                 if (request.intent.action.alter.schema) |schema_| {
                     if (schema_.revision != try std.math.add(u64, next.schema.revision, 1)) return error.UnsupportedDocumentSchemaChange;
-                    try s.DocumentDeclaration.requireSchemaEvolution(next.schema, schema_);
+                    try s.DocumentDeclaration.requireRepresentationEvolution(next.configuration.representation, next.schema, schema_);
                     next.schema = schema_;
                 }
             }
@@ -1001,7 +1001,7 @@ fn preparePartitionDefinition(self: *Self, comptime Domain: type, request: Domai
             if (Domain == DocumentTree) {
                 if (value.schema) |schema_| {
                     if (schema_.revision != try std.math.add(u64, next.schema.revision, 1)) return error.UnsupportedDocumentSchemaChange;
-                    try s.DocumentDeclaration.requireSchemaEvolution(next.schema, schema_);
+                    try s.DocumentDeclaration.requireRepresentationEvolution(next.configuration.representation, next.schema, schema_);
                     next.schema = schema_;
                 }
             }

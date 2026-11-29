@@ -93,6 +93,47 @@ pub fn requireSchemaEvolution(before: f.TableSchema.Schema, after: f.TableSchema
     }
 }
 
+/// Typed rows store their physical declaration with each accepted value.
+pub fn requireRepresentationEvolution(representation: decl.Representation, before: f.TableSchema.Schema, after: f.TableSchema.Schema) !void {
+    if (representation != .sql_row) return requireSchemaEvolution(before, after);
+    _ = try rowProjection(before, after);
+}
+
+pub fn rowProjection(before: f.TableSchema.Schema, after: f.TableSchema.Schema) !f.TableSchemaProjection {
+    try before.validate();
+    try after.validate();
+    if (before.object != after.object or after.revision < before.revision or after.next_column < before.next_column or
+        after.next_column - before.next_column > after.revision - before.revision) return error.UnsupportedDocumentSchemaChange;
+    const original = try before.fingerprint();
+    if (before.revision == after.revision and !std.mem.eql(u8, &original, &try after.fingerprint())) return error.UnsupportedDocumentSchemaChange;
+    // Compare retained column definitions without their names. An immutable
+    // ADD default supplies values for rows written under any earlier declaration.
+    var columns: [f.TableSchema.max_columns]f.TableSchema.Column = undefined;
+    @memcpy(columns[0..before.columns.len], before.columns);
+    var initials: [f.TableSchema.max_columns]f.TableSchemaProjection.Initial = undefined;
+    var count: usize = 0;
+    var previous: ?usize = null;
+    for (after.columns) |column| {
+        const i = before.index(column.id) catch |err| {
+            if (err != error.UnknownColumn) return err;
+            if (column.id < before.next_column or (!column.nullable and column.default == null)) return error.UnsupportedDocumentSchemaChange;
+            initials[count] = .{ .column = column.id, .value = column.initial() };
+            count += 1;
+            continue;
+        };
+        if (count != 0 or (previous != null and previous.? >= i)) return error.UnsupportedDocumentSchemaChange;
+        previous = i;
+        columns[i] = column;
+        columns[i].name = before.columns[i].name;
+    }
+    var retained = before;
+    retained.columns = columns[0..before.columns.len];
+    retained.primary_key = after.primary_key;
+    retained.integrity = after.integrity;
+    if (!std.mem.eql(u8, &original, &try retained.fingerprint())) return error.UnsupportedDocumentSchemaChange;
+    return f.TableSchemaProjection.init(before, after, initials[0..count]);
+}
+
 pub const Stored = struct {
     declaration: decl.Declaration,
     content: d.Content,
