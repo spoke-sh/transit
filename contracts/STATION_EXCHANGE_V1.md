@@ -372,3 +372,11 @@ The writer checks the named Stream, declaration, partition and schema before
 creating the descriptor. A reader checks KV and Stream rights at the same
 native policy revision after buffering, including on end-of-coverage. An
 incomplete capture records the first available cause and its sealed prefix.
+
+Each transactional capture member records a published single-row Stream read
+bound to its capture declaration digest. A replay caller uses its own signed
+identity for both the capture KV and the Stream. Member ordinal, append
+operation, payload digest and chain are checked against the retained row.
+The reader rechecks both grants under the same policy revision before returning
+a buffered member or the terminal coverage. Retiring the capture closes replay
+before its pins are collected.

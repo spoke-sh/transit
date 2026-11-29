@@ -228,7 +228,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
     if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
-        assert len(artifacts) <= 2
+        assert len(artifacts) in (0, 1, 2, 4)
     elif mode in ("state-transaction", "mixed-transaction"):
         assert len(artifacts) in (0, 1)
     else:

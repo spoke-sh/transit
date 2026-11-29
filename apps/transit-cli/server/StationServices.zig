@@ -2,7 +2,7 @@
 //! public reads and operations remain its authorization and durable authority.
 const std = @import("std");
 const q = @import("transit_query");
-const tx_station = @import("station_transaction_internal");
+const tx_station = @import("station_behavior");
 const p = q.protocol;
 const g = p.Growth;
 const Controller = q.station.Controller;

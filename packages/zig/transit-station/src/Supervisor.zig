@@ -3,7 +3,7 @@
 const std = @import("std");
 const p = @import("transit_client").protocol;
 const Turn = @import("Turn.zig");
-const Frame = @import("Frame.zig");
+const Frame = @import("station_frame");
 pub const Kind = enum(u8) { activation = 1, failed = 2, suspended = 3, terminated = 4, expired = 5, placement_unavailable = 6, initializing = 7 };
 pub const Phase = enum(u8) { watching = 1, retry_wait = 2, retry_requested = 3, exhausted = 4, retired = 5, suspended = 6, placement_unavailable = 7, initializing = 8 };
 pub const Observation = struct {

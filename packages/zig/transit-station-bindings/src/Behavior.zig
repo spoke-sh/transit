@@ -3,7 +3,8 @@
 //! the original transaction even if the host drops its handle.
 const std = @import("std");
 const c = @import("transit_catalog");
-const station = @import("station_transaction");
+const station = @import("station_behavior");
+const Capture = @import("Capture.zig");
 const Runner = station.Runner;
 const host = c.DirectHostValues;
 const Binary = c.DirectTableProtocol.Binary;
@@ -32,6 +33,8 @@ pub const Work = union(enum) {
     journal: Binary,
     emit: Binary,
     read_table: []const Cell,
+    freeze_request: Capture.Declaration,
+    complete_caller: Capture.Declaration,
     document_head: DocumentId,
     document_mutation: Changes.Prepared,
     document_change: Changes.Input,
@@ -80,6 +83,7 @@ pub const Result = union(enum) {
     value: ?Binary,
     row: ?[]const Cell,
     document_head: host.Value(?Document.Read.Collection.Head),
+    outcome: host.Value(Capture.Owner.Outcome),
     correlation: []const u8,
     waiting: ?host.Value(station.Wait.Record),
 };
@@ -154,6 +158,14 @@ pub fn apply(self: *Self, a: Allocator, action: Action) !Result {
 fn runWork(a: Allocator, turn: *station.Turn, work: Work) !Result {
     const limit = turn.limits.bytes;
     switch (work) {
+        .freeze_request => |value| {
+            const capture = try host.native(Capture.Owner, a, value);
+            try capture.freezeRequest(turn);
+        },
+        .complete_caller => |value| {
+            const capture = try host.native(Capture.Owner, a, value);
+            return .{ .outcome = try host.foreign(Capture.Owner.Outcome, a, try capture.completeCaller(turn)) };
+        },
         .get => |key| {
             const value = try turn.get(try key.decode(a, c.storage.KVPartition.max_key_bytes));
             return .{ .value = if (value) |bytes| try Binary.encode(a, bytes) else null };

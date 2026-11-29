@@ -300,7 +300,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/performance/declarative/declarative_bench.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_station", .module = station.module("transit_station") }},
+        .imports = &.{.{ .name = "transit_station", .module = station.module("station_process") }},
     }) });
     b.step("declarative-benchmark", "Build declarative workload component benchmarks").dependOn(&b.addInstallArtifact(declarative_benchmark, .{}).step);
     const storage_benchmark = b.addExecutable(.{ .name = "transit-storage-benchmark", .root_module = b.createModule(.{
@@ -582,10 +582,10 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     }
     build_test_step.dependOn(&work_items.step);
     build_test_step.dependOn(&work_items_gateway.step);
-    const work_items_proof = b.addExecutable(.{ .name = "transit-work-items-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/application/work_items.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "work_items", .module = work_items_module }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } } }) });
+    const work_items_proof = b.addExecutable(.{ .name = "transit-work-items-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/application/work_items.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "work_items", .module = work_items_module }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } } }) });
     build_test_step.dependOn(&work_items_proof.step);
     b.step("work-items-proof", "Build the native work-item qualification caller").dependOn(&b.addInstallArtifact(work_items_proof, .{}).step);
-    const work_items_browser_proof = b.addExecutable(.{ .name = "transit-work-items-browser-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/application/work_items_browser.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "work_items", .module = work_items_module }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) }, .{ .name = "fixture_work_items", .module = test_modules.get(.work_items) } } }) });
+    const work_items_browser_proof = b.addExecutable(.{ .name = "transit-work-items-browser-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/application/work_items_browser.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "work_items", .module = work_items_module }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) }, .{ .name = "fixture_work_items", .module = test_modules.get(.work_items) } } }) });
     build_test_step.dependOn(&work_items_browser_proof.step);
     b.step("work-items-browser-proof", "Build the generated application qualification caller").dependOn(&b.addInstallArtifact(work_items_browser_proof, .{}).step);
     build_test_step.dependOn(&application.artifact("transit-app").step);
@@ -658,8 +658,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         peer.stdio = .inherit;
         http_transport_step.dependOn(&peer.step);
     }
-    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station.module("transit_station") })).step);
-    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station.module("station_transaction_internal"), .filters = &.{"private transactional"} })).step);
+    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station.module("station_process") })).step);
+    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station.module("transit_station"), .filters = &.{"private transactional"} })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station_bindings.module("station_abi") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") })).step);
@@ -908,7 +908,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const install_grpc_caller = b.addInstallArtifact(grpc_caller, .{});
     build_test_step.dependOn(&grpc_caller.step);
     b.step("example-station-grpc", "Install the finite RPC caller example").dependOn(&install_grpc_caller.step);
-    const grpc_provision = b.addExecutable(.{ .name = "transit-grpc-worker-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/effects/grpc_worker.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } } }) });
+    const grpc_provision = b.addExecutable(.{ .name = "transit-grpc-worker-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/effects/grpc_worker.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } } }) });
     build_test_step.dependOn(&grpc_provision.step);
     const grpc_worker_test = b.addSystemCommand(&.{ "python3", "-B" });
     grpc_worker_test.addFileArg(b.path("tests/runner/launch.py"));
@@ -937,7 +937,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     flight_outbound_test.has_side_effects = true;
     flight_outbound_test.stdio = .inherit;
     b.step("test-flight-outbound", "Qualify Flight recorded effects and network-free replay").dependOn(&flight_outbound_test.step);
-    const http_provision = b.addExecutable(.{ .name = "transit-http-worker-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/effects/http_worker.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_http_caller", .module = test_modules.get(.http_caller) }, .{ .name = "fixture_http_registry", .module = test_modules.get(.http_registry) } } }) });
+    const http_provision = b.addExecutable(.{ .name = "transit-http-worker-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/effects/http_worker.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_http_caller", .module = test_modules.get(.http_caller) }, .{ .name = "fixture_http_registry", .module = test_modules.get(.http_registry) } } }) });
     build_test_step.dependOn(&http_provision.step);
     const http_worker_test = b.addSystemCommand(&.{ "python3", "-B" });
     http_worker_test.addFileArg(b.path("tests/runner/launch.py"));
@@ -978,7 +978,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
         .{ .name = "transit_http_server", .module = http_server.module("transit_http_server") },
         .{ .name = "transit_serving_http", .module = serving_http.module("transit_serving_http") },
-        .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+        .{ .name = "station_behavior", .module = station.module("transit_station") },
         .{ .name = "transit_test_protocol", .module = b.dependency("transit_test_protocol", .{ .target = target, .optimize = optimize }).module("transit_test_protocol") },
         .{ .name = "transit_test", .module = b.dependency("transit_test", .{ .target = target, .optimize = optimize }).module("transit_test") },
     } });
@@ -1391,7 +1391,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/query/execution/public_query.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_serving", .module = serving.module("transit_serving") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_public_query_catalog", .module = test_modules.get(.public_query_catalog) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
+        .imports = &.{ .{ .name = "transit_serving", .module = serving.module("transit_serving") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_public_query_catalog", .module = test_modules.get(.public_query_catalog) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
     }) });
     b.step("public-query-proof", "Install the public query provisioning proof").dependOn(&b.addInstallArtifact(public_query, .{}).step);
     build_test_step.dependOn(&public_query.step);
@@ -1424,7 +1424,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/query/unified/unified_query.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_catalog_query_support", .module = test_modules.get(.catalog_query_support) }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_query_writer_support", .module = test_modules.get(.table_query_writer_support) } },
+        .imports = &.{ .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_catalog_query_support", .module = test_modules.get(.catalog_query_support) }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_table_query_writer_support", .module = test_modules.get(.table_query_writer_support) } },
     }) });
     const query_example = b.addExecutable(.{ .name = "example-state-query", .root_module = b.createModule(.{
         .root_source_file = b.path("examples/state-query/main.zig"),
@@ -1514,14 +1514,14 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/runtime/application/growing_station.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_growing_views", .module = test_modules.get(.growing_views) } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_growing_views", .module = test_modules.get(.growing_views) } },
     }) });
     growing_service.addArtifactArg(growing_station);
     const station_turn = b.addExecutable(.{ .name = "transit-station-turn-baseline", .root_module = b.createModule(.{
         .root_source_file = b.path("tests/performance/load/station_turn.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") } },
     }) });
     const station_turn_run = b.addSystemCommand(&.{ "python3", "-B" });
     station_turn_run.addFileArg(b.path("tests/runner/launch.py"));
@@ -1539,14 +1539,14 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/query/execution/growing_query.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
     }) });
     growing_service.addArtifactArg(growing_query);
     const growing_quota = b.addExecutable(.{ .name = "transit-growing-quota-proof", .root_module = b.createModule(.{
         .root_source_file = b.path("tests/runtime/station/growing_quota.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
     }) });
     growing_service.addArtifactArg(growing_quota);
     const growing_build = b.step("test-growing-service-build", "Compile growing service proof binaries without executing scenarios");
@@ -1608,6 +1608,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_station.addArg("station-transaction");
     transactional_station.addArtifactArg(transit_cli);
     transactional_station.addArtifactArg(http_worker);
+    transactional_station.addArtifactArg(station_bindings.artifact("transit_station"));
+    transactional_station.addArtifactArg(station_host);
     const transactional_rpc = b.addSystemCommand(&.{ "python3", "-B" });
     transactional_rpc.addFileArg(b.path("tests/runner/launch.py"));
     transactional_rpc.addFileArg(b.path("tests/runtime/station/transactional_rpc.py"));
@@ -1615,6 +1617,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_rpc.addArtifactArg(direct_table_client);
     transactional_rpc.addArtifactArg(grpc_worker);
     transactional_rpc.addArtifactArg(transit_cli);
+    transactional_rpc.addArtifactArg(station_bindings.artifact("transit_station"));
+    transactional_rpc.addArtifactArg(station_host);
     transactional_rpc.has_side_effects = true;
     transactional_rpc.stdio = .inherit;
     b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);
@@ -1873,7 +1877,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/runtime/document/document.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "transit_station_document", .module = document.module("transit_station_document") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "transit_station_document", .module = document.module("transit_station_document") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
     }) });
     build_test_step.dependOn(&document_proof.step);
     const document_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -1906,7 +1910,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/runtime/application/application.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
     }) });
     build_test_step.dependOn(&application_proof.step);
     const application_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -1930,7 +1934,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/runtime/application/publication.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
     }) });
     build_test_step.dependOn(&publication_proof.step);
     const publication_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -1948,14 +1952,14 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/interfaces/sql/sql_catalog_native.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_sql_service", .module = b.dependency("transit_sql_service", .{ .target = target, .optimize = optimize }).module("transit_sql_service") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "fixture_catalog_query_support", .module = test_modules.get(.catalog_query_support) }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_native_proof_files", .module = test_modules.get(.native_proof_files) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
+        .imports = &.{ .{ .name = "transit_sql_service", .module = b.dependency("transit_sql_service", .{ .target = target, .optimize = optimize }).module("transit_sql_service") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "fixture_catalog_query_support", .module = test_modules.get(.catalog_query_support) }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_native_proof_files", .module = test_modules.get(.native_proof_files) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
     }) });
     build_test_step.dependOn(&sql_catalog_proof.step);
     const sql_gateway_proof = b.addExecutable(.{ .name = "transit-sql-gateway-proof", .root_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/sql/sql_gateway_native.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_sql_service", .module = b.dependency("transit_sql_service", .{ .target = target, .optimize = optimize }).module("transit_sql_service") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_native_proof_files", .module = test_modules.get(.native_proof_files) }, .{ .name = "fixture_sql_catalog_native", .module = test_modules.get(.sql_catalog_native) }, .{ .name = "fixture_sql_session_sources", .module = test_modules.get(.sql_session_sources) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
+        .imports = &.{ .{ .name = "transit_sql_service", .module = b.dependency("transit_sql_service", .{ .target = target, .optimize = optimize }).module("transit_sql_service") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_native_proof_files", .module = test_modules.get(.native_proof_files) }, .{ .name = "fixture_sql_catalog_native", .module = test_modules.get(.sql_catalog_native) }, .{ .name = "fixture_sql_session_sources", .module = test_modules.get(.sql_session_sources) }, .{ .name = "fixture_table_authorization_support", .module = test_modules.get(.table_authorization_support) } },
     }) });
     build_test_step.dependOn(&sql_gateway_proof.step);
     const sql_gateway_native = b.addSystemCommand(&.{ "python3", "-B" });
@@ -2321,7 +2325,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transactional_grpc_internal", .module = station_grpc.module("transactional_grpc_internal") },
         .{ .name = "transactional_flight_internal", .module = station_flight.module("transactional_flight_internal") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
-        .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+        .{ .name = "station_behavior", .module = station.module("transit_station") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },
         .{ .name = "transit_data_client", .module = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client") },
         .{ .name = "cli_support", .module = cli_support },
@@ -2331,7 +2335,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transit_serving", .module = serving.module("transit_serving") },
         .{ .name = "transit_serving_http", .module = serving_http.module("transit_serving_http") },
         .{ .name = "transit_sql_service", .module = sql_gateway.module("transit_sql_service") },
-        .{ .name = "transit_station", .module = station.module("transit_station") },
+        .{ .name = "transit_station", .module = station.module("station_process") },
         .{ .name = "transit_station_app", .module = application.module("transit_station_app") },
         .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") },
         .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") },

@@ -79,7 +79,7 @@ predicate: ?p.QueuePredicate,
 lease_ms: u64,
 process_view: ProcessView,
 backoff_builder: ?BackoffBuilder = null,
-hook: ?Hook = null,
+hook: @import("Faults.zig").Slot(Hook) = @import("Faults.zig").empty,
 seed: [32]u8,
 next_claim_seq: u64 = 1,
 
@@ -144,7 +144,7 @@ fn reset(self: *Self) void {
 }
 
 fn point(self: *Self, value: Point) !void {
-    if (self.hook) |hook| try hook.hit(hook.context, value);
+    if (comptime @import("Faults.zig").enabled) if (self.hook) |hook| try hook.hit(hook.context, value);
 }
 
 pub fn ticketDeliverOperation(connection: c.DirectTableProtocol.Connection, source: p.StreamQueue.RecordIdentity, target_pid: u64, encoded_env: []const u8) !d.Operation {

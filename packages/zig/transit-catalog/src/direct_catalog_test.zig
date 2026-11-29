@@ -7369,6 +7369,35 @@ test "direct Stream composition preserves original work pins and group rights ac
     const read_request: p.StreamRead.Request = .{ .target = target, .operation = .{ .scope = scope, .principal = 1, .operation = 101 }, .group = null, .from = 0, .until = null, .timestamp = null };
     const pinned = (try streamCall(&catalog, &access, &cached, .{ .mutate = .{ .work = .{ .consume = read_request }, .payload = null } }, 256)).operation.?.consume;
     const positional = (try streamCall(&catalog, &access, &cached, .{ .cursor = .{ .target = target, .read = pinned.handle() } }, 256)).cursor;
+    // Publish one positional row while the owner holds the original pin. A
+    // second principal can replay that row under its own current Stream grant.
+    var single = read_request;
+    single.until = 1;
+    single.operation.operation = 95001;
+    const retained = (try streamCall(&catalog, &access, &cached, .{ .mutate = .{ .work = .{ .consume = single }, .payload = null } }, 256)).operation.?.consume;
+    var publish: c.DirectStream.Request = .{ .publish_read = .{ .target = target, .read = pinned.handle(), .purpose = @splat(42) } };
+    try t.expectError(error.InvalidPublishedStreamRead, streamCall(&catalog, &access, &cached, publish, 256));
+    publish.publish_read.read = retained.handle();
+    var viewer: Access = .{ .principal = 2 };
+    try t.expectError(error.CatalogDenied, streamCall(&catalog, &viewer, &cached, publish, 256));
+    const publication = (try streamCall(&catalog, &access, &cached, publish, 256)).published;
+    const shared: c.DirectStream.Request = .{ .published_page = .{ .publication = publication, .encoded_bytes = 8192 } };
+    const observed = try streamCall(&catalog, &viewer, &cached, shared, 256);
+    defer observed.deinit(t.allocator);
+    try t.expectEqual(@as(usize, 1), observed.page.rows.len);
+    try t.expectEqual(@as(u64, 0), observed.page.rows[0].offset);
+    try t.expect(observed.page.cursor.coverage.complete);
+    try c.DirectStreamResponse.validate(t.allocator, .{ .scope = scope, .branch = 1, .audience = 3, .principal = 2, .role = null }, shared, observed);
+    var forged = shared;
+    forged.published_page.publication.purpose[0] ^= 1;
+    try t.expectError(error.StreamCursorUnauthenticated, streamCall(&catalog, &viewer, &cached, forged, 256));
+    try t.expectError(error.CatalogDenied, streamCall(&catalog, &viewer, &cached, .{ .page = shared.published_page.page() }, 256));
+    viewer.denied_privileges = .{ .id = declaration.properties.authorization, .mask = c.LogAuthority.read };
+    try t.expectError(error.CatalogDenied, streamCall(&catalog, &viewer, &cached, shared, 256));
+    viewer.denied_privileges = null;
+    const release_publication: p.StreamRead.Release = .{ .target = target, .read = retained.handle(), .operation = .{ .scope = scope, .principal = 1, .operation = 95002 } };
+    _ = try streamCall(&catalog, &access, &cached, .{ .mutate = .{ .work = .{ .release = release_publication }, .payload = null } }, 256);
+    try t.expectError(error.StreamReadReleased, streamCall(&catalog, &viewer, &cached, shared, 256));
     const cut = (try streamCall(&catalog, &access, &cached, .{ .observe = target }, 256)).cut;
     const group: p.StreamQueue.Group = .{ .id = 7, .generation = 1, .principal = 1 };
     const assigned: c.DirectStreamMutation.Request = .{ .assign = .{ .operation = .{ .scope = scope, .principal = 1, .operation = 102 }, .cut = cut, .expected = null, .group = group, .next = 0 } };

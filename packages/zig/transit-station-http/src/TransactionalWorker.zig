@@ -50,8 +50,11 @@ pub fn endpointDigest(allocator: std.mem.Allocator, io: std.Io, endpoint: http.T
     return digestWithTrust(endpoint, revision, &bundle);
 }
 fn digestWithTrust(endpoint: http.Transport.Endpoint, revision: u64, bundle: *const http.Transport.Trust) ![32]u8 {
+    return endpointCommitment(endpoint, revision, if (endpoint.tls) bundle.digest() else null);
+}
+fn endpointCommitment(endpoint: http.Transport.Endpoint, revision: u64, trust: ?[32]u8) ![32]u8 {
     try endpoint.validate();
-    const trust: ?[32]u8 = if (endpoint.tls) bundle.digest() else null;
+    if (endpoint.tls != (trust != null)) return error.InvalidHttpEndpoint;
     return p.Json.hashBounded("transit.station.http.transactional.endpoint.v1", .{
         .revision = revision,
         .host = endpoint.host,
@@ -126,9 +129,17 @@ fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {
 /// Prepare one immutable request member per invocation. The application retains
 /// its input until the actor freezes the returned request in its transaction.
 pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, capture: Capture, route: Route, req: http.Request, body: []const u8, ordinal: u32) !bool {
+    var anchors = try loadTrust(arena.allocator(), io, route.endpoint);
+    defer anchors.deinit(arena.allocator());
+    return prepareDeclaredMember(arena, client, capture, route, if (route.endpoint.tls) anchors.digest() else null, req, body, ordinal);
+}
+
+/// A caller may prepare from the deployment's trust digest. The sending worker
+/// independently matches its installed trust anchors before network access.
+pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, route: Route, trust: ?[32]u8, req: http.Request, body: []const u8, ordinal: u32) !bool {
     try capture.validate();
     if (route.revision == 0 or req.body_bytes != body.len or capture.protocol != http.protocol_format or
-        !std.meta.eql(capture.endpoint, try endpointDigest(arena.allocator(), io, route.endpoint, route.revision)) or
+        !std.meta.eql(capture.endpoint, try endpointCommitment(route.endpoint, route.revision, trust)) or
         !std.meta.eql(capture.policy, try policyDigest(route.scope))) return error.InvalidHttpRequest;
     var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
     const rendered = try render(route, req, &head_buffer);
@@ -164,7 +175,7 @@ fn readRequest(allocator: std.mem.Allocator, capture: Capture, client: c.DirectT
     var expected_head: []const u8 = &.{};
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const page = try (try capture.buffer(&scratch, client, client, cursor)).disclose(capture, &scratch, client, &cursor);
+        const page = try (try capture.buffer(&scratch, client, cursor)).disclose(capture, &scratch, client, &cursor);
         if (page == .end) break;
         const member = page.member;
         const kind = std.enums.fromInt(http.Kind, member.evidence.kind) orelse return error.InvalidHttpFraming;

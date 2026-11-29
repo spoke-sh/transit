@@ -1,4 +1,6 @@
 //! Real public typed caller; no node, core, backend or provider imports.
+// This executable injects failures at original-work boundaries.
+pub const station_fault_injection = true;
 const std = @import("std");
 const c = @import("transit_catalog");
 const data = @import("transit_data_client");

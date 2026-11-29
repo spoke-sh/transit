@@ -22,14 +22,19 @@ pub const Route = struct {
     }
 
     pub fn endpointDigest(self: Route, anchors: *const rpc.transport.Trust) ![32]u8 {
+        return self.endpointCommitment(if (self.endpoint.tls) anchors.digest() else null);
+    }
+    fn endpointCommitment(self: Route, trust_digest: ?[32]u8) ![32]u8 {
         const endpoint = self.endpoint;
+        try endpoint.validate();
+        if (endpoint.tls != (trust_digest != null)) return error.InvalidGrpcPolicy;
         return p.Json.hashBounded("transit.exchange.rpc.endpoint.v1", .{
             .revision = self.revision,
             .host = endpoint.host,
             .address = endpoint.address,
             .port = endpoint.port,
             .tls = endpoint.tls,
-            .trust = if (endpoint.tls) @as(?[32]u8, anchors.digest()) else null,
+            .trust = trust_digest,
             .timeout_ms = endpoint.timeout_ms,
             .limits = endpoint.limits,
         }, 8192);
@@ -37,7 +42,7 @@ pub const Route = struct {
     pub fn policyDigest(self: Route) ![32]u8 {
         return p.Json.hashBounded("transit.exchange.rpc.scope.v1", .{ self.scope, self.credentials, self.response_metadata }, 16384);
     }
-    fn prepared(self: Route, anchors: *const rpc.transport.Trust, req: rpc.Request, metadata: []const u8, batch: []const u8) !rpc.Policy.Prepared {
+    fn prepared(self: Route, trust_digest: ?[32]u8, req: rpc.Request, metadata: []const u8, batch: []const u8) !rpc.Policy.Prepared {
         try rpc.Service.validateRequest(self.scope, req);
         _ = try rpc.Batch.decode(batch, req.shape, self.endpoint.limits);
         const policy: rpc.Policy.Prepared = .{
@@ -48,7 +53,7 @@ pub const Route = struct {
             .tls = self.endpoint.tls,
             .timeout_ms = self.endpoint.timeout_ms,
             .limits = self.endpoint.limits,
-            .trust_digest = if (self.endpoint.tls) anchors.digest() else null,
+            .trust_digest = trust_digest,
             .method = req.method,
             .shape = req.shape,
             .descriptor_digest = req.descriptor_digest,
@@ -60,9 +65,9 @@ pub const Route = struct {
         try policy.validateRequest(req);
         return policy;
     }
-    fn requireCapture(self: Route, capture: Capture, anchors: *const rpc.transport.Trust) !void {
+    fn requireCapture(self: Route, capture: Capture, trust_digest: ?[32]u8) !void {
         try capture.validate();
-        if (capture.protocol != rpc.protocol_format or !std.meta.eql(capture.endpoint, try self.endpointDigest(anchors)) or
+        if (capture.protocol != rpc.protocol_format or !std.meta.eql(capture.endpoint, try self.endpointCommitment(trust_digest)) or
             !std.meta.eql(capture.policy, try self.policyDigest())) return error.GrpcRequestChanged;
     }
 };
@@ -96,10 +101,13 @@ pub const Config = struct { definition: p.Growth.Definition, url: []const u8, se
 pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, capture: Capture, route: Route, req: rpc.Request, batch: []const u8, ordinal: u32) !bool {
     var anchors = try route.trust(arena.allocator(), io);
     defer anchors.deinit(arena.allocator());
-    try route.requireCapture(capture, &anchors);
+    return prepareDeclaredMember(arena, client, capture, route, if (route.endpoint.tls) anchors.digest() else null, req, batch, ordinal);
+}
+pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, route: Route, trust_digest: ?[32]u8, req: rpc.Request, batch: []const u8, ordinal: u32) !bool {
+    try route.requireCapture(capture, trust_digest);
     var metadata_buffer: [rpc.Request.maximum_bytes]u8 = undefined;
     const metadata = try req.provenance(&metadata_buffer);
-    const policy = try route.prepared(&anchors, req, metadata, batch);
+    const policy = try route.prepared(trust_digest, req, metadata, batch);
     var policy_buffer: [8192]u8 = undefined;
     const encoded = try policy.encode(&policy_buffer);
     const width = @min(capture.limits.segment_bytes, 4096);
@@ -133,7 +141,7 @@ const Input = struct {
         var cursor = try capture.openRequest(&scratch, client);
         while (true) {
             _ = scratch.reset(.retain_capacity);
-            const part = try (try capture.buffer(&scratch, client, client, cursor)).disclose(capture, &scratch, client, &cursor);
+            const part = try (try capture.buffer(&scratch, client, cursor)).disclose(capture, &scratch, client, &cursor);
             if (part == .end) break;
             const member = part.member;
             const kind = std.enums.fromInt(rpc.Kind, member.evidence.kind) orelse return error.InvalidGrpcCapture;
@@ -253,7 +261,7 @@ pub fn checked(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTabl
     if (progress.phase == .ready and !try capture.dispatchReserved(arena, client)) {
         var anchors = try binding.route.trust(arena.allocator(), io);
         defer anchors.deinit(arena.allocator());
-        try binding.route.requireCapture(capture, &anchors);
+        try binding.route.requireCapture(capture, if (binding.route.endpoint.tls) anchors.digest() else null);
         try validateFiles(binding.route, files);
     }
     return capture;
@@ -275,7 +283,7 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
         const route = binding.route;
         var anchors = try route.trust(gpa, io);
         defer anchors.deinit(gpa);
-        try route.requireCapture(capture, &anchors);
+        try route.requireCapture(capture, if (route.endpoint.tls) anchors.digest() else null);
         try validateFiles(route, files);
         const input = try arena.allocator().create(Input);
         input.* = .{};
@@ -284,7 +292,7 @@ pub fn advance(gpa: std.mem.Allocator, io: std.Io, client: c.DirectTableClient, 
         const batch_bytes = input.batch[0..input.batch_len];
         var request = try rpc.Request.parse(gpa, metadata);
         defer request.deinit();
-        const policy = try route.prepared(&anchors, request.request, metadata, batch_bytes);
+        const policy = try route.prepared(if (route.endpoint.tls) anchors.digest() else null, request.request, metadata, batch_bytes);
         var policy_bytes: [8192]u8 = undefined;
         if (!std.mem.eql(u8, input.policy[0..input.policy_len], try policy.encode(&policy_bytes))) return error.GrpcRequestChanged;
         const batch = try rpc.Batch.decode(batch_bytes, request.request.shape, route.endpoint.limits);
@@ -335,11 +343,11 @@ pub const Replay = struct {
             cursor.terminal.?.kind != @backingInt(rpc.Kind.completion)) return error.InvalidGrpcCapture;
         return .{ .capture = capture, .cursor = cursor, .validator = .{ .terminal_code = cursor.terminal.?.code, .policy = policy } };
     }
-    pub fn next(self: *Replay, arena: *std.heap.ArenaAllocator, writer: c.DirectTableClient, reader: c.DirectTableClient) !?Part {
+    pub fn next(self: *Replay, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !?Part {
         if (self.failed) return error.GrpcReplayFailed;
         if (self.done) return null;
         errdefer self.failed = true;
-        const buffered = try self.capture.buffer(arena, writer, reader, self.cursor);
+        const buffered = try self.capture.buffer(arena, reader, self.cursor);
         const part = try buffered.disclose(self.capture, arena, reader, &self.cursor);
         if (part == .end) {
             const completion = try self.validator.finish();

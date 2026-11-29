@@ -1,7 +1,7 @@
 //! Installed private behavior proof: signed callers, ordinary data owners and
 //! native PID authority. No backend or node imports are available to this host.
 const std = @import("std");
-const s = @import("station_transaction_internal");
+const s = @import("station_behavior");
 const Capture = @import("exchange_transaction_internal");
 const TxFlight = @import("transactional_flight_internal");
 const RpcWorker = @import("transactional_grpc_internal");
@@ -146,7 +146,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
-    if (case == .large or case == .dispatch or case == .small or case == .decision) {
+    if (case == .large or case == .dispatch or case == .small or case == .decision or case == .rpc or case == .http_success) {
         const binding = .{
             .actor = try c.DirectHostValues.foreign(Actor.Input, allocator, actor.input()),
             .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, allocator, activation),
@@ -1894,6 +1894,39 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, config, arena.allocator(), .limited(8192));
     var capture = (try p.Json.parseFromSliceOwned(Capture, arena.allocator(), bytes)).value;
     try capture.validate();
+    if (std.mem.eql(u8, phase, "proposal")) {
+        const h = c.DirectHostValues;
+        const a = arena.allocator();
+        const output = try std.fmt.allocPrint(a, "{s}.proposal", .{path});
+        if (saved.case == .rpc) {
+            var route = try rpcRoute(init, path);
+            var anchors = try route.trust(a, init.io);
+            defer anchors.deinit(a);
+            var req = try RpcWorker.rpc.Request.parse(a, try rpcFile(init, path, "metadata", 8192));
+            defer req.deinit();
+            route.endpoint.ca_file = null;
+            return save(init, output, .{
+                .capture = try h.foreign(Capture, a, capture),
+                .trust_digest = try h.foreign(?[32]u8, a, if (route.endpoint.tls) anchors.digest() else null),
+                .request = .{ .grpc = .{ .route = try h.foreign(RpcWorker.Route, a, route), .template = try h.foreign(RpcWorker.rpc.Request, a, req.request), .batch = try c.DirectTableProtocol.Binary.encode(a, try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes)) } },
+            });
+        }
+        if (saved.case == .http_success) {
+            var endpoint = try peerEndpoint(init, path, saved.case);
+            var anchors = try HttpWorker.http.Transport.Trust.load(a, init.io, endpoint.ca_file.?);
+            defer anchors.deinit(a);
+            endpoint.ca_file = null;
+            const scope = httpScope(saved.case);
+            const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
+            const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = large_value.len };
+            return save(init, output, .{
+                .capture = try h.foreign(Capture, a, capture),
+                .trust_digest = try h.foreign(?[32]u8, a, anchors.digest()),
+                .request = .{ .http = .{ .route = try h.foreign(HttpWorker.Route, a, route), .template = try h.foreign(HttpWorker.http.Request, a, request), .body = try c.DirectTableProtocol.Binary.encode(a, &large_value) } },
+            });
+        }
+        return error.InvalidExchangeRecord;
+    }
     if (std.mem.eql(u8, phase, "stage")) {
         try capture.create(&arena, client);
         if (saved.case == .flight) {
@@ -2037,7 +2070,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var rows: u32 = 0;
         var batches: u32 = 0;
         var complete = false;
-        while (try replay.next(&arena, workspace, client, client)) |event| switch (event) {
+        while (try replay.next(&arena, workspace, client)) |event| switch (event) {
             .schema => try t.expectEqual(@as(u32, 0), rows),
             .batch => |captured| {
                 var memory: std.heap.FixedBufferAllocator = .init(workspace);
@@ -2078,6 +2111,14 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     }
     if (std.mem.eql(u8, phase, "rpcverify")) {
         var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
+        const a = arena.allocator();
+        var viewer = client.connection;
+        viewer.principal = 7422;
+        try save(init, try std.fmt.allocPrint(a, "{s}.replay", .{path}), .{
+            .connection = try c.DirectHostValues.foreign(c.DirectTableProtocol.Connection, a, viewer),
+            .capture = try c.DirectHostValues.foreign(Capture, a, capture),
+            .chain = try c.DirectHostValues.foreign([32]u8, a, replay.cursor.basis.chain),
+        });
         const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);
         const sha = try rpcFile(init, path, "secret-sha256", 32);
         const status = try std.fmt.parseInt(u32, try rpcFile(init, path, "status", 2), 10);
@@ -2087,12 +2128,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var trailer = false;
         while (true) {
             _ = arena.reset(.retain_capacity);
-            const part = (try replay.next(&arena, client, client)) orelse return error.MissingRpcCompletion;
+            const part = (try replay.next(&arena, client)) orelse return error.MissingRpcCompletion;
             if (part == .complete) {
                 try t.expect(trailer and remaining == 0 and offset == expected.len);
                 try t.expectEqual(messages, part.complete.received_messages);
                 try t.expectEqual(status, part.complete.status);
-                try t.expect(try replay.next(&arena, client, client) == null);
+                try t.expect(try replay.next(&arena, client) == null);
                 return;
             }
             // A redacted metadata value may never be materialized by replay.
@@ -2131,7 +2172,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             }
         }
     }
-    if (std.mem.eql(u8, phase, "httpverify")) {
+    const public_http = std.mem.eql(u8, phase, "httpverifypublic");
+    if (public_http or std.mem.eql(u8, phase, "httpverify")) {
         const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_other_outbox or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
         const original = (try directory.pageAt(&arena, client, 0)).keys[0].?;
@@ -2151,7 +2193,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var returned: usize = 0;
         while (true) {
             _ = arena.reset(.retain_capacity);
-            const part = try (try capture.buffer(&arena, client, client, cursor)).disclose(capture, &arena, client, &cursor);
+            const part = try (try capture.buffer(&arena, client, cursor)).disclose(capture, &arena, client, &cursor);
             if (part == .end) {
                 try t.expectEqual(expected, part.end.disposition.?);
                 if (ok) try t.expectEqual(@as(u32, 200), part.end.terminal.?.code) else try t.expect(part.end.terminal == null);
@@ -2182,10 +2224,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 try turn.put("http-result", @tagName(observed.disposition));
             }
         };
-        var completion: CompleteHttp = .{ .cap = capture, .expected = expected };
-        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
-        defer runner.deinit();
-        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
+        if (!public_http) {
+            var completion: CompleteHttp = .{ .cap = capture, .expected = expected };
+            var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+            defer runner.deinit();
+            try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
+        }
         try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
         try t.expectEqual(@as(u64, 2), (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
         return;
@@ -2230,7 +2274,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var cursor = try capture.open(&arena, client);
         for (0..13) |i| {
             _ = arena.reset(.retain_capacity);
-            const buffered = try capture.buffer(&arena, client, client, cursor);
+            const buffered = try capture.buffer(&arena, client, cursor);
             if (i == 0) try withholdBuffered(&arena, client, admin, role, capture, buffered, &cursor);
             const part = (try buffered.disclose(capture, &arena, client, &cursor)).member;
             try t.expectEqual(@as(u32, @intCast(i)), part.evidence.ordinal);
@@ -2241,7 +2285,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
                 else => &sequenceValue(i),
             }, part.bytes);
         }
-        const terminal = try capture.buffer(&arena, client, client, cursor);
+        const terminal = try capture.buffer(&arena, client, cursor);
         try withholdBuffered(&arena, client, admin, role, capture, terminal, &cursor);
         const end = (try terminal.disclose(capture, &arena, client, &cursor)).end;
         try t.expectEqual(Capture.Disposition.observed, end.disposition.?);
@@ -2345,7 +2389,13 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         }
         return exerciseCapture(init, other, admin, role, try load(init, path), path, phase);
     }
-    if (std.mem.eql(u8, phase, "setup")) return setup(init, client, admin, role, path, case);
+    if (std.mem.eql(u8, phase, "setup")) {
+        if (case == .rpc) {
+            const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(47));
+            _ = try admin.change(.{ .bind_credential = .{ .principal = 7422, .role = role, .public_key = key.public_key.toBytes() } });
+        }
+        return setup(init, client, admin, role, path, case);
+    }
     var saved = try load(init, path);
     if (hasCapture(case)) return exerciseCapture(init, client, admin, role, saved, path, phase);
     const admission_only = case == .large and std.mem.eql(u8, phase, "admit");

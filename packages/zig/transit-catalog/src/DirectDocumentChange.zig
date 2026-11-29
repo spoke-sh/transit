@@ -134,6 +134,86 @@ pub fn compile(a: Allocator, input: Input) !Native {
     return .{ .document = document, .lineage = lineage, .operations = operations, .payload = bytes };
 }
 
+/// Decode one owned proposal without opening a collection or creating an
+/// operation. Re-encoding checks the byte envelope against its declared lineage.
+pub fn decode(arena: *std.heap.ArenaAllocator, proposal: Prepared, byte_limit: u32) !Input {
+    if (proposal.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+    if (byte_limit == 0 or byte_limit > wire.max_work_bytes) return error.InvalidDocumentLimits;
+    const a = arena.allocator();
+    const bytes = try proposal.payload.decode(a, byte_limit);
+    const lineage = try host.native(p.DocumentOperation.Lineage, a, proposal.lineage);
+    try lineage.validate();
+    const input: Input = .{
+        .definition = proposal.definition,
+        .document = proposal.document,
+        .merge_epoch = proposal.lineage.merge_epoch,
+        .base_revision = proposal.lineage.base_revision,
+        .byte_limit = byte_limit,
+        .change = if (lineage.profile == .causal_crdt)
+            try decodeCausal(a, bytes)
+        else if (lineage.parent_revision != null)
+            .{ .merge = try host.foreign(p.DocumentOperation.Merge.Inputs, a, try p.DocumentOperation.Merge.Inputs.decode(a, bytes)) }
+        else
+            .{ .ordered = try decodeOrdered(a, bytes) },
+    };
+    const canonical = try compile(a, input);
+    if (canonical.operations != proposal.operations or !std.meta.eql(canonical.lineage, lineage) or
+        !std.mem.eql(u8, canonical.payload, bytes)) return error.InvalidDocumentMutation;
+    return input;
+}
+
+fn decodeCausal(a: Allocator, bytes: []const u8) !@FieldType(Input, "change") {
+    var reader = try M.Decoder.init(bytes);
+    if (reader.remaining > bytes.len / 34) return error.InvalidLogicalChange;
+    const edits = try a.alloc(MapEdit, reader.remaining);
+    for (edits) |*edit| {
+        const entry = (try reader.next()) orelse return error.InvalidLogicalChange;
+        const observed = try a.alloc(host.Value(M.Dot), entry.observed.len / 26);
+        for (observed, 0..) |*dot, i| dot.* = try host.foreign(M.Dot, a, M.Dot.fromBytes(entry.observed[i * 26 ..][0..26]));
+        edit.* = .{
+            .object = try host.foreign(M.Dot, a, entry.object),
+            .field = entry.field,
+            .sequence = try host.foreign(?M.SequenceEdit, a, entry.sequence),
+            .observed = observed,
+            .value = if (entry.value) |value| try decodeScalar(a, value) else null,
+        };
+    }
+    if (try reader.next() != null) return error.InvalidLogicalChange;
+    return .{ .causal = .{ .replica = try host.foreign([16]u8, a, reader.header.replica), .sequence = try host.foreign(u64, a, reader.header.sequence), .edits = edits } };
+}
+
+fn decodeScalar(a: Allocator, value: M.Value) !Scalar {
+    try value.validate();
+    return switch (value.kind) {
+        inline .map, .list, .text, .null_value => |tag| @unionInit(Scalar, @tagName(tag), {}),
+        .boolean => .{ .boolean = value.bytes[0] != 0 },
+        .signed => .{ .signed = try host.foreign(i64, a, std.mem.readInt(i64, value.bytes[0..8], .little)) },
+        .unsigned => .{ .unsigned = try host.foreign(u64, a, std.mem.readInt(u64, value.bytes[0..8], .little)) },
+        .float => .{ .float = @bitCast(std.mem.readInt(u64, value.bytes[0..8], .little)) },
+        .string => .{ .string = value.bytes },
+        .binary => .{ .binary = try wire.Binary.encode(a, value.bytes) },
+    };
+}
+
+fn decodeOrdered(a: Allocator, bytes: []const u8) !Ordered {
+    var reader = try O.Decoder.init(bytes);
+    if (reader.remaining_nodes > bytes.len / 14 or reader.remaining_parts > bytes.len / 44) return error.InvalidOrderedChange;
+    const path = try a.alloc(u32, reader.header.path.len / 4);
+    for (path, 0..) |*child, i| child.* = std.mem.readInt(u32, reader.header.path[i * 4 ..][0..4], .little);
+    const parts = try a.alloc(std.meta.Elem(@FieldType(Ordered, "parts")), reader.remaining_parts);
+    for (parts) |*part| {
+        const item = (try reader.nextPart()) orelse return error.InvalidOrderedChange;
+        part.* = .{ .id = try host.foreign(u64, a, item.id), .content = try wire.Binary.encode(a, item.bytes) };
+    }
+    const nodes = try a.alloc(std.meta.Elem(@FieldType(Ordered, "nodes")), reader.remaining_nodes);
+    for (nodes) |*node| {
+        const item = (try reader.next()) orelse return error.InvalidOrderedChange;
+        node.* = .{ .depth = item.depth, .kind = item.kind, .name = item.name, .value = try wire.Binary.encode(a, item.value), .span = try host.foreign(?O.Span, a, item.span) };
+    }
+    if (try reader.next() != null) return error.InvalidOrderedChange;
+    return .{ .path = path, .parts = parts, .nodes = nodes };
+}
+
 test "direct Document caller prepares typed causal and ordered inputs without a database" {
     const t = std.testing;
     var tmp = std.heap.ArenaAllocator.init(t.allocator);
@@ -145,6 +225,10 @@ test "direct Document caller prepares typed causal and ordered inputs without a 
         .edits = &.{.{ .object = try host.foreign(M.Dot, a, .root), .observed = &.{}, .field = "count", .value = .{ .unsigned = "18446744073709551615" } }},
     } } };
     const saved = try prepare(&tmp, a, input);
+    try t.expectEqualDeep(input, try decode(&tmp, saved, input.byte_limit));
+    var corrupt = saved;
+    corrupt.operations += 1;
+    try t.expectError(error.InvalidDocumentMutation, decode(&tmp, corrupt, input.byte_limit));
     const payload = try saved.payload.decode(a, input.byte_limit);
     var decoder = try M.Decoder.init(payload);
     try t.expectEqual(p.Growth.definition_bytes, decoder.header.definition);
@@ -158,6 +242,7 @@ test "direct Document caller prepares typed causal and ordered inputs without a 
         .{ .depth = 0, .kind = .list, .name = "", .value = .{ .base64 = "" }, .span = null },
         .{ .depth = 1, .kind = .string, .name = "", .value = .{ .base64 = "YQ==" }, .span = null },
     } } };
+    try t.expectEqualDeep(input, try decode(&tmp, try prepare(&tmp, a, input), input.byte_limit));
     const ordered = try compile(a, input);
     try t.expectEqual(.versioned, ordered.lineage.profile);
     var tree = try O.Decoder.init(ordered.payload);

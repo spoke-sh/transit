@@ -108,7 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09`.
+`bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03`.
+
+The native Station host and its callers exchange this definition before working with
+a scoped behavior. The public C interface uses the signed catalog handle for each
+behavior. A port with a missing or foreign definition rejects work before dispatch.
 
 This revision binds native Document row statements, transaction read observations,
 SQL read recovery slots, the Document row representation, durable key index,

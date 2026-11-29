@@ -2,7 +2,7 @@
 //! handles at most one member. The caller resets its arena between steps.
 const std = @import("std");
 const x = @import("transit_exchange");
-const s = @import("station_transaction_internal");
+const s = @import("station_behavior");
 pub const catalog = s.catalog;
 pub const Directory = s.EffectDirectory;
 pub const Outbox = @import("TransactionalOutbox.zig");
@@ -65,6 +65,7 @@ const Member = struct {
     evidence: x.Member,
     append: p.StreamQueue.AppendReceipt,
     pin: p.StreamRead.Receipt,
+    publication: c.DirectStream.PublishedRead,
 };
 const Loaded = struct { head: Head, row: KV.Row };
 const Digest = [32]u8;
@@ -210,7 +211,10 @@ pub fn publishMember(self: Self, arena: *std.heap.ArenaAllocator, client: c.Dire
     const pin = (try streamReceipt(pinned, .consume)).consume;
     try pin.requireRequest(read);
     const chain = x.Coverage.next(loaded.head.coverage.chain, pending.ordinal, pending.kind, spec);
-    const record: Member = .{ .capture = try self.digest(), .evidence = .{ .ordinal = pending.ordinal, .kind = pending.kind, .format = self.protocol, .length = spec.length, .digest = spec.digest, .chain = chain }, .append = receipt, .pin = pin };
+    const digest_value = try self.digest();
+    const published = try Stream.apply(arena, client, .{ .publish_read = .{ .target = self.stream, .read = pin.handle(), .purpose = digest_value } });
+    if (published != .published) return error.ActorProgressUnresolved;
+    const record: Member = .{ .capture = digest_value, .publication = published.published, .evidence = .{ .ordinal = pending.ordinal, .kind = pending.kind, .format = self.protocol, .length = spec.length, .digest = spec.digest, .chain = chain }, .append = receipt, .pin = pin };
     // Verify the original selection, including compaction/retention gaps,
     // before the first durable member reference is made visible.
     _ = try self.readPinned(arena, client, record);
@@ -236,15 +240,15 @@ fn member(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClie
     try m.pin.validate();
     try self.stream.requireSame(m.append.append.target);
     try self.stream.requireSame(m.pin.request.target);
+    try m.publication.validate();
+    try m.publication.cursor.requireReceipt(m.pin);
+    if (!std.meta.eql(m.publication.purpose, m.capture)) return error.InvalidExchangeRecord;
     if (!std.meta.eql(m.capture, try self.digest()) or ordinal != m.evidence.ordinal or m.evidence.format != self.protocol or m.evidence.length > self.limits.segment_bytes or m.append.append.rows != 1 or
         m.pin.request.from != m.append.first or m.pin.until != m.append.next) return error.InvalidExchangeRecord;
     return m;
 }
 fn readPinned(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, m: Member) ![]const u8 {
-    const opened = try Stream.apply(arena, client, .{ .cursor = .{ .target = self.stream, .read = m.pin.handle() } });
-    if (opened != .cursor) return error.ActorProgressUnresolved;
-    try opened.cursor.requireReceipt(m.pin);
-    const result = try Stream.apply(arena, client, .{ .page = .{ .cursor = opened.cursor, .limits = .{ .rows = 1, .scanned_rows = 1, .encoded_bytes = self.limits.segment_bytes + 2048 } } });
+    const result = try Stream.apply(arena, client, .{ .published_page = .{ .publication = m.publication, .encoded_bytes = self.limits.segment_bytes + 2048 } });
     if (result != .page or result.page.rows.len != 1 or !result.page.cursor.coverage.complete) return error.MissingExchangeMember;
     const row = result.page.rows[0];
     if (row.tombstone or row.offset != m.append.first or !std.meta.eql(row.operation, m.append.append.operation) or row.value.cells.len != 2) return error.InvalidExchangeRecord;
@@ -662,8 +666,7 @@ pub const Buffered = struct {
         return buffered.data;
     }
 };
-pub fn buffer(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.DirectTableClient, reader: c.DirectTableClient, cursor: Cursor) !Buffered {
-    try self.requireWriter(writer_client);
+pub fn buffer(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, cursor: Cursor) !Buffered {
     if (!std.meta.eql(cursor.capture, try self.digest()) or cursor.principal != reader.connection.principal or cursor.through.members > cursor.basis.members) return error.InvalidExchangeCursor;
     const loaded = try self.authorized(arena, reader);
     if (cursor.basis.members > loaded.head.coverage.members) return error.MissingExchangeMember;
@@ -674,7 +677,7 @@ pub fn buffer(self: Self, arena: *std.heap.ArenaAllocator, writer_client: c.Dire
     const m = try self.member(arena, reader, cursor.through.members);
     const chain = x.Coverage.next(cursor.through.chain, m.evidence.ordinal, m.evidence.kind, m.evidence.spec());
     if (!std.meta.eql(chain, m.evidence.chain)) return error.ExchangeMemberConflict;
-    const bytes = try self.readPinned(arena, writer_client, m);
+    const bytes = try self.readPinned(arena, reader, m);
     return .{ .before = cursor, .next = .{ .members = cursor.through.members + 1, .bytes = try std.math.add(u64, cursor.through.bytes, bytes.len), .chain = chain }, .data = .{ .member = .{ .evidence = m.evidence, .bytes = bytes } } };
 }
 

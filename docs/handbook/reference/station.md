@@ -40,22 +40,22 @@ separate transactions. The example's saved binding identifies the catalog,
 branch and Table; replacing a worker cannot redirect accepted work to a different
 object. See [Tables](tables.md) for direct operation and retained-read semantics.
 
-## Private transactional behavior work
+## Transactional behaviors
 
-An internal qualification composition executes behaviors, correlated calls and
-replies, delayed Timer Queue tickets, conditional `Registry` names, bounded
-`Supervisor` child state and zero-idle-worker `Pool` multiplexing over declared
-Queue, KV, Table and Stream objects in standard database transactions. A behavior
-can also declare a Document partition and stage a logical change or deletion in
-the same transaction. Its native
-PID execution condition is checked at the common decision and recorded on log
-appends as execution origin provenance; Queue lease ownership remains a separate
-requirement, and concurrent inbox conflicts retry optimistically without invoking
-false failure blocks. Replacement settles original work without running the
-handler again. These internal modules are absent from the public Station API and
-SDKs. The [package owner](../../../packages/zig/transit-station/README.md#private-transactional-behavior-composition)
-describes their limits and proof entry points. Existing public behavior, call and
-state APIs retain the semantics described on this page.
+The public Zig Station module runs a declared actor over its inbox Queue,
+control and state KV, Table, replay Stream and outbox Queue. An actor can also
+declare a Document partition. A handler reads and stages changes against one
+private transaction. Its decision commits application state, journal entries,
+output intents and the exact input ACK together. The decision checks the native
+PID, generation and workload as well as the Queue lease. A replacement resolves
+the retained original before opening another turn.
+
+Use `Runner.openTurn` to bind a host callback to one activation, then
+`turnBody` and `finishTurn` or `failTurn` to settle it. The synchronous
+`advance` entry point uses the same lifecycle. `Pool` bounds concurrent active
+runners. `Registry`, `Timer` and `Supervisor` persist their progress in the
+declared resources. The [Station package](../../../packages/zig/transit-station/README.md#transactional-behavior-composition)
+describes the per-turn limits, conflict retries and recovery outcomes.
 
 ## Names and registries
 

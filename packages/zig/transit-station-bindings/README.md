@@ -9,9 +9,9 @@ used by every language adapter and the [native port](../../../apps/transit-stati
 
 This package composes shared Zig implementations without reversing Station's
 dependency direction. It exports `station_abi`, `libtransit_station`, generated
-C declarations and native-port schemas. HTTP and RPC request commitments,
-publication actions, durable calls, captured replay and explicit release use
-the same scoped turn and dispatch gates as ordinary Station operations.
+C declarations and native-port schemas. The scoped behavior interface uses the
+same signed database runner as native Zig hosts. Finite HTTP and RPC codecs
+produce and validate bounded values.
 All [public language SDKs](../../../docs/handbook/reference/callers.md) use this boundary.
 
 See the [binding guide](docs/bindings.md) for ownership, scoped turns, explicit
@@ -42,17 +42,16 @@ ownership/recovery proofs. `just bindings::generate` regenerates declarations
 from the public Zig exports; generated resources remain separate from idiomatic
 host APIs.
 
-The bridge exports `station_document_codec` and the matching local port action. Shared Zig
-prepares/validates canonical Document changes and exact accepted-state references;
-SDKs receive owned buffers. Full-width counters/integers use decimal strings,
-binary uses hex, and finite float64 uses eight little-endian bytes as hex to
-preserve negative zero. Editable text characters are exactly one Unicode scalar,
-not one byte, UTF-16 code unit or grapheme cluster. Independent SDC1/SDR1 fixtures
-run through native and port surfaces. Scoped owner actions now compose bounded jobs/checkpoints and permanent lifecycle
-operations. `station_growing_document_read` exposes descriptions, path/sequence
-pages, accepted changes and resynchronization through current permissions, without
-writer ownership. Public SDKs expose these shared operations; local capabilities identify the
-loaded native implementation, independently of current authority grants.
+The bridge exports `station_document_codec` and the matching local port action.
+The codec prepares a causal edit, an ordered replacement or a merge of retained
+Document revisions. Decoding checks the payload against the proposal’s exact
+definition, document, lineage and operation count within the caller’s byte
+budget. Full-width integers use decimal strings and binary values use base64.
+Native and port tests compare causal and ordered edits with independently
+constructed wire bytes. Declaration, mutation and retained revision reads use
+the signed catalog handle.
+A callback can also stage Document work inside its actor transaction.
+[Document callers](../../../contracts/DOCUMENT_V1.md)
 
 The bridge exports `station_unified_query_codec` and `unified_query_codec` for typed v1
 KV/Table/Document bundles and owned nested Arrow values. See the
@@ -69,3 +68,26 @@ Its C ABI and native port use `transit-catalog`'s shared neutral values and sign
 client. Catalog identities retain their full width; preparation, admission and
 application remain distinct. Generated resources do not imply idiomatic SDK
 administrative methods.
+
+A signed catalog handle exposes `station_replay_call` and the matching
+`replay` port action for completed HTTP and gRPC captures. Open with the exact
+capture declaration, terminal chain and redaction policy. Use the returned
+scope for each successive member and for close. The handle owns one validator
+and cursor. Only the `complete` result supplies verified protocol completion.
+A replacement handle opens the reference at its beginning. Replay uses the
+reader’s credential and works after removing the network peer and its secret.
+
+The signed `station_capture_call` and the port's `capture` request prepare an
+original Exchange through the same HTTP or gRPC request publisher as installed
+workers. Supply the exact declaration, route, template, trust digest, body or
+message batch, and an ordinal. Repeat an uncertain ordinal with the same
+proposal. A successful member receipt identifies the declaration, ordinal and
+whether the request is complete. Trust digests refer to the installed
+deployment. The worker verifies its own anchors before sending.
+
+After preparing the last member, submit `freeze_request` inside the actor’s
+behavior callback. This commits the request in the same transaction as its
+input and outbox entry. When a terminal notification arrives, `complete_caller`
+in the receiving callback checks the original effect and closes the caller
+hold with its decision. `abandon` and `retire` use the capture declaration and
+enforce its durable phase and holds.

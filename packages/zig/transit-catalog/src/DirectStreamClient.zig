@@ -14,6 +14,8 @@ pub const Action = union(enum) {
     group: @FieldType(wire.Request, "group"),
     cursor: @FieldType(wire.Request, "cursor"),
     page: @FieldType(wire.Request, "page"),
+    publish_read: @FieldType(wire.Request, "publish_read"),
+    published_page: @FieldType(wire.Request, "published_page"),
     wait: @FieldType(wire.Request, "wait"),
 
     pub fn encode(self: Action, scratch: std.mem.Allocator) !wire.Request {
@@ -38,6 +40,7 @@ pub const Result = union(enum) {
     group: ?p.StreamQueue.GroupProgress,
     cursor: p.StreamRead.Cursor,
     page: Page,
+    published: wire.PublishedRead,
     timed_out: p.StreamQueue.Cut,
 };
 pub const Saved = struct {

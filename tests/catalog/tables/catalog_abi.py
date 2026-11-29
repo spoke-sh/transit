@@ -6,6 +6,7 @@ from pathlib import Path
 import select
 import subprocess
 from query.unified.unified_abi import Failure
+from harness.abi_support import negotiate_station
 
 CONTRACT = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())
 
@@ -24,6 +25,10 @@ class Native:
         api.station_catalog_call.restype = c.c_uint32
         api.station_behavior_call.argtypes = list(api.station_catalog_call.argtypes)
         api.station_behavior_call.restype = c.c_uint32
+        api.station_capture_call.argtypes = list(api.station_catalog_call.argtypes)
+        api.station_capture_call.restype = c.c_uint32
+        api.station_replay_call.argtypes = list(api.station_catalog_call.argtypes)
+        api.station_replay_call.restype = c.c_uint32
         api.station_catalog_destroy.argtypes = [c.c_void_p]
         api.station_catalog_destroy.restype = None
         api.station_buffer_data.argtypes = [c.c_void_p]
@@ -67,6 +72,11 @@ class Port:
         config = root/'catalog-client-port.json'
         config.write_text(json.dumps(dict(url=url,seed_file=str(root/'caller.seed'),catalog_client=options(connection, service_url))))
         self.child = subprocess.Popen([host,str(config)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+        try:
+            negotiate_station(self.exchange)
+        except BaseException:
+            self.close()
+            raise
 
     def call(self, action):
         return self.exchange({'catalog': action})

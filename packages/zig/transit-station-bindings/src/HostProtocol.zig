@@ -1,7 +1,7 @@
 //! Line-framed transport for runtimes using an isolated native host process.
 const std = @import("std");
 const abi = @import("Abi.zig");
-const p = @import("transit_station").protocol;
+const p = abi.protocol;
 const raw = @import("client_abi").host;
 pub const version = 1;
 pub const catalog_line_bytes = abi.catalog_client.bridge.max_input_bytes + 16384;
@@ -24,13 +24,12 @@ pub const Config = struct {
     url: ?[]const u8 = null,
     local_codec: bool = false,
     seed_file: ?[]const u8 = null,
-    growing_server: ?abi.growing.Config = null,
     query_client: ?abi.query_client.Config = null,
     catalog_client: ?abi.catalog_client.Config = null,
     timeout_ms: u32 = 5000,
     pub fn validateProfiles(self: Config) !void {
         var profiles: u8 = 0;
-        inline for (.{ self.growing_server != null, self.query_client != null, self.catalog_client != null }) |present| if (present) {
+        inline for (.{ self.query_client != null, self.catalog_client != null }) |present| if (present) {
             profiles += 1;
         };
         if (self.local_codec) {
@@ -39,32 +38,28 @@ pub const Config = struct {
         if (profiles > 1) return error.ConflictingHostProfiles;
     }
 };
+pub const Identity = struct {
+    host_version: u32 = version,
+    station_version: u32 = abi.version,
+    transit_version: u32 = raw.version,
+    definition: p.Growth.Definition = p.Growth.current_definition,
+};
 pub const Request = union(enum) {
     pub const json_schema_text_bounds = .{ .catalog = abi.catalog_client.bridge.max_input_bytes, .behavior = abi.catalog_client.Behavior.max_bytes };
     pub const json_schema_sequence_bounds = .{ .catalog = 65536 };
-    hello: void,
+    hello: struct { definition: p.Growth.Definition },
     shutdown: void,
-    growing_capabilities: void,
-    growing_document_read: abi.document_bridge.ReadAction,
     document_codec: abi.document.Action,
     unified_query_codec: abi.unified_query.Action,
     logical_codec: abi.logical_codec.Action,
     unified_query: abi.query_client.bridge.Action,
     catalog: abi.catalog_client.bridge.Action,
     behavior: abi.catalog_client.Behavior.Action,
+    capture: abi.catalog_client.Capture.Action,
+    replay: abi.catalog_client.Replay.Action,
     grpc_codec: abi.grpc.Action,
-    growing_grpc_read: abi.grpc.ReadAction,
     http_codec: abi.http.Action,
-    growing_http_read: abi.http.ReadAction,
-    growing_prepare: u64,
-    growing_dispatch: void,
-    growing_confirmation: void,
-    growing_apply: struct { scope: u64, action: abi.growing.actions.Action },
-    growing_finish: struct { scope: u64, failed: bool },
-    growing_finish_result: struct { scope: u64, failed: bool },
-    growing_discard: u64,
-    growing_pending: void,
-    growing_arrow_cell: struct { ipc: []const u8, row: u32, column: u32 },
+    arrow_cell: struct { ipc: []const u8, row: u32, column: u32 },
     frame: struct { kind: u32, correlation: []const u8, payload: p.Value },
     prepare: raw.Prepare,
     call: []const u8,

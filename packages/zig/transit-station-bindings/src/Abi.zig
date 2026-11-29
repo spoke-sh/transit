@@ -1,11 +1,11 @@
-//! Station v1 C exports. A handle owns the same GenServer as native Zig callers.
+//! Station v1 C exports over signed database clients and scoped behavior callbacks.
 const std = @import("std");
-const s = @import("transit_station");
-const p = s.protocol;
+pub const protocol = @import("transit_catalog").protocol;
+const p = protocol;
+pub const Frame = @import("station_frame");
+pub const arrow_cell_bytes = std.math.maxInt(u16);
 pub const actions = @import("Actions.zig");
 pub const host = @import("HostProtocol.zig");
-pub const growing = @import("GrowingAbi.zig");
-pub const document_bridge = @import("DocumentBridge.zig");
 pub const document = @import("DocumentCodec.zig");
 pub const unified_query = @import("QueryCodec.zig");
 pub const logical_codec = @import("LogicalCodec.zig");
@@ -35,7 +35,7 @@ pub fn outputEncoded(bytes: []const u8, out: *?*Buffer) !void {
 pub fn outputWithAllocator(alloc: std.mem.Allocator, value: anytype, out: *?*Buffer) !void {
     const buffer = try alloc.create(BufferImpl);
     errdefer alloc.destroy(buffer);
-    buffer.bytes = try std.json.Stringify.valueAlloc(alloc, value, .{});
+    buffer.bytes = try protocol.Json.valueAlloc(alloc, value);
     out.* = @ptrCast(buffer);
 }
 pub fn destroyBufferWithAllocator(alloc: std.mem.Allocator, pointer: ?*Buffer) void {
@@ -69,28 +69,16 @@ pub const Api = struct {
     pub const station_catalog_create = catalog_client.create;
     pub const station_catalog_destroy = catalog_client.destroy;
     pub const station_catalog_call = catalog_client.call;
+    pub const station_capture_call = catalog_client.captureCall;
+    pub const station_replay_call = catalog_client.replayCall;
     pub const station_behavior_call = catalog_client.behaviorCall;
     pub const station_unified_query_create = query_client.create;
     pub const station_unified_query_destroy = query_client.destroy;
     pub const station_unified_query_call = query_client.call;
     pub const station_unified_query_codec = unified_query.codec;
-    pub const station_growing_document_read = growing.documentRead;
     pub const station_document_codec = document.codec;
     pub const station_grpc_codec = grpc.codec;
-    pub const station_growing_grpc_read = growing.grpcRead;
     pub const station_http_codec = http.codec;
-    pub const station_growing_http_read = growing.httpRead;
-    pub const station_growing_capabilities = growing.capabilities;
-    pub const station_growing_create = growing.create;
-    pub const station_growing_destroy = growing.destroy;
-    pub const station_growing_prepare = growing.prepare;
-    pub const station_growing_dispatch = growing.dispatch;
-    pub const station_growing_confirmation = growing.confirmation;
-    pub const station_growing_apply = growing.apply;
-    pub const station_growing_finish = growing.finish;
-    pub const station_growing_finish_result = growing.finishResult;
-    pub const station_growing_discard = growing.discard;
-    pub const station_growing_pending = growing.pending;
     /// Compare the complete contract definition before constructing handles.
     pub fn station_abi_definition_matches(definition: [*]const u8, len: usize) callconv(.c) u32 {
         const expected = @tagName(p.Growth.current_definition);
@@ -116,7 +104,7 @@ pub const Api = struct {
     }
     pub fn station_frame_encode(kind: u32, correlation: u64, payload: [*]const u8, len: usize, out: *?*Buffer) callconv(.c) Status {
         out.* = null;
-        const frame: s.Frame = .{ .kind = std.enums.fromInt(s.Frame.Kind, kind) orelse return .invalid_argument, .correlation = correlation, .payload = p.Value.init(payload[0..len]) catch |err| return failure(err, out) };
+        const frame: Frame = .{ .kind = std.enums.fromInt(Frame.Kind, kind) orelse return .invalid_argument, .correlation = correlation, .payload = p.Value.init(payload[0..len]) catch |err| return failure(err, out) };
         const value = frame.encode() catch |err| return failure(err, out);
         output(value, out) catch |err| return status(err);
         return .ok;
@@ -126,11 +114,11 @@ pub const Api = struct {
     }
     /// Decodes owned segment bytes; it performs no resource read or authority
     /// check. Obtaining those bytes requires the scoped completed-result API.
-    pub fn station_growing_arrow_cell(bytes: [*]const u8, len: usize, row: u32, column: u32, out: *?*Buffer) callconv(.c) Status {
+    pub fn station_arrow_cell(bytes: [*]const u8, len: usize, row: u32, column: u32, out: *?*Buffer) callconv(.c) Status {
         out.* = null;
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
-        const result = actions.arrowCellBounded(arena.allocator(), bytes[0..len], row, column, s.Query.records.segment_bytes) catch |err| return failure(err, out);
+        const result = actions.arrowCellBounded(arena.allocator(), bytes[0..len], row, column, arrow_cell_bytes) catch |err| return failure(err, out);
         output(result, out) catch |err| return status(err);
         return .ok;
     }
@@ -143,13 +131,10 @@ pub const Api = struct {
 };
 
 test {
-    _ = @import("table_bridge_test.zig");
     _ = host;
-    _ = growing;
     _ = http;
     _ = grpc;
     _ = document;
-    _ = document_bridge;
     _ = unified_query;
     _ = catalog_client;
     _ = query_client;

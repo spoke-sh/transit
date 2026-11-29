@@ -6,6 +6,8 @@ const catalog = @import("transit_catalog");
 const data = @import("transit_data_client");
 const p = catalog.protocol;
 const wire = catalog.client;
+pub const Capture = @import("Capture.zig");
+pub const Replay = @import("Replay.zig");
 pub const Behavior = @import("Behavior.zig");
 pub const bridge = catalog.DirectTableBridge;
 pub const max_intent_bytes = catalog.DirectTableIntent.max_bytes;
@@ -21,8 +23,14 @@ const Impl = struct {
     threaded: std.Io.Threaded,
     caller: data.Catalog,
     behavior: ?Behavior = null,
+    replay: ?Replay = null,
+    replay_sequence: u64 = 0,
     attempt: catalog.DirectTableClient.Attempt = .{},
     busy: std.atomic.Value(bool) = .init(false),
+
+    fn directClient(self: *Impl, scratch: std.mem.Allocator) catalog.DirectTableClient {
+        return .{ .allocator = scratch, .authority = &self.caller.authority, .service = &self.caller.service, .connection = self.caller.connection, .key = self.caller.key, .attempt = &self.attempt };
+    }
 };
 fn cast(pointer: *Client) *Impl {
     return @ptrCast(@alignCast(pointer));
@@ -93,6 +101,13 @@ pub fn call(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer
 /// The catalog handle owns this Station session above the direct data client.
 /// Reset attempt evidence per host invocation, including on local refusal.
 pub fn behaviorCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) callconv(.c) base.Status {
+    return mutationCall(.behavior, pointer, json, len, out);
+}
+pub fn captureCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) callconv(.c) base.Status {
+    return mutationCall(.capture, pointer, json, len, out);
+}
+fn mutationCall(comptime kind: enum { behavior, capture }, pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) base.Status {
+    const Action = if (kind == .capture) Capture.Action else Behavior.Action;
     out.* = null;
     if (len == 0 or len > Behavior.max_bytes) return base.failure(error.InvalidBehaviorRequest, out);
     const impl = cast(pointer);
@@ -105,9 +120,12 @@ pub fn behaviorCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*bas
     defer arena.deinit();
     const bytes = json[0..len];
     catalog.fuze.Types.Json.preflight(bytes, .{ .bytes = Behavior.max_bytes, .depth = 96, .tokens = 65536, .fields = 256 }) catch |err| return base.failure(err, out);
-    const action = p.Json.parseFromSlice(Behavior.Action, arena.allocator(), bytes) catch |err| return base.failure(err, out);
+    const action = p.Json.parseFromSlice(Action, arena.allocator(), bytes) catch |err| return base.failure(err, out);
     defer action.deinit();
-    const result = runBehavior(impl, arena.allocator(), action.value) catch |err| {
+    const result = (if (kind == .capture)
+        Capture.apply(&arena, impl.directClient(arena.allocator()), action.value)
+    else
+        runBehavior(impl, arena.allocator(), action.value)) catch |err| {
         base.output(.{ .err = @errorName(err), .protocol_error = impl.caller.service.last_rejection orelse impl.caller.authority.last_rejection }, out) catch {};
         if (impl.attempt.mutation != null) return .uncertain;
         return switch (err) {
@@ -126,19 +144,66 @@ pub fn behaviorCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*bas
 fn runBehavior(impl: *Impl, a: std.mem.Allocator, action: Behavior.Action) !Behavior.Result {
     if (action == .bind) {
         if (impl.behavior != null) return error.BehaviorAlreadyBound;
-        const caller = &impl.caller;
-        impl.behavior = try Behavior.init(allocator, .{
-            .allocator = allocator,
-            .authority = &caller.authority,
-            .service = &caller.service,
-            .connection = caller.connection,
-            .key = caller.key,
-            .attempt = &impl.attempt,
-        }, action.bind);
+        impl.behavior = try Behavior.init(allocator, impl.directClient(allocator), action.bind);
         return .done;
     }
     const behavior = if (impl.behavior) |*bound| bound else return error.BehaviorNotBound;
     return behavior.apply(a, action);
+}
+
+/// Cursor and validator advance together only after the result is encoded.
+pub fn replayCall(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer) callconv(.c) base.Status {
+    out.* = null;
+    if (len == 0 or len > 16 * 1024) return base.failure(error.InvalidExchangeCursor, out);
+    const impl = cast(pointer);
+    if (impl.busy.swap(true, .acquire)) return .busy;
+    defer impl.busy.store(false, .release);
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const bytes = json[0..len];
+    catalog.fuze.Types.Json.preflight(bytes, .{ .bytes = 16 * 1024, .depth = 32, .tokens = 2048, .fields = 64 }) catch |err| return base.failure(err, out);
+    const action = p.Json.parseFromSlice(Replay.Action, scratch.allocator(), bytes) catch |err| return base.failure(err, out);
+    defer action.deinit();
+    const caller = &impl.caller;
+    const reader: catalog.DirectTableClient = .{ .allocator = allocator, .authority = &caller.authority, .service = &caller.service, .connection = caller.connection, .key = caller.key };
+    caller.service.last_rejection = null;
+    caller.authority.last_rejection = null;
+    runReplay(impl, &scratch, reader, action.value, out) catch |err| {
+        base.output(.{ .err = @errorName(err), .protocol_error = caller.service.last_rejection orelse caller.authority.last_rejection }, out) catch {};
+        return switch (err) {
+            error.CatalogDenied, error.AccessDenied => .denied,
+            error.ExchangeReplayActive => .busy,
+            error.ExchangeStillOpen, error.ActorProgressUnresolved => .not_ready,
+            error.InvalidExchangeCursor, error.ExchangeMemberConflict => .conflict,
+            else => base.status(err),
+        };
+    };
+    return .ok;
+}
+fn runReplay(impl: *Impl, scratch: *std.heap.ArenaAllocator, reader: catalog.DirectTableClient, action: Replay.Action, out: *?*base.Buffer) !void {
+    switch (action) {
+        .open => |request| {
+            if (impl.replay != null) return error.ExchangeReplayActive;
+            const scope = try std.math.add(u64, impl.replay_sequence, 1);
+            const replay = try Replay.open(scratch, reader, scope, request);
+            try base.output(try replay.opened(scratch.allocator()), out);
+            impl.replay = replay;
+            impl.replay_sequence = scope;
+        },
+        .next => |scope| {
+            var replay = impl.replay orelse return error.InvalidExchangeCursor;
+            try replay.requireScope(scope);
+            const result = try replay.next(scratch, reader);
+            try base.output(result, out);
+            impl.replay = replay;
+        },
+        .close => |scope| {
+            const replay = if (impl.replay) |*active| active else return error.InvalidExchangeCursor;
+            try replay.requireScope(scope);
+            try base.output(@as(Replay.Result, .closed), out);
+            impl.replay = null;
+        },
+    }
 }
 
 fn failureStatus(cause: anyerror, category: p.Diagnostic.Category) base.Status {

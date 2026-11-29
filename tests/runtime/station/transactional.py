@@ -353,7 +353,7 @@ def exercise_outbox(caller, transit, base, profile, url, restart, requests, expe
                 claim_release_reply_lost=True, peer_requests=1, owner_sigkill_restarts=5, passed=True)
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings):
     expected_request = bytes([255]) * 1024
     response_body = bytes((n * 7 + 11) % 256 for n in range(8193))
     received = threading.Event()
@@ -401,8 +401,20 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
     try:
         if case == "http_outbox":
             return exercise_outbox(caller, transit_bin, base, profile, url, restart, requests, expected_request)
-        for phase in ("setup", "stage", "freeze", "attach"):
-            subprocess.run([caller, url, f"station-transaction-{phase}-{case}", str(profile)], check=True, timeout=180)
+        def phase(name):
+            subprocess.run([caller, url, f"station-transaction-{name}-{case}", str(profile)], check=True, timeout=180)
+        def file(suffix):
+            return Path(f"{base}.{suffix}")
+        phase("setup")
+        public = bindings and case == "http_success"
+        if public:
+            from runtime.station.capture_abi import public_capture
+            phase("proposal")
+            public_capture(*bindings, file, url)
+        else:
+            phase("stage")
+            phase("freeze")
+        phase("attach")
         restart()
         cmd = [worker, "--transactional", f"{base}.worker"]
         worker_config = json.loads(Path(f"{base}.worker").read_text())
@@ -450,7 +462,11 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
         child.wait(timeout=15)
         restart()
         subprocess.run(cmd, check=True, timeout=60)
-        subprocess.run([caller, url, f"station-transaction-httpverify-{case}", str(profile)], check=True, timeout=180)
+        if public:
+            public_capture(*bindings, file, url, complete=True)
+            phase("httpverifypublic")
+        else:
+            phase("httpverify")
         assert requests == expected_requests
     finally:
         finish.set()
@@ -464,7 +480,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case):
     return dict(case=case, peer_requests=len(requests), worker_sigkill=case != "http_success", owner_sigkill_restarts=3, passed=True)
 
 
-def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None):
+def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings):
     selected = os.environ.get("TRANSIT_STATION_TRANSACTION_CASES")
     cases = tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
@@ -472,7 +488,7 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
     for case in cases:
         if case in HTTP_CASES:
             assert http_bin is not None and transit_bin is not None
-            outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case))
+            outcomes.append(exercise_http(caller, http_bin, transit_bin, profile, url, restart, case, bindings))
             continue
         if case == "capture":
             phases = ("setup", "stage", "freeze", "attach", "redelivery", "response", "seal", "observe", "replay", "cleanup", "directory", "pages")

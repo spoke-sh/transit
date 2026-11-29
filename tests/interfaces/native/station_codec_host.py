@@ -1,5 +1,7 @@
 """Pure Station codecs need no authority endpoint, handle or signing credential."""
 from runner.paths import ROOT
+from harness.abi_support import host_messages
+import base64
 import json
 from pathlib import Path
 import subprocess
@@ -26,9 +28,7 @@ def connector_diagnostics(host, config, native):
                   (protocol, wire(3, attempt=0), 'outcome', protocol + '.not_dispatched', 'not_dispatched', None)]
         for reason, suffix in [(1, 'request_denied'), (2, 'invalid_request'), (3, 'exchange_busy')]:
             cases.append((protocol, (magic[:2] + b'F1' + bytes([reason]) + bytes(227)).hex(), 'rejected', protocol + '.' + suffix, 'input_rejected', None))
-    result = subprocess.run([host, config], input=''.join(json.dumps({protocol + '_codec': {'outcome': wire}}) + '\n' for protocol, wire, *_ in cases),
-                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True)
-    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    replies = host_messages(host, config, [{protocol + '_codec': {'outcome': wire}} for protocol, wire, *_ in cases])
     for case, reply in zip(cases, replies, strict=True):
         protocol, wire, variant, code, outcome, status = case
         assert reply['status'] == 0, (case, reply)
@@ -77,9 +77,7 @@ def admission_diagnostics(host, config, native):
                 cases.append((protocol, wire(magic, check, scalar(kind, value), scalar(kind, value)), kind, value, False))
         cases.append((protocol, wire(magic, 7, scalar(1), scalar(4, 'λ'.encode()*16, 1), field=b'"\n' * 8, truncated=1), 4, 'λ'.encode()*16, True))
     def invoke(items):
-        result = subprocess.run([host, config], input=''.join(json.dumps({protocol + '_codec': {'outcome': data.hex()}}) + '\n' for protocol, data in items),
-                                text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True)
-        return [json.loads(line) for line in result.stdout.splitlines()]
+        return host_messages(host, config, [{protocol + '_codec': {'outcome': data.hex()}} for protocol, data in items])
     for case, reply in zip(cases, invoke([(p, w) for p, w, *_ in cases]), strict=True):
         protocol, data, kind, value, truncated = case
         assert reply['status'] == 0, (case, reply)
@@ -130,24 +128,88 @@ def admission_diagnostics(host, config, native):
     print(f'Connector admission: {len(cases)} detailed and {len(malformed)} malformed native/port witnesses passed.')
 
 
+def document_codecs(host, config, native):
+    from harness.abi_support import TransitError
+
+    def binary(value):
+        return {'base64': base64.b64encode(value).decode('ascii')}
+
+    definition = json.loads((ROOT / 'packages/zig/transit-station-bindings/abi-v1.json').read_text())['definition']
+    document, replica = '31' * 16, 'af' * 16
+    envelope = dict(definition=definition, document=document, merge_epoch='1', base_revision='0', byte_limit=1024)
+    root = dict(replica='00' * 16, sequence='0', ordinal=0)
+    prefix = bytes.fromhex(definition + document)
+    values = [('price', {'signed': '-23'}, 2, struct.pack('<q', -23)),
+              ('stamp', {'unsigned': str(2**64-1)}, 3, bytes([255])*8),
+              ('float', {'float': -0.0}, 4, struct.pack('<d', -0.0)),
+              ('text', {'string': '🙂'}, 5, '🙂'.encode()),
+              ('bytes', {'binary': binary(bytes([0, 255]))}, 6, bytes([0, 255]))]
+    edits = [dict(object=root, field=name, sequence=None, observed=[], value=value) for name, value, _, _ in values]
+    causal = dict(envelope, change=dict(causal=dict(replica=replica, sequence='1', edits=edits)))
+    causal_wire = bytearray(b'DCHANGE1' + prefix + struct.pack('<Q', 1) + bytes.fromhex(replica)
+                            + struct.pack('<QQH', 1, 0, len(edits)))
+    for name, _, tag, content in values:
+        causal_wire.extend(bytes(26) + struct.pack('<I', len(name)) + name.encode()
+                           + struct.pack('<HBI', 0, tag, len(content)) + content)
+    content = 'a猫'.encode()
+    node = dict(depth=0, kind='string', name='', value=binary(content), span=None)
+    ordered = dict(envelope, change=dict(ordered=dict(path=[], parts=[], nodes=[node])))
+    ordered_wire = (b'DORDER01' + prefix + struct.pack('<QQHII', 1, 0, 0, 1, 0)
+                    + struct.pack('<IBII', 0, 4, 0, len(content)) + content + bytes(1))
+    lineage = dict(profile='versioned', merge_epoch='1', base_revision='0',
+                   parent_revision=None, replica=None, raw_span=None)
+    causal_lineage = dict(lineage, profile='causal_crdt', replica=dict(id=replica, epoch='1', sequence='1', preceding_sequence='0'))
+    prepared = dict(definition=definition, document=document, lineage=causal_lineage, operations=len(edits), payload=binary(causal_wire))
+    ordered_proposal = dict(prepared, lineage=lineage, operations=1, payload=binary(ordered_wire))
+
+    def decode(proposal, limit=1024):
+        return dict(decode=dict(proposal=proposal, byte_limit=limit))
+
+    valid = [(dict(prepare=causal), dict(prepared=prepared)), (decode(prepared), dict(change=causal)),
+             (dict(prepare=ordered), dict(prepared=ordered_proposal)), (decode(ordered_proposal), dict(change=ordered))]
+    corrupt_float = bytearray(causal_wire)
+    float_offset = causal_wire.index(b'float') + len(b'float') + struct.calcsize('<HBI')
+    struct.pack_into('<d', corrupt_float, float_offset, float('inf'))
+    invalid = [dict(prepare=dict(causal, definition='0'*64)), dict(prepare=dict(causal, base_revision='-1')),
+               decode(dict(prepared, operations=1)), decode(dict(prepared, document='42'*16)),
+               decode(dict(prepared, lineage=dict(causal_lineage, merge_epoch='2'))),
+               decode(dict(prepared, payload=binary(causal_wire[:-1]))), decode(prepared, 10),
+               decode(dict(prepared, payload=binary(corrupt_float))),
+               decode(dict(ordered_proposal, payload=binary(b'SDC1' + ordered_wire[4:]))),
+               decode(dict(ordered_proposal, payload=binary(ordered_wire + bytes(1))))]
+    actions = [action for action, _ in valid] + invalid
+    replies = host_messages(host, config, [dict(document_codec=action) for action in actions])
+    for (_, expected), reply in zip(valid, replies[:len(valid)], strict=True):
+        assert reply == {'status': 0, 'value': expected}, (reply, expected)
+    assert all(reply['status'] != 0 for reply in replies[len(valid):]), replies[len(valid):]
+    if native:
+        for action, reply in zip(actions, replies, strict=True):
+            data = json.dumps(action).encode()
+            try:
+                actual = dict(status=0, value=native.call('station_document_codec', data, len(data)))
+            except TransitError as err:
+                actual = dict(status=err.status, value=err.detail)
+            assert actual == reply, (actual, reply)
+    print('Direct Document codecs: causal and ordered canonical bytes, bounded decode and malformed native/port parity passed.')
+
+
 def run(host, library=None):
     with tempfile.TemporaryDirectory(prefix='station-local-codecs-') as temporary:
         config = Path(temporary) / 'host.json'
         config.write_text(json.dumps({'local_codec': True}))
-        requests = [
-            {'hello': {}}, {'growing_capabilities': {}},
-            {'frame': {'kind': 1, 'correlation': '0', 'payload': b'TSC\x01\x02'.hex()}},
-            {'prepare': {'kind': 6, 'seed_file': '/missing-never-read.key', 'document': '{}'}},
-            {'call': '{}'}, {'growing_prepare': 1},
-        ]
-        result = subprocess.run([host, config], input=''.join(json.dumps(r)+'\n' for r in requests),
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True)
-        responses = [json.loads(line) for line in result.stdout.splitlines()]
-        assert len(responses) == len(requests)
-        assert responses[0] == {'status': 0, 'value': {'host_version': 1, 'station_version': 1, 'transit_version': 1}}
-        assert responses[1]['value']['gated_dispatch']
-        assert responses[2] == {'status': 0, 'value': (b'STN1\x01' + bytes(8) + b'TSC\x01\x02').hex()}
-        assert all(response == {'status': 13, 'value': None} for response in responses[3:])
+        frame = {'frame': {'kind': 1, 'correlation': '0', 'payload': b'TSC\x01\x02'.hex()}}
+        # A missing or foreign definition cannot unlock a later command on this port.
+        for prefix in ([], [{'hello': {}}], [{'hello': {'definition': '0' * 64}}], [{'hello': {'definition': '0'}}]):
+            result = subprocess.run([host, config], input=''.join(json.dumps(v) + '\n' for v in [*prefix, frame]),
+                                    text=True, capture_output=True, timeout=15, check=True)
+            replies = [json.loads(line) for line in result.stdout.splitlines()]
+            assert len(replies) == len(prefix) + 1 and all(r['status'] != 0 for r in replies)
+            assert replies[-1] == {'status': 10, 'value': None}
+        requests = [frame, {'prepare': {'kind': 6, 'seed_file': '/missing-never-read.key', 'document': '{}'}},
+                    {'call': '{}'}, {'behavior': {'inspect': {}}}]
+        responses = host_messages(host, config, requests)
+        assert responses[0] == {'status': 0, 'value': (b'STN1\x01' + bytes(8) + b'TSC\x01\x02').hex()}
+        assert all(response == {'status': 13, 'value': None} for response in responses[1:])
         fixture = json.loads((ROOT / 'packages/zig/transit-station-http/src/admission-fixtures.json').read_text())
         release = json.loads((ROOT / 'packages/zig/transit-station-http/src/release-fixtures.json').read_text())
         followup = json.loads((ROOT / 'packages/zig/transit-station-http/src/followup-fixtures.json').read_text())
@@ -170,9 +232,7 @@ def run(host, library=None):
             {'prepare': {'resource': 8, 'namespace': str(2**64), 'request': request,
                 'body': '', 'endpoint_revision': '7', 'reconcile_before_ms': 9000}},
         ]
-        result = subprocess.run([host, config], input=''.join(json.dumps({'http_codec': a})+'\n' for a in actions),
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True)
-        responses = [json.loads(line) for line in result.stdout.splitlines()]
+        responses = host_messages(host, config, [{'http_codec': action} for action in actions])
         prepared = responses[0]['value']['prepared']
         assert responses[0]['status'] == 0 and prepared['reference'] == fixture['reference']
         assert bytes.fromhex(prepared['metadata']).decode() == fixture['metadata']
@@ -236,9 +296,7 @@ def run(host, library=None):
                 'messages': [], 'endpoint_revision': '7', 'reconcile_before_ms': 9000}},
             {'descriptor': {'bytes': '0affffffffff0f', 'method': provenance['method']}},
         ]
-        result = subprocess.run([host, config], input=''.join(json.dumps({'grpc_codec': a})+'\n' for a in actions),
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True)
-        responses = [json.loads(line) for line in result.stdout.splitlines()]
+        responses = host_messages(host, config, [{'grpc_codec': action} for action in actions])
         prepared = responses[0]['value']['prepared']
         assert prepared['reference'] == reference.hex(), (prepared['reference'], reference.hex())
         assert bytes.fromhex(prepared['metadata']).decode() == request_fixture['metadata']
@@ -263,41 +321,12 @@ def run(host, library=None):
                 assert actual == expected, (actual, expected)
         connector_diagnostics(host, config, native if library else None)
         admission_diagnostics(host, config, native if library else None)
-        # Document codecs use canonical shared fixtures and preserve binary/float
-        # bits separately from host JSON number representation.
-        fixture = json.loads((ROOT / 'packages/zig/transit-station-document/src/fixtures/changes.json').read_text())
-        actions = [{'prepare': row['change']} for row in fixture['changes']]
-        actions += [{'decode': row['wire_hex']} for row in fixture['changes']]
-        actions += [{'reference': fixture['reference']}, {'inspect_reference': fixture['reference_hex']}]
-        valid_count = len(actions)
-        actions += [{'decode': fixture['changes'][0]['wire_hex'][:-2]},
-                    {'prepare': dict(fixture['changes'][0]['change'], replica='01')},
-                    {'prepare': dict(fixture['changes'][1]['change'], first=str(2**64-1))},
-                    {'inspect_reference': fixture['reference_hex'] + '00'}]
-        result = subprocess.run([host, config], input=''.join(json.dumps({'document_codec': a})+'\n' for a in actions),
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True)
-        responses = [json.loads(line) for line in result.stdout.splitlines()]
-        for row, response in zip(fixture['changes'], responses[:3], strict=True):
-            assert response == {'status': 0, 'value': {'prepared': {'bytes': row['wire_hex'], 'spec': row['spec']}}}, response
-        assert all(row['status'] == 0 for row in responses[:valid_count]), responses
-        assert responses[6] == {'status': 0, 'value': {'reference': fixture['reference_hex']}}
-        assert responses[7] == {'status': 0, 'value': {'inspected_reference': fixture['reference']}}
-        assert all(row['status'] == 1 for row in responses[valid_count:]), responses[valid_count:]
-        if library:
-            for action, expected in zip(actions, responses, strict=True):
-                data = json.dumps(action).encode()
-                try:
-                    actual = {'status': 0, 'value': native.call('station_document_codec', data, len(data))}
-                except TransitError as error:
-                    actual = {'status': error.status, 'value': error.detail}
-                assert actual == expected, (actual, expected)
+        document_codecs(host, config, native if library else None)
         seed = Path(temporary) / 'test.key'
         seed.write_text('00' * 32)
         activation = {'realm': 72, 'principal': 1, 'pid': 1, 'generation': 1, 'association': 'data'}
         for profile in ({'local_codec': True},
-                        {'url': 'http://127.0.0.1:1'},
-                        {'url': 'http://127.0.0.1:1', 'seed_file': str(seed), 'growing_server': dict(activation,
-                            profile='native_v1', failure_policy='stop', query_results=True)}):
+                        {'url': 'http://127.0.0.1:1'}):
             config.write_text(json.dumps(profile))
             with subprocess.Popen([host, config], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as child:
@@ -305,7 +334,7 @@ def run(host, library=None):
                 assert child.wait(timeout=5) == 0
                 assert json.loads(child.stdout.readline()) == {'status': 0, 'value': {'closed': True}}
                 assert child.stdout.read() == b''
-        for invalid in ({}, {'url': 'http://127.0.0.1:1', 'seed_file': str(seed), 'server': activation},
+        for invalid in ({}, {'url': 'http://127.0.0.1:1', 'growing_server': activation}, {'url': 'http://127.0.0.1:1', 'seed_file': str(seed), 'server': activation},
                         {'local_codec': True, 'url': 'http://127.0.0.1:1'},
                         {'local_codec': True, 'seed_file': '/missing-never-read.key'}):
             config.write_text(json.dumps(invalid))

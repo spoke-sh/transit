@@ -12,13 +12,13 @@ pub fn open(arena: *std.heap.ArenaAllocator, capture: rpc.Capture, reader: c.Dir
     return .{ .transcript = try rpc.Replay.open(arena, capture, reader, .captured) };
 }
 
-pub fn next(self: *Self, scratch: *std.heap.ArenaAllocator, workspace: []u8, writer: c.DirectTableClient, reader: c.DirectTableClient) !?flight.Replay.Event {
+pub fn next(self: *Self, scratch: *std.heap.ArenaAllocator, workspace: []u8, reader: c.DirectTableClient) !?flight.Replay.Event {
     if (self.decoder.failed) return error.FlightReplayFailed;
     if (self.decoder.done) return null;
     errdefer self.decoder.failed = true;
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const part = try self.transcript.next(scratch, writer, reader) orelse return error.InvalidFlightCapture;
+        const part = try self.transcript.next(scratch, reader) orelse return error.InvalidFlightCapture;
         switch (part) {
             .member => |member| {
                 if (try self.decoder.accept(member.kind, member.bytes, workspace)) |event| {

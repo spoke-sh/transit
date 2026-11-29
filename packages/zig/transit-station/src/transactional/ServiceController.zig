@@ -74,7 +74,7 @@ watches: []const Watch,
 lease_ms: u64,
 instance: u64,
 retry_gate: ?RetryGate = null,
-hook: ?Hook = null,
+hook: @import("Faults.zig").Slot(Hook) = @import("Faults.zig").empty,
 pending_native: ?g.SignedRequest = null,
 pending_token: ?Token = null,
 seen: [128]?Token = @splat(null),
@@ -591,7 +591,7 @@ fn stepLifecycle(self: *Self, caller: c.DirectTableClient, watch: Watch) !bool {
                 .desired = .running,
             },
         }, .{ .owner = sup_pid, .identity = ch.pid, .generation = proc.generation, .detail = child_rec.failure, .kind = 255 });
-        if (self.hook) |hook| try hook.hit(hook.context, .after_own);
+        if (comptime @import("Faults.zig").enabled) if (self.hook) |hook| try hook.hit(hook.context, .after_own);
         try self.unblockChildHead(caller, ch, loaded);
         return true;
     }
@@ -619,7 +619,7 @@ fn stepLifecycle(self: *Self, caller: c.DirectTableClient, watch: Watch) !bool {
         },
     }, .{ .owner = sup_pid, .identity = ch.pid, .generation = child_rec.generation, .detail = child_rec.failure, .kind = 255 });
 
-    if (self.hook) |hook| try hook.hit(hook.context, .after_own);
+    if (comptime @import("Faults.zig").enabled) if (self.hook) |hook| try hook.hit(hook.context, .after_own);
     try self.unblockChildHead(caller, ch, loaded);
     return true;
 }

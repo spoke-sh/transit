@@ -1,5 +1,6 @@
 """Install finite RPC bindings on independent disk owners and replay after peer removal."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import grpc
 
 from runner.paths import ROOT
 from runtime.station.transactional import CapacityProxy, wait_status
+from runtime.station.capture_abi import public_capture
 from storage.tables.direct_table_service import run
 
 
@@ -54,7 +56,57 @@ def run_outbox(transit, base, url, phase, *, replacement=False):
                 child.wait(timeout=15)
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None):
+def installed_replay(library, host, file, url, expected, status):
+    from catalog.tables.catalog_abi import Native, Port
+    from query.unified.unified_abi import Failure
+
+    reference = json.loads(file('replay').read_text())
+    conn = reference.pop('connection')
+    request = dict(open=dict(reference, policy='captured'))
+    seed = file('seed').parent / 'caller.seed'
+    seed.touch(mode=0o600)
+    seed.write_text(bytes([47] * 32).hex())
+    assert int(conn['principal']) != int(reference['capture']['writer'])
+    for native in (True, False):
+        client = Native(library, url, conn, seed_byte=47) if native else Port(host, seed.parent, url, conn)
+        call = (lambda value: client.invoke(client.api.station_replay_call, value)) if native else (lambda value: client.exchange(dict(replay=value)))
+        try:
+            def refused(action):
+                try:
+                    call(action)
+                except Failure:
+                    return
+                raise AssertionError('invalid capture replay accepted')
+            refused(dict(open=dict(request['open'], chain='00'*32)))
+            opened = call(request)['opened']
+            scope = opened['scope']
+            refused(dict(next=str(int(scope)+1)))
+            body = bytearray()
+            message_count = 0
+            for ordinal in range(opened['coverage']['members']):
+                member = call(dict(next=scope))['member']
+                assert member['ordinal'] == ordinal
+                kind = member['kind']['grpc']
+                raw = base64.b64decode(member['bytes']['base64'], validate=True)
+                if kind == 'response_body':
+                    body.extend(raw)
+                if kind == 'response_message':
+                    message_count += 1
+            complete = call(dict(next=scope))['complete']
+            assert complete['coverage'] == opened['coverage']
+            assert complete['terminal']['grpc']['status'] == status
+            assert body == b''.join(expected) and message_count == len(expected)
+            refused(dict(next=scope))
+            assert call(dict(close=scope)) == {'closed': {}}
+            replacement = call(request)['opened']
+            assert replacement['scope'] != scope
+            refused(dict(next=scope))
+            call(dict(close=replacement['scope']))
+        finally:
+            client.close()
+
+
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None):
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -107,8 +159,14 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                     ca_file=str(file("pem")), timeout_ms=60000), revision=1,
                 scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization"]),
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
-            for name in (("setup", "stage") if outbox else ("setup", "stage", "freeze", "attach")):
-                phase(name)
+            phase("setup")
+            if bindings and not outbox:
+                phase("proposal")
+                public_capture(*bindings, file, url)
+                phase("attach")
+            else:
+                for name in (("stage",) if outbox else ("stage", "freeze", "attach")):
+                    phase(name)
             assert not seen
             restart()
             if outbox:
@@ -143,6 +201,9 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         print("Transactional RPC reserved before first send settled closed_unknown without peer or credentials.", flush=True)
         return
     phase("rpcverify")
+    if bindings:
+        installed_replay(*bindings, file, url, rx, status.value[0])
+        public_capture(*bindings, file, url, complete=True)
     assert seen == [tx]
     print(f"Transactional RPC {shape} ({status.name}): one authenticated call, exact messages and trailers, offline retained replay passed.", flush=True)
 
@@ -210,10 +271,10 @@ def qualify_flight(worker, caller, profile, url, restart, *, outbox=None):
 
 
 if __name__ == "__main__":
-    node, caller, worker, transit = sys.argv[1:]
+    node, caller, worker, transit, library, host = sys.argv[1:]
     for method, shape, handler in METHODS:
         run(node, caller, "station-transaction",
-            station_case=lambda *args: qualify(worker, method, shape, handler, *args))
+            station_case=lambda *args: qualify(worker, method, shape, handler, *args, bindings=(library, host) if shape == "unary" else None))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(
         worker, *METHODS[1], *args, status=grpc.StatusCode.PERMISSION_DENIED))
     run(node, caller, "station-transaction", station_case=lambda *args: qualify(

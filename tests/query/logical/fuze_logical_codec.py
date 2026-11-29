@@ -1,5 +1,6 @@
 """Independent exact fixtures across native and port ownership boundaries."""
 from runner.paths import ROOT
+from harness.abi_support import negotiate_station
 import copy
 import ctypes as c
 import hashlib
@@ -49,8 +50,17 @@ class Port:
         config.write_text('{"local_codec":true}')
         self.child = subprocess.Popen([str(Path(host).resolve()), str(config)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
+        try:
+            negotiate_station(self.exchange)
+        except BaseException:
+            self.close()
+            raise
+
     def call(self, action, *, invalid=False):
-        self.child.stdin.write(json.dumps({'logical_codec': action}) + '\n')
+        return self.exchange({'logical_codec': action}, invalid=invalid)
+
+    def exchange(self, request, *, invalid=False):
+        self.child.stdin.write(json.dumps(request) + '\n')
         self.child.stdin.flush()
         assert select.select([self.child.stdout], [], [], 30)[0], 'logical port timed out'
         value = json.loads(self.child.stdout.readline())

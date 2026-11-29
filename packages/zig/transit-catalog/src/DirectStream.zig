@@ -12,6 +12,49 @@ const Stream = s.StreamPartition;
 const Mutation = c.DirectStreamMutation;
 const w = c.DirectTableProtocol;
 
+/// The pin owner explicitly publishes one positional row for other authorized
+/// Stream readers. The authenticator binds the original immutable cut and use.
+pub const PublishedRead = struct {
+    cursor: read.Cursor,
+    purpose: [32]u8,
+    authentication: [32]u8,
+
+    pub fn validate(self: PublishedRead) !void {
+        try self.cursor.validate();
+        const coverage = self.cursor.coverage;
+        if (std.mem.allEqual(u8, &self.purpose, 0) or coverage.rows != 0 or
+            coverage.through != coverage.from or coverage.until <= coverage.from or
+            coverage.until - coverage.from != 1 or coverage.complete) return error.InvalidPublishedStreamRead;
+    }
+
+    fn signature(self: PublishedRead, authority: s.LogRead.Authority) ![32]u8 {
+        try self.validate();
+        try authority.verify(self.cursor);
+        const digest = try p.Json.hashBounded("transit.stream.published-row.v1", .{
+            .definition = p.Growth.current_definition,
+            .cursor = self.cursor,
+            .purpose = self.purpose,
+        }, 8192);
+        var signature_bytes: [32]u8 = undefined;
+        std.crypto.auth.hmac.sha2.HmacSha256.create(&signature_bytes, &digest, &authority.secret);
+        return signature_bytes;
+    }
+
+    fn verify(self: PublishedRead, authority: s.LogRead.Authority) !void {
+        if (!std.crypto.timing_safe.eql([32]u8, try self.signature(authority), self.authentication))
+            return error.StreamCursorUnauthenticated;
+    }
+};
+
+const PublishedPage = struct {
+    publication: PublishedRead,
+    encoded_bytes: u32,
+
+    pub fn page(self: PublishedPage) @FieldType(Request, "page") {
+        return .{ .cursor = self.publication.cursor, .limits = .{ .rows = 1, .scanned_rows = 1, .encoded_bytes = self.encoded_bytes } };
+    }
+};
+
 pub const Request = union(enum) {
     observe: q.Partition,
     mutate: struct { work: Mutation.Request, payload: ?w.Binary },
@@ -20,6 +63,8 @@ pub const Request = union(enum) {
     group: struct { target: q.Partition, id: u64 },
     cursor: struct { target: q.Partition, read: read.Handle },
     page: struct { cursor: read.Cursor, limits: Stream.ReadLimits },
+    publish_read: struct { target: q.Partition, read: read.Handle, purpose: [32]u8 },
+    published_page: PublishedPage,
     wait: struct { consume: read.Request, milliseconds: u32 },
 
     pub fn mutation(self: Request) bool {
@@ -39,7 +84,8 @@ pub const Request = union(enum) {
             .operation, .cancel => |value| value.target(),
             .page => |value| value.cursor.coverage.cut.target,
             .wait => |value| value.consume.target,
-            inline .group, .cursor => |value| value.target,
+            .published_page => |value| value.publication.cursor.coverage.cut.target,
+            inline .group, .cursor, .publish_read => |value| value.target,
         };
     }
     pub fn access(self: Request) c.LogAuthority.Access {
@@ -48,7 +94,7 @@ pub const Request = union(enum) {
             .operation, .cancel => |value| value.access(),
             .group => .acquire,
             .observe => .inspect,
-            .cursor, .page => .read,
+            .cursor, .page, .publish_read, .published_page => .read,
             .wait => |value| if (value.consume.group != null) .acquire else .read,
         };
     }
@@ -56,10 +102,10 @@ pub const Request = union(enum) {
         return switch (self) {
             .mutate => |value| value.work.identity(),
             .operation, .cancel => |value| value.identity(),
-            .cursor => |value| value.read.owner,
+            inline .cursor, .publish_read => |value| value.read.owner,
             .page => |value| value.cursor.read.owner,
             .wait => |value| value.consume.operation,
-            .observe, .group => null,
+            .observe, .group, .published_page => null,
         };
     }
     pub fn validate(self: Request, principal: u64, scope: d.Scope) !void {
@@ -75,6 +121,14 @@ pub const Request = union(enum) {
                 if ((value.work == .append) != (value.payload != null)) return error.InvalidStreamPayload;
             },
             .operation, .cancel => |value| try value.validate(),
+            .publish_read => |value| {
+                try value.read.validate();
+                if (std.mem.allEqual(u8, &value.purpose, 0)) return error.InvalidPublishedStreamRead;
+            },
+            .published_page => |value| {
+                try value.publication.validate();
+                if (value.encoded_bytes == 0 or value.encoded_bytes > 4 * 1024 * 1024) return error.InvalidStreamReadBudget;
+            },
             .group => |value| if (value.id == 0) return error.InvalidLogGroup,
             .cursor => |value| try value.read.validate(),
             .page => |value| {
@@ -123,6 +177,7 @@ pub const Result = union(enum) {
     group: ?q.GroupProgress,
     cursor: read.Cursor,
     page: Page,
+    published: PublishedRead,
     /// The deadline ended waiting. This observation accepts no read and cannot
     /// establish rejection of another concurrent attempt with the same identity.
     timed_out: q.Cut,
@@ -259,18 +314,23 @@ pub fn apply(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.
     // A retained group pin does not preserve acquire rights. Resolve its real
     // request before deciding whether the current disclosure needs that right;
     // a caller cannot relabel group consumption as an ordinary positional read.
+    if (request == .published_page) try request.published_page.publication.verify(environment.authority);
     const handle: ?read.Handle = switch (request) {
-        .cursor => |value| value.read,
+        .published_page => |value| value.publication.cursor.read,
+        inline .cursor, .publish_read => |value| value.read,
         .page => |value| value.cursor.read,
         else => null,
     };
     if (handle) |retained| {
         const original = try owner.operation(retained.owner, current.guard) orelse return error.StreamReadMissing;
         if (original.outcome != .read or !std.meta.eql(original.outcome.read.handle(), retained)) return error.StreamReadConflict;
+        if ((request == .publish_read or request == .published_page) and
+            (original.outcome.read.request.group != null or original.outcome.read.request.timestamp != null))
+            return error.InvalidPublishedStreamRead;
         if (original.outcome.read.request.group != null)
             current = try catalog.logAuthorization(scratch, .stream, request.target(), .acquire, policy);
     }
-    var selected = request;
+    var selected: Request = if (request == .published_page) .{ .page = request.published_page.page() } else request;
     if (request == .wait) {
         const waiting = environment.waiting orelse return error.StreamWaitUnavailable;
         const work: Mutation.Request = .{ .consume = request.wait.consume };
@@ -298,7 +358,14 @@ pub fn apply(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.
         }
     }
     const result: Result = switch (selected) {
-        .wait => unreachable,
+        .wait, .published_page => unreachable,
+        .publish_read => |value| blk: {
+            const cursor = try owner.readCursor(value.read, environment.authority, current.guard);
+            try cursor.coverage.cut.target.requireSame(value.target);
+            var publication: PublishedRead = .{ .cursor = cursor, .purpose = value.purpose, .authentication = undefined };
+            publication.authentication = try publication.signature(environment.authority);
+            break :blk .{ .published = publication };
+        },
         .cancel => |value| blk: {
             try authorize(current.guard);
             try catalog.claimStreamBinding(scratch, catalog.store.objects, binding.?);

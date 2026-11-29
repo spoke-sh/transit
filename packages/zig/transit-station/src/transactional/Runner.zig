@@ -1,4 +1,4 @@
-//! Private bounded host composition over signed database calls. Native process
+//! Bounded host composition over signed database calls. Native process
 //! ownership remains the authority. Recovery never invokes a behavior body.
 const std = @import("std");
 const c = @import("transit_catalog");
@@ -47,7 +47,7 @@ observed_epoch: ?u64 = null,
 actor: Actor.Declaration,
 activation: p.Transaction.Execution,
 digest: [32]u8,
-hook: ?Hook = null,
+hook: @import("Faults.zig").Slot(Hook) = @import("Faults.zig").empty,
 active: ?*Active = null,
 // Local capability only. Never persist a handle in the actor head or transaction.
 handle: [16]u8,
@@ -84,7 +84,7 @@ fn tableClient(self: *Self) c.DirectTableClient {
     return caller;
 }
 fn point(self: *Self, value: Point) !void {
-    if (self.hook) |hook| try hook.hit(hook.context, value);
+    if (comptime @import("Faults.zig").enabled) if (self.hook) |hook| try hook.hit(hook.context, value);
 }
 fn closeScope(self: *Self) void {
     const active = self.active orelse return;

@@ -1,7 +1,7 @@
 //! Unit tests for transactional Envelope, Wait, Turn call/reply/cancel staging
 //! and Actor multi-mailbox participant canonicalization.
 const std = @import("std");
-const s = @import("root.zig");
+const s = @import("../root.zig");
 const c = s.catalog;
 const p = c.protocol;
 const t = std.testing;

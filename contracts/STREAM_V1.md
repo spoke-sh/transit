@@ -427,3 +427,18 @@ The [current-v1 policy](../docs/handbook/reference/versioning.md) applies to eve
 future persistent or executable binding. Decoding a missing or foreign definition
 never substitutes the current value. Definition changes require a coordinated
 consumer/fixture cutover before incompatible work executes.
+
+## Publishing a retained row
+
+A signed direct Stream caller can issue `publish_read` for its own live,
+positional, single-row pin and a nonzero 32-byte purpose. The service returns
+the initial cursor, purpose and a domain-separated authenticator. A group read,
+timestamp filter or wider selection cannot be published this way.
+
+Another principal with current Stream read permission can present this complete
+reference to `published_page` and set a response byte budget. The service
+authenticates the reference, checks the original pin and returns at most one row
+from its original cut. It rechecks permission before disclosure. Releasing the
+original pin closes every outstanding reference. Publishing and reading these
+references allocate no additional durable pin. The owner retains exclusive
+control of progress and release.
