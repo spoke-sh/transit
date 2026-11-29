@@ -25,7 +25,7 @@ pub fn add(self: *Self, check: w.ReadCheck, revision: u64) !void {
     try self.connection.validate();
     try self.policy(revision);
     switch (check) {
-        .current_state => |state| try state.validate(self.connection.scope, self.connection.branch),
+        inline .current_state, .current_document => |state| try state.validate(self.connection.scope, self.connection.branch),
         .current_connector => |connector| try connector.validate(self.connection.scope, self.connection.branch),
         .dependency => |edge| {
             try edge.validate();
@@ -43,6 +43,17 @@ pub fn add(self: *Self, check: w.ReadCheck, revision: u64) !void {
             // earliest actual basis; never replace a changed guard with a new cut.
             try existing.current_state.guard.requireUnchanged(check.current_state.guard);
             return;
+        }
+        if (check == .current_document and existing == .current_document) {
+            const before = existing.current_document;
+            const after = check.current_document;
+            if (std.meta.eql(before.guard.source.target.interpretation.object, after.guard.source.target.interpretation.object) and
+                before.guard.source.target.partition == after.guard.source.target.partition)
+            {
+                if (before.namespace != after.namespace) return error.TransactionConflict;
+                try before.guard.requireUnchanged(after.guard);
+                return;
+            }
         }
         if (std.meta.eql(existing, check)) return;
         if (check == .current_connector and existing == .current_connector and

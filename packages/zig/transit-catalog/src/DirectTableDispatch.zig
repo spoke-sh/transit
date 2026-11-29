@@ -453,6 +453,10 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
                     _ = scratch.reset(.retain_capacity);
                     try catalog.checkCurrentState(scratch.allocator(), current, policy);
                 },
+                .current_document => |current| {
+                    _ = scratch.reset(.retain_capacity);
+                    try catalog.checkCurrentDocument(scratch.allocator(), current, policy);
+                },
                 .current_connector => |current| {
                     _ = scratch.reset(.retain_capacity);
                     try catalog.checkCurrentConnector(scratch.allocator(), current, policy);

@@ -2228,7 +2228,10 @@ test "signed Document profile source attaches its verified original and survives
 test "signed Document lookup keeps its transaction catalog and rechecks metadata privileges after rename" {
     try partitionedPolicyFixture(.document_metadata);
 }
-const PolicySchedule = enum { logs, document_commit, document_expire, document_source, document_metadata };
+test "signed Document row keys expose exact revisions and recheck the guarded observation" {
+    try partitionedPolicyFixture(.document_rows);
+}
+const PolicySchedule = enum { logs, document_commit, document_expire, document_source, document_metadata, document_rows };
 fn partitionedPolicyFixture(comptime schedule: PolicySchedule) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -2299,12 +2302,17 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
     const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
-    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init("publications"), .action = .{ .create = .{
+    var intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init("publications"), .action = .{ .create = .{
         .owner = role,
         .schema = .{ .object = 10888, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} },
         .configuration = .{ .partitioning = .{ .count = 2, .key_column = 1, .hash = .sha256_64 }, .profile = .versioned, .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
         .limits = .{ .change_bytes = 65536, .operations_per_change = 32, .path_depth = 16, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
     } } };
+    if (schedule == .document_rows) {
+        intent.action.create.schema.primary_key = &.{1};
+        intent.action.create.configuration.representation = .sql_row;
+        intent.action.create.configuration.partitioning = .{ .count = 1, .hash = .sha256_64, .key_column = null };
+    }
     const selected = service.configuration.scope;
     const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = selected, .principal = 101, .operation = 10888 }, .target = .{ .scope = selected, .branch = 1, .object = 10888 }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(t.allocator) };
     const ddl = try c.DirectDocumentTreeProtocol.Ddl.encode(arena.allocator(), .{ .binding = binding, .intent = intent });
@@ -2313,7 +2321,7 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     try t.expectEqual(.none, preview.value.result.document_tree_preview.reason);
     const accepted = try dispatch(service, .{ .document_tree_admit = ddl });
     defer accepted.deinit();
-    try t.expectEqual(2, accepted.value.result.document_tree_admitted.partition_count);
+    try t.expectEqual(intent.action.create.configuration.partitioning.count, accepted.value.result.document_tree_admitted.partition_count);
     const hidden = try dispatch(service, .{ .document_tree_lookup = .{ .namespace = 1, .name = "publications" } });
     defer hidden.deinit();
     try t.expect(hidden.value.result.document_tree_lookup == null);
@@ -2328,9 +2336,50 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     defer decoded.deinit();
     try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
     try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
+    if (schedule == .document_rows) return signedDocumentRows(service, value.declaration, decoded.definition.schema);
     if (schedule == .document_metadata) return frozenDocumentLookup(service, value.declaration);
     if (schedule == .document_source) return documentSourceDispatch(service, value.declaration, role);
     try documentDataDispatch(service, value.declaration, role, schedule == .document_expire);
+}
+
+fn signedDocumentRows(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, schema: c.fuze.TableSchema.Schema) !void {
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var operation = declared.initialization;
+    operation.operation += 100;
+    const row: c.fuze.TableRow.Row = .{ .identity = .{ .origin = operation.principal, .operation = operation.operation, .ordinal = 0 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 42 } } }} };
+    var buffer: [2048]u8 = undefined;
+    const bytes = try row.encode(schema, &buffer);
+    var key_buffer: [512]u8 = undefined;
+    const wire = c.DirectTableProtocol;
+    const target: p.DocumentOperation.Target = .{ .partition = (try declared.genesis(0)).target(), .document = try c.storage.DocumentRow.documentId(declared.stored.declaration.interpretation.object, row.identity) };
+    const read: wire.Action = .{ .document_data = .{ .row = .{ .target = target.partition, .selection = .{ .key = try wire.Binary.encode(alloc, try row.storageKey(schema, &key_buffer)) }, .source = null, .max_bytes = 2048 } } };
+    const empty = try dispatch(service, read);
+    defer empty.deinit();
+    const initial = empty.value.result.document_data.row;
+    try t.expect(initial.head == null);
+    const before: wire.ReadCheck = .{ .current_document = .{ .namespace = 1, .guard = .{ .source = initial.cut } } };
+    (try dispatch(service, .{ .check_set = &.{before} })).deinit();
+    const work: c.DirectDocumentData.Work = .{ .mutation = .{ .target = target, .operation = operation, .operations = 1, .payload = c.storage.LogBatch.content(bytes), .lineage = .{ .profile = .versioned, .merge_epoch = 1, .base_revision = 0, .replica = null, .parent_revision = null, .raw_span = null } } };
+    (try dispatch(service, .{ .document_data = .{ .apply = .{ .work = work, .payload = try wire.Binary.encode(alloc, bytes) } } })).deinit();
+    const observed = try dispatch(service, read);
+    defer observed.deinit();
+    const result = observed.value.result.document_data.row;
+    try t.expectEqualDeep(target, result.head.?.live.cut.target);
+    try t.expectEqualSlices(u8, bytes, try result.value.?.payload.decode(alloc, 2048));
+    try t.expectError(error.TransactionConflict, dispatch(service, .{ .check_set = &.{before} }));
+    const after: wire.ReadCheck = .{ .current_document = .{ .namespace = 1, .guard = .{ .source = result.cut } } };
+    const auth = service.configuration.authority;
+    const reader = (try change(service.engine, .{ .create_role = .{ .name = try .init("row-reader"), .login = true } })).?;
+    _ = try change(service.engine, .{ .bind_credential = .{ .principal = 181, .role = reader, .public_key = (try key(81)).public_key.toBytes() } });
+    for ([_]u64{ auth.database, auth.initial_schema_authority }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage }) |object, privileges| {
+        _ = try change(service.engine, .{ .grant = .{ .object = c.TableAuthority.reference(object), .grantee = reader, .privileges = privileges } });
+    }
+    const grant = (try change(service.engine, .{ .grant = .{ .object = c.TableAuthority.reference(declared.properties.authorization), .grantee = reader, .privileges = c.DocumentAuthority.read } })).?;
+    (try dispatchIdentity(service, .{ .check_set = &.{after} }, null, null, 81, null, 181)).deinit();
+    _ = try change(service.engine, .{ .revoke = .{ .id = grant, .privileges = c.DocumentAuthority.read } });
+    try t.expectError(error.Forbidden, dispatchIdentity(service, .{ .check_set = &.{after} }, null, null, 81, null, 181));
 }
 
 fn frozenDocumentLookup(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition) !void {

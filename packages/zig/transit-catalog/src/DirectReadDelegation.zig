@@ -327,7 +327,7 @@ pub fn allow(self: Self, action: w.Action) !void {
         },
         .check_set => |values| for (values) |value| switch (value) {
             .snapshot => |snapshot| try self.requirePin(snapshot.object, snapshot.handle.owner),
-            .access, .current_state, .current_connector, .historical, .dependency => return error.TableDelegationDenied,
+            .access, .current_state, .current_document, .current_connector, .historical, .dependency => return error.TableDelegationDenied,
         },
         else => return error.TableDelegationDenied,
     }

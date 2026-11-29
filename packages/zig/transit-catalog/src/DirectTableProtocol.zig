@@ -248,6 +248,16 @@ pub const CurrentState = struct {
         if (!std.meta.eql(object.scope, scope) or object.branch != branch) return error.CatalogDenied;
     }
 };
+pub const CurrentDocument = struct {
+    namespace: u64,
+    guard: p.Transaction.DocumentGuard,
+    pub fn validate(self: CurrentDocument, scope: d.Scope, branch: u64) !void {
+        try c.Model.nativeId(self.namespace);
+        try self.guard.validate();
+        const object = self.guard.source.target.interpretation.object;
+        if (!std.meta.eql(object.scope, scope) or object.branch != branch) return error.CatalogDenied;
+    }
+};
 pub const CurrentConnector = struct {
     interpretation: d.Definition,
     kind: c.SourceDeclaration.Kind,
@@ -265,6 +275,7 @@ pub const CurrentConnector = struct {
 pub const ReadCheck = union(enum) {
     access: D.AccessRequest,
     current_state: CurrentState,
+    current_document: CurrentDocument,
     current_connector: CurrentConnector,
     snapshot: Snapshot,
     historical: @FieldType(c.DirectHistory.Request, "source"),
@@ -636,7 +647,7 @@ pub const Request = struct {
                 if (values.len == 0 or values.len > 16) return error.InvalidTableReadBudget;
                 for (values) |value| switch (value) {
                     .access => |access| try access.validate(connection.scope, connection.branch),
-                    .current_state => |current| try current.validate(connection.scope, connection.branch),
+                    inline .current_state, .current_document => |current| try current.validate(connection.scope, connection.branch),
                     .current_connector => |current| try current.validate(connection.scope, connection.branch),
                     .historical => |historical| try (c.DirectHistory.Request{ .source = historical }).validate(connection),
                     .snapshot => |snapshot| try validateSnapshot(connection, snapshot),

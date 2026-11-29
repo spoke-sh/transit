@@ -7608,6 +7608,10 @@ fn dependentRequirements(self: *Self, policy: Policy, object: d.Object, write: b
     if (std.meta.eql(object.scope, self.config().scope)) {
         if (try self.connectorCurrent(object.object)) |value| return self.connectorRequirements(policy, value, if (write) .administer else .inspect);
         if (try self.descriptorCurrent(object.object)) |value| return self.requirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (write) .alter else .inspect);
+        if (try self.partitionRecord(DocumentTree, object.object)) |known| {
+            const value = known.resulting orelse return error.CatalogDenied;
+            return self.documentRequirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (write) .administer else .inspect);
+        }
         if (try self.logRecord(object.object)) |known| {
             const value = known.resulting orelse return error.CatalogDenied;
             const namespace = try self.authorizationSchema(value.properties.namespace);
@@ -9755,6 +9759,21 @@ fn connectorGuard(self: *Self, allocator: std.mem.Allocator, request: Connector.
 }
 /// Recheck an exact connector definition/control alongside public state reads.
 /// Using a sink also requires its active, explicitly authorized dispatch role.
+pub fn checkCurrentDocument(self: *Self, scratch: std.mem.Allocator, expected: c.DirectTableProtocol.CurrentDocument, policy: Policy) !void {
+    try self.requireInitialized();
+    if (self.transaction_read != null) return error.UnsupportedTransactionRead;
+    try expected.validate(self.config().scope, self.config().branch);
+    const target = expected.guard.source.target;
+    const current = try self.documentAuthorization(scratch, target, .read, policy);
+    if (current.definition.properties.namespace != expected.namespace) return error.CatalogDenied;
+    if (current.definition.stored.retired or !std.meta.eql(current.definition.stored.declaration.interpretation, target.interpretation)) return error.TransactionConflict;
+    var owner = try self.transactionDocumentView(current.definition, target.partition, current.guard);
+    defer owner.deinit();
+    if (owner.root.transaction != null) _ = try owner.resolveTransaction(current.guard);
+    try expected.guard.requireUnchanged(try owner.transactionGuard(current.guard));
+    try check(current.guard);
+}
+
 pub fn checkCurrentConnector(self: *Self, scratch: std.mem.Allocator, expected: c.DirectTableProtocol.CurrentConnector, policy: Policy) !void {
     try self.requireInitialized();
     if (self.transaction_read != null) return error.UnsupportedTransactionRead;

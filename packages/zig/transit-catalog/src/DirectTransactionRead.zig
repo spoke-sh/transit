@@ -17,7 +17,7 @@ pub const Context = struct {
             .lookup, .kv_lookup, .log_lookup, .document_lookup, .document_tree_lookup, .check, .read_authority, .pin, .pin_status, .snapshot, .read_key, .scan, .column_scan, .filter_scan, .key_range, .release => {},
             .document_data => |request| if (request != .head and request != .row and request != .transaction_view) return error.UnsupportedTransactionRead,
             .check_set => |values| for (values) |value| switch (value) {
-                .current_state, .current_connector => return error.UnsupportedTransactionRead,
+                .current_state, .current_document, .current_connector => return error.UnsupportedTransactionRead,
                 else => {},
             },
             .kv => |value| switch (value) {

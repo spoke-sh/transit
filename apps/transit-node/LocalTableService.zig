@@ -199,7 +199,10 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     var log_environment: c.DirectTransactionLog.Environment = .{};
     std.debug.assert(catalog.log_environment == null);
     var document_secret: [32]u8 = undefined;
-    if (request.action == .transaction or request.transaction != null) {
+    const check_document = request.action == .check_set and for (request.action.check_set) |item| {
+        if (item == .current_document) break true;
+    } else false;
+    if (check_document or request.action == .transaction or request.transaction != null) {
         self.documentSecret(&document_secret);
         catalog.document_secret = &document_secret;
     }
