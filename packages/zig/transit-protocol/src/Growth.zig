@@ -7,7 +7,7 @@ pub const version = 1;
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
 /// Identifies frozen SQL Document commands, private read observations and durable read ownership.
 pub const Definition = enum {
-    @"bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09",
+    bd3418c80b7a2be561edb39ca2f540c084feea04005f5fde72da8d607d4e2f09,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
