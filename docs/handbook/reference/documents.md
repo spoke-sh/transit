@@ -188,5 +188,13 @@ defines exact spans, envelope nodes and caller-buffer bounds.
 Pinned pages expose the accepted tree and raw parts under current authority. See
 [ordered storage](../../../packages/zig/transit-storage/docs/document-partitions.md#ordered-versioned-trees)
 for limits and the component evidence. Versioned three-way merge, causal list/text
-edits, logical checkpoints, BP navigation indexes, adaptive subcolumns and Document
+edits, BP navigation indexes, adaptive subcolumns and Document
 transactions remain separate gates.
+
+A caller with checkpoint and read privileges can preview the next epoch of an
+exact live head and submit its canonical checkpoint bytes under a saved
+operation. Ordered trees keep their immutable topology. Causal maps preserve
+their values and conflicts while assigning checkpoint dots to inherited
+assignments. A replica can then start at sequence one in the new epoch.
+Older retained reads keep the cut they acquired.
+[Checkpoint and replica semantics](../../../contracts/DOCUMENT_V1.md#cuts-finite-merge-window-checkpoints-and-retained-reads)
