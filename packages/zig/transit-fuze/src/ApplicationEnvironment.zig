@@ -324,5 +324,8 @@ test "application bounded iteration restores ordinal and drops locals without re
         }
     };
     try Case.run(t.allocator);
-    try t.checkAllAllocationFailures(t.allocator, Case.run, .{});
+    // Arena growth may succeed in place depending on earlier test allocations.
+    // Make growth allocate during injection so each failure index is repeatable.
+    var backing = t.FailingAllocator.init(t.allocator, .{ .resize_fail_index = 0 });
+    try t.checkAllAllocationFailures(backing.allocator(), Case.run, .{});
 }
