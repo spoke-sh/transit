@@ -82,7 +82,7 @@ states instead of flattening them into an empty value.
 
 ## Record sensor observations with Rust
 
-The [Rust Table service](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/rust/src/lib.rs) accepts casts that insert, update
+The [Rust Table service](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/rust/src/lib.rs) accepts casts that insert, update
 or delete a sensor reading. Its declared Table has a BIGINT primary key `id` and
 a nullable BIGINT `value`. The handler gets the Table name from its binding and
 passes each reading to the SQL owner as a typed parameter.
@@ -107,7 +107,7 @@ match QueryCodec.decode(turn.body())? {
 ```
 
 The Table write commits with the Queue input. A replacement host restores the
-original binding to inspect progress. The [Rust example guide](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/rust/README.md)
+original binding to inspect progress. The [Rust example guide](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/rust/README.md)
 describes the host configuration.
 
 ## Recover a service request with TypeScript
@@ -118,7 +118,7 @@ counter/requester pair isolates the call/reply boundary. Its `Start` event recor
 the call correlation; a later authenticated reply must match the peer and that
 saved correlation.
 
-The [TypeScript requester](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/typescript/src/counter.ts) saves its correlation
+The [TypeScript requester](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/typescript/src/counter.ts) saves its correlation
 in the same turn that sends the call. The reply handler checks the recorded peer
 and correlation before publishing the observed value.
 
@@ -145,12 +145,12 @@ if (kind === "cast" && message.kind === "start") {
 } else throw new HandlerError("Unexpected requester message");
 ```
 
-The [TypeScript example guide](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/typescript/README.md) describes the two
+The [TypeScript example guide](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/typescript/README.md) describes the two
 bindings, mailbox routes and grants used by the counter and requester.
 
 ## Consume a retained research result with Python
 
-The [Python Table service](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/python/transit_sdk_examples/query.py) includes
+The [Python Table service](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/python/transit_sdk_examples/query.py) includes
 a reader for a retained relational query. A research job supplies its saved
 reference, first ordinal and a row callback. A callback can process each row and
 release it before fetching the next page.
@@ -173,7 +173,7 @@ def read_rows(client: relational.Client, reference: relational.Reference, first_
 
 The reader returns the terminal count only after verified completion. Keeping
 the original reference preserves the source basis across pages. The caller owns
-the query's eventual release. The [Python example guide](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/python/README.md)
+the query's eventual release. The [Python example guide](https://github.com/spoke-sh/transit-sdks/blob/ab6a73b1b067b8660039f4a124e5fe4039ce53e3/examples/station-sdk/python/README.md)
 describes the declaration and the retained query interface.
 
 ## Share an incident notebook with Zig
