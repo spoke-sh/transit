@@ -67,7 +67,7 @@ fn enqueue(init: std.process.Init, caller: *gateway.Client, config: Config, numb
     defer intent.deinit();
     const reference = try intent.stage(table, config.binding.namespace, caller.execution.configuration.account);
     const receipt = try c.DirectClientToken.bind(table, .{ .key = .{ .definition = native.current_definition, .connection = table.connection, .account = caller.execution.configuration.account, .token = nonce }, .fingerprint = fingerprint, .intent = reference, .budget = caller.execution.configuration.budget(caller.execution.configuration.reservation()) });
-    return receipt.position.next_lsn;
+    return receipt.operation_id;
 }
 fn drain(runtime: *gateway.DatabaseRuntime, caller: *gateway.Client) !void {
     for (0..1000) |_| {
