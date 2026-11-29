@@ -15,6 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests'))
+from interfaces.cli.table_console import records
 from interfaces.installation.server import Fixture
 from interfaces.installation.board_workbench import direct_client
 from interfaces.installation.server_application_faults import ExistingKey, native, post
@@ -189,6 +190,12 @@ def run(cli, editor):
         signed, _ = direct_client(fixture, record['definition'], owner, account_dir / 'table.seed')
         selected = signed(dict(document_tree_lookup=dict(namespace=1, name='field_notes')))['document_tree_lookup']
         assert selected, completion
+        existing, listed, described = fixture.console(
+            "CREATE DOCUMENT IF NOT EXISTS field_notes (id INT64);\n"
+            "SHOW DOCUMENTS;\nDESCRIBE DOCUMENT field_notes;\n")
+        assert existing['completion']['outcome'] == 'unchanged', existing
+        assert any('field_notes' in row.values() for row in records(listed)), listed
+        assert len(records(described)) == 1 and 'id' in records(described)[0].values(), described
         declaration = selected['declaration']
         obj = dict(kind='domain', id=declaration['properties']['authorization'])
         policy = Policy(fixture)
@@ -238,6 +245,19 @@ def run(cli, editor):
             fixture.ready()
         schedule(invoke, restart, lambda: policy.revoke(obj, roles['left'], 4),
                  lambda: policy.grant(obj, roles['left'], 4), lambda op: lost_acceptance(port, op))
+        extension, = fixture.console("ALTER DOCUMENT field_notes ADD COLUMN author TEXT;\n")
+        assert extension['completion']['outcome'] == 'applied', extension
+        extended = signed(dict(document_tree_lookup=dict(namespace=1, name='field_notes')))['document_tree_lookup']
+        assert extended['declaration']['seed'] == declaration['seed']
+        next_definition = extended['declaration']['stored']['declaration']['interpretation']
+        assert next_definition['object'] == target['partition']['interpretation']['object'] and next_definition['revision'] == 2
+        renamed, = fixture.console("ALTER DOCUMENT field_notes RENAME TO saved_notes;\n")
+        assert renamed['completion']['outcome'] == 'applied'
+        assert signed(dict(document_tree_lookup=dict(namespace=1, name='field_notes')))['document_tree_lookup'] is None
+        restart()
+        dropped, absent = fixture.console("DROP DOCUMENT saved_notes;\nDROP DOCUMENT IF EXISTS saved_notes;\n")
+        assert dropped['completion']['outcome'] == 'applied' and absent['completion']['outcome'] == 'unchanged'
+        assert invoke('left', 102, 'observe')['receipt']['mutation']['accepted_revision'] == 3
         success = True
     finally:
         fixture.cleanup()
