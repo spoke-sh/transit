@@ -85,6 +85,9 @@ options: Options,
 root: Records.Root,
 commitment: [32]u8,
 ready: bool = false,
+/// Evaluated under the live owner's policy fence. Only the Catalog can publish
+/// the returned logical roots in a transaction workspace or preparation.
+private_evaluation: bool = false,
 
 pub fn open(
     allocator: std.mem.Allocator,
@@ -1686,6 +1689,11 @@ fn publishRecord(self: *Self, record: Records.Record, kind: Log.FrameKind, guard
     const fence = try guard.acquire(guard.context);
     defer guard.release(guard.context);
     if (fence.writer_epoch == 0 or fence.policy_epoch == 0) return error.InvalidWalEpoch;
+    if (self.private_evaluation) {
+        if (record.action != .mutation and record.action != .deletion) return error.InvalidTransactionWork;
+        self.root = record.root;
+        return;
+    }
     const receipt = self.log.append(
         self.root.initialization.partition,
         self.root.next_lsn,
@@ -1782,6 +1790,68 @@ fn lookupHead(self: *Self, document_id: [16]u8) !?DocumentHead {
     return self.lookupHeadAt(self.root.documents_root, self.collectionCut(), document_id);
 }
 
+pub const Evaluated = struct { workspace: Transaction.Workspace, outcome: Transaction.Provisional };
+
+pub fn evaluateTransaction(self: *Self, begin: p.Transaction.Begin, pin: p.Transaction.Pin, previous: ?Transaction.Workspace, statement: p.Transaction.Statement, change: Transaction.Change, payload: []const u8, guard: Guard) !Evaluated {
+    try begin.validate();
+    try change.requireStatement(statement);
+    if (begin.mode == .read_only) return error.ReadOnlyTransaction;
+    if (!std.meta.eql(begin.identity, statement.transaction) or statement.sequence > begin.limits.statements or self.private_evaluation) return error.InvalidTransactionWorkspace;
+    const frozen = try self.inspectTransactionPin(pin, guard);
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(change.target().partition, frozen.guard.source.target)) return error.TransactionObjectNotSelected;
+    const original = self.root;
+    defer {
+        self.root = original;
+        self.private_evaluation = false;
+    }
+    self.private_evaluation = true;
+    self.root.declared = frozen.declared;
+    self.root.reads_root = null;
+    self.root.archive = null;
+    self.root.recovery = null;
+    if (previous) |workspace| {
+        try workspace.requireSource(frozen, pin);
+        if (workspace.last_statement >= statement.sequence) return error.TransactionStatementConflict;
+        workspace.roots.install(&self.root);
+        self.root.next_lsn = workspace.position.next_lsn;
+        self.root.changed_next_lsn = workspace.position.next_lsn;
+    } else {
+        Transaction.Roots.fromSource(frozen).install(&self.root);
+        self.root.next_lsn = frozen.guard.source.observed.next_lsn;
+        self.root.changed_next_lsn = frozen.guard.source.changed_next_lsn;
+    }
+    if (try self.findOutcome(change.operation()) != null) return error.DocumentOperationConflict;
+    const outcome: Transaction.Provisional = switch (change) {
+        .mutation => |v| blk: {
+            const receipt = if (v.lineage.profile == .causal_crdt) try self.applyCausal(v, payload, guard) else try self.applyOrdered(v, payload, guard);
+            break :blk .{ .statement = statement, .target = v.target, .revision = receipt.accepted_revision, .state = receipt.state };
+        },
+        .deletion => |v| blk: {
+            if (payload.len != 0) return error.InvalidTransactionWork;
+            const receipt = try self.delete(v, guard);
+            break :blk .{ .statement = statement, .target = v.expected.target, .revision = receipt.deleted_revision, .state = null };
+        },
+    };
+    try outcome.validate();
+    const workspace: Transaction.Workspace = .{ .definition = p.Growth.current_definition, .identity = begin.identity, .source = pin, .guard = frozen.guard, .roots = Transaction.Roots.fromPartition(self.root), .last_statement = statement.sequence, .position = self.root.position() };
+    try workspace.validate();
+    try authorize(guard);
+    return .{ .workspace = workspace, .outcome = outcome };
+}
+
+pub fn transactionWorkspaceHead(self: *Self, frozen: Transaction.Source, pin: p.Transaction.Pin, workspace: Transaction.Workspace, target: doc.Target, guard: Guard) !?DocumentHead {
+    try authorize(guard);
+    try workspace.requireSource(frozen, pin);
+    if (!std.meta.eql(workspace.guard.source.target, target.partition)) return error.InvalidTransactionRead;
+    var cut = workspace.guard.source;
+    cut.observed = workspace.position;
+    cut.changed_next_lsn = workspace.position.next_lsn;
+    cut.heads_digest = if (workspace.roots.heads) |v| v.digest else null;
+    const head = try self.lookupHeadAt(workspace.roots.heads, cut, target.document);
+    try authorize(guard);
+    return head;
+}
+
 pub fn transactionHead(self: *Self, frozen: Transaction.Source, target: doc.Target, guard: Guard) !?DocumentHead {
     try authorize(guard);
     try self.root.initialization.requireSame(frozen.initialization);
@@ -1864,6 +1934,7 @@ fn authorize(guard: Guard) !void {
 
 fn requireReady(self: *Self) !void {
     if (!self.ready) return error.DocumentRecoveryRequired;
+    if (self.private_evaluation) return;
     if (try self.log.tail(self.root.initialization.partition) != self.root.next_lsn) {
         self.ready = false;
         return error.DocumentRecoveryRequired;
