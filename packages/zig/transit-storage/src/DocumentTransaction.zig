@@ -154,3 +154,65 @@ pub const Provisional = struct {
         if (self.revision == 0) return error.InvalidTransactionWorkspace;
     }
 };
+
+pub const Preparation = struct {
+    definition: p.Growth.Definition,
+    coordination: u64,
+    binding: @import("TransactionDecisionLog.zig").Binding,
+    guard: x.DocumentGuard,
+    source: x.Pin,
+    actions: x.Directory,
+    predecessor: @import("DocumentPartitionRecord.zig").Root,
+    successor: Roots,
+
+    pub fn owner(self: Preparation) d.Operation {
+        return self.binding.begin.identity.begin;
+    }
+    pub fn validate(self: Preparation) !void {
+        if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.binding.validate();
+        try self.predecessor.validate();
+        try self.guard.validate();
+        try self.successor.validate();
+        try self.actions.validate();
+        try self.source.content.validate();
+        const target = self.guard.source.target;
+        try self.binding.begin.identity.requireObject(target.interpretation.object);
+        if (self.predecessor.transaction != null or self.predecessor.declared.retired or self.predecessor.reads_root == null or
+            self.coordination == 0 or self.coordination == self.predecessor.initialization.partition or self.coordination == self.binding.begin.catalog.partition or
+            !std.meta.eql(self.source.owner, self.owner()) or self.actions.count == 0 or self.actions.count > self.binding.attempt.last_statement or
+            !std.meta.eql(self.predecessor.declared.declaration.interpretation, target.interpretation) or self.predecessor.initialization.ordinal != target.partition or
+            self.predecessor.changed_next_lsn != self.guard.source.changed_next_lsn or !std.meta.eql(self.guard.source.heads_digest, if (self.predecessor.documents_root) |v| @as(?[32]u8, v.digest) else null) or
+            self.guard.source.observed.partition != self.predecessor.initialization.partition or self.guard.source.observed.next_lsn > self.predecessor.next_lsn or
+            std.meta.eql(self.predecessor.documents_root, self.successor.heads)) return error.InvalidDocumentTransaction;
+        _ = try self.preparedPosition();
+    }
+    pub fn preparedPosition(self: Preparation) !d.Position {
+        return .{ .partition = self.predecessor.initialization.partition, .next_lsn = try std.math.add(u64, self.predecessor.next_lsn, self.actions.count) };
+    }
+    pub fn prepared(self: Preparation, handle: x.Pin) !x.Prepared {
+        if (!std.meta.eql(handle.owner, self.owner())) return error.TransactionIdentityConflict;
+        const guard: x.Guard = .{ .document = self.guard };
+        const value: x.Prepared = .{ .attempt = self.binding.attempt, .predecessor = guard, .target = guard.target(), .successor = handle.content, .position = try self.preparedPosition() };
+        try value.validate();
+        return value;
+    }
+    pub fn decision(self: Preparation, allocator: std.mem.Allocator, log: @import("TransitLog.zig").Log, objects: @import("TransitObjectStore.zig").ObjectStore, handle: x.Pin) !?x.Decision {
+        var journal = try @import("TransactionDecisionLog.zig").init(allocator, log, objects, self.coordination, self.binding);
+        try journal.recover();
+        const outcome = journal.decision orelse return null;
+        if (outcome.outcome == .committed) {
+            var directory = try @import("TransactionDirectory.zig").init(allocator, objects, self.binding.begin.identity, .preparations, self.binding.begin.limits.participants, 1, 1024 * 1024);
+            defer directory.deinit();
+            try directory.restore(outcome.prepared);
+            const expected = try self.prepared(handle);
+            const selected = try directory.get(expected.target) orelse return error.InvalidTransactionPreparation;
+            if (!std.meta.eql(selected.prepared, expected)) return error.InvalidTransactionPreparation;
+        }
+        return outcome;
+    }
+};
+const PreparationCodec = @import("TransactionSourceCodec.zig").For(Preparation, "document-tx-preparations", "DTXPREP1", 32 * 1024, error.InvalidTransactionPreparation, error.TransactionPreparationMissing);
+pub const stagePreparation = PreparationCodec.stageSource;
+pub const loadPreparation = PreparationCodec.loadSource;
+pub const preparationKey = PreparationCodec.sourceKey;

@@ -8,6 +8,9 @@ const Objects = @import("TransitObjectStore.zig");
 
 pub fn For(comptime Source: type, comptime directory: []const u8, comptime magic: *const [8]u8, comptime max_bytes: usize, comptime invalid: anyerror, comptime missing: anyerror) type {
     return struct {
+        fn owner(source: Source) d.Operation {
+            return if (@hasDecl(Source, "owner")) source.owner() else source.identity.begin;
+        }
         pub fn sourceKey(content: d.Content, output: *[96]u8) ![]const u8 {
             try content.validate();
             if (content.bytes <= 40 or content.bytes > max_bytes) return invalid;
@@ -29,7 +32,7 @@ pub fn For(comptime Source: type, comptime directory: []const u8, comptime magic
             var name: [96]u8 = undefined;
             const stored = try objects.putImmutable(try sourceKey(content, &name), bytes, content.sha256);
             if (stored.size != content.bytes or !std.mem.eql(u8, &stored.sha256, &content.sha256)) return invalid;
-            return .{ .owner = source.identity.begin, .content = content };
+            return .{ .owner = owner(source), .content = content };
         }
         pub fn loadSource(objects: Objects.ObjectStore, handle: x.Pin) !Source {
             try handle.owner.validate();
@@ -45,7 +48,7 @@ pub fn For(comptime Source: type, comptime directory: []const u8, comptime magic
             var fixed = std.heap.FixedBufferAllocator.init(&scratch);
             const source = std.json.parseFromSliceLeaky(Source, fixed.allocator(), bytes[40..], .{}) catch |err| return if (err == error.OutOfMemory) error.TransactionDecodeLimit else err;
             try source.validate();
-            if (!std.meta.eql(source.identity.begin, handle.owner)) return error.TransactionIdentityConflict;
+            if (!std.meta.eql(owner(source), handle.owner)) return error.TransactionIdentityConflict;
             var canonical: [max_bytes]u8 = undefined;
             if (!std.mem.eql(u8, bytes, try encodeSource(source, &canonical))) return invalid;
             return source;
