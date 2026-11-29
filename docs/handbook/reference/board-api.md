@@ -65,6 +65,26 @@ is the distance to the observed tail. An unassigned group has no progress.
 Board clears a prior result when the selection changes or a fresh authorized
 observation fails.
 
+### Exchange outcomes
+
+`POST /api/v1/station/capture` reads an Exchange by its process PID, capture
+ID and declared state KV. The KV selector accepts the exact interpretation or
+its namespace and name. An optional expected digest selects a specific capture
+declaration. Use decimal strings for the PID and capture ID.
+
+The response includes the captured request and transcript coverage, first
+failure reason and prefix, caller hold, terminal status and disposition. When
+the owner has attached the original Queue source, the response also gives its
+native effect and attempt identity, phase, reconciliation deadline and
+observation position. The capture head revision and native position identify
+independent observations. An observed disposition requires the original native
+result commitment to match the capture. The configured reader needs read
+access to the declared state KV and member Stream, and inspection of the
+process. Board rechecks the reader's policy revision before disclosure.
+
+Open the process's Station tab and enter the capture state KV and capture ID
+under **Exchange capture**.
+
 ## Catalog and logical statement results
 
 `POST /api/v1/catalog` exposes read-only public catalog operations: description,

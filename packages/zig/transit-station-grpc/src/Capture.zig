@@ -54,6 +54,10 @@ pub const Completion = struct {
         try self.validate();
         return self.status + 1;
     }
+    pub fn statusFromTerminalCode(code: u32) !u32 {
+        if (code == 0 or code > 17) return error.InvalidGrpcCapture;
+        return code - 1;
+    }
 };
 pub const Sink = struct { context: *anyopaque, append: *const fn (*anyopaque, Kind, []const u8) anyerror!void };
 sink: Sink,

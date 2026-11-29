@@ -48,20 +48,20 @@ const Server = struct {
     relational: ?*RelationalRuntime = null,
     workbench: ?*workbench.Runtime = null,
 
-    fn inspectionRequest(self: *Server, comptime actor: bool, req: *std.http.Server.Request, body: []const u8) !void {
+    fn inspectionRequest(self: *Server, comptime kind: workbench.Inspection, req: *std.http.Server.Request, body: []const u8) !void {
         const config = self.config.workbench orelse return self.failure(req, .not_found, .QueryDisabled);
         if (config.catalog == null) return self.failure(req, .not_found, .QueryDisabled);
         if (req.head.method != .POST) return self.failure(req, .not_found, .NotFound);
         var arena: std.heap.ArenaAllocator = .init(self.allocator);
         defer arena.deinit();
-        const parsed = query_api.Values.parse(if (actor) api.ActorRequest else api.ComputationRequest, arena.allocator(), body) catch return self.failure(req, .bad_request, .InvalidQuery);
+        const parsed = query_api.Values.parse(kind.Request(), arena.allocator(), body) catch return self.failure(req, .bad_request, .InvalidQuery);
         var wire = client.Client.init(arena.allocator(), self.io, self.config.upstream);
         defer wire.deinit();
         wire.timeout_ms = self.config.upstream_timeout_ms;
-        const result = workbench.inspect(actor, &arena, &wire, config, parsed.value) catch |err| switch (err) {
-            error.CatalogDenied => return self.failure(req, .forbidden, .Forbidden),
-            error.QueueOffsetOutOfRange, error.LogOffsetBeyondCut, error.LogHistoryUnavailable, error.ActorNotInitialized, error.NotFound => return self.failure(req, .not_found, .NotFound),
-            error.LogPartitionConflict, error.ActorIdentityConflict, error.ActorProgressUnresolved, error.Conflict, error.TableDefinitionChanged => return self.failure(req, .conflict, .QueryConflict),
+        const result = workbench.inspect(kind, &arena, &wire, config, parsed.value) catch |err| switch (err) {
+            error.CatalogDenied, error.AccessDenied, error.Forbidden => return self.failure(req, .forbidden, .Forbidden),
+            error.QueueOffsetOutOfRange, error.LogOffsetBeyondCut, error.LogHistoryUnavailable, error.MissingExchange, error.MissingExchangeEffect, error.ActorNotInitialized, error.NotFound => return self.failure(req, .not_found, .NotFound),
+            error.InvalidExchangeAttempt, error.InvalidExchangeRecord, error.LogPartitionConflict, error.ActorIdentityConflict, error.ActorProgressUnresolved, error.Conflict, error.TableDefinitionChanged => return self.failure(req, .conflict, .QueryConflict),
             error.InvalidLogGroup, error.InvalidActorDeclaration, error.InvalidRequest, error.InvalidDataflowRevision, error.InvalidCatalogName, error.InvalidCatalogInteger, error.InvalidCatalogIdentity, error.CatalogIdentityConflict, error.InvalidTableConnection, error.IncompatibleDefinition => return self.failure(req, .bad_request, .InvalidQuery),
             else => return self.queryFailure(req, &wire, err),
         };
@@ -387,12 +387,13 @@ const Server = struct {
         const application_route = std.mem.eql(u8, target, "/api/v1/application");
         const query_route = std.mem.eql(u8, target, "/api/v1/query");
         const relational_route = std.mem.eql(u8, target, "/api/v1/relational");
+        const capture_route = std.mem.eql(u8, target, "/api/v1/station/capture");
         const actor_route = std.mem.eql(u8, target, "/api/v1/station/actor");
         const computation_route = std.mem.eql(u8, target, "/api/v1/computations");
         const catalog_route = std.mem.eql(u8, target, "/api/v1/catalog");
         const workbook_route = std.mem.eql(u8, target, "/api/v1/workbook");
         const sql_read_route = std.mem.eql(u8, target, "/api/v1/sql-read");
-        if (query_route or application_route or relational_route or catalog_route or sql_read_route or workbook_route or computation_route or actor_route) {
+        if (query_route or application_route or relational_route or catalog_route or sql_read_route or workbook_route or computation_route or actor_route or capture_route) {
             if (origin == null) return self.failure(&req, .forbidden, .InvalidOrigin);
             if (!std.mem.eql(u8, (try header(&req, "content-type")) orelse "", "application/json")) return self.failure(&req, .bad_request, .InvalidQuery);
         }
@@ -401,8 +402,9 @@ const Server = struct {
         if (application_route) return self.applicationRequest(&req, body);
         if (query_route) return self.unifiedQueryRequest(&req, body);
         if (relational_route) return self.relationalRequest(&req, body);
-        if (actor_route) return self.inspectionRequest(true, &req, body);
-        if (computation_route) return self.inspectionRequest(false, &req, body);
+        if (capture_route) return self.inspectionRequest(.capture, &req, body);
+        if (actor_route) return self.inspectionRequest(.actor, &req, body);
+        if (computation_route) return self.inspectionRequest(.computation, &req, body);
         if (workbook_route) return self.workbookGraphRequest(&req, body);
         if (catalog_route or sql_read_route) return self.workbenchRequest(&req, body, catalog_route);
         if (body.len != 0) return self.failure(&req, .bad_request, .InvalidQuery);
@@ -460,6 +462,7 @@ fn logRoute(target: []const u8) []const u8 {
     if (std.mem.eql(u8, target, "/api/v1/application")) return "/api/v1/application";
     if (std.mem.eql(u8, target, "/api/v1/query")) return "/api/v1/query";
     if (std.mem.eql(u8, target, "/api/v1/relational")) return "/api/v1/relational";
+    if (std.mem.eql(u8, target, "/api/v1/station/capture")) return "/api/v1/station/capture";
     if (std.mem.eql(u8, target, "/api/v1/station/actor")) return "/api/v1/station/actor";
     if (std.mem.eql(u8, target, "/api/v1/computations")) return "/api/v1/computations";
     if (std.mem.eql(u8, target, "/api/v1/catalog")) return "/api/v1/catalog";

@@ -337,14 +337,18 @@ pub fn discover(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, di
     return saved.capture;
 }
 
-fn native(self: Self, client: c.DirectTableClient, head: Head) !p.Growth.Effect {
+const NativeObservation = struct { effect: p.Growth.Effect, position: u64 };
+fn nativeObservation(self: Self, client: c.DirectTableClient, head: Head) !NativeObservation {
     const source = head.source orelse return error.InvalidExchangeAttempt;
     const response = try client.authority.query(.{ .realm = self.state.object.scope.realm, .principal = client.connection.principal, .kind = .{ .effect_admission = .{ .pid = self.pid, .key = source.key } } }, client.key);
     const effect = response.body.effect_admission orelse return error.MissingExchangeEffect;
     if (head.effect != effect.id or self.pid != effect.pid or effect.source == null or !std.meta.eql(effect.source.?, source) or
         (head.attempt != null and head.attempt != effect.attempt) or
         (effect.attempt != null and (effect.executor != self.writer or effect.reconcile_before_ms != self.deadline_ms))) return error.InvalidExchangeAttempt;
-    return effect;
+    return .{ .effect = effect, .position = response.position };
+}
+fn native(self: Self, client: c.DirectTableClient, head: Head) !p.Growth.Effect {
+    return (try self.nativeObservation(client, head)).effect;
 }
 fn active(self: Self, client: c.DirectTableClient, head: Head) !p.Growth.Effect {
     const effect = try self.native(client, head);
@@ -686,6 +690,76 @@ pub fn inspect(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTabl
     try self.requireWriter(client);
     const head = (try self.checkRead(arena, client)).head;
     return .{ .phase = head.phase, .request = head.request, .coverage = head.coverage, .pending = head.pending != null, .caller_held = head.caller_held, .disposition = head.disposition };
+}
+/// Read the same capture and native effect that execution records. A reader
+/// supplies its own catalog and process grants. The two observation positions
+/// retain their respective owners.
+pub const Inspection = struct {
+    declaration: Digest,
+    capture_id: u64,
+    pid: u64,
+    protocol: u32,
+    phase: Phase,
+    coverage: Coverage,
+    request: ?Coverage,
+    disposition: ?Disposition,
+    terminal: ?Terminal,
+    caller_held: bool,
+    pending_member: ?u32,
+    failure: ?struct { reason: x.Failure.Reason, operation: x.Failure.Operation, prefix: Coverage },
+    native: ?struct {
+        id: u64,
+        source: Digest,
+        phase: @FieldType(p.Growth.Effect, "phase"),
+        attempt: ?u64,
+        executor: ?u64,
+        reconcile_before_ms: ?u64,
+        observations: u16,
+        position: u64,
+    },
+    head_revision: c.fuze.TableRow.Identity,
+    policy_revision: u64,
+};
+
+pub fn inspectOutcome(arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, pid: u64, state: d.Definition, id: u64, expected: ?Digest) !Inspection {
+    if (pid == 0 or pid > p.max_counter or id == 0) return error.InvalidExchangeRecord;
+    const subject = try p.Json.hashBounded("transit.exchange.inspect.v1", .{ .pid = pid, .state = state, .id = id, .expected = expected }, 4096);
+    const revision = try s.Inspection.processGuard(reader, pid, subject);
+    const row = try KV.read(state, arena, reader, &storageKey(id, 'd', 0));
+    if (row.policy_revision != revision) return error.CatalogDenied;
+    const bytes = row.bytes orelse return error.MissingExchange;
+    const capture = (try parse(Head, arena.allocator(), bytes)).capture;
+    const declaration = try capture.digest();
+    if (capture.id != id or capture.pid != pid or !std.meta.eql(capture.state, state)) return error.InvalidExchangeRecord;
+    if (expected) |selected| if (!std.meta.eql(declaration, selected)) return error.InvalidExchangeRecord;
+    const loaded = try capture.checkRead(arena, reader);
+    if (loaded.row.policy_revision != revision) return error.CatalogDenied;
+    const head = loaded.head;
+    const native_cut = if (head.source == null) null else try capture.nativeObservation(reader, head);
+    if (head.disposition == .observed) {
+        const effect = (native_cut orelse return error.InvalidExchangeAttempt).effect;
+        if (effect.phase != .observed or effect.result == null or !effect.result.?.eql(try capture.resultValue(head))) return error.InvalidExchangeAttempt;
+    }
+    const latest = try capture.checkRead(arena, reader);
+    if (latest.row.policy_revision != revision or try s.Inspection.processGuard(reader, pid, subject) != revision) return error.CatalogDenied;
+    if (!std.meta.eql(latest.row.revision, loaded.row.revision)) return error.Conflict;
+    return .{
+        .declaration = declaration,
+        .capture_id = capture.id,
+        .pid = pid,
+        .protocol = capture.protocol,
+        .phase = head.phase,
+        .coverage = head.coverage,
+        .request = head.request,
+        .disposition = head.disposition,
+        .terminal = head.terminal,
+        .caller_held = head.caller_held,
+        .pending_member = if (head.pending) |staged| staged.ordinal else null,
+        .failure = if (head.failure) |failure| .{ .reason = failure.cause.reason, .operation = failure.cause.operation, .prefix = failure.prefix } else null,
+        .native = if (native_cut) |item| .{ .id = item.effect.id, .source = head.source.?.key, .phase = item.effect.phase, .attempt = item.effect.attempt, .executor = item.effect.executor, .reconcile_before_ms = item.effect.reconcile_before_ms, .observations = item.effect.observations, .position = item.position } else null,
+        .head_revision = loaded.row.revision orelse return error.InvalidExchangeRecord,
+        .policy_revision = revision,
+    };
 }
 pub fn openRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient) !Cursor {
     const head = (try self.authorized(arena, client)).head;

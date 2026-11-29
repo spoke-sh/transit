@@ -56,7 +56,7 @@ pub const State = struct {
 };
 pub const Response = h.Value(State);
 
-fn processGuard(reader: c.DirectTableClient, pid: u64, digest: [32]u8) !u64 {
+pub fn processGuard(reader: c.DirectTableClient, pid: u64, digest: [32]u8) !u64 {
     const auth: c.client.AuthorizationClient = .{ .transport = reader.authority, .realm = reader.connection.scope.realm, .principal = reader.connection.principal, .role = reader.connection.role, .key = reader.key };
     var guard: p.Authorization.Guard = .{ .subject = try auth.proof(reader.connection.audience, digest), .requirements = @splat(null) };
     guard.requirements[0] = .{ .object = .{ .kind = .process, .id = pid }, .privileges = p.permission(.inspect) };

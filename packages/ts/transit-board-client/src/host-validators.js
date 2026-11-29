@@ -3,7 +3,7 @@ import lengthModule from "ajv/dist/runtime/ucs2length.js";
 const ucs2length = lengthModule.default ?? lengthModule;
 "use strict";
 export const Deployment = validate53;
-const schema20 = {"type":"object","additionalProperties":false,"properties":{"definition":{"$ref":"https://transit.invalid/generated-validator/32"},"profile":{"type":"string","enum":["native_v1"]},"realm":{"$ref":"https://transit.invalid/generated-validator/1"},"features":{"type":"object","additionalProperties":false,"properties":{"catalog":{"type":"boolean"},"sql":{"type":"boolean"},"relational":{"type":"boolean"},"query":{"type":"boolean"},"reactive":{"type":"boolean"},"application":{"type":"boolean"}},"required":["catalog","sql","relational","query","reactive","application"]}},"required":["definition","profile","realm","features"]};
+const schema20 = {"type":"object","additionalProperties":false,"properties":{"definition":{"$ref":"https://transit.invalid/generated-validator/33"},"profile":{"type":"string","enum":["native_v1"]},"realm":{"$ref":"https://transit.invalid/generated-validator/1"},"features":{"type":"object","additionalProperties":false,"properties":{"catalog":{"type":"boolean"},"sql":{"type":"boolean"},"relational":{"type":"boolean"},"query":{"type":"boolean"},"reactive":{"type":"boolean"},"application":{"type":"boolean"}},"required":["catalog","sql","relational","query","reactive","application"]}},"required":["definition","profile","realm","features"]};
 const schema21 = {"type":"string","enum":["bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"]};
 
 function validate54(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -650,9 +650,9 @@ return errors === 0;
 validate58.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const Error = validate70;
-const schema26 = {"type":"object","additionalProperties":false,"properties":{"err":{"type":"string","enum":["Forbidden","NotFound","InvalidQuery","QueryExpired","HistoryReclaimed","Unavailable","RateLimited","InvalidOrigin","UnsafePrincipal","StateResourceExpired","QueryDisabled","QueryBusy","UnsupportedQuery","QueryRequestTooLarge","IncompleteResult","InvalidQueryOrdinal","QueryConflict","ReadOnlyStatementRequired","ReadWorkspaceExpired","ReadWorkspaceCapacity"]},"diagnostic":{"$ref":"https://transit.invalid/generated-validator/67"}},"required":["err","diagnostic"]};
-const schema27 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/66"},{"type":"null"}]};
-const schema28 = {"type":"object","additionalProperties":false,"properties":{"version":{"const":1},"definition":{"$ref":"https://transit.invalid/generated-validator/32"},"code":{"type":"string","maxLength":96},"category":{"$ref":"https://transit.invalid/generated-validator/33"},"stage":{"$ref":"https://transit.invalid/generated-validator/34"},"outcome":{"$ref":"https://transit.invalid/generated-validator/35"},"evidence":{"$ref":"https://transit.invalid/generated-validator/36"},"message":{"type":"string","maxLength":384},"cause":{"$ref":"https://transit.invalid/generated-validator/37"},"identity":{"$ref":"https://transit.invalid/generated-validator/42"},"location":{"$ref":"https://transit.invalid/generated-validator/46"},"facts":{"$ref":"https://transit.invalid/generated-validator/61"},"actions":{"$ref":"https://transit.invalid/generated-validator/65"}},"required":["version","definition","code","category","stage","outcome","evidence","message","cause","identity","location","facts","actions"]};
+const schema26 = {"type":"object","additionalProperties":false,"properties":{"err":{"type":"string","enum":["Forbidden","NotFound","InvalidQuery","QueryExpired","HistoryReclaimed","Unavailable","RateLimited","InvalidOrigin","UnsafePrincipal","StateResourceExpired","QueryDisabled","QueryBusy","UnsupportedQuery","QueryRequestTooLarge","IncompleteResult","InvalidQueryOrdinal","QueryConflict","ReadOnlyStatementRequired","ReadWorkspaceExpired","ReadWorkspaceCapacity"]},"diagnostic":{"$ref":"https://transit.invalid/generated-validator/68"}},"required":["err","diagnostic"]};
+const schema27 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/67"},{"type":"null"}]};
+const schema28 = {"type":"object","additionalProperties":false,"properties":{"version":{"const":1},"definition":{"$ref":"https://transit.invalid/generated-validator/33"},"code":{"type":"string","maxLength":96},"category":{"$ref":"https://transit.invalid/generated-validator/34"},"stage":{"$ref":"https://transit.invalid/generated-validator/35"},"outcome":{"$ref":"https://transit.invalid/generated-validator/36"},"evidence":{"$ref":"https://transit.invalid/generated-validator/37"},"message":{"type":"string","maxLength":384},"cause":{"$ref":"https://transit.invalid/generated-validator/38"},"identity":{"$ref":"https://transit.invalid/generated-validator/43"},"location":{"$ref":"https://transit.invalid/generated-validator/47"},"facts":{"$ref":"https://transit.invalid/generated-validator/62"},"actions":{"$ref":"https://transit.invalid/generated-validator/66"}},"required":["version","definition","code","category","stage","outcome","evidence","message","cause","identity","location","facts","actions"]};
 const func3 = ucs2length;
 const schema29 = {"type":"string","enum":["syntax","binding","unsupported","constraint","access","conflict","limit","lifecycle","integrity","unavailable","internal"]};
 
@@ -836,8 +836,8 @@ return errors === 0;
 }
 validate82.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema34 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/41"},{"type":"null"}]};
-const schema35 = {"type":"object","additionalProperties":false,"properties":{"domain":{"$ref":"https://transit.invalid/generated-validator/38"},"id":{"$ref":"https://transit.invalid/generated-validator/39"},"realm":{"$ref":"https://transit.invalid/generated-validator/40"},"resource":{"$ref":"https://transit.invalid/generated-validator/40"},"sequence":{"$ref":"https://transit.invalid/generated-validator/40"}},"required":["domain","id","realm","resource","sequence"]};
+const schema34 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/42"},{"type":"null"}]};
+const schema35 = {"type":"object","additionalProperties":false,"properties":{"domain":{"$ref":"https://transit.invalid/generated-validator/39"},"id":{"$ref":"https://transit.invalid/generated-validator/40"},"realm":{"$ref":"https://transit.invalid/generated-validator/41"},"resource":{"$ref":"https://transit.invalid/generated-validator/41"},"sequence":{"$ref":"https://transit.invalid/generated-validator/41"}},"required":["domain","id","realm","resource","sequence"]};
 const schema36 = {"type":"string","enum":["sql","query","mutation","catalog","application","publication","migration","reactive","serving","effect","exchange","transport","internal"]};
 
 function validate86(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -899,7 +899,7 @@ return errors === 0;
 }
 validate88.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema38 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/39"},{"type":"null"}]};
+const schema38 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/40"},{"type":"null"}]};
 
 function validate90(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -1130,8 +1130,8 @@ return errors === 0;
 }
 validate84.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
-const schema39 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/45"},{"type":"null"}]};
-const schema40 = {"type":"object","additionalProperties":false,"properties":{"source":{"$ref":"https://transit.invalid/generated-validator/43"},"source_encoding":{"$ref":"https://transit.invalid/generated-validator/44"},"source_truncated":{"type":"boolean"},"statement":{"$ref":"https://transit.invalid/generated-validator/40"},"offset":{"$ref":"https://transit.invalid/generated-validator/39"},"length":{"$ref":"https://transit.invalid/generated-validator/39"},"line":{"$ref":"https://transit.invalid/generated-validator/39"},"byte_column":{"$ref":"https://transit.invalid/generated-validator/39"}},"required":["source","source_encoding","source_truncated","statement","offset","length","line","byte_column"]};
+const schema39 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/46"},{"type":"null"}]};
+const schema40 = {"type":"object","additionalProperties":false,"properties":{"source":{"$ref":"https://transit.invalid/generated-validator/44"},"source_encoding":{"$ref":"https://transit.invalid/generated-validator/45"},"source_truncated":{"type":"boolean"},"statement":{"$ref":"https://transit.invalid/generated-validator/41"},"offset":{"$ref":"https://transit.invalid/generated-validator/40"},"length":{"$ref":"https://transit.invalid/generated-validator/40"},"line":{"$ref":"https://transit.invalid/generated-validator/40"},"byte_column":{"$ref":"https://transit.invalid/generated-validator/40"}},"required":["source","source_encoding","source_truncated","statement","offset","length","line","byte_column"]};
 const schema41 = {"anyOf":[{"type":"string","maxLength":512},{"type":"null"}]};
 
 function validate99(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -1447,9 +1447,9 @@ return errors === 0;
 }
 validate97.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
-const schema43 = {"type":"array","minItems":16,"maxItems":16,"items":{"$ref":"https://transit.invalid/generated-validator/60"}};
-const schema44 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/59"},{"type":"null"}]};
-const schema45 = {"type":"object","additionalProperties":false,"properties":{"field":{"$ref":"https://transit.invalid/generated-validator/47"},"origin":{"$ref":"https://transit.invalid/generated-validator/48"},"availability":{"$ref":"https://transit.invalid/generated-validator/49"},"value":{"$ref":"https://transit.invalid/generated-validator/58"}},"required":["field","origin","availability","value"]};
+const schema43 = {"type":"array","minItems":16,"maxItems":16,"items":{"$ref":"https://transit.invalid/generated-validator/61"}};
+const schema44 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/60"},{"type":"null"}]};
+const schema45 = {"type":"object","additionalProperties":false,"properties":{"field":{"$ref":"https://transit.invalid/generated-validator/48"},"origin":{"$ref":"https://transit.invalid/generated-validator/49"},"availability":{"$ref":"https://transit.invalid/generated-validator/50"},"value":{"$ref":"https://transit.invalid/generated-validator/59"}},"required":["field","origin","availability","value"]};
 const schema46 = {"type":"string","enum":["object","name","table","native_input","affected_rows","argument","option","permissions","scope","column","qualifier","constraint","key","input_row","first_occurrence","parameter","parameter_use","expected_count","actual_count","expected_type","actual_type","supplied_value","expected_value","expression","source_kind","source_basis","source_key","source_row","field_path","byte_offset","expected_resource","actual_resource","expected_source","actual_source","expected_revision","actual_revision","expected_schema","actual_schema","expected_policy","actual_policy","budget","limit","required","unit","completed_statements","emitted_rows","emitted_segments","completion","proposal","step","generation","attachment","lease","schema_origin","sampling_records","operation","native_cause","expected_bytes","presence","published","subscription","expected_codec","actual_codec","observed_clock","expected_namespace","actual_namespace","attempt","executor","resolution_reason","principal","deadline","authorization_policy","resolution_policy","protocol_status","native_effect","dependency","dependency_kind","dependency_owner"]};
 
 function validate113(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -1525,8 +1525,8 @@ return errors === 0;
 }
 validate117.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema49 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/57"},{"type":"null"}]};
-const schema50 = {"oneOf":[{"$ref":"https://transit.invalid/generated-validator/50"},{"$ref":"https://transit.invalid/generated-validator/52"},{"$ref":"https://transit.invalid/generated-validator/53"},{"$ref":"https://transit.invalid/generated-validator/54"},{"$ref":"https://transit.invalid/generated-validator/55"},{"$ref":"https://transit.invalid/generated-validator/56"}]};
+const schema49 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/58"},{"type":"null"}]};
+const schema50 = {"oneOf":[{"$ref":"https://transit.invalid/generated-validator/51"},{"$ref":"https://transit.invalid/generated-validator/53"},{"$ref":"https://transit.invalid/generated-validator/54"},{"$ref":"https://transit.invalid/generated-validator/55"},{"$ref":"https://transit.invalid/generated-validator/56"},{"$ref":"https://transit.invalid/generated-validator/57"}]};
 const schema51 = {"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","maxLength":256}}};
 
 function validate121(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -1585,7 +1585,7 @@ return errors === 0;
 }
 validate121.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema52 = {"type":"object","additionalProperties":false,"required":["signed"],"properties":{"signed":{"$ref":"https://transit.invalid/generated-validator/51"}}};
+const schema52 = {"type":"object","additionalProperties":false,"required":["signed"],"properties":{"signed":{"$ref":"https://transit.invalid/generated-validator/52"}}};
 const schema53 = {"type":"string","maxLength":20,"pattern":"^(0|-?[1-9][0-9]*)$"};
 const pattern4 = new RegExp("^(0|-?[1-9][0-9]*)$", "u");
 
@@ -1669,7 +1669,7 @@ return errors === 0;
 }
 validate123.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema54 = {"type":"object","additionalProperties":false,"required":["unsigned"],"properties":{"unsigned":{"$ref":"https://transit.invalid/generated-validator/39"}}};
+const schema54 = {"type":"object","additionalProperties":false,"required":["unsigned"],"properties":{"unsigned":{"$ref":"https://transit.invalid/generated-validator/40"}}};
 
 function validate127(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -1898,7 +1898,7 @@ return errors === 0;
 }
 validate132.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema59 = {"type":"object","additionalProperties":false,"required":["location"],"properties":{"location":{"$ref":"https://transit.invalid/generated-validator/45"}}};
+const schema59 = {"type":"object","additionalProperties":false,"required":["location"],"properties":{"location":{"$ref":"https://transit.invalid/generated-validator/46"}}};
 
 function validate138(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -2365,9 +2365,9 @@ return errors === 0;
 }
 validate110.evaluated = {"items":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema60 = {"type":"array","minItems":4,"maxItems":4,"items":{"$ref":"https://transit.invalid/generated-validator/64"}};
-const schema61 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/63"},{"type":"null"}]};
-const schema62 = {"type":"object","additionalProperties":false,"properties":{"kind":{"$ref":"https://transit.invalid/generated-validator/62"},"target":{"$ref":"https://transit.invalid/generated-validator/42"}},"required":["kind","target"]};
+const schema60 = {"type":"array","minItems":4,"maxItems":4,"items":{"$ref":"https://transit.invalid/generated-validator/65"}};
+const schema61 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/64"},{"type":"null"}]};
+const schema62 = {"type":"object","additionalProperties":false,"properties":{"kind":{"$ref":"https://transit.invalid/generated-validator/63"},"target":{"$ref":"https://transit.invalid/generated-validator/43"}},"required":["kind","target"]};
 const schema63 = {"type":"string","enum":["correct_input","inspect_status","resume_exact","cancel_wait","cancel_mutation","refresh","recompile","retry_read","inspect_scope","reconcile_effect","contact_operator"]};
 
 function validate149(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){

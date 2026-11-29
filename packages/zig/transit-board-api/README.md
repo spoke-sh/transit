@@ -151,3 +151,5 @@ query causes reuse the shared query classifier; failed reads report incomplete
 observation without inventing a query identity or a write outcome. Truncated input
 records its origin as unrecorded when the propagated cause cannot distinguish
 transport from stored encoding.
+
+The Station capture projection joins the signed capture head and its admitted native effect. Its API, required grants and observation positions are documented in the [Board API](../../../docs/handbook/reference/board-api.md#exchange-outcomes).

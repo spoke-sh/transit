@@ -171,3 +171,7 @@ computations-browser:
 # Inspect a recovered Queue-backed actor through the deployed Board endpoint.
 station-actor-browser:
     zig build test-station-behavior-abi -Doptimize=ReleaseSafe -Dstation-actor-browser=true
+
+# Inspect a retained gRPC Exchange from an independently granted browser.
+capture-browser:
+    zig build test-transactional-rpc -Doptimize=ReleaseSafe -Dstation-capture-browser=true

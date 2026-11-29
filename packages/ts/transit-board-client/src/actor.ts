@@ -4,9 +4,11 @@ import { boundedQueryJson } from "@transit/query-client/logical";
 import {
   ActorRequest as validRequest,
   ActorResponse as validResponse,
+  CaptureRequest as validCaptureRequest,
+  CaptureResponse as validCaptureResponse,
 } from "./actor-validators.js";
 import { request } from "./request";
-import type { ActorRequest, ActorResponse } from "./types";
+import type { ActorRequest, ActorResponse, CaptureRequest, CaptureResponse } from "./types";
 
 export type { ActorResponse } from "./types";
 export async function inspectActor(
@@ -52,5 +54,32 @@ export async function inspectActor(
     )
       throw new QueryError(0, "ResultIdentityChanged");
   }
+  return value;
+}
+
+export async function inspectCapture(
+  selection: Omit<CaptureRequest, "definition">,
+  signal?: AbortSignal,
+) {
+  const { pid } = selection;
+  const body = { ...selection, definition: readDefinition };
+  if (
+    !boundedQueryJson(body, 4096) ||
+    !validCaptureRequest(body) ||
+    !/^[1-9][0-9]{0,19}$/.test(pid)
+  )
+    throw new QueryError(0, "InvalidCaptureRequest");
+  const value = await request(
+    "/api/v1/station/capture",
+    (v: unknown): v is CaptureResponse => boundedQueryJson(v, 262144) && validCaptureResponse(v),
+    { body, signal },
+  );
+  if (
+    (selection.expected != null && value.observation.declaration !== selection.expected) ||
+    value.observation.capture_id !== selection.capture_id ||
+    value.observation.pid !== pid ||
+    (value.disposition === "observed" && (value.native?.phase !== "observed" || !value.terminal))
+  )
+    throw new QueryError(0, "ResultIdentityChanged");
   return value;
 }

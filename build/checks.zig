@@ -1617,6 +1617,10 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_rpc.addArtifactArg(transit_cli);
     transactional_rpc.addArtifactArg(station_bindings.artifact("transit_station"));
     transactional_rpc.addArtifactArg(station_host);
+    if (b.option(bool, "station-capture-browser", "Inspect a recovered transactional Exchange in Chromium") orelse false) {
+        transactional_rpc.addArg("--board");
+        transactional_rpc.addArtifactArg(board);
+    }
     transactional_rpc.has_side_effects = true;
     transactional_rpc.stdio = .inherit;
     b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);

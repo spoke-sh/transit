@@ -107,6 +107,114 @@
         }
       }
     },
+    "/api/v1/station/capture": {
+      "post": {
+        "summary": "CaptureResponse",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Must exactly match the configured public_origin. Query capability must be explicitly configured."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CaptureResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/station/actor": {
       "post": {
         "summary": "ActorResponse",
@@ -35887,6 +35995,614 @@
               },
               "ordinal": {
                 "$ref": "#/components/schemas/ActorResponse/$defs/T2"
+              }
+            },
+            "required": [
+              "origin",
+              "operation",
+              "ordinal"
+            ],
+            "x-transit-defaults": {}
+          }
+        }
+      },
+      "CaptureRequest": {
+        "$ref": "#/components/schemas/CaptureRequest/$defs/T0",
+        "$defs": {
+          "T0": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "definition",
+              "pid",
+              "state",
+              "capture_id",
+              "expected"
+            ],
+            "properties": {
+              "definition": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T1"
+              },
+              "pid": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              },
+              "state": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T3"
+              },
+              "capture_id": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T9"
+              }
+            },
+            "required": [
+              "definition",
+              "pid",
+              "state",
+              "capture_id",
+              "expected"
+            ],
+            "x-transit-defaults": {
+              "expected": null
+            }
+          },
+          "T1": {
+            "type": "string",
+            "enum": [
+              "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
+            ]
+          },
+          "T2": {
+            "type": "string",
+            "maxLength": 262144
+          },
+          "T3": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "exact"
+                ],
+                "properties": {
+                  "exact": {
+                    "$ref": "#/components/schemas/CaptureRequest/$defs/T4"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "named"
+                ],
+                "properties": {
+                  "named": {
+                    "$ref": "#/components/schemas/CaptureRequest/$defs/T8"
+                  }
+                }
+              }
+            ]
+          },
+          "T4": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "object",
+              "revision",
+              "digest"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T5"
+              },
+              "revision": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              },
+              "digest": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              }
+            },
+            "required": [
+              "object",
+              "revision",
+              "digest"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T5": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "scope",
+              "branch",
+              "object"
+            ],
+            "properties": {
+              "scope": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T6"
+              },
+              "branch": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              },
+              "object": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              }
+            },
+            "required": [
+              "scope",
+              "branch",
+              "object"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T6": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "realm",
+              "resource",
+              "catalog"
+            ],
+            "properties": {
+              "realm": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T7"
+              },
+              "resource": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T7"
+              },
+              "catalog": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              }
+            },
+            "required": [
+              "realm",
+              "resource",
+              "catalog"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T7": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "x-transit-bits": 64,
+            "x-transit-signed": false
+          },
+          "T8": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "namespace": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T7"
+              },
+              "name": {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              }
+            },
+            "required": [
+              "namespace",
+              "name"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T9": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureRequest/$defs/T2"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CaptureResponse": {
+        "$ref": "#/components/schemas/CaptureResponse/$defs/T0",
+        "$defs": {
+          "T0": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "observation",
+              "protocol_status"
+            ],
+            "properties": {
+              "observation": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T1"
+              },
+              "protocol_status": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T12"
+              }
+            },
+            "required": [
+              "observation",
+              "protocol_status"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T1": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "declaration",
+              "capture_id",
+              "pid",
+              "protocol",
+              "phase",
+              "coverage",
+              "request",
+              "disposition",
+              "terminal",
+              "caller_held",
+              "pending_member",
+              "failure",
+              "native",
+              "head_revision",
+              "policy_revision"
+            ],
+            "properties": {
+              "declaration": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "capture_id": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "pid": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "protocol": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              },
+              "phase": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T4"
+              },
+              "coverage": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T5"
+              },
+              "request": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T6"
+              },
+              "disposition": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T7"
+              },
+              "terminal": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T9"
+              },
+              "caller_held": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T11"
+              },
+              "pending_member": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T12"
+              },
+              "failure": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T13"
+              },
+              "native": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T17"
+              },
+              "head_revision": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T22"
+              },
+              "policy_revision": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              }
+            },
+            "required": [
+              "declaration",
+              "capture_id",
+              "pid",
+              "protocol",
+              "phase",
+              "coverage",
+              "request",
+              "disposition",
+              "terminal",
+              "caller_held",
+              "pending_member",
+              "failure",
+              "native",
+              "head_revision",
+              "policy_revision"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T2": {
+            "type": "string",
+            "maxLength": 262144
+          },
+          "T3": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "x-transit-bits": 32,
+            "x-transit-signed": false
+          },
+          "T4": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "ready",
+              "capturing",
+              "sealed",
+              "complete",
+              "unknown",
+              "retired"
+            ]
+          },
+          "T5": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "members",
+              "bytes",
+              "chain"
+            ],
+            "properties": {
+              "members": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              },
+              "bytes": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "chain": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              }
+            },
+            "required": [
+              "members",
+              "bytes",
+              "chain"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T6": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T5"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T7": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T8"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T8": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "closed_unknown",
+              "cancelled",
+              "abandoned"
+            ]
+          },
+          "T9": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T10"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T10": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "ordinal",
+              "kind",
+              "code"
+            ],
+            "properties": {
+              "ordinal": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              },
+              "code": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              }
+            },
+            "required": [
+              "ordinal",
+              "kind",
+              "code"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T11": {
+            "type": "boolean"
+          },
+          "T12": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T13": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T14"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T14": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "reason",
+              "operation",
+              "prefix"
+            ],
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T15"
+              },
+              "operation": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T16"
+              },
+              "prefix": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T5"
+              }
+            },
+            "required": [
+              "reason",
+              "operation",
+              "prefix"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T15": {
+            "type": "string",
+            "enum": [
+              "caller_closed",
+              "controller_release",
+              "recovered_incomplete",
+              "transport_failure",
+              "capture_failure",
+              "preparation_failure"
+            ]
+          },
+          "T16": {
+            "type": "string",
+            "enum": [
+              "none",
+              "callback",
+              "begin",
+              "append",
+              "seal"
+            ]
+          },
+          "T17": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T18"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T18": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "id",
+              "source",
+              "phase",
+              "attempt",
+              "executor",
+              "reconcile_before_ms",
+              "observations",
+              "position"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "source": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "phase": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T19"
+              },
+              "attempt": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+              },
+              "executor": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+              },
+              "reconcile_before_ms": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+              },
+              "observations": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T21"
+              },
+              "position": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "phase",
+              "attempt",
+              "executor",
+              "reconcile_before_ms",
+              "observations",
+              "position"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T19": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "authorized",
+              "unknown",
+              "observed",
+              "cancelled",
+              "closed_unknown"
+            ]
+          },
+          "T20": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T21": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "x-transit-bits": 16,
+            "x-transit-signed": false
+          },
+          "T22": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "origin",
+              "operation",
+              "ordinal"
+            ],
+            "properties": {
+              "origin": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "operation": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "ordinal": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T3"
               }
             },
             "required": [

@@ -1,3 +1,4 @@
+import { StationCapture } from "./station-capture";
 import { StationActor } from "./station-actor";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useObservation, useStateObservation } from "./inspection-state";
@@ -178,7 +179,10 @@ export function ProcessPage() {
         </Link>
       </nav>
       {tab === "station" ? (
-        <StationActor key={pid} pid={pid} />
+        <section key={pid}>
+          <StationActor pid={pid} />
+          <StationCapture pid={pid} />
+        </section>
       ) : tab === "associations" ? (
         <Associations key={pid} pid={Number(pid)} />
       ) : (
