@@ -2225,7 +2225,10 @@ test "signed Document cuts abort provisional writes when the Queue lease expires
 test "signed Document profile source attaches its verified original and survives closure" {
     try partitionedPolicyFixture(.document_source);
 }
-const PolicySchedule = enum { logs, document_commit, document_expire, document_source };
+test "signed Document lookup keeps its transaction catalog and rechecks metadata privileges after rename" {
+    try partitionedPolicyFixture(.document_metadata);
+}
+const PolicySchedule = enum { logs, document_commit, document_expire, document_source, document_metadata };
 fn partitionedPolicyFixture(comptime schedule: PolicySchedule) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -2325,8 +2328,51 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     defer decoded.deinit();
     try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
     try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
+    if (schedule == .document_metadata) return frozenDocumentLookup(service, value.declaration);
     if (schedule == .document_source) return documentSourceDispatch(service, value.declaration, role);
     try documentDataDispatch(service, value.declaration, role, schedule == .document_expire);
+}
+
+fn frozenDocumentLookup(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition) !void {
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const auth = service.configuration.authority;
+    const reader = (try change(service.engine, .{ .create_role = .{ .name = try .init("catalog-reader"), .login = true } })).?;
+    _ = try change(service.engine, .{ .bind_credential = .{ .principal = 181, .role = reader, .public_key = (try key(81)).public_key.toBytes() } });
+    for ([_]u64{ auth.database, auth.initial_schema_authority, declared.properties.authorization }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage, c.DocumentAuthority.read }) |object, privileges| {
+        _ = try change(service.engine, .{ .grant = .{ .object = c.TableAuthority.reference(object), .grantee = reader, .privileges = privileges } });
+    }
+    const inspect_grant = (try change(service.engine, .{ .grant = .{ .object = c.TableAuthority.reference(declared.properties.authorization), .grantee = reader, .privileges = c.DocumentAuthority.inspect } })).?;
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = service.configuration.scope, .branch = 1, .audience = service.configuration.audience, .principal = 181, .role = null };
+    const token: c.DirectClientToken.Key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(48), .token = @splat(49) };
+    const object = declared.stored.declaration.interpretation.object;
+    const selected = [_]p.Transaction.Target{.{ .object = object, .kind = .document, .partition = 0 }};
+    const begin: c.DirectTransactionRequest.Begin = .{ .key = token, .fingerprint = @splat(50), .operation = .{ .scope = connection.scope, .principal = 181, .operation = 441 }, .namespace = 1, .mode = .read_only, .selection = .{ .explicit_objects = &selected }, .limits = c.DirectTransaction.default_limits, .deadline = null, .execution = null, .budget = .{} };
+    (try dispatchIdentity(service, .{ .transaction = .{ .begin = begin } }, null, null, 81, null, 181)).deinit();
+    (try dispatchIdentity(service, .{ .transaction = .{ .acquire = token } }, null, null, 81, null, 181)).deinit();
+    const status = try dispatchIdentity(service, .{ .transaction = .{ .inspect = token } }, null, null, 81, null, 181);
+    defer status.deinit();
+    const context: c.DirectTransactionRead.Context = .{ .key = token, .revision = status.value.result.transaction.status.revision };
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = declared.properties.name, .action = .{ .rename = try .init("saved_publications") } };
+    const binding: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = connection.scope, .principal = 101, .operation = 443 }, .target = object, .action = .rename, .expected_definition = declared.stored.declaration.interpretation, .expected_data = null, .intent = try intent.digest(t.allocator) };
+    const ddl = try c.DirectDocumentTreeProtocol.Ddl.encode(arena.allocator(), .{ .binding = binding, .intent = intent });
+    (try dispatch(service, .{ .document_tree_admit = ddl })).deinit();
+    const renamed = try dispatch(service, .{ .document_tree_operation = .{ .binding = binding, .command = .execute, .steps = 32 } });
+    defer renamed.deinit();
+    try t.expectEqual(.complete, renamed.value.result.document_tree_operation.operation.phase);
+    const old_name: c.DirectTableProtocol.Action = .{ .document_tree_lookup = .{ .namespace = 1, .name = declared.properties.name.slice() } };
+    const new_name: c.DirectTableProtocol.Action = .{ .document_tree_lookup = .{ .namespace = 1, .name = "saved_publications" } };
+    const current = try dispatchIdentity(service, old_name, null, null, 81, null, 181);
+    defer current.deinit();
+    try t.expect(current.value.result.document_tree_lookup == null);
+    const future = try dispatchIdentity(service, new_name, null, null, 81, context, 181);
+    defer future.deinit();
+    try t.expect(future.value.result.document_tree_lookup == null);
+    const original = try dispatchIdentity(service, old_name, null, null, 81, context, 181);
+    defer original.deinit();
+    try t.expectEqualDeep(declared, original.value.result.document_tree_lookup.?.declaration);
+    _ = try change(service.engine, .{ .revoke = .{ .id = inspect_grant, .privileges = c.DocumentAuthority.inspect } });
+    try t.expectError(error.Forbidden, dispatchIdentity(service, old_name, null, null, 81, context, 181));
 }
 
 fn documentSourceDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition, role: u64) !void {

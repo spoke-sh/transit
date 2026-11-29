@@ -1245,8 +1245,13 @@ pub fn partitionDefinition(self: *Self, comptime Domain: type, allocator: std.me
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     const required = try self.inspectPartitionDefinition(Domain, arena.allocator(), definition, policy);
-    const known = try self.partitionRecord(Domain, definition.stored.declaration.interpretation.object.object) orelse return Domain.Definition.invalid_definition;
-    if (known.phase != .complete or !std.meta.eql(known.resulting, @as(?Domain.Definition, definition))) return Domain.definition_conflict;
+    const selected = if (self.transaction_read) |context|
+        try self.resolveTransactionPartition(Domain, context, definition.properties.namespace, definition.properties.name, policy)
+    else selected: {
+        const known = try self.partitionRecord(Domain, definition.stored.declaration.interpretation.object.object) orelse return Domain.Definition.invalid_definition;
+        break :selected if (known.phase == .complete) known.resulting else null;
+    };
+    if (!std.meta.eql(selected, @as(?Domain.Definition, definition))) return Domain.definition_conflict;
     var result = try Domain.Declaration.load(allocator, self.data_objects, definition.stored);
     errdefer result.deinit();
     try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
