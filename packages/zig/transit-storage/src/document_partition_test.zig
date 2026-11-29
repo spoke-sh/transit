@@ -594,6 +594,8 @@ test "document partition evaluates causal trees pages large values and recovers 
     const bytes = try logical.encode(header, &ops, &buffer);
     const target: doc.Target = .{ .partition = init_req.target(), .document = header.document };
     const mutation: doc.Mutation = .{ .target = target, .operation = operation(2), .lineage = .{ .profile = .causal_crdt, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .replica = .{ .id = header.replica, .epoch = 1, .sequence = 1, .preceding_sequence = 0 }, .raw_span = null }, .operations = header.operations, .payload = .{ .bytes = bytes.len, .sha256 = hashBytes(bytes) } };
+    const absent_replica = try owner.resynchronize(target, header.replica, policy.guard());
+    try t.expect(absent_replica.head == null and absent_replica.predecessor == null);
     const before = wal.appends;
     var fault: Fault = .{ .underlying = wal.log(), .lose_reply = true };
     owner.log = fault.log();
@@ -620,6 +622,15 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqual(replay_appends + 1, wal.appends);
     try t.expectEqualDeep(duplicate, try owner.applyCausal(alias, bytes, policy.guard()));
     const read = try owner.beginRead(.{ .target = target, .operation = operation(4), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    const original_change = (try owner.acceptedChange(t.allocator, read, 6000, policy.guard())).mutation;
+    defer t.allocator.free(original_change.payload);
+    try t.expectEqualDeep(first, original_change.receipt);
+    try t.expectEqualSlices(u8, bytes, original_change.payload);
+    try t.expectError(error.DocumentReadLimitExceeded, owner.acceptedChange(t.allocator, read, bytes.len - 1, policy.guard()));
+    const sync = try owner.resynchronize(target, header.replica, policy.guard());
+    try t.expectEqualDeep(read.cut, sync.head.?.live.cut);
+    try t.expectEqualDeep(mutation.lineage.replica.?, sync.predecessor.?.replica);
+    try t.expect((try owner.resynchronize(target, @splat(0xe9), policy.guard())).predecessor == null);
     const path: []const []const u8 = &.{ "nested", &long_name };
     var cursor = try owner.causalCursor(read, path, policy.guard());
     var tampered = cursor;
@@ -757,6 +768,12 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqualDeep(epoch_two, try owner.publishCheckpoint(checkpoint, checkpoint_bytes, policy.guard()));
     try t.expectEqualDeep(conflict_first, (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, policy.guard()), path, policy.guard())).?);
     const checkpoint_read = try owner.beginRead(.{ .target = target, .operation = operation(102), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    try t.expectEqualDeep(epoch_two.cut, (try owner.acceptedChange(t.allocator, checkpoint_read, 6000, policy.guard())).checkpoint);
+    const old_change = (try owner.acceptedChange(t.allocator, conflict_read, 6000, policy.guard())).mutation;
+    defer t.allocator.free(old_change.payload);
+    try t.expectEqualDeep(third, old_change.receipt);
+    try t.expectEqualSlices(u8, concurrent_bytes, old_change.payload);
+    try t.expect((try owner.resynchronize(target, header.replica, policy.guard())).predecessor == null);
     const restored = (try owner.readCausalPage(try owner.causalCursor(checkpoint_read, path, policy.guard()), path, policy.guard())).?;
     try t.expectEqual(.conflict, restored.status);
     try t.expectEqual(2, restored.alternatives);
@@ -784,8 +801,18 @@ test "document partition evaluates causal trees pages large values and recovers 
     const updated = try owner.applyCausal(epoch_mutation, resolved, policy.guard());
     try t.expectEqual(4, updated.accepted_revision);
     try t.expectEqual(0, updated.unresolved_conflicts);
+    const historical = try owner.beginRead(.{ .target = target, .operation = operation(104), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    try t.expectEqual(4, historical.cut.accepted_revision);
+    try t.expectEqualDeep(epoch_two.cut, (try owner.acceptedChange(t.allocator, historical, 6000, policy.guard())).checkpoint);
+    try t.expectEqualDeep(restored.dot, (try owner.readCausalPage(try owner.causalCursor(historical, path, policy.guard()), path, policy.guard())).?.dot);
+    try t.expectEqualDeep(epoch_mutation.lineage.replica.?, (try owner.resynchronize(target, header.replica, policy.guard())).predecessor.?.replica);
+    policy.deny_at = policy.calls + 1;
+    try t.expectError(error.PermissionDenied, owner.acceptedChange(t.allocator, read, 6000, policy.guard()));
+    try t.expectError(error.PermissionDenied, owner.resynchronize(target, header.replica, policy.guard()));
+    policy.deny_at = std.math.maxInt(usize);
     try t.expectEqualDeep(first, try owner.applyCausal(mutation, bytes, policy.guard()));
     _ = try owner.releaseRead(.{ .target = target, .operation = operation(13), .read = read.handle() }, policy.guard());
+    try t.expectError(error.DocumentReadReleased, owner.acceptedChange(t.allocator, read, 6000, policy.guard()));
     try t.expectError(error.DocumentReadReleased, owner.readCausalPage(cursor, path, policy.guard()));
 }
 

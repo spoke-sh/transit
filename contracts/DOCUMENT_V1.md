@@ -633,3 +633,21 @@ missing node. The result preserves scalar lexemes and original raw bytes.
 Derived containers have no raw span. Each parent's raw parts occupy a disjoint,
 ascending interval in the merged envelope, with spans translated by original
 part order. The merge frame records the source roots for this attribution.
+
+### Replica resynchronization and accepted changes
+
+On a causal partition, `document_data.resynchronize` takes the current target
+and a nonzero 16-byte replica identity. Under current read authority it returns
+the observed partition position, the live or deleted head (absent for a missing
+document), and the replica's accepted predecessor in the live epoch when one
+exists. A checkpoint starts a new epoch. A replica with no predecessor in that
+epoch starts its new lineage at sequence one against the observed head.
+
+A live, single-revision pin authorizes `document_data.accepted_change`. A
+mutation result carries the original accepting operation, its receipt and the
+exact canonical change bytes. Replica retries retain the first accepting
+operation here. The pin's byte budget and the direct request limit bound the
+payload. A checkpoint result carries the cut that replaced that revision.
+Multiple checkpoints at one revision remain distinguishable by the pin's
+epoch, including when a later edit moves the head. Revision reads use the same
+selection. Releasing the pin or revoking its current read grant fences both.

@@ -222,7 +222,10 @@ exact live head and submit its canonical checkpoint bytes under a saved
 operation. Ordered trees keep their immutable topology. Causal maps preserve
 their values and conflicts while assigning checkpoint dots to inherited
 assignments. A replica can then start at sequence one in the new epoch.
-Older retained reads keep the cut they acquired.
+Older retained reads keep the cut they acquired. To resume editing, inspect the
+current head and the predecessor for your replica with `resynchronize`. A
+single-revision pin also lets you read the original accepted change bytes and
+receipt, or the checkpoint cut that replaced the revision in your epoch.
 [Checkpoint and replica semantics](../../../contracts/DOCUMENT_V1.md#cuts-finite-merge-window-checkpoints-and-retained-reads)
 
 ### Merge retained versions

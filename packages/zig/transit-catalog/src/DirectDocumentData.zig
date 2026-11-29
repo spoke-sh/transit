@@ -101,6 +101,8 @@ pub const Request = union(enum) {
     apply: struct { work: Work, payload: ?w.Binary },
     original: Work,
     head: doc.Target,
+    resynchronize: struct { target: doc.Target, replica: [16]u8 },
+    accepted_change: doc.Read.Receipt,
     transaction_view: s.DocumentTransaction.Read,
     checkpoint_preview: struct { target: doc.Target, expected: doc.Cut },
     cursor: doc.Read.Receipt,
@@ -121,6 +123,8 @@ pub const Request = union(enum) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
             .head => |v| v.partition,
+            .resynchronize => |v| v.target.partition,
+            .accepted_change => |v| v.request.target.partition,
             .transaction_view => |v| v.partition(),
             .checkpoint_preview => |v| v.target.partition,
             .cursor => |v| v.request.target.partition,
@@ -134,11 +138,11 @@ pub const Request = union(enum) {
         return switch (self) {
             .apply => |v| v.work.identity(),
             .original => |v| v.identity(),
-            inline .cursor, .collection_cursor => |v| v.request.operation,
+            inline .cursor, .collection_cursor, .accepted_change => |v| v.request.operation,
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
-            .head, .transaction_view, .checkpoint_preview => null,
+            .head, .resynchronize, .transaction_view, .checkpoint_preview => null,
         };
     }
     pub fn control(self: Request) bool {
@@ -164,6 +168,14 @@ pub const Request = union(enum) {
             if (op.principal != principal) return error.CatalogDenied;
         }
         switch (self) {
+            .resynchronize => |v| {
+                try v.target.validate();
+                if (std.mem.allEqual(u8, &v.replica, 0)) return error.InvalidDocumentReplicaState;
+            },
+            .accepted_change => |receipt| {
+                try receipt.validate();
+                if (receipt.request.from_revision != receipt.through_revision) return error.DocumentSingleRevisionRequired;
+            },
             .checkpoint_preview => |v| {
                 try v.target.validate();
                 try v.expected.validate();
@@ -212,6 +224,8 @@ pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
     head: ?collection.Head,
+    resynchronize: P.Resynchronization,
+    accepted_change: union(enum) { checkpoint: doc.Cut, mutation: struct { receipt: doc.MutationReceipt, payload: w.Binary } },
     transaction_view: s.DocumentTransaction.ReadResult,
     checkpoint_preview: w.Binary,
     cursor: doc.Read.Cursor,
@@ -233,6 +247,32 @@ pub const Result = union(enum) {
             return;
         }
         switch (request) {
+            .resynchronize => |v| {
+                if (self != .resynchronize) return error.InvalidDocumentResponse;
+                try self.resynchronize.validate();
+                if (!std.meta.eql(v.target, self.resynchronize.target) or !std.meta.eql(v.replica, self.resynchronize.replica)) return error.InvalidDocumentResponse;
+            },
+            .accepted_change => |pin| {
+                if (self != .accepted_change) return error.InvalidDocumentResponse;
+                switch (self.accepted_change) {
+                    .checkpoint => |cut| {
+                        try cut.validate();
+                        try pin.request.target.requireHistorical(cut.target);
+                        if (cut.merge_epoch < 2 or cut.merge_epoch > pin.cut.merge_epoch or cut.accepted_revision != pin.through_revision or
+                            cut.accepted.partition != pin.cut.accepted.partition or cut.accepted.next_lsn > pin.cut.accepted.next_lsn or
+                            (cut.accepted_revision == pin.cut.accepted_revision and !std.meta.eql(cut, pin.cut))) return error.InvalidDocumentResponse;
+                    },
+                    .mutation => |found| {
+                        try found.receipt.validate();
+                        try pin.request.target.requireHistorical(found.receipt.mutation.target);
+                        if (found.receipt.mutation.lineage.merge_epoch > pin.cut.merge_epoch or found.receipt.accepted_revision != pin.through_revision or found.receipt.accepted.partition != pin.cut.accepted.partition or found.receipt.accepted.next_lsn > pin.cut.accepted.next_lsn or
+                            (pin.through_revision == pin.cut.accepted_revision and !std.meta.eql(pin.cut.state, found.receipt.state))) return error.InvalidDocumentResponse;
+                        const bytes = try found.payload.decode(allocator, pin.request.max_bytes);
+                        defer allocator.free(bytes);
+                        if (!std.meta.eql(found.receipt.mutation.payload, s.LogBatch.content(bytes))) return error.InvalidDocumentResponse;
+                    },
+                }
+            },
             .transaction_view => |v| {
                 if (self != .transaction_view) return error.InvalidDocumentResponse;
                 try self.transaction_view.validate(v);
@@ -487,6 +527,14 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         },
         .transaction_view => unreachable,
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
+        .resynchronize => |v| .{ .resynchronize = try owner.resynchronize(v.target, v.replica, current.guard) },
+        .accepted_change => |v| .{ .accepted_change = switch (try owner.acceptedChange(scratch, v, w.max_work_bytes, current.guard)) {
+            .checkpoint => |cut| .{ .checkpoint = cut },
+            .mutation => |found| blk: {
+                defer scratch.free(found.payload);
+                break :blk .{ .mutation = .{ .receipt = found.receipt, .payload = try w.Binary.encode(output, found.payload) } };
+            },
+        } },
         .checkpoint_preview => |v| blk: {
             var bytes: [s.DocumentLogicalState.max_bytes]u8 = undefined;
             break :blk .{ .checkpoint_preview = try w.Binary.encode(output, try owner.previewCheckpoint(v.target, v.expected, &bytes, current.guard)) };

@@ -127,6 +127,9 @@ def project_causal_document(client, query, definition, connection, schema, famil
     for name, tag, value in fields:
         body.extend(bytes(26) + struct.pack('<I', len(name)) + name + struct.pack('<HBI', 0, tag, len(value)) + value)
     data = lambda action: call(dict(data=action))['data']
+    sync_request = dict(target=target, replica=replica.hex())
+    empty = data(dict(resynchronize=sync_request))['resynchronize']
+    assert empty['head'] is None and empty['predecessor'] is None
     body.extend(b''.join(inserts))
     mutation = dict(target=target, operation=owner, operations=operations,
                     lineage=dict(profile='causal_crdt', merge_epoch='1', base_revision='0', parent_revision=None,
@@ -138,6 +141,11 @@ def project_causal_document(client, query, definition, connection, schema, famil
     read = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-1)},
                 from_revision='1', through_revision='1', max_steps=4096, max_bytes=262144, collection=None)
     receipt = data(dict(apply=dict(work=dict(read=read), payload=None)))['receipt']['read']
+    observed = data(dict(resynchronize=sync_request))['resynchronize']
+    assert observed['replica'] == replica.hex() and observed['head']['live']['cut'] == receipt['cut']
+    assert observed['predecessor']['replica'] == mutation['lineage']['replica']
+    found = data(dict(accepted_change=receipt))['accepted_change']['mutation']
+    assert found['receipt'] == accepted and base64.b64decode(found['payload']['base64'], validate=True) == body
     alternatives = [dict(counter='1', replica=str(int.from_bytes(replica, 'big')), ordinal=i,
                          value={'value': {'atom': {'utf8': value.decode()}}}) for i, (_, _, value) in enumerate(fields) if 2 <= i < 4]
     cases = [(['price'], 'int64', {'value': {'atom': {'signed': '-23'}}}),

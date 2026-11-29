@@ -50,6 +50,8 @@ pub const RecoveryProgress = struct {
 pub const DocumentHead = collection.Head;
 
 pub const RevisionEntry = struct {
+    kind: enum { mutation, checkpoint },
+    operation: d.Operation,
     state: d.Content,
     payload: d.Content,
     merge_epoch: u64,
@@ -646,6 +648,8 @@ fn acceptMutation(
         .unresolved_conflicts = unresolved_conflicts,
     } };
     const rev_entry: RevisionEntry = .{
+        .kind = .mutation,
+        .operation = mutation.operation,
         .state = state_content,
         .payload = payload_content,
         .merge_epoch = mutation.lineage.merge_epoch,
@@ -752,6 +756,78 @@ pub fn observeHead(self: *Self, target: doc.Target, guard: Guard) !?DocumentHead
     return result;
 }
 
+pub const Resynchronization = struct {
+    target: doc.Target,
+    replica: [16]u8,
+    head: ?DocumentHead,
+    predecessor: ?doc.ReplicaState,
+    observed: d.Position,
+
+    pub fn validate(self: Resynchronization) !void {
+        try self.target.validate();
+        try self.observed.validate();
+        if (self.observed.next_lsn == 0 or std.mem.allEqual(u8, &self.replica, 0)) return error.InvalidDocumentReplicaState;
+        if (self.head) |head| {
+            try head.validate();
+            try self.target.requireHistorical(head.basis().target);
+            if (self.observed.partition != head.position().partition or self.observed.next_lsn < head.position().next_lsn) return error.InvalidDocumentReplicaState;
+        }
+        if (self.predecessor) |prior| {
+            const head = self.head orelse return error.InvalidDocumentReplicaState;
+            try prior.validate();
+            try self.target.requireHistorical(prior.target);
+            if (head != .live or !std.meta.eql(self.replica, prior.replica.id) or head.live.cut.merge_epoch != prior.replica.epoch) return error.InvalidDocumentReplicaState;
+        }
+    }
+};
+pub fn resynchronize(self: *Self, target: doc.Target, replica: [16]u8, guard: Guard) !Resynchronization {
+    defer _ = self.scratch.reset(.retain_capacity);
+    const head = try self.observeHead(target, guard);
+    if (self.root.declared.declaration.configuration.profile != .causal_crdt) return error.DocumentLogicalLayoutMismatch;
+    var result: Resynchronization = .{ .target = target, .replica = replica, .head = head, .predecessor = null, .observed = self.collectionCut().observed };
+    if (head) |current| if (current == .live) {
+        if (try self.getReplicaState(target.document, replica)) |prior| {
+            if (prior.replica.epoch == current.live.cut.merge_epoch) result.predecessor = prior;
+        }
+    };
+    try result.validate();
+    try authorize(guard);
+    return result;
+}
+pub const AcceptedChange = union(enum) {
+    checkpoint: doc.Cut,
+    mutation: struct { receipt: doc.MutationReceipt, payload: []const u8 },
+};
+/// Read the canonical accepted change under a pinned revision. A checkpoint
+/// replaces the head at the same revision and has its own observable boundary.
+pub fn acceptedChange(self: *Self, output: std.mem.Allocator, pin: doc.Read.Receipt, byte_limit: usize, guard: Guard) !AcceptedChange {
+    _ = try self.readCursor(pin, guard);
+    defer _ = self.scratch.reset(.retain_capacity);
+    if (pin.request.from_revision != pin.through_revision) return error.DocumentSingleRevisionRequired;
+    const original = try self.pinnedRevision(pin.cut, pin.through_revision);
+    const outcome = try self.findOutcome(original.operation) orelse return error.DocumentHistoryUnavailable;
+    if (original.kind == .checkpoint) {
+        if (outcome != .checkpoint) return error.InvalidDocumentPartitionRecord;
+        const cut = outcome.checkpoint.cut;
+        try pin.request.target.requireHistorical(cut.target);
+        if (cut.accepted_revision != pin.through_revision or cut.merge_epoch != original.merge_epoch or
+            cut.accepted.partition != pin.cut.accepted.partition or cut.accepted.next_lsn != try std.math.add(u64, original.lsn, 1) or
+            !std.meta.eql(cut.state, original.state)) return error.InvalidDocumentPartitionRecord;
+        try authorize(guard);
+        return .{ .checkpoint = cut };
+    }
+    if (outcome != .mutation) return error.InvalidDocumentPartitionRecord;
+    const receipt = outcome.mutation;
+    try pin.request.target.requireHistorical(receipt.mutation.target);
+    if (receipt.accepted_revision != pin.through_revision or receipt.accepted.partition != pin.cut.accepted.partition or receipt.accepted.next_lsn != try std.math.add(u64, original.lsn, 1) or
+        !std.meta.eql(original.payload, receipt.mutation.payload) or !std.meta.eql(original.state, receipt.state)) return error.InvalidDocumentPartitionRecord;
+    if (original.payload.bytes > @min(pin.request.max_bytes, byte_limit)) return error.DocumentReadLimitExceeded;
+    const payload = try self.loadBytes(output, "document-payloads", original.payload);
+    errdefer output.free(payload);
+    try authorize(guard);
+    return .{ .mutation = .{ .receipt = receipt, .payload = payload } };
+}
+
 /// A checkpoint advances the logical epoch of the exact accepted head. Ordered
 /// topology and segments keep their physical identities across this transition.
 pub fn previewCheckpoint(self: *Self, target: doc.Target, expected: doc.Cut, output: *[Logical.max_bytes]u8, guard: Guard) ![]const u8 {
@@ -839,6 +915,16 @@ pub fn publishCheckpoint(
         .unresolved_conflicts = head.unresolved_conflicts,
     } };
 
+    const previous_revision = try self.pinnedRevision(head.cut, new_cut.accepted_revision);
+    const baseline: RevisionEntry = .{
+        .kind = .checkpoint,
+        .operation = checkpoint.operation,
+        .state = state_content,
+        .payload = previous_revision.payload,
+        .merge_epoch = new_cut.merge_epoch,
+        .unresolved_conflicts = head.unresolved_conflicts,
+        .lsn = self.root.next_lsn,
+    };
     try self.store.begin(self.options.index_work_bytes);
     defer self.store.end();
     var next_root = self.root;
@@ -848,6 +934,11 @@ pub fn publishCheckpoint(
         next_root.documents_root,
         try docKey(checkpoint.target.document),
         try self.encodeValue(new_head),
+    );
+    next_root.revisions_root = try self.tree().put(
+        next_root.revisions_root,
+        try checkpointRevisionKey(try revisionKey(checkpoint.target.document, new_cut.accepted_revision), new_cut.merge_epoch),
+        try self.encodeValue(baseline),
     );
     next_root.operations_root = try self.tree().put(
         next_root.operations_root,
@@ -2217,15 +2308,28 @@ fn requirePin(self: *Self, handle: doc.Read.Handle, kind: @FieldType(PinEntry, "
 
 fn pinnedRevision(self: *Self, cut: doc.Cut, revision: u64) !RevisionEntry {
     try cut.requireRevision(revision);
-    const entry = try self.tree().get(self.root.revisions_root, try revisionKey(cut.target.document, revision)) orelse return error.DocumentHistoryUnavailable;
-    var value = try self.decodeValue(RevisionEntry, entry);
-    if (revision == cut.accepted_revision) {
-        // A checkpoint can replace the head at the same logical revision. Pins
-        // acquired on either side retain the content they actually observed.
-        value.state = cut.state;
-        value.merge_epoch = cut.merge_epoch;
-    }
-    return value;
+    const key = try revisionKey(cut.target.document, revision);
+    // The complemented epoch sorts the newest visible checkpoint first.
+    // Earlier pins can still resolve their original bytes after multiple checkpoints.
+    const found: RevisionEntry = found: {
+        if (cut.merge_epoch > 1) {
+            const batch = try self.tree().scanFrom(self.root.revisions_root, try checkpointRevisionKey(key, cut.merge_epoch));
+            if (batch.entries[0]) |entry| {
+                if (entry.key.len == 32 and std.mem.startsWith(u8, entry.key.slice(), key.slice())) {
+                    const baseline = try self.decodeValue(RevisionEntry, entry.value);
+                    if (baseline.kind != .checkpoint or baseline.merge_epoch != ~std.mem.readInt(u64, entry.key.data[24..32], .big)) return error.InvalidDocumentPartitionRecord;
+                    break :found baseline;
+                }
+            }
+        }
+        const original = try self.tree().get(self.root.revisions_root, key) orelse return error.DocumentHistoryUnavailable;
+        const mutation = try self.decodeValue(RevisionEntry, original);
+        if (mutation.kind != .mutation) return error.InvalidDocumentPartitionRecord;
+        break :found mutation;
+    };
+    if (found.merge_epoch > cut.merge_epoch or found.lsn >= cut.accepted.next_lsn or
+        (revision == cut.accepted_revision and (found.merge_epoch != cut.merge_epoch or !std.meta.eql(found.state, cut.state)))) return error.InvalidDocumentPartitionRecord;
+    return found;
 }
 
 fn getDocumentHead(self: *Self, document_id: [16]u8) !?collection.LiveHead {
@@ -2398,6 +2502,13 @@ fn revisionKey(document_id: [16]u8, revision: u64) !pages.Key {
     var bytes: [24]u8 = undefined;
     @memcpy(bytes[0..16], &document_id);
     std.mem.writeInt(u64, bytes[16..24], revision, .big);
+    return pages.Key.init(&bytes);
+}
+
+fn checkpointRevisionKey(revision: pages.Key, epoch: u64) !pages.Key {
+    var bytes: [32]u8 = undefined;
+    @memcpy(bytes[0..24], revision.slice());
+    std.mem.writeInt(u64, bytes[24..32], ~epoch, .big);
     return pages.Key.init(&bytes);
 }
 

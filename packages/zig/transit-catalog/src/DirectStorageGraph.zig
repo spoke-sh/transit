@@ -384,7 +384,12 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
         .revisions => {
             const parsed = try c.protocol.Json.parseFromSlice(s.DocumentPartition.RevisionEntry, allocator, entry.value.slice());
             defer parsed.deinit();
-            if (entry.key.len != 24 or parsed.value.lsn >= context.next_lsn) return error.InvalidDocumentStorageGraph;
+            try parsed.value.operation.validate();
+            if (!std.meta.eql(parsed.value.operation.scope, context.interpretation.object.scope) or parsed.value.lsn >= context.next_lsn or parsed.value.merge_epoch == 0) return error.InvalidDocumentStorageGraph;
+            switch (parsed.value.kind) {
+                .mutation => if (entry.key.len != 24) return error.InvalidDocumentStorageGraph,
+                .checkpoint => if (entry.key.len != 32 or parsed.value.merge_epoch < 2 or parsed.value.merge_epoch != ~std.mem.readInt(u64, entry.key.data[24..32], .big)) return error.InvalidDocumentStorageGraph,
+            }
             try markDocumentBlob(allocator, context, index.store, workspace, "document-states", parsed.value.state);
             try markDocumentBlob(allocator, context, index.store, workspace, "document-payloads", parsed.value.payload);
         },
