@@ -35,6 +35,7 @@ pub const Work = union(enum) {
     read_table: []const Cell,
     freeze_request: Capture.Declaration,
     complete_caller: Capture.Declaration,
+    complete_preparation: Capture.Declaration,
     document_head: DocumentId,
     document_mutation: Changes.Prepared,
     document_change: Changes.Input,
@@ -84,6 +85,7 @@ pub const Result = union(enum) {
     row: ?[]const Cell,
     document_head: host.Value(?Document.Read.Collection.Head),
     outcome: host.Value(Capture.Owner.Outcome),
+    not_dispatched: Capture.FailureEvidence,
     correlation: []const u8,
     waiting: ?host.Value(station.Wait.Record),
 };
@@ -161,6 +163,10 @@ fn runWork(a: Allocator, turn: *station.Turn, work: Work) !Result {
         .freeze_request => |value| {
             const capture = try host.native(Capture.Owner, a, value);
             try capture.freezeRequest(turn);
+        },
+        .complete_preparation => |value| {
+            const capture = try host.native(Capture.Owner, a, value);
+            return .{ .not_dispatched = try Capture.FailureEvidence.from(a, capture, try capture.completePreparation(turn)) };
         },
         .complete_caller => |value| {
             const capture = try host.native(Capture.Owner, a, value);

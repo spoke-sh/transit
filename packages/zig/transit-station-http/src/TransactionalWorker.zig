@@ -172,11 +172,19 @@ pub const Route = struct {
 };
 
 fn render(route: Route, req: http.Request, head_buffer: []u8) ![]const u8 {
-    if (req.body_bytes > route.endpoint.request_bytes or req.body_bytes > http.RequestRecord.maximum_body_bytes) return error.HttpRequestTooLarge;
-    try http.Credentials.validateRequest(route.credentials, route.endpoint.tls, req, null);
-    const rendered = try req.render(route.endpoint.host, route.endpoint.port, head_buffer, null, true);
-    try http.Service.validateRequest(route.scope, req, rendered);
+    return renderDiagnostic(route, req, head_buffer, null);
+}
+fn renderDiagnostic(route: Route, req: http.Request, head_buffer: []u8, detail: ?*?http.Service.Rejection) ![]const u8 {
+    const limit = @min(route.endpoint.request_bytes, http.RequestRecord.maximum_body_bytes);
+    if (req.body_bytes > limit) return limitError(detail, "request.body_bytes", limit, req.body_bytes, error.HttpRequestTooLarge);
+    try http.Credentials.validateRequest(route.credentials, route.endpoint.tls, req, detail);
+    const rendered = try http.renderDiagnostic(req, route.endpoint.host, route.endpoint.port, head_buffer, null, true, detail);
+    try http.Service.validateRequestDiagnostic(route.scope, req, rendered, detail);
     return rendered;
+}
+fn limitError(detail: ?*?http.Service.Rejection, field: []const u8, limit: u64, actual: u64, err: anyerror) anyerror {
+    if (detail) |slot| slot.* = http.Service.Rejection.detail(.invalid_request, .maximum, field, .{ .unsigned = limit }, .{ .unsigned = actual }, err);
+    return err;
 }
 
 const RequestMembers = struct {
@@ -185,14 +193,20 @@ const RequestMembers = struct {
     count: usize,
 };
 
-fn requestMembers(allocator: std.mem.Allocator, capture: Capture, route: Route, req: http.Request, body: []const u8, head_buffer: []u8) !RequestMembers {
-    if (req.body_bytes != body.len) return error.InvalidHttpRequest;
-    const rendered = try render(route, req, head_buffer);
+fn requestMembers(allocator: std.mem.Allocator, capture: Capture, route: Route, req: http.Request, body: []const u8, head_buffer: []u8, detail: ?*?http.Service.Rejection) !RequestMembers {
+    if (req.body_bytes != body.len) {
+        if (detail) |slot| slot.* = http.Service.Rejection.detail(.invalid_request, .equal, "request.body_bytes", .{ .unsigned = req.body_bytes }, .{ .unsigned = body.len }, error.InvalidHttpRequest);
+        return error.InvalidHttpRequest;
+    }
+    const rendered = try renderDiagnostic(route, req, head_buffer, detail);
     const template = try p.Json.valueAllocBounded(allocator, req, http.Request.maximum_head_bytes);
     const width = capture.limits.segment_bytes;
     const bodies = @max(1, std.math.divCeil(usize, body.len, width) catch unreachable);
-    if (rendered.len > width or template.len > width or bodies + 2 > capture.limits.segments or
-        rendered.len + template.len + body.len > capture.limits.capture_bytes) return error.InvalidHttpRequest;
+    if (rendered.len > width) return limitError(detail, "request.head.bytes", width, rendered.len, error.InvalidHttpRequest);
+    if (template.len > width) return limitError(detail, "request.template.bytes", width, template.len, error.InvalidHttpRequest);
+    if (bodies + 2 > capture.limits.segments) return limitError(detail, "request.members", capture.limits.segments, bodies + 2, error.InvalidHttpRequest);
+    const total = rendered.len + template.len + body.len;
+    if (total > capture.limits.capture_bytes) return limitError(detail, "request.bytes", capture.limits.capture_bytes, total, error.InvalidHttpRequest);
     return .{ .template = template, .rendered = rendered, .count = bodies + 2 };
 }
 
@@ -209,11 +223,19 @@ pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.Dire
 pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, route: Route, trust: ?[32]u8, req: http.Request, body: []const u8, ordinal: u32) !bool {
     try route.requireCapture(capture, trust);
     var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
-    const members = try requestMembers(arena.allocator(), capture, route, req, body, &head_buffer);
+    const proposal = try requestCommitment(req, body);
+    var detail: ?http.Service.Rejection = null;
+    const members = requestMembers(arena.allocator(), capture, route, req, body, &head_buffer, &detail) catch |err| {
+        if (ordinal == 0) if (detail) |failure| {
+            try capture.refusePreparation(arena, client, proposal, .{ .http = failure });
+            return error.ExchangePreparationRefused;
+        };
+        return err;
+    };
     if (ordinal >= members.count) return error.InvalidHttpRequest;
     const width = capture.limits.segment_bytes;
     try capture.create(arena, client);
-    try capture.requireRequest(arena, client, try requestCommitment(req, body));
+    try capture.bindRequest(arena, client, proposal, @intCast(members.count));
     const kind: http.Kind, const bytes: []const u8 = switch (ordinal) {
         0 => .{ .request_template, members.template },
         1 => .{ .request_head, members.rendered },
@@ -305,7 +327,7 @@ pub fn followup(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, pa
     const next_grants = try p.Json.hashBounded("transit.http.followup.permissions.v1", .{ next.scope.headers, next.credentials }, http.Request.maximum_head_bytes);
     if (!std.meta.eql(parent_grants, next_grants) or request.body_bytes != body.len) return error.HttpFollowupChanged;
     var head_buffer: [http.Request.maximum_head_bytes]u8 = undefined;
-    _ = try requestMembers(arena.allocator(), child, next, request, body, &head_buffer);
+    _ = try requestMembers(arena.allocator(), child, next, request, body, &head_buffer, null);
     const original = try readRequest(arena.allocator(), parent, client, before);
     if ((reason == .retry or reason == .redirect) and !std.mem.eql(u8, original.body, body)) return error.HttpFollowupChanged;
     const redirect = if (reason == .redirect) try redirectFromCapture(arena.allocator(), parent, client) else null;

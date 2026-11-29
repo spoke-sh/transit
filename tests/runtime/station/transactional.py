@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import signal
 import secrets
+import socket
 import ssl
 import subprocess
 import threading
@@ -30,7 +31,7 @@ HTTP_FAULTS = {
     "http_observed": ("observe", "after"),
 }
 HTTP_CASES = ("http_success", "http_unknown", "http_outbox", "http_followups", *HTTP_FAULTS)
-ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture") + HTTP_CASES
+ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "capture", "preparation") + HTTP_CASES
 
 
 class CapacityProxy:
@@ -599,12 +600,48 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
     return dict(case=case, peer_requests=len(requests), worker_sigkill=case != "http_success", owner_sigkill_restarts=3, passed=True)
 
 
+def exercise_preparation(caller, profile, url, restart, consumer=None):
+    base = Path(f"{profile}.station-preparation")
+    def phase(name):
+        subprocess.run([caller, url, f"station-transaction-{name}-preparation", profile], check=True, timeout=180)
+
+    with socket.socket() as peer:
+        peer.bind(("127.0.0.1", 0))
+        peer.listen()
+        peer.setblocking(False)
+        Path(f"{base}.endpoint").write_text(str(peer.getsockname()[1]))
+        with Path(f"{base}.seed").open('x') as seed:
+            os.fchmod(seed.fileno(), 0o600)
+            seed.write('1d' * 32)
+        for step in ("setup", "refuse", "complete", "retire", "verify"):
+            if consumer and step in ("refuse", "complete"):
+                if step == "refuse":
+                    phase("proposal")
+                consumer(step, url, base)
+            else:
+                phase(step)
+            if consumer and step == "verify":
+                consumer(step, url, base)
+            try:
+                connection, _ = peer.accept()
+            except BlockingIOError:
+                pass
+            else:
+                connection.close()
+                raise AssertionError("Refused preparation contacted the peer")
+            restart()
+    return dict(case="preparation", peer_connections=0, native_effects=0, owner_sigkill_restarts=5, passed=True)
+
+
 def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings):
     selected = os.environ.get("TRANSIT_STATION_TRANSACTION_CASES")
     cases = tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
     for case in cases:
+        if case == "preparation":
+            outcomes.append(exercise_preparation(caller, profile, url, restart))
+            continue
         if case == "http_followups":
             outcomes.append(exercise_followups(caller, transit_bin, profile, url, restart))
             continue

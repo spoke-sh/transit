@@ -4031,7 +4031,7 @@ validate3626.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const CaptureResponse = validate3655;
 const schema997 = {"type":"object","additionalProperties":false,"properties":{"observation":{"$ref":"#/$defs/CaptureResponse/$defs/T1"},"protocol_status":{"$ref":"#/$defs/CaptureResponse/$defs/T12"}},"required":["observation","protocol_status"]};
-const schema998 = {"type":"object","additionalProperties":false,"properties":{"declaration":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"capture_id":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"pid":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"protocol":{"$ref":"#/$defs/CaptureResponse/$defs/T3"},"phase":{"$ref":"#/$defs/CaptureResponse/$defs/T4"},"coverage":{"$ref":"#/$defs/CaptureResponse/$defs/T5"},"request":{"$ref":"#/$defs/CaptureResponse/$defs/T6"},"disposition":{"$ref":"#/$defs/CaptureResponse/$defs/T7"},"terminal":{"$ref":"#/$defs/CaptureResponse/$defs/T9"},"caller_held":{"$ref":"#/$defs/CaptureResponse/$defs/T11"},"pending_member":{"$ref":"#/$defs/CaptureResponse/$defs/T12"},"failure":{"$ref":"#/$defs/CaptureResponse/$defs/T13"},"native":{"$ref":"#/$defs/CaptureResponse/$defs/T17"},"head_revision":{"$ref":"#/$defs/CaptureResponse/$defs/T22"},"policy_revision":{"$ref":"#/$defs/CaptureResponse/$defs/T2"}},"required":["declaration","capture_id","pid","protocol","phase","coverage","request","disposition","terminal","caller_held","pending_member","failure","native","head_revision","policy_revision"]};
+const schema998 = {"type":"object","additionalProperties":false,"properties":{"declaration":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"capture_id":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"pid":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"protocol":{"$ref":"#/$defs/CaptureResponse/$defs/T3"},"phase":{"$ref":"#/$defs/CaptureResponse/$defs/T4"},"coverage":{"$ref":"#/$defs/CaptureResponse/$defs/T5"},"request":{"$ref":"#/$defs/CaptureResponse/$defs/T6"},"disposition":{"$ref":"#/$defs/CaptureResponse/$defs/T7"},"terminal":{"$ref":"#/$defs/CaptureResponse/$defs/T9"},"caller_held":{"$ref":"#/$defs/CaptureResponse/$defs/T11"},"pending_member":{"$ref":"#/$defs/CaptureResponse/$defs/T12"},"preparation":{"$ref":"#/$defs/CaptureResponse/$defs/T13"},"failure":{"$ref":"#/$defs/CaptureResponse/$defs/T17"},"native":{"$ref":"#/$defs/CaptureResponse/$defs/T21"},"head_revision":{"$ref":"#/$defs/CaptureResponse/$defs/T26"},"policy_revision":{"$ref":"#/$defs/CaptureResponse/$defs/T2"}},"required":["declaration","capture_id","pid","protocol","phase","coverage","request","disposition","terminal","caller_held","pending_member","preparation","failure","native","head_revision","policy_revision"]};
 const schema999 = {"type":"string","maxLength":262144};
 
 function validate3657(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -4095,7 +4095,7 @@ return errors === 0;
 }
 validate3661.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema1001 = {"type":"string","enum":["preparing","ready","capturing","sealed","complete","unknown","retired"]};
+const schema1001 = {"type":"string","enum":["preparing","ready","capturing","sealed","complete","unknown","refused","retired"]};
 
 function validate3663(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -4111,7 +4111,7 @@ if(typeof data !== "string"){
 validate3663.errors = [{}];
 return false;
 }
-if(!(((((((data === "preparing") || (data === "ready")) || (data === "capturing")) || (data === "sealed")) || (data === "complete")) || (data === "unknown")) || (data === "retired"))){
+if(!((((((((data === "preparing") || (data === "ready")) || (data === "capturing")) || (data === "sealed")) || (data === "complete")) || (data === "unknown")) || (data === "refused")) || (data === "retired"))){
 validate3663.errors = [{}];
 return false;
 }
@@ -4266,7 +4266,7 @@ return errors === 0;
 validate3670.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
 const schema1004 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T8"},{"type":"null"}]};
-const schema1005 = {"type":"string","enum":["observed","closed_unknown","cancelled","abandoned"]};
+const schema1005 = {"type":"string","enum":["observed","closed_unknown","cancelled","abandoned","not_dispatched"]};
 
 function validate3674(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -4282,7 +4282,7 @@ if(typeof data !== "string"){
 validate3674.errors = [{}];
 return false;
 }
-if(!((((data === "observed") || (data === "closed_unknown")) || (data === "cancelled")) || (data === "abandoned"))){
+if(!(((((data === "observed") || (data === "closed_unknown")) || (data === "cancelled")) || (data === "abandoned")) || (data === "not_dispatched"))){
 validate3674.errors = [{}];
 return false;
 }
@@ -4581,13 +4581,13 @@ return errors === 0;
 validate3686.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema1010 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T14"},{"type":"null"}]};
-const schema1011 = {"type":"object","additionalProperties":false,"properties":{"reason":{"$ref":"#/$defs/CaptureResponse/$defs/T15"},"operation":{"$ref":"#/$defs/CaptureResponse/$defs/T16"},"prefix":{"$ref":"#/$defs/CaptureResponse/$defs/T5"}},"required":["reason","operation","prefix"]};
-const schema109 = {"type":"string","enum":["caller_closed","controller_release","recovered_incomplete","transport_failure","capture_failure","preparation_failure"]};
+const schema1011 = {"type":"object","additionalProperties":false,"properties":{"proposal":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"reason":{"$ref":"#/$defs/CaptureResponse/$defs/T15"},"check":{"$ref":"#/$defs/CaptureResponse/$defs/T16"},"field":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"field_truncated":{"$ref":"#/$defs/CaptureResponse/$defs/T11"},"cause":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"cause_truncated":{"$ref":"#/$defs/CaptureResponse/$defs/T11"}},"required":["proposal","reason","check","field","field_truncated","cause","cause_truncated"]};
+const schema1012 = {"type":"string","enum":["denied","invalid_request","busy"]};
 
-function validate3691(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3692(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3691.evaluated;
+const evaluated0 = validate3692.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -4595,24 +4595,24 @@ if(evaluated0.dynamicItems){
 evaluated0.items = undefined;
 }
 if(typeof data !== "string"){
-validate3691.errors = [{}];
+validate3692.errors = [{}];
 return false;
 }
-if(!((((((data === "caller_closed") || (data === "controller_release")) || (data === "recovered_incomplete")) || (data === "transport_failure")) || (data === "capture_failure")) || (data === "preparation_failure"))){
-validate3691.errors = [{}];
+if(!(((data === "denied") || (data === "invalid_request")) || (data === "busy"))){
+validate3692.errors = [{}];
 return false;
 }
-validate3691.errors = vErrors;
+validate3692.errors = vErrors;
 return errors === 0;
 }
-validate3691.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate3692.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema110 = {"type":"string","enum":["none","callback","begin","append","seal"]};
+const schema1013 = {"type":"string","enum":["unrecorded","decode","equal","maximum","different","available","state","policy","occupied","mode","before"]};
 
-function validate3693(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3694(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3693.evaluated;
+const evaluated0 = validate3694.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -4620,17 +4620,17 @@ if(evaluated0.dynamicItems){
 evaluated0.items = undefined;
 }
 if(typeof data !== "string"){
-validate3693.errors = [{}];
+validate3694.errors = [{}];
 return false;
 }
-if(!(((((data === "none") || (data === "callback")) || (data === "begin")) || (data === "append")) || (data === "seal"))){
-validate3693.errors = [{}];
+if(!(((((((((((data === "unrecorded") || (data === "decode")) || (data === "equal")) || (data === "maximum")) || (data === "different")) || (data === "available")) || (data === "state")) || (data === "policy")) || (data === "occupied")) || (data === "mode")) || (data === "before"))){
+validate3694.errors = [{}];
 return false;
 }
-validate3693.errors = vErrors;
+validate3694.errors = vErrors;
 return errors === 0;
 }
-validate3693.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate3694.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
 function validate3690(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -4646,24 +4646,24 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.reason === undefined) && (missing0 = "reason")) || ((data.operation === undefined) && (missing0 = "operation"))) || ((data.prefix === undefined) && (missing0 = "prefix"))){
+if((((((((data.proposal === undefined) && (missing0 = "proposal")) || ((data.reason === undefined) && (missing0 = "reason"))) || ((data.check === undefined) && (missing0 = "check"))) || ((data.field === undefined) && (missing0 = "field"))) || ((data.field_truncated === undefined) && (missing0 = "field_truncated"))) || ((data.cause === undefined) && (missing0 = "cause"))) || ((data.cause_truncated === undefined) && (missing0 = "cause_truncated"))){
 validate3690.errors = [{}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "reason") || (key0 === "operation")) || (key0 === "prefix"))){
+if(!(((((((key0 === "proposal") || (key0 === "reason")) || (key0 === "check")) || (key0 === "field")) || (key0 === "field_truncated")) || (key0 === "cause")) || (key0 === "cause_truncated"))){
 validate3690.errors = [{}];
 return false;
 break;
 }
 }
 if(_errs1 === errors){
-if(data.reason !== undefined){
+if(data.proposal !== undefined){
 const _errs2 = errors;
-if(!(validate3691(data.reason, {instancePath:instancePath+"/reason",parentData:data,parentDataProperty:"reason",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3691.errors : vErrors.concat(validate3691.errors);
+if(!(validate3657(data.proposal, {instancePath:instancePath+"/proposal",parentData:data,parentDataProperty:"proposal",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3657.errors : vErrors.concat(validate3657.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs2 === errors;
@@ -4672,10 +4672,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.operation !== undefined){
+if(data.reason !== undefined){
 const _errs3 = errors;
-if(!(validate3693(data.operation, {instancePath:instancePath+"/operation",parentData:data,parentDataProperty:"operation",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3693.errors : vErrors.concat(validate3693.errors);
+if(!(validate3692(data.reason, {instancePath:instancePath+"/reason",parentData:data,parentDataProperty:"reason",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3692.errors : vErrors.concat(validate3692.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs3 === errors;
@@ -4684,16 +4684,68 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.prefix !== undefined){
+if(data.check !== undefined){
 const _errs4 = errors;
-if(!(validate3665(data.prefix, {instancePath:instancePath+"/prefix",parentData:data,parentDataProperty:"prefix",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3665.errors : vErrors.concat(validate3665.errors);
+if(!(validate3694(data.check, {instancePath:instancePath+"/check",parentData:data,parentDataProperty:"check",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3694.errors : vErrors.concat(validate3694.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.field !== undefined){
+const _errs5 = errors;
+if(!(validate3657(data.field, {instancePath:instancePath+"/field",parentData:data,parentDataProperty:"field",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3657.errors : vErrors.concat(validate3657.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.field_truncated !== undefined){
+const _errs6 = errors;
+if(!(validate3684(data.field_truncated, {instancePath:instancePath+"/field_truncated",parentData:data,parentDataProperty:"field_truncated",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3684.errors : vErrors.concat(validate3684.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.cause !== undefined){
+const _errs7 = errors;
+if(!(validate3657(data.cause, {instancePath:instancePath+"/cause",parentData:data,parentDataProperty:"cause",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3657.errors : vErrors.concat(validate3657.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.cause_truncated !== undefined){
+const _errs8 = errors;
+if(!(validate3684(data.cause_truncated, {instancePath:instancePath+"/cause_truncated",parentData:data,parentDataProperty:"cause_truncated",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3684.errors : vErrors.concat(validate3684.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
 }
 }
 }
@@ -4776,8 +4828,135 @@ return errors === 0;
 validate3689.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
 const schema1014 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T18"},{"type":"null"}]};
-const schema1015 = {"type":"object","additionalProperties":false,"properties":{"id":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"source":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"phase":{"$ref":"#/$defs/CaptureResponse/$defs/T19"},"attempt":{"$ref":"#/$defs/CaptureResponse/$defs/T20"},"executor":{"$ref":"#/$defs/CaptureResponse/$defs/T20"},"reconcile_before_ms":{"$ref":"#/$defs/CaptureResponse/$defs/T20"},"observations":{"$ref":"#/$defs/CaptureResponse/$defs/T21"},"position":{"$ref":"#/$defs/CaptureResponse/$defs/T2"}},"required":["id","source","phase","attempt","executor","reconcile_before_ms","observations","position"]};
-const schema89 = {"type":"string","enum":["pending","authorized","unknown","observed","cancelled","closed_unknown"]};
+const schema1015 = {"type":"object","additionalProperties":false,"properties":{"reason":{"$ref":"#/$defs/CaptureResponse/$defs/T19"},"operation":{"$ref":"#/$defs/CaptureResponse/$defs/T20"},"prefix":{"$ref":"#/$defs/CaptureResponse/$defs/T5"}},"required":["reason","operation","prefix"]};
+const schema109 = {"type":"string","enum":["caller_closed","controller_release","recovered_incomplete","transport_failure","capture_failure","preparation_failure"]};
+
+function validate3704(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate3704.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(typeof data !== "string"){
+validate3704.errors = [{}];
+return false;
+}
+if(!((((((data === "caller_closed") || (data === "controller_release")) || (data === "recovered_incomplete")) || (data === "transport_failure")) || (data === "capture_failure")) || (data === "preparation_failure"))){
+validate3704.errors = [{}];
+return false;
+}
+validate3704.errors = vErrors;
+return errors === 0;
+}
+validate3704.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+const schema110 = {"type":"string","enum":["none","callback","begin","append","seal"]};
+
+function validate3706(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate3706.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(typeof data !== "string"){
+validate3706.errors = [{}];
+return false;
+}
+if(!(((((data === "none") || (data === "callback")) || (data === "begin")) || (data === "append")) || (data === "seal"))){
+validate3706.errors = [{}];
+return false;
+}
+validate3706.errors = vErrors;
+return errors === 0;
+}
+validate3706.evaluated = {"dynamicProps":false,"dynamicItems":false};
+
+
+function validate3703(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate3703.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(errors === 0){
+if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if((((data.reason === undefined) && (missing0 = "reason")) || ((data.operation === undefined) && (missing0 = "operation"))) || ((data.prefix === undefined) && (missing0 = "prefix"))){
+validate3703.errors = [{}];
+return false;
+}
+else {
+const _errs1 = errors;
+for(const key0 in data){
+if(!(((key0 === "reason") || (key0 === "operation")) || (key0 === "prefix"))){
+validate3703.errors = [{}];
+return false;
+break;
+}
+}
+if(_errs1 === errors){
+if(data.reason !== undefined){
+const _errs2 = errors;
+if(!(validate3704(data.reason, {instancePath:instancePath+"/reason",parentData:data,parentDataProperty:"reason",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3704.errors : vErrors.concat(validate3704.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.operation !== undefined){
+const _errs3 = errors;
+if(!(validate3706(data.operation, {instancePath:instancePath+"/operation",parentData:data,parentDataProperty:"operation",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3706.errors : vErrors.concat(validate3706.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs3 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.prefix !== undefined){
+const _errs4 = errors;
+if(!(validate3665(data.prefix, {instancePath:instancePath+"/prefix",parentData:data,parentDataProperty:"prefix",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3665.errors : vErrors.concat(validate3665.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
+}
+}
+else {
+validate3703.errors = [{}];
+return false;
+}
+}
+validate3703.errors = vErrors;
+return errors === 0;
+}
+validate3703.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+
 
 function validate3702(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -4789,25 +4968,93 @@ evaluated0.props = undefined;
 if(evaluated0.dynamicItems){
 evaluated0.items = undefined;
 }
+const _errs0 = errors;
+let valid0 = false;
+const _errs1 = errors;
+if(!(validate3703(data, {instancePath,parentData,parentDataProperty,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3703.errors : vErrors.concat(validate3703.errors);
+errors = vErrors.length;
+}
+var _valid0 = _errs1 === errors;
+valid0 = valid0 || _valid0;
+if(_valid0){
+var props0 = true;
+}
+const _errs2 = errors;
+if(data !== null){
+const err0 = {};
+if(vErrors === null){
+vErrors = [err0];
+}
+else {
+vErrors.push(err0);
+}
+errors++;
+}
+var _valid0 = _errs2 === errors;
+valid0 = valid0 || _valid0;
+if(!valid0){
+const err1 = {};
+if(vErrors === null){
+vErrors = [err1];
+}
+else {
+vErrors.push(err1);
+}
+errors++;
+validate3702.errors = vErrors;
+return false;
+}
+else {
+errors = _errs0;
+if(vErrors !== null){
+if(_errs0){
+vErrors.length = _errs0;
+}
+else {
+vErrors = null;
+}
+}
+}
+validate3702.errors = vErrors;
+evaluated0.props = props0;
+return errors === 0;
+}
+validate3702.evaluated = {"dynamicProps":true,"dynamicItems":false};
+
+const schema1018 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T22"},{"type":"null"}]};
+const schema1019 = {"type":"object","additionalProperties":false,"properties":{"id":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"source":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"phase":{"$ref":"#/$defs/CaptureResponse/$defs/T23"},"attempt":{"$ref":"#/$defs/CaptureResponse/$defs/T24"},"executor":{"$ref":"#/$defs/CaptureResponse/$defs/T24"},"reconcile_before_ms":{"$ref":"#/$defs/CaptureResponse/$defs/T24"},"observations":{"$ref":"#/$defs/CaptureResponse/$defs/T25"},"position":{"$ref":"#/$defs/CaptureResponse/$defs/T2"}},"required":["id","source","phase","attempt","executor","reconcile_before_ms","observations","position"]};
+const schema89 = {"type":"string","enum":["pending","authorized","unknown","observed","cancelled","closed_unknown"]};
+
+function validate3715(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate3715.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
 if(typeof data !== "string"){
-validate3702.errors = [{}];
+validate3715.errors = [{}];
 return false;
 }
 if(!((((((data === "pending") || (data === "authorized")) || (data === "unknown")) || (data === "observed")) || (data === "cancelled")) || (data === "closed_unknown"))){
-validate3702.errors = [{}];
+validate3715.errors = [{}];
 return false;
 }
-validate3702.errors = vErrors;
+validate3715.errors = vErrors;
 return errors === 0;
 }
-validate3702.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate3715.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema1017 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T2"},{"type":"null"}]};
+const schema1021 = {"anyOf":[{"$ref":"#/$defs/CaptureResponse/$defs/T2"},{"type":"null"}]};
 
-function validate3704(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3717(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3704.evaluated;
+const evaluated0 = validate3717.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -4845,7 +5092,7 @@ else {
 vErrors.push(err1);
 }
 errors++;
-validate3704.errors = vErrors;
+validate3717.errors = vErrors;
 return false;
 }
 else {
@@ -4859,17 +5106,17 @@ vErrors = null;
 }
 }
 }
-validate3704.errors = vErrors;
+validate3717.errors = vErrors;
 return errors === 0;
 }
-validate3704.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate3717.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema67 = {"type":"integer","minimum":0,"maximum":65535};
 
-function validate3709(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3722(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3709.evaluated;
+const evaluated0 = validate3722.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -4877,33 +5124,33 @@ if(evaluated0.dynamicItems){
 evaluated0.items = undefined;
 }
 if(!(((typeof data == "number") && (!(data % 1) && !isNaN(data))) && (isFinite(data)))){
-validate3709.errors = [{}];
+validate3722.errors = [{}];
 return false;
 }
 if(errors === 0){
 if((typeof data == "number") && (isFinite(data))){
 if(data > 65535 || isNaN(data)){
-validate3709.errors = [{}];
+validate3722.errors = [{}];
 return false;
 }
 else {
 if(data < 0 || isNaN(data)){
-validate3709.errors = [{}];
+validate3722.errors = [{}];
 return false;
 }
 }
 }
 }
-validate3709.errors = vErrors;
+validate3722.errors = vErrors;
 return errors === 0;
 }
-validate3709.evaluated = {"dynamicProps":false,"dynamicItems":false};
+validate3722.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 
-function validate3699(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3712(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3699.evaluated;
+const evaluated0 = validate3712.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -4914,14 +5161,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if(((((((((data.id === undefined) && (missing0 = "id")) || ((data.source === undefined) && (missing0 = "source"))) || ((data.phase === undefined) && (missing0 = "phase"))) || ((data.attempt === undefined) && (missing0 = "attempt"))) || ((data.executor === undefined) && (missing0 = "executor"))) || ((data.reconcile_before_ms === undefined) && (missing0 = "reconcile_before_ms"))) || ((data.observations === undefined) && (missing0 = "observations"))) || ((data.position === undefined) && (missing0 = "position"))){
-validate3699.errors = [{}];
+validate3712.errors = [{}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!((((((((key0 === "id") || (key0 === "source")) || (key0 === "phase")) || (key0 === "attempt")) || (key0 === "executor")) || (key0 === "reconcile_before_ms")) || (key0 === "observations")) || (key0 === "position"))){
-validate3699.errors = [{}];
+validate3712.errors = [{}];
 return false;
 break;
 }
@@ -4953,8 +5200,8 @@ var valid0 = true;
 if(valid0){
 if(data.phase !== undefined){
 const _errs4 = errors;
-if(!(validate3702(data.phase, {instancePath:instancePath+"/phase",parentData:data,parentDataProperty:"phase",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3702.errors : vErrors.concat(validate3702.errors);
+if(!(validate3715(data.phase, {instancePath:instancePath+"/phase",parentData:data,parentDataProperty:"phase",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3715.errors : vErrors.concat(validate3715.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs4 === errors;
@@ -4965,8 +5212,8 @@ var valid0 = true;
 if(valid0){
 if(data.attempt !== undefined){
 const _errs5 = errors;
-if(!(validate3704(data.attempt, {instancePath:instancePath+"/attempt",parentData:data,parentDataProperty:"attempt",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3704.errors : vErrors.concat(validate3704.errors);
+if(!(validate3717(data.attempt, {instancePath:instancePath+"/attempt",parentData:data,parentDataProperty:"attempt",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3717.errors : vErrors.concat(validate3717.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs5 === errors;
@@ -4977,8 +5224,8 @@ var valid0 = true;
 if(valid0){
 if(data.executor !== undefined){
 const _errs6 = errors;
-if(!(validate3704(data.executor, {instancePath:instancePath+"/executor",parentData:data,parentDataProperty:"executor",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3704.errors : vErrors.concat(validate3704.errors);
+if(!(validate3717(data.executor, {instancePath:instancePath+"/executor",parentData:data,parentDataProperty:"executor",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3717.errors : vErrors.concat(validate3717.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs6 === errors;
@@ -4989,8 +5236,8 @@ var valid0 = true;
 if(valid0){
 if(data.reconcile_before_ms !== undefined){
 const _errs7 = errors;
-if(!(validate3704(data.reconcile_before_ms, {instancePath:instancePath+"/reconcile_before_ms",parentData:data,parentDataProperty:"reconcile_before_ms",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3704.errors : vErrors.concat(validate3704.errors);
+if(!(validate3717(data.reconcile_before_ms, {instancePath:instancePath+"/reconcile_before_ms",parentData:data,parentDataProperty:"reconcile_before_ms",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3717.errors : vErrors.concat(validate3717.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs7 === errors;
@@ -5001,8 +5248,8 @@ var valid0 = true;
 if(valid0){
 if(data.observations !== undefined){
 const _errs8 = errors;
-if(!(validate3709(data.observations, {instancePath:instancePath+"/observations",parentData:data,parentDataProperty:"observations",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3709.errors : vErrors.concat(validate3709.errors);
+if(!(validate3722(data.observations, {instancePath:instancePath+"/observations",parentData:data,parentDataProperty:"observations",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3722.errors : vErrors.concat(validate3722.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs8 === errors;
@@ -5033,20 +5280,20 @@ var valid0 = true;
 }
 }
 else {
-validate3699.errors = [{}];
+validate3712.errors = [{}];
 return false;
 }
 }
-validate3699.errors = vErrors;
+validate3712.errors = vErrors;
 return errors === 0;
 }
-validate3699.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate3712.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
-function validate3698(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3711(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3698.evaluated;
+const evaluated0 = validate3711.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -5056,8 +5303,8 @@ evaluated0.items = undefined;
 const _errs0 = errors;
 let valid0 = false;
 const _errs1 = errors;
-if(!(validate3699(data, {instancePath,parentData,parentDataProperty,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3699.errors : vErrors.concat(validate3699.errors);
+if(!(validate3712(data, {instancePath,parentData,parentDataProperty,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3712.errors : vErrors.concat(validate3712.errors);
 errors = vErrors.length;
 }
 var _valid0 = _errs1 === errors;
@@ -5087,7 +5334,7 @@ else {
 vErrors.push(err1);
 }
 errors++;
-validate3698.errors = vErrors;
+validate3711.errors = vErrors;
 return false;
 }
 else {
@@ -5101,18 +5348,18 @@ vErrors = null;
 }
 }
 }
-validate3698.errors = vErrors;
+validate3711.errors = vErrors;
 evaluated0.props = props0;
 return errors === 0;
 }
-validate3698.evaluated = {"dynamicProps":true,"dynamicItems":false};
+validate3711.evaluated = {"dynamicProps":true,"dynamicItems":false};
 
-const schema1019 = {"type":"object","additionalProperties":false,"properties":{"origin":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"operation":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"ordinal":{"$ref":"#/$defs/CaptureResponse/$defs/T3"}},"required":["origin","operation","ordinal"]};
+const schema1023 = {"type":"object","additionalProperties":false,"properties":{"origin":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"operation":{"$ref":"#/$defs/CaptureResponse/$defs/T2"},"ordinal":{"$ref":"#/$defs/CaptureResponse/$defs/T3"}},"required":["origin","operation","ordinal"]};
 
-function validate3714(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+function validate3727(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
 let errors = 0;
-const evaluated0 = validate3714.evaluated;
+const evaluated0 = validate3727.evaluated;
 if(evaluated0.dynamicProps){
 evaluated0.props = undefined;
 }
@@ -5123,14 +5370,14 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
 if((((data.origin === undefined) && (missing0 = "origin")) || ((data.operation === undefined) && (missing0 = "operation"))) || ((data.ordinal === undefined) && (missing0 = "ordinal"))){
-validate3714.errors = [{}];
+validate3727.errors = [{}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
 if(!(((key0 === "origin") || (key0 === "operation")) || (key0 === "ordinal"))){
-validate3714.errors = [{}];
+validate3727.errors = [{}];
 return false;
 break;
 }
@@ -5177,14 +5424,14 @@ var valid0 = true;
 }
 }
 else {
-validate3714.errors = [{}];
+validate3727.errors = [{}];
 return false;
 }
 }
-validate3714.errors = vErrors;
+validate3727.errors = vErrors;
 return errors === 0;
 }
-validate3714.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+validate3727.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 
 function validate3656(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -5200,7 +5447,7 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((((((data.declaration === undefined) && (missing0 = "declaration")) || ((data.capture_id === undefined) && (missing0 = "capture_id"))) || ((data.pid === undefined) && (missing0 = "pid"))) || ((data.protocol === undefined) && (missing0 = "protocol"))) || ((data.phase === undefined) && (missing0 = "phase"))) || ((data.coverage === undefined) && (missing0 = "coverage"))) || ((data.request === undefined) && (missing0 = "request"))) || ((data.disposition === undefined) && (missing0 = "disposition"))) || ((data.terminal === undefined) && (missing0 = "terminal"))) || ((data.caller_held === undefined) && (missing0 = "caller_held"))) || ((data.pending_member === undefined) && (missing0 = "pending_member"))) || ((data.failure === undefined) && (missing0 = "failure"))) || ((data.native === undefined) && (missing0 = "native"))) || ((data.head_revision === undefined) && (missing0 = "head_revision"))) || ((data.policy_revision === undefined) && (missing0 = "policy_revision"))){
+if(((((((((((((((((data.declaration === undefined) && (missing0 = "declaration")) || ((data.capture_id === undefined) && (missing0 = "capture_id"))) || ((data.pid === undefined) && (missing0 = "pid"))) || ((data.protocol === undefined) && (missing0 = "protocol"))) || ((data.phase === undefined) && (missing0 = "phase"))) || ((data.coverage === undefined) && (missing0 = "coverage"))) || ((data.request === undefined) && (missing0 = "request"))) || ((data.disposition === undefined) && (missing0 = "disposition"))) || ((data.terminal === undefined) && (missing0 = "terminal"))) || ((data.caller_held === undefined) && (missing0 = "caller_held"))) || ((data.pending_member === undefined) && (missing0 = "pending_member"))) || ((data.preparation === undefined) && (missing0 = "preparation"))) || ((data.failure === undefined) && (missing0 = "failure"))) || ((data.native === undefined) && (missing0 = "native"))) || ((data.head_revision === undefined) && (missing0 = "head_revision"))) || ((data.policy_revision === undefined) && (missing0 = "policy_revision"))){
 validate3656.errors = [{}];
 return false;
 }
@@ -5346,9 +5593,9 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.failure !== undefined){
+if(data.preparation !== undefined){
 const _errs13 = errors;
-if(!(validate3689(data.failure, {instancePath:instancePath+"/failure",parentData:data,parentDataProperty:"failure",rootData,dynamicAnchors}))){
+if(!(validate3689(data.preparation, {instancePath:instancePath+"/preparation",parentData:data,parentDataProperty:"preparation",rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate3689.errors : vErrors.concat(validate3689.errors);
 errors = vErrors.length;
 }
@@ -5358,10 +5605,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.native !== undefined){
+if(data.failure !== undefined){
 const _errs14 = errors;
-if(!(validate3698(data.native, {instancePath:instancePath+"/native",parentData:data,parentDataProperty:"native",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3698.errors : vErrors.concat(validate3698.errors);
+if(!(validate3702(data.failure, {instancePath:instancePath+"/failure",parentData:data,parentDataProperty:"failure",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3702.errors : vErrors.concat(validate3702.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs14 === errors;
@@ -5370,10 +5617,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.head_revision !== undefined){
+if(data.native !== undefined){
 const _errs15 = errors;
-if(!(validate3714(data.head_revision, {instancePath:instancePath+"/head_revision",parentData:data,parentDataProperty:"head_revision",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3714.errors : vErrors.concat(validate3714.errors);
+if(!(validate3711(data.native, {instancePath:instancePath+"/native",parentData:data,parentDataProperty:"native",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3711.errors : vErrors.concat(validate3711.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs15 === errors;
@@ -5382,16 +5629,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.policy_revision !== undefined){
+if(data.head_revision !== undefined){
 const _errs16 = errors;
-if(!(validate3657(data.policy_revision, {instancePath:instancePath+"/policy_revision",parentData:data,parentDataProperty:"policy_revision",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate3657.errors : vErrors.concat(validate3657.errors);
+if(!(validate3727(data.head_revision, {instancePath:instancePath+"/head_revision",parentData:data,parentDataProperty:"head_revision",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3727.errors : vErrors.concat(validate3727.errors);
 errors = vErrors.length;
 }
 var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.policy_revision !== undefined){
+const _errs17 = errors;
+if(!(validate3657(data.policy_revision, {instancePath:instancePath+"/policy_revision",parentData:data,parentDataProperty:"policy_revision",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate3657.errors : vErrors.concat(validate3657.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

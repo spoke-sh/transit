@@ -70,8 +70,21 @@ function CaptureOutcome({ pid, selection }: { pid: string; selection: Selection 
       <dd>
         {capture.coverage.members} members · {capture.coverage.bytes} bytes
       </dd>
-      <dt>Terminal status</dt>
-      <dd>{view.value.protocol_status ?? (capture.terminal ? "Unspecified" : "Pending")}</dd>
+      {capture.preparation ? (
+        <>
+          <dt>Preparation failure</dt>
+          <dd>
+            {capture.preparation.field}
+            {capture.preparation.field_truncated && "…"} · {capture.preparation.cause}
+            {capture.preparation.cause_truncated && "…"}
+          </dd>
+        </>
+      ) : (
+        <>
+          <dt>Terminal status</dt>
+          <dd>{view.value.protocol_status ?? (capture.terminal ? "Unspecified" : "Pending")}</dd>
+        </>
+      )}
       <dt>Caller hold</dt>
       <dd>{capture.caller_held ? "Held" : "Released"}</dd>
       {capture.failure && (

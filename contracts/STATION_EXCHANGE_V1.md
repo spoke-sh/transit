@@ -396,3 +396,26 @@ dispatch. Closing or abandoning a child discharges one open descendant while
 keeping its slot consumed. Retirement checks the outstanding descendants and
 caller hold. The original parent's native disposition remains authoritative
 through all child operations.
+
+### Transactional request validation and local settlement
+
+After accepting a capture declaration, the writer proposes the canonical request
+metadata and complete body or message batch. A valid proposal records its digest
+and required member count before staging. Each member must match that proposal.
+The actor can freeze it after all required members have been published.
+
+For an established HTTP or gRPC root, deterministic validation of the first
+member may record a preparation failure. The record binds the original Queue
+input, declaration digest and proposal digest to the first validator's field,
+rule, cause and permitted comparison values. Repeating the same proposal
+recovers that evidence. A conflicting proposal cannot replace it. A child
+passes validation during allocation, before charging the root's attempt budget.
+A failed submission to a child leaves the accepted child intact.
+
+The signed capture operation `preparation_failure` reads the original evidence
+under the current KV and Stream grants. A replacement handler applies
+`complete_preparation` while processing the original Queue input. Its ordinary
+turn commits the `not_dispatched` disposition, application writes and input ACK
+together. The outbox and native authority receive no effect. This operation
+retains the failure evidence through retirement. Credential, transport, storage
+and allocation failures propagate to the caller for recovery.

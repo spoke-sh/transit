@@ -15,7 +15,7 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox, http_followups };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox, http_followups, preparation };
 const LogicalChange = @import("transit_document").LogicalChange;
 const document_id: [16]u8 = @splat(13);
 const deleted_id: [16]u8 = @splat(14);
@@ -24,7 +24,7 @@ fn hasDocument(case: Case) bool {
 }
 fn hasCapture(case: Case) bool {
     return switch (case) {
-        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox, .http_followups => true,
+        .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox, .http_followups, .preparation => true,
         else => false,
     };
 }
@@ -153,7 +153,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
     if (switch (case) {
-        .small, .large, .dispatch, .decision, .exception, .stop, .poison, .rpc, .http_success => true,
+        .small, .large, .dispatch, .decision, .exception, .stop, .poison, .rpc, .http_success, .preparation => true,
         else => false,
     }) {
         const binding = .{
@@ -2116,6 +2116,98 @@ fn exerciseHttpFollowup(init: std.process.Init, client: c.DirectTableClient, sav
         try t.expectEqual(@as(u64, 5), (try Queue.apply(&arena, client, .{ .observe = saved.actor.outbox })).cut.next);
     }
 }
+fn exercisePreparation(init: std.process.Init, client: c.DirectTableClient, saved: Saved, path: []const u8, http_capture: Capture, phase: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer arena.deinit();
+    const endpoint = try peerEndpoint(init, path, saved.case);
+    const http_route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = httpScope(saved.case) };
+    const rpc_route: RpcWorker.Route = .{
+        .endpoint = .{ .host = endpoint.host, .address = endpoint.address, .port = endpoint.port, .tls = false },
+        .revision = 1,
+        .scope = .{ .method = "/proof.Service/Read", .shape = .unary, .descriptor_digest = @splat(41) },
+    };
+    var rpc_capture = http_capture;
+    rpc_capture.id += 1;
+    rpc_capture.protocol = RpcWorker.rpc.protocol_format;
+    const anchors: RpcWorker.rpc.transport.Trust = .{};
+    rpc_capture.endpoint = try rpc_route.endpointDigest(&anchors);
+    rpc_capture.policy = try rpc_route.policyDigest();
+    var captures = [2]Capture{ http_capture, rpc_capture };
+    const request = httpRequest(saved.case, 1024);
+    const req: RpcWorker.rpc.Request = .{ .method = rpc_route.scope.method, .shape = .unary, .descriptor_digest = rpc_route.scope.descriptor_digest };
+    if (std.mem.eql(u8, phase, "proposal")) {
+        const h = c.DirectHostValues;
+        const a = arena.allocator();
+        const Binary = c.DirectTableProtocol.Binary;
+        var http_bytes: [HttpWorker.http.Request.maximum_head_bytes]u8 = undefined;
+        var http_writer: std.Io.Writer = .fixed(&http_bytes);
+        try request.provenance(&http_writer);
+        var rpc_bytes: [RpcWorker.rpc.Request.maximum_bytes]u8 = undefined;
+        return save(init, try std.fmt.allocPrint(a, "{s}.proposals", .{path}), .{
+            .http = .{ .capture = try h.foreign(Capture, a, http_capture), .route = try h.foreign(HttpWorker.Route, a, http_route), .metadata = try Binary.encode(a, http_writer.buffered()), .data = try Binary.encode(a, "abc") },
+            .grpc = .{ .capture = try h.foreign(Capture, a, rpc_capture), .route = try h.foreign(RpcWorker.Route, a, rpc_route), .metadata = try Binary.encode(a, try req.provenance(&rpc_bytes)), .data = try Binary.encode(a, "GRB") },
+        });
+    }
+    if (std.mem.eql(u8, phase, "refuse")) {
+        for (captures) |capture| try capture.create(&arena, client);
+        try t.expectError(error.ExchangePreparationRefused, HttpWorker.prepareDeclaredMember(&arena, client, http_capture, http_route, null, request, "abc", 0));
+        try t.expectError(error.ExchangePreparationRefused, HttpWorker.prepareDeclaredMember(&arena, client, http_capture, http_route, null, request, "abc", 0));
+        try t.expectError(error.ExchangeMemberConflict, HttpWorker.prepareDeclaredMember(&arena, client, http_capture, http_route, null, request, "xxxx", 0));
+        try t.expectError(error.ExchangePreparationRefused, RpcWorker.prepareDeclaredMember(&arena, client, rpc_capture, rpc_route, null, req, "GRB", 0));
+        try t.expectError(error.InvalidExchangePhase, http_capture.abandon(&arena, client));
+        try t.expectError(error.ExchangeStillHeld, rpc_capture.retire(&arena, client));
+        return;
+    }
+    for (captures, 0..) |capture, index| {
+        const failure = (try capture.preparationFailure(&arena, client)) orelse return error.MissingPreparationFailure;
+        try t.expectEqualDeep(capture.input, failure.input);
+        try t.expectEqualDeep(try capture.digest(), failure.declaration);
+        if (index == 0) {
+            const detail = failure.validation.http;
+            try t.expectEqualStrings("request.body_bytes", detail.field[0..detail.field_len]);
+            try t.expectEqualStrings("InvalidHttpRequest", detail.cause[0..detail.cause_len]);
+            try t.expectEqual(@as(u64, 1024), detail.expected_number);
+            try t.expectEqual(@as(u64, 3), detail.actual_number);
+        } else {
+            const detail = failure.validation.grpc;
+            try t.expectEqualStrings("request.batch.bytes", detail.field[0..detail.field_len]);
+            try t.expectEqualStrings("InvalidGrpcBatch", detail.cause[0..detail.cause_len]);
+            try t.expectEqual(@as(u64, 3), detail.actual_number);
+        }
+    }
+    if (std.mem.eql(u8, phase, "complete")) {
+        const BodyWithRefusal = struct {
+            fn handle(raw: *anyopaque, turn: *s.Turn) !void {
+                const pair: *[2]Capture = @ptrCast(@alignCast(raw));
+                for (pair) |capture| {
+                    const refusal = try capture.completePreparation(turn);
+                    try t.expectEqualDeep(turn.source, refusal.input);
+                }
+                try turn.put("handled", "not_dispatched");
+            }
+        };
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &captures, .run = BodyWithRefusal.handle }));
+        return;
+    }
+    const retire = std.mem.eql(u8, phase, "retire");
+    if (!retire and !std.mem.eql(u8, phase, "verify")) return error.InvalidPhase;
+    for (captures) |capture| {
+        const seen = try Capture.inspectOutcome(&arena, client, saved.actor.pid, saved.actor.state, capture.id, try capture.digest());
+        try t.expectEqual(Capture.Disposition.not_dispatched, seen.disposition.?);
+        try t.expectEqual(if (retire) Capture.Phase.refused else Capture.Phase.retired, seen.phase);
+        try t.expect(seen.native == null and seen.coverage.members == 0 and !seen.caller_held);
+        if (retire) try capture.retire(&arena, client);
+    }
+    const outbox = (try Queue.apply(&arena, client, .{ .inspect = .{ .target = saved.actor.outbox, .offset = null } })).inspection;
+    try t.expectEqual(@as(u64, 0), outbox.cut.next);
+    const inbox = (try Queue.apply(&arena, client, .{ .inspect = .{ .target = saved.actor.inbox, .offset = 0 } })).inspection;
+    try t.expectEqual(@as(u64, 1), inbox.terminal);
+    const effects = try client.authority.query(.{ .realm = client.connection.scope.realm, .principal = client.connection.principal, .kind = .{ .effects = .{ .pid = saved.actor.pid } } }, client.key);
+    try t.expect(effects.body.effects.entries[0] == null);
+    try t.expectEqualStrings("not_dispatched", (try KV.apply(&arena, client, .{ .get = .{ .object = saved.actor.state.object, .key = "handled" } })).value.value.?.value.atom.bytes);
+}
 fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, saved: Saved, path: []const u8, phase: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
@@ -2123,6 +2215,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, config, arena.allocator(), .limited(8192));
     var capture = (try p.Json.parseFromSliceOwned(Capture, arena.allocator(), bytes)).value;
     try capture.validate();
+    if (saved.case == .preparation) return exercisePreparation(init, client, saved, path, capture, phase);
     if (saved.case == .http_followups) return exerciseHttpFollowup(init, client, saved, path, capture, phase);
     if (std.mem.eql(u8, phase, "proposal")) {
         const h = c.DirectHostValues;

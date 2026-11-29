@@ -16389,7 +16389,7 @@
         "ExchangeAttemptBudgetExceeded": 2,
         "ExchangeDependencyReleased": 2,
         "ExchangeIdentityConflict": 3,
-        "ExchangeMemberConflict": 9,
+        "ExchangeMemberConflict": 14,
         "ExchangeMemberPending": 1,
         "ExchangePolicyChanged": 2,
         "ExchangeStillHeld": 3,
@@ -16401,24 +16401,26 @@
         "InvalidExchangeBudget": 4,
         "InvalidExchangeCursor": 2,
         "InvalidExchangeLineage": 3,
-        "InvalidExchangePhase": 11,
-        "InvalidExchangeRecord": 30,
+        "InvalidExchangePhase": 15,
+        "InvalidExchangeRecord": 31,
         "InvalidExchangeStream": 1,
-        "MissingExchange": 8,
+        "InvalidPreparationFailure": 6,
+        "MissingExchange": 9,
         "MissingExchangeEffect": 1,
         "MissingExchangeMember": 3,
         "MissingExchangeStream": 1,
         "NotRootExchange": 1,
         "UnknownExchangeDependency": 1,
         "UnsettledExchange": 1,
-        "WrongExchangeHolder": 3
+        "WrongExchangeHolder": 5
       },
       "outcomes": {
         "Disposition": [
           "observed",
           "closed_unknown",
           "cancelled",
-          "abandoned"
+          "abandoned",
+          "not_dispatched"
         ],
         "Holder.purpose": [
           "descendant",
@@ -16435,17 +16437,25 @@
           "sealed",
           "complete",
           "unknown",
+          "refused",
           "retired"
+        ],
+        "Validation": [
+          "http",
+          "grpc"
         ]
       },
       "error_sets": {},
       "error_returns": {
         "Buffered.disclose()": "<inferred>",
+        "PreparationFailure.diagnostic()": "<inferred>",
+        "Validation.validate()": "<inferred>",
         "abandon()": "<inferred>",
         "active()": "<inferred>",
         "attach()": "<inferred>",
         "authorize()": "<inferred>",
         "authorized()": "<inferred>",
+        "bindRequest()": "<inferred>",
         "buffer()": "<inferred>",
         "callerOutcome()": "<inferred>",
         "checkEffectGrant()": "<inferred>",
@@ -16454,6 +16464,7 @@
         "checkSend()": "<inferred>",
         "collect()": "<inferred>",
         "completeCaller()": "<inferred>",
+        "completePreparation()": "<inferred>",
         "configureAttempts()": "<inferred>",
         "create()": "<inferred>",
         "decodeHead()": "<inferred>",
@@ -16477,10 +16488,12 @@
         "openRequest()": "<inferred>",
         "operation()": "<inferred>",
         "parse()": "<inferred>",
+        "preparationFailure()": "<inferred>",
         "publishMember()": "<inferred>",
         "readBudget()": "<inferred>",
         "readLineage()": "<inferred>",
         "readPinned()": "<inferred>",
+        "refusePreparation()": "<inferred>",
         "requireRequest()": "<inferred>",
         "requireWriter()": "<inferred>",
         "reserve()": "<inferred>",
@@ -16497,7 +16510,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 272,
+        "try": 298,
         "catch": 0
       },
       "imports": [
@@ -42321,6 +42334,7 @@
           "row",
           "document_head",
           "outcome",
+          "not_dispatched",
           "correlation",
           "waiting"
         ],
@@ -42333,6 +42347,7 @@
           "read_table",
           "freeze_request",
           "complete_caller",
+          "complete_preparation",
           "document_head",
           "document_mutation",
           "document_change",
@@ -42353,7 +42368,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 85,
+        "try": 88,
         "catch": 0
       },
       "imports": [
@@ -42365,6 +42380,7 @@
     },
     "packages/zig/transit-station-bindings/src/Capture.zig": {
       "errors": {
+        "ExchangePreparationRefused": 2,
         "InvalidExchangeLineage": 1,
         "InvalidGrpcEndpoint": 2,
         "InvalidHttpEndpoint": 3,
@@ -42375,6 +42391,7 @@
           "create",
           "attempts",
           "prepare",
+          "preparation_failure",
           "followup",
           "abandon",
           "retire"
@@ -42386,17 +42403,20 @@
         "Result": [
           "done",
           "lineage",
+          "preparation_failure",
           "prepared"
         ]
       },
       "error_sets": {},
       "error_returns": {
-        "apply()": "<inferred>"
+        "FailureEvidence.from()": "<inferred>",
+        "apply()": "<inferred>",
+        "readFailure()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
-        "catch": 0
+        "try": 31,
+        "catch": 2
       },
       "imports": [
         "std",
@@ -43635,7 +43655,8 @@
       "errors": {
         "CatalogDenied": 1,
         "DuplicateGrpcCredential": 1,
-        "GrpcBudgetExceeded": 2,
+        "ExchangePreparationRefused": 1,
+        "GrpcBudgetExceeded": 3,
         "GrpcCredentialCapacity": 1,
         "GrpcCredentialNotGranted": 2,
         "GrpcReplayFailed": 1,
@@ -43668,23 +43689,26 @@
         "Route.endpointDigest()": "<inferred>",
         "Route.policyDigest()": "<inferred>",
         "Route.prepared()": "<inferred>",
+        "Route.preparedDiagnostic()": "<inferred>",
         "Route.requireCapture()": "<inferred>",
         "Route.trust()": "<inferred>",
         "advance()": "<inferred>",
         "checked()": "<inferred>",
         "discover()": "<inferred>",
         "followup()": "<inferred>",
+        "limitError()": "anyerror",
         "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
+        "refusal()": "anyerror",
         "requestCommitment()": "<inferred>",
         "requestPieces()": "<inferred>",
         "run()": "<inferred>",
         "validateFiles()": "<inferred>"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 3,
       "propagation": {
-        "try": 88,
-        "catch": 1
+        "try": 87,
+        "catch": 3
       },
       "imports": [
         "exchange_transaction_internal",
@@ -43967,6 +43991,7 @@
     },
     "packages/zig/transit-station-http/src/TransactionalWorker.zig": {
       "errors": {
+        "ExchangePreparationRefused": 1,
         "HttpCredentialRequiresTls": 1,
         "HttpEndpointChanged": 5,
         "HttpExplicitTrustRequired": 1,
@@ -43977,7 +44002,7 @@
         "InvalidHttpCapture": 3,
         "InvalidHttpEndpoint": 5,
         "InvalidHttpFraming": 5,
-        "InvalidHttpRequest": 8
+        "InvalidHttpRequest": 12
       },
       "outcomes": {},
       "error_sets": {},
@@ -43997,6 +44022,7 @@
         "endpointCommitment()": "<inferred>",
         "endpointDigest()": "<inferred>",
         "followup()": "<inferred>",
+        "limitError()": "anyerror",
         "loadTrust()": "<inferred>",
         "policyDigest()": "<inferred>",
         "prepareDeclaredMember()": "<inferred>",
@@ -44004,14 +44030,15 @@
         "readRequest()": "<inferred>",
         "redirectFromCapture()": "<inferred>",
         "render()": "<inferred>",
+        "renderDiagnostic()": "<inferred>",
         "requestCommitment()": "<inferred>",
         "requestMembers()": "<inferred>",
         "run()": "<inferred>"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 2,
       "propagation": {
         "try": 94,
-        "catch": 2
+        "catch": 3
       },
       "imports": [
         "exchange_transaction_internal",

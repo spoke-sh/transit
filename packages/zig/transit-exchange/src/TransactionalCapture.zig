@@ -39,14 +39,49 @@ pub const Coverage = struct {
     const empty: Coverage = .{ .members = 0, .bytes = 0, .chain = x.Coverage.initial };
 };
 pub const Intent = struct { capture: Self, request: Coverage };
-pub const Phase = enum { preparing, ready, capturing, sealed, complete, unknown, retired };
+pub const Phase = enum { preparing, ready, capturing, sealed, complete, unknown, refused, retired };
 pub const Terminal = struct { ordinal: u32, kind: u32, code: u32 };
-pub const Disposition = enum { observed, closed_unknown, cancelled, abandoned };
+pub const Disposition = enum { observed, closed_unknown, cancelled, abandoned, not_dispatched };
 pub const Failure = struct { cause: x.Failure, prefix: Coverage };
+pub const Validation = union(enum) {
+    http: x.AdmissionRejection.For("HTF1", .http),
+    grpc: x.AdmissionRejection.For("GRF1", .grpc),
+
+    fn validate(self: Validation, protocol: u32) !void {
+        if (protocol != @as(u32, if (self == .http) 1 else 2)) return error.InvalidPreparationFailure;
+        switch (self) {
+            inline else => |detail| {
+                try detail.validate();
+                if (detail.input != 0 or detail.reason == .busy or detail.check == .unrecorded or detail.cause_len == 0) return error.InvalidPreparationFailure;
+            },
+        }
+    }
+};
+pub const PreparationFailure = struct {
+    declaration: Digest,
+    input: p.StreamQueue.RecordIdentity,
+    proposal: Digest,
+    validation: Validation,
+
+    pub fn diagnostic(self: PreparationFailure, capture: Self) !p.Diagnostic {
+        if (!std.meta.eql(try capture.digest(), self.declaration) or !std.meta.eql(capture.input, self.input)) return error.InvalidPreparationFailure;
+        try self.validation.validate(capture.protocol);
+        var value = try p.Diagnostic.init("exchange.preparation_failed", .constraint, .prepare, .not_applicable, .domain_status, "The declared request failed validation before a native effect was created.");
+        value.identity = .{ .domain = .exchange, .realm = .init(capture.state.object.scope.realm), .resource = .init(capture.state.object.object), .id = .init(capture.id) };
+        switch (self.validation) {
+            inline else => |detail| try x.OutcomeDiagnostic.validationFacts(&value, detail),
+        }
+        try value.validate();
+        return value;
+    }
+};
+const RequestPlan = struct { context: Digest, members: u32 };
 const Pending = struct { ordinal: u32, kind: u32, bytes: Binary };
 const Head = struct {
     capture: Self,
     phase: Phase,
+    plan: ?RequestPlan,
+    refusal: ?PreparationFailure,
     coverage: Coverage,
     request: ?Coverage,
     pending: ?Pending,
@@ -127,8 +162,19 @@ fn decodeHead(self: Self, allocator: std.mem.Allocator, bytes: []const u8) !Head
         (head.effect == null) != (head.source == null) or (head.attempt != null and head.effect == null) or
         ((head.phase == .capturing or head.phase == .sealed or head.phase == .complete) and head.attempt == null) or
         ((head.phase == .sealed or head.phase == .complete) and head.terminal == null) or
-        ((head.phase == .complete or head.phase == .unknown or head.phase == .retired) != (head.disposition != null)) or
+        ((head.phase == .complete or head.phase == .unknown or head.phase == .refused or head.phase == .retired) != (head.disposition != null)) or
         (head.phase == .complete and head.disposition != .observed)) return error.InvalidExchangeRecord;
+    if (head.plan) |plan| {
+        if (plan.members == 0 or plan.members > self.limits.segments or (head.phase == .preparing and head.coverage.members > plan.members) or
+            (head.request != null and head.request.?.members != plan.members)) return error.InvalidExchangeRecord;
+    }
+    if (head.refusal) |refusal| {
+        try refusal.validation.validate(self.protocol);
+        if (!std.meta.eql(refusal.input, self.input) or !std.meta.eql(refusal.declaration, try self.digest()) or
+            head.plan != null or head.pending != null or head.coverage.members != 0 or head.effect != null or head.request != null or
+            head.caller_held or (head.phase != .preparing and head.disposition != .not_dispatched)) return error.InvalidPreparationFailure;
+    } else if (head.phase == .refused or head.disposition == .not_dispatched) return error.InvalidPreparationFailure;
+    if (head.disposition == .not_dispatched and head.phase != .refused and head.phase != .retired) return error.InvalidPreparationFailure;
     if (head.terminal) |terminal| if (terminal.kind == 0 or terminal.code == 0 or terminal.ordinal >= head.coverage.members or
         terminal.ordinal + 1 != head.coverage.members) return error.InvalidExchangeRecord;
     if (head.failure) |failure| {
@@ -166,7 +212,7 @@ pub fn create(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTable
     try self.save(arena, client, .{ .row = row, .head = self.initial() });
 }
 fn initial(self: Self) Head {
-    return .{ .capture = self, .phase = .preparing, .coverage = Coverage.empty, .pending = null, .request = null, .effect = null, .attempt = null, .source = null, .terminal = null, .failure = null, .disposition = null, .caller_held = false, .holders = 0, .collected = 0 };
+    return .{ .capture = self, .phase = .preparing, .plan = null, .refusal = null, .coverage = Coverage.empty, .pending = null, .request = null, .effect = null, .attempt = null, .source = null, .terminal = null, .failure = null, .disposition = null, .caller_held = false, .holders = 0, .collected = 0 };
 }
 /// A decision identifies the adapter policy and binds the exact routing context
 /// it approved. Credentials are resolved only when the child is dispatched.
@@ -213,10 +259,66 @@ fn readLineage(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTabl
 /// request. A subsequent prepare or send cannot substitute another body.
 pub fn requireRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, context: Digest) !void {
     try self.requireWriter(client);
+    const head = (try self.load(arena, client)).head;
+    if (head.plan) |plan| if (!std.meta.eql(plan.context, context)) return error.ExchangeMemberConflict;
     if (try self.readLineage(arena, client)) |link| {
         if (!std.meta.eql(link.decision.context, context)) return error.ExchangeMemberConflict;
     }
 }
+/// Bind every request member, including the final member count, before staging
+/// the first byte. Replacement cannot splice two independently valid proposals.
+pub fn bindRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, context: Digest, members: u32) !void {
+    try self.requireRequest(arena, client, context);
+    var loaded = try self.load(arena, client);
+    const plan: RequestPlan = .{ .context = context, .members = members };
+    if (loaded.head.plan) |prior| {
+        if (!std.meta.eql(prior, plan)) return error.ExchangeMemberConflict;
+        return;
+    }
+    if (members == 0 or members > self.limits.segments or loaded.head.phase != .preparing or loaded.head.refusal != null or
+        loaded.head.pending != null or loaded.head.coverage.members != 0) return error.InvalidExchangePhase;
+    loaded.head.plan = plan;
+    try self.save(arena, client, loaded);
+}
+
+/// Only the deterministic validator for an admitted root may attach evidence.
+/// Child allocation already validates the complete request before charging it.
+pub fn refusePreparation(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, proposal: Digest, detail: Validation) !void {
+    try self.requireWriter(client);
+    try detail.validate(self.protocol);
+    if (try self.readLineage(arena, client) != null) return error.ExchangeMemberConflict;
+    var loaded = try self.load(arena, client);
+    const witness: PreparationFailure = .{ .declaration = try self.digest(), .input = self.input, .proposal = proposal, .validation = detail };
+    if (loaded.head.refusal) |original| {
+        if (!std.meta.eql(witness, original)) return error.ExchangeMemberConflict;
+        return;
+    }
+    if (loaded.head.phase != .preparing or loaded.head.plan != null or loaded.head.pending != null or loaded.head.coverage.members != 0)
+        return error.ExchangeMemberConflict;
+    loaded.head.refusal = witness;
+    try self.save(arena, client, loaded);
+}
+pub fn preparationFailure(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !?PreparationFailure {
+    return (try self.checkRead(arena, reader)).head.refusal;
+}
+
+/// The same decision consumes the original input, records its local outcome and
+/// commits the application's state. It produces no outbox row or native intent.
+pub fn completePreparation(self: Self, turn: *s.Turn) !PreparationFailure {
+    errdefer turn.poisoned = true;
+    try self.validate();
+    if (turn.context.actor_pid != self.pid or !std.meta.eql(turn.context.state orelse return error.WrongExchangeHolder, self.state) or
+        !std.meta.eql(turn.source, self.input)) return error.WrongExchangeHolder;
+    const path = self.key('d', 0);
+    var head = try self.decodeHead(turn.allocator, (try turn.getFramework(&path)) orelse return error.MissingExchange);
+    const original = head.refusal orelse return error.InvalidExchangePhase;
+    if (head.phase != .preparing) return error.InvalidExchangePhase;
+    head.phase = .refused;
+    head.disposition = .not_dispatched;
+    try turn.putFramework(&path, try encode(turn.allocator, head));
+    return original;
+}
+
 pub fn configureAttempts(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, limit: u32) !void {
     try self.requireWriter(client);
     const loaded = try self.load(arena, client);
@@ -231,7 +333,7 @@ pub fn configureAttempts(self: Self, arena: *std.heap.ArenaAllocator, client: c.
         if (!std.meta.eql(saved.root_digest, value.root_digest) or saved.attempts.limit != limit) return error.ExchangePolicyChanged;
         return;
     }
-    if (loaded.head.phase != .preparing) return error.ExchangePolicyChanged;
+    if (loaded.head.phase != .preparing or loaded.head.refusal != null) return error.ExchangePolicyChanged;
     // Fence request freeze against late policy publication.
     const head_key = self.key('d', 0);
     try KV.write(self.state, arena, client, &.{
@@ -257,7 +359,7 @@ pub fn followup(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTab
         .observed => if (effect.phase != .observed or effect.result == null or !effect.result.?.eql(try self.resultValue(parent.head))) return error.InvalidExchangeAttempt,
         .cancelled => if (effect.phase != .cancelled) return error.InvalidExchangeAttempt,
         .closed_unknown => if (effect.phase != .closed_unknown) return error.InvalidExchangeAttempt,
-        .abandoned => unreachable,
+        .abandoned, .not_dispatched => unreachable,
     }
     const parent_link = try self.readLineage(arena, client);
     const parent_digest = try self.digest();
@@ -322,6 +424,7 @@ pub fn stage(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableC
     try self.requireWriter(client);
     if (kind == 0 or bytes.len > self.limits.segment_bytes) return error.InvalidExchangeRecord;
     var loaded = try self.load(arena, client);
+    if (loaded.head.refusal != null or (loaded.head.phase == .preparing and loaded.head.plan != null and ordinal >= loaded.head.plan.?.members)) return error.InvalidExchangePhase;
     if (loaded.head.phase != .preparing and loaded.head.phase != .capturing) return error.InvalidExchangePhase;
     if (loaded.head.phase == .capturing) _ = try self.active(client, loaded.head);
     if (ordinal < loaded.head.coverage.members) {
@@ -416,7 +519,8 @@ pub fn freezeRequest(self: Self, turn: *s.Turn) !void {
     if (turn.context.actor_pid != self.pid or !std.meta.eql(turn.context.state orelse return error.InvalidExchangeRecord, self.state) or !std.meta.eql(turn.source, self.input)) return error.InvalidExchangeRecord;
     const k = self.key('d', 0);
     var head = try self.decodeHead(turn.allocator, (try turn.getFramework(&k)) orelse return error.MissingExchange);
-    if (head.phase != .preparing or head.pending != null or head.coverage.members == 0) return error.InvalidExchangePhase;
+    if (head.phase != .preparing or head.refusal != null or head.pending != null or head.coverage.members == 0 or
+        (head.plan != null and head.coverage.members != head.plan.?.members)) return error.InvalidExchangePhase;
     head.phase = .ready;
     head.request = head.coverage;
     head.caller_held = true;
@@ -720,7 +824,7 @@ pub fn abandon(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTabl
     try self.requireWriter(client);
     var loaded = try self.load(arena, client);
     if (loaded.head.disposition == .abandoned) return;
-    if (loaded.head.phase != .preparing or loaded.head.pending != null) return error.InvalidExchangePhase;
+    if (loaded.head.phase != .preparing or loaded.head.refusal != null or loaded.head.pending != null) return error.InvalidExchangePhase;
     loaded.head.phase = .unknown;
     loaded.head.disposition = .abandoned;
     try self.saveDisposition(arena, client, loaded);
@@ -870,6 +974,7 @@ pub const Inspection = struct {
     terminal: ?Terminal,
     caller_held: bool,
     pending_member: ?u32,
+    preparation: ?struct { proposal: Digest, reason: x.AdmissionRejection.Reason, check: x.AdmissionRejection.Check, field: []const u8, field_truncated: bool, cause: []const u8, cause_truncated: bool },
     failure: ?struct { reason: x.Failure.Reason, operation: x.Failure.Operation, prefix: Coverage },
     native: ?struct {
         id: u64,
@@ -918,6 +1023,17 @@ pub fn inspectOutcome(arena: *std.heap.ArenaAllocator, reader: c.DirectTableClie
         .disposition = head.disposition,
         .terminal = head.terminal,
         .caller_held = head.caller_held,
+        .preparation = if (head.refusal) |refusal| switch (refusal.validation) {
+            inline else => |detail| .{
+                .proposal = refusal.proposal,
+                .reason = detail.reason,
+                .check = detail.check,
+                .field = try arena.allocator().dupe(u8, detail.field[0..detail.field_len]),
+                .field_truncated = detail.field_truncated != 0,
+                .cause = try arena.allocator().dupe(u8, detail.cause[0..detail.cause_len]),
+                .cause_truncated = detail.cause_truncated != 0,
+            },
+        } else null,
         .pending_member = if (head.pending) |staged| staged.ordinal else null,
         .failure = if (head.failure) |failure| .{ .reason = failure.cause.reason, .operation = failure.cause.operation, .prefix = failure.prefix } else null,
         .native = if (native_cut) |item| .{ .id = item.effect.id, .source = head.source.?.key, .phase = item.effect.phase, .attempt = item.effect.attempt, .executor = item.effect.executor, .reconcile_before_ms = item.effect.reconcile_before_ms, .observations = item.effect.observations, .position = item.position } else null,

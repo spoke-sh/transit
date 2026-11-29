@@ -36242,6 +36242,7 @@
               "terminal",
               "caller_held",
               "pending_member",
+              "preparation",
               "failure",
               "native",
               "head_revision",
@@ -36281,14 +36282,17 @@
               "pending_member": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T12"
               },
-              "failure": {
+              "preparation": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T13"
               },
-              "native": {
+              "failure": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T17"
               },
+              "native": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T21"
+              },
               "head_revision": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T22"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T26"
               },
               "policy_revision": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
@@ -36306,6 +36310,7 @@
               "terminal",
               "caller_held",
               "pending_member",
+              "preparation",
               "failure",
               "native",
               "head_revision",
@@ -36333,6 +36338,7 @@
               "sealed",
               "complete",
               "unknown",
+              "refused",
               "retired"
             ]
           },
@@ -36388,7 +36394,8 @@
               "observed",
               "closed_unknown",
               "cancelled",
-              "abandoned"
+              "abandoned",
+              "not_dispatched"
             ]
           },
           "T9": {
@@ -36454,47 +36461,70 @@
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
+              "proposal",
               "reason",
-              "operation",
-              "prefix"
+              "check",
+              "field",
+              "field_truncated",
+              "cause",
+              "cause_truncated"
             ],
             "properties": {
+              "proposal": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
               "reason": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T15"
               },
-              "operation": {
+              "check": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T16"
               },
-              "prefix": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T5"
+              "field": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "field_truncated": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T11"
+              },
+              "cause": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
+              },
+              "cause_truncated": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T11"
               }
             },
             "required": [
+              "proposal",
               "reason",
-              "operation",
-              "prefix"
+              "check",
+              "field",
+              "field_truncated",
+              "cause",
+              "cause_truncated"
             ],
             "x-transit-defaults": {}
           },
           "T15": {
             "type": "string",
             "enum": [
-              "caller_closed",
-              "controller_release",
-              "recovered_incomplete",
-              "transport_failure",
-              "capture_failure",
-              "preparation_failure"
+              "denied",
+              "invalid_request",
+              "busy"
             ]
           },
           "T16": {
             "type": "string",
             "enum": [
-              "none",
-              "callback",
-              "begin",
-              "append",
-              "seal"
+              "unrecorded",
+              "decode",
+              "equal",
+              "maximum",
+              "different",
+              "available",
+              "state",
+              "policy",
+              "occupied",
+              "mode",
+              "before"
             ]
           },
           "T17": {
@@ -36508,6 +36538,63 @@
             ]
           },
           "T18": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "reason",
+              "operation",
+              "prefix"
+            ],
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T19"
+              },
+              "operation": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+              },
+              "prefix": {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T5"
+              }
+            },
+            "required": [
+              "reason",
+              "operation",
+              "prefix"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T19": {
+            "type": "string",
+            "enum": [
+              "caller_closed",
+              "controller_release",
+              "recovered_incomplete",
+              "transport_failure",
+              "capture_failure",
+              "preparation_failure"
+            ]
+          },
+          "T20": {
+            "type": "string",
+            "enum": [
+              "none",
+              "callback",
+              "begin",
+              "append",
+              "seal"
+            ]
+          },
+          "T21": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T22"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T22": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -36528,19 +36615,19 @@
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
               },
               "phase": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T19"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T23"
               },
               "attempt": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T24"
               },
               "executor": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T24"
               },
               "reconcile_before_ms": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T20"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T24"
               },
               "observations": {
-                "$ref": "#/components/schemas/CaptureResponse/$defs/T21"
+                "$ref": "#/components/schemas/CaptureResponse/$defs/T25"
               },
               "position": {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
@@ -36558,7 +36645,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T19": {
+          "T23": {
             "type": "string",
             "enum": [
               "pending",
@@ -36569,7 +36656,7 @@
               "closed_unknown"
             ]
           },
-          "T20": {
+          "T24": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CaptureResponse/$defs/T2"
@@ -36579,14 +36666,14 @@
               }
             ]
           },
-          "T21": {
+          "T25": {
             "type": "integer",
             "minimum": 0,
             "maximum": 65535,
             "x-transit-bits": 16,
             "x-transit-signed": false
           },
-          "T22": {
+          "T26": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [

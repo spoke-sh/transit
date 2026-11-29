@@ -226,3 +226,13 @@ authorize dispatch. A missing remote response remains unknown under the connecto
 reconciliation policy; local commit never establishes remote success or safe retry.
 Native Stream/Queue settlements and Station turn migration are not participants
 in this Table profile.
+
+### Inspect a request refused during preparation
+
+A signed HTTP or gRPC capture can retain a validation failure before dispatch.
+Read its preparation evidence to see the original Queue input, request digest,
+field, rule and permitted comparison values. When handling that input, commit
+the local disposition together with the application state. Board shows the
+capture as `refused` with disposition `not_dispatched` and the validator's
+field and cause. The evidence remains inspectable after retirement.
+[Transactional Exchange contract](../../../contracts/STATION_EXCHANGE_V1.md#transactional-request-validation-and-local-settlement)
