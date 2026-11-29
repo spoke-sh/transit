@@ -15,7 +15,7 @@ const Queue = c.DirectQueueClient;
 const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
-pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox, http_followups, preparation, http_partial, http_failure };
+pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox, http_followups, preparation, http_partial, http_failure, malformed };
 const LogicalChange = @import("transit_document").LogicalChange;
 const document_id: [16]u8 = @splat(13);
 const deleted_id: [16]u8 = @splat(14);
@@ -113,7 +113,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const outbox = try createLog(init, client, &output, role, base + 5, try std.fmt.allocPrint(allocator, "actor_outbox_{s}", .{@tagName(case)}), .queue);
     const document = if (hasDocument(case)) try createDocument(init, client, &output, role, base + 6, try std.fmt.allocPrint(allocator, "actor_doc_{s}", .{@tagName(case)})) else null;
     const predicate = try Runner.mailboxPredicate(allocator, inbox, pid);
-    const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .document = document, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
+    const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .document = document, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .protocol = if (case == .malformed) .envelope else .raw_cast, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
     var runner = try Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
     try runner.bootstrap();
@@ -153,7 +153,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
     if (switch (case) {
-        .small, .large, .dispatch, .decision, .exception, .stop, .poison, .rpc, .http_success, .preparation => true,
+        .small, .large, .dispatch, .decision, .exception, .stop, .poison, .rpc, .http_success, .preparation, .malformed => true,
         else => false,
     }) {
         const binding = .{
@@ -2955,6 +2955,17 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         return;
     }
     var saved = try load(init, path);
+    if (case == .malformed and std.mem.eql(u8, phase, "blockedinput")) {
+        var runner = try Runner.init(init.gpa, client, saved.actor, saved.activation);
+        defer runner.deinit();
+        const head = try runner.inspect();
+        const held = head.blocked_input orelse return error.MissingBlockedInput;
+        try t.expect(head.blocked and head.completed == 0 and head.pending == null);
+        try t.expectEqualDeep(saved.enqueue.operation, held.source.operation);
+        try t.expectEqualDeep(saved.enqueue.target, held.source.target);
+        try t.expectEqualSlices(u8, value(false), try held.input.decode(init.arena.allocator(), saved.actor.limits.bytes));
+        return save(init, try std.fmt.allocPrint(init.arena.allocator(), "{s}.blocked", .{path}), .{ .source = held.source, .input = held.input, .completed = head.completed });
+    }
     const capture_viewer = case == .rpc or case == .http_success;
     if (capture_viewer and (std.mem.eql(u8, phase, "revokemembers") or std.mem.eql(u8, phase, "restoremembers")))
         return captureReplayAccess(init, client, admin, profile, path, saved, phase);

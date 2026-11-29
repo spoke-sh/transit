@@ -23,6 +23,42 @@ def refusal(call, action, status):
         raise AssertionError('Foreign or expired behavior scope was accepted')
 
 
+def malformed_input(library, host, caller, profile, url, restart):
+    """A malformed authenticated Queue row never reaches a host callback."""
+    root = profile.parent
+    seed = root / 'caller.seed'
+    seed.touch(mode=0o600)
+    seed.write_text('1d' * 32)
+    def phase(name):
+        subprocess.run([caller, url, f'station-transaction-{name}-malformed', profile], check=True, timeout=180)
+    phase('setup')
+    base = f'{profile}.station-malformed'
+    binding = json.loads(Path(base + '.binding').read_bytes())
+    connection = binding['actor']['connection']
+    records = []
+    for index in range(2):
+        client = Native(library, url, connection, seed_byte=29) if index == 0 else Port(host, root, url, connection)
+        try:
+            assert client.behavior({'bind': binding}) == {'done': {}}
+            for _ in range(16):
+                response = client.behavior({'open': 'block_input'})
+                if response != {'result': 'recovering'}:
+                    break
+            assert response == {'result': 'blocked'}, response
+            state = client.behavior({'inspect': {}})['state']
+            assert state['blocked'] and state['completed'] == '0'
+        finally:
+            client.close()
+        phase('blockedinput')
+        records.append(json.loads(Path(base + '.blocked').read_bytes()))
+        restart()
+    phase('recover')
+    phase('verify')
+    return dict(blocked_observations=len(records), input_unchanged=records[0] == records[1],
+                state_unchanged=records[0]['completed'] == records[1]['completed'] == 0,
+                consumed_inputs=records[-1]['completed'])
+
+
 def qualify(library, host, board, caller, profile, url, restart, *, browser=False, documents=False):
     root = profile.parent
     seed = root / 'caller.seed'
