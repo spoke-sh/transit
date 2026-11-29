@@ -106,11 +106,62 @@ def installed_replay(library, host, file, url, expected, status):
             client.close()
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None):
+def notification_fault(worker, url, file, phase, fault, restart, seen, tx):
+    """Lose the actual signed Queue publication, then recover its original receipt."""
+    target = json.loads(file("config").read_bytes())["input"]["target"]
+    config = json.loads(file("worker").read_bytes())
+    receipts = []
+    retired = []
+
+    def notification(envelope):
+        action = envelope.get("action")
+        if not isinstance(action, dict):
+            return None
+        enqueue = action.get("queue", {}).get("mutate", {}).get("work", {}).get("enqueue")
+        return enqueue if enqueue and enqueue["target"] == target else None
+
+    def before(envelope):
+        if fault == "retirement" and notification(envelope):
+            assert seen == [tx] and not retired
+            phase("rpcretire")
+            retired.append(True)
+
+    def accepted(envelope, response):
+        append = notification(envelope)
+        if append:
+            receipt = response["result"]["queue"]["operation"]["enqueue"]
+            assert receipt["append"] == append
+            receipts.append(receipt)
+            return len(receipts) == 1
+        return False
+
+    def command(proxy):
+        file("proxy").write_text(json.dumps(config | {"url": proxy.url}))
+        return [worker, "--transactional", str(file("proxy"))]
+
+    with CapacityProxy(url, before_direct=before, hold_direct=accepted) as proxy:
+        with subprocess.Popen(command(proxy)) as child:
+            try:
+                assert proxy.stopped.wait(timeout=90), "Missing committed caller notification"
+            finally:
+                child.kill()
+                child.wait(timeout=15)
+            assert child.returncode == -signal.SIGKILL
+    assert len(receipts) == 1 and seen == [tx]
+    assert bool(retired) == (fault == "retirement")
+    restart()
+    with CapacityProxy(url, hold_direct=accepted) as replacement:
+        subprocess.run(command(replacement), check=True, timeout=180)
+    assert receipts == [receipts[0], receipts[0]] and seen == [tx]
+
+
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None, fault=None):
     if consumer and (outbox or interrupt or bindings):
         raise ValueError("An installed caller requires its own uninterrupted Exchange")
     if policy_consumer and (not retry or consumer or outbox or interrupt or bindings):
         raise ValueError("Policy callers require an explicit independent RPC retry")
+    if fault is not None and (fault not in ("published", "retirement") or outbox or interrupt or retry):
+        raise ValueError("Invalid notification fault schedule")
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -191,6 +242,8 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
             if outbox:
                 run_outbox(outbox, base, url, phase)
                 assert seen == [tx]
+            elif fault:
+                notification_fault(worker, url, file, phase, fault, restart, seen, tx)
             elif interrupt:
                 with CapacityProxy(url, ("dispatch", "before")) as proxy:
                     config = json.loads(file("worker").read_text())
@@ -236,7 +289,11 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         return
     if consumer:
         consumer("replay", url, base)
-        consumer("complete", url, base)
+        if fault != "retirement":
+            consumer("complete", url, base)
+    if fault == "retirement":
+        phase("rpcretired")
+
     if bindings:
         installed_replay(*bindings, file, url, rx, status.value[0])
         public_capture(*bindings, file, url, complete=True)

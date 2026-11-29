@@ -2217,6 +2217,27 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     try capture.validate();
     if (saved.case == .preparation) return exercisePreparation(init, client, saved, path, capture, phase);
     if (saved.case == .http_followups) return exerciseHttpFollowup(init, client, saved, path, capture, phase);
+    if (std.mem.eql(u8, phase, "rpcretire") or std.mem.eql(u8, phase, "rpcretired")) {
+        const record = try std.fmt.allocPrint(arena.allocator(), "{s}.replacement", .{path});
+        try t.expectEqual(saved.actor.pid, capture.pid);
+        if (std.mem.eql(u8, phase, "rpcretire")) {
+            _ = try admin.submit(.{ .terminate = saved.actor.pid });
+            const next = try admin.submit(.{ .spawn = .{} });
+            try t.expect(next != saved.actor.pid);
+            return save(init, record, next);
+        }
+        const bytes_pid = try std.Io.Dir.cwd().readFileAlloc(init.io, record, arena.allocator(), .limited(64));
+        const successor_pid = (try p.Json.parseFromSliceOwned(u64, arena.allocator(), bytes_pid)).value;
+        const root_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(17));
+        const prior = (try client.authority.query(.{ .realm = 42, .principal = 0, .kind = .{ .process = saved.actor.pid } }, root_key)).body.process.process;
+        const other = (try client.authority.query(.{ .realm = 42, .principal = 0, .kind = .{ .process = successor_pid } }, root_key)).body.process.process;
+        try t.expect(prior.lifecycle == .terminated and other.admitted == 0);
+        const progress = try capture.inspect(&arena, client);
+        try t.expect(progress.disposition == .observed and progress.caller_held);
+        const notification = try capture.notifyCaller(&arena, client);
+        try t.expectEqualDeep(saved.actor.inbox, notification.append.target);
+        return;
+    }
     if (std.mem.eql(u8, phase, "proposal")) {
         const h = c.DirectHostValues;
         const a = arena.allocator();

@@ -37,7 +37,8 @@ ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "cap
 class CapacityProxy:
     """Forwards HTTP calls to the authority, or returns 503 HttpCapacity on demand."""
 
-    def __init__(self, target_url, stop_at=None, queue_fault=None, *, admission_retries=0, hold_direct=None):
+    def __init__(self, target_url, stop_at=None, queue_fault=None, *, admission_retries=0, hold_direct=None, before_direct=None):
+        self.before_direct = before_direct
         self.hold_direct = hold_direct
         parsed = urlparse(target_url)
         self.host = parsed.hostname
@@ -89,6 +90,8 @@ class CapacityProxy:
                     owner.resume.wait(timeout=60)
                     self.close_connection = True
                     return
+                if owner.before_direct and self.path == "/table/v1":
+                    owner.before_direct(json.loads(body))
                 headers = {"Content-Type": "application/json"}
                 for key in ("x-transit-control", "x-transit-wait"):
                     if key in self.headers:
