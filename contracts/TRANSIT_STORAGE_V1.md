@@ -365,6 +365,17 @@ complete 32-byte SHA-256. Eight-byte historical LSN pointers reject. The shared
 current definition changes with this stored interpretation; there is no fallback
 to the earlier index layout.
 
+The Table owner's atomic commit can also carry a Catalog-selected client
+original. The mandatory nullable `client` field in the accepted frame and its
+evidence records the operation ID, account and token, request fingerprint,
+frozen Table intent content, namespace, audience, role and admitted budget.
+The native mutation binding supplies the exact subject, branch and target.
+Only a committed Table DML mutation or its terminal refusal can carry these
+fields. The receipts and operations directories retain them through WAL archival
+and checkpoint recovery. Reusing the same native operation with a different
+client original conflicts before a second write. The Catalog coordinates
+account-wide admission separately from this storage primitive.
+
 The immutable object at `table-evidence/<digest>.data` contains `TEVID1` and two
 zero bytes at `0..8`, mandatory shared definition bytes at `8..40`, then at most
 16 KiB of JSON metadata. Metadata has an exclusive accepted `position` and a

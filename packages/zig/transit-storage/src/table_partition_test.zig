@@ -136,7 +136,7 @@ test "Table compaction automatic recovery rejects a skip over an unexamined live
     try insertCompactionSegment(&table, &access, 1, 1, 1);
     try insertCompactionSegment(&table, &access, 2, 1, 2);
     try t.expect(try table.compactionMaintenanceUnit(.{}, access.guard()));
-    var forged: r.Record = .{ .definition = p.Growth.current_definition, .previous = table.chain, .root = table.root, .action = .{ .maintenance = .{ .skip_compaction = 2 } } };
+    var forged: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = table.root, .action = .{ .maintenance = .{ .skip_compaction = 2 } } };
     forged.root.next_lsn += 1;
     forged.root.maintenance = try @import("TableMaintenanceState.zig").transition(table.root, forged.root, forged.action);
     const buffer = try t.allocator.alloc(u8, s.TransitLog.max_payload_bytes);
@@ -271,7 +271,7 @@ test "Table maintenance recovery rejects fabricated completion and missing persi
     const missing = try std.json.Stringify.valueAlloc(t.allocator, parsed.value, .{});
     defer t.allocator.free(missing);
     try t.expectError(error.MissingField, std.json.parseFromSlice(P.Root, t.allocator, missing, .{}));
-    var forged: r.Record = .{ .definition = p.Growth.current_definition, .previous = table.chain, .root = table.root, .action = .{ .maintenance = .complete_compaction } };
+    var forged: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = table.root, .action = .{ .maintenance = .complete_compaction } };
     forged.root.next_lsn += 1;
     forged.root.maintenance = try @import("TableMaintenanceState.zig").transition(table.root, forged.root, forged.action);
     const buffer = try t.allocator.alloc(u8, s.TransitLog.max_payload_bytes);
@@ -550,7 +550,7 @@ test "Table compact evidence rejects missing corrupt foreign and substituted out
     // omits its own outcome. Recovery binds that entry to the exact transition.
     var next = table.root;
     next.next_lsn += 1;
-    var forged: r.Record = .{ .definition = p.Growth.current_definition, .previous = table.chain, .root = next, .action = .{ .mutation = .{
+    var forged: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = next, .action = .{ .mutation = .{
         .transaction = null,
         .binding = binding(&table, 2),
         .changes = @splat(3),
@@ -1001,7 +1001,7 @@ test "Table recovery checkpoint rejects unbound roots chains and foreign capsule
         forged.maintenance = try @import("TableMaintenanceState.zig").transition(table.root, forged, @as(@FieldType(r.Record, "action"), if (fault == 5) .checkpoint else .recovery));
         const buffer = try t.allocator.alloc(u8, s.TransitLog.max_payload_bytes);
         defer t.allocator.free(buffer);
-        const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .previous = table.chain, .root = forged, .action = if (fault == 5) .checkpoint else .recovery }, &.{}, buffer);
+        const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = forged, .action = if (fault == 5) .checkpoint else .recovery }, &.{}, buffer);
         _ = try wal.log().append(17, table.root.next_lsn, 1, 1, .manifest_checkpoint, bytes);
         if (fault == 1 or fault == 2 or fault == 4) {
             try t.expectError(error.InvalidTableRecovery, table.recover());
@@ -1411,7 +1411,7 @@ test "Table recovery rejects archive coverage regression and substituted directo
         forged.maintenance = try @import("TableMaintenanceState.zig").transition(table.root, forged, @as(@FieldType(r.Record, "action"), .checkpoint));
         const buffer = try t.allocator.alloc(u8, s.TransitLog.max_payload_bytes);
         defer t.allocator.free(buffer);
-        const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .previous = table.chain, .root = forged, .action = .checkpoint }, &.{}, buffer);
+        const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = forged, .action = .checkpoint }, &.{}, buffer);
         _ = try wal.log().append(17, table.root.next_lsn, 1, 1, .manifest_checkpoint, bytes);
         if (substitute) {
             try t.expectError(error.InvalidTableArchive, table.recover());
@@ -1764,7 +1764,7 @@ test "Table history floor uses a paged lease minimum and rejects unapproved reco
     forged.maintenance = try @import("TableMaintenanceState.zig").transition(table.root, forged, @as(@FieldType(r.Record, "action"), .history_floor));
     const buffer = try t.allocator.alloc(u8, s.TransitLog.max_payload_bytes);
     defer t.allocator.free(buffer);
-    const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .previous = table.chain, .root = forged, .action = .history_floor }, &.{}, buffer);
+    const bytes = try r.encode(.{ .definition = p.Growth.current_definition, .client = null, .previous = table.chain, .root = forged, .action = .history_floor }, &.{}, buffer);
     _ = try wal.log().append(17, table.root.next_lsn, 1, 1, .manifest_checkpoint, bytes);
     try t.expectError(error.InvalidTableHistory, table.recover());
     try t.expect(table.recovery_required);

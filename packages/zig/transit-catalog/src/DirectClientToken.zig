@@ -80,22 +80,8 @@ pub const Lease = struct {
     }
 };
 
-pub const Limits = struct {
-    operations: u64 = 1_000_000,
-    bytes: u64 = 4 * 1024 * 1024 * 1024,
-    pending: u64 = 1024,
-    pub fn validate(self: Limits) !void {
-        if (self.operations == 0 or self.bytes == 0 or self.pending == 0) return error.InvalidClientToken;
-    }
-};
-pub const Budget = struct {
-    limits: Limits = .{},
-    bytes: u64 = 4608,
-    pub fn validate(self: Budget) !void {
-        try self.limits.validate();
-        if (self.bytes < 512 or self.bytes > self.limits.bytes) return error.InvalidClientToken;
-    }
-};
+pub const Limits = p.DataLifecycle.ClientLimits;
+pub const Budget = p.DataLifecycle.ClientBudget;
 /// Sum of admitted transaction ceilings, independent of transient residency.
 /// This is retained with the account's token usage and includes every role.
 pub const TransactionReservations = struct {
@@ -188,6 +174,45 @@ pub const Binding = struct {
         if (self.intent == .log and !std.mem.eql(u8, &self.key.account, &self.intent.log.record.scope.account)) return error.InvalidClientToken;
         if (self.intent == .workload and !std.mem.eql(u8, &self.key.account, &self.intent.workload.record.scope.account)) return error.InvalidClientToken;
     }
+    /// Complete neutral projection stored with an eligible Table decision.
+    pub fn tableOriginal(self: Binding, operation_id: u64) !c.storage.TablePartitionRecord.ClientOriginal {
+        try self.validate();
+        if (self.intent != .table) return error.UnsupportedTableAction;
+        const table = self.intent.table;
+        const result: c.storage.TablePartitionRecord.ClientOriginal = .{
+            .operation_id = operation_id,
+            .account = self.key.account,
+            .token = self.key.token,
+            .fingerprint = self.fingerprint,
+            .audience = self.key.connection.audience,
+            .role = self.key.connection.role,
+            .namespace = table.namespace,
+            .saved = table.content,
+            .budget = self.budget,
+        };
+        try result.validate(table.binding);
+        return result;
+    }
+
+    pub fn fromTable(original: c.storage.TablePartitionRecord.ClientOriginal, binding: p.DataLifecycle.Binding) !Binding {
+        try original.validate(binding);
+        const connection: c.DirectTableProtocol.Connection = .{
+            .scope = binding.target.scope,
+            .branch = binding.target.branch,
+            .principal = binding.identity.principal,
+            .role = original.role,
+            .audience = original.audience,
+        };
+        const result: Binding = .{
+            .key = .{ .definition = binding.definition, .connection = connection, .account = original.account, .token = original.token },
+            .fingerprint = original.fingerprint,
+            .budget = original.budget,
+            .intent = .{ .table = .{ .definition = binding.definition, .connection = connection, .namespace = original.namespace, .binding = binding, .content = original.saved } },
+        };
+        try result.validate();
+        return result;
+    }
+
     /// Racing preparations of the same request may propose different operation
     /// IDs or cuts. Only the originally accepted reference may be dispatched.
     pub fn retry(self: Binding, proposed: Binding) !void {

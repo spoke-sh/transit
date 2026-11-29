@@ -84,6 +84,36 @@ pub const Outcome = struct {
     live_rows: u64,
 };
 
+/// The native binding in the same frame supplies scope, branch, principal and
+/// the exact mutation. These remaining fields reconstruct the original SQL
+/// token and its frozen TDI1 without consulting mutable Catalog state.
+pub const ClientOriginal = struct {
+    operation_id: u64,
+    account: [32]u8,
+    token: [16]u8,
+    fingerprint: [32]u8,
+    audience: u64,
+    role: ?u64,
+    namespace: u64,
+    saved: d.Content,
+    budget: d.ClientBudget,
+
+    pub fn validate(self: ClientOriginal, binding: d.Binding) !void {
+        try binding.validate();
+        try self.saved.validate();
+        try self.budget.validate();
+        if (self.operation_id < 2 or self.operation_id > p.max_counter or self.audience == 0 or
+            self.audience > p.max_counter or (self.role orelse 0) > p.max_counter or
+            self.namespace == 0 or self.namespace > p.max_counter or self.saved.bytes == 0 or
+            std.mem.allEqual(u8, &self.account, 0) or std.mem.allEqual(u8, &self.fingerprint, 0))
+            return error.InvalidTableClientOriginal;
+        switch (binding.action) {
+            .insert, .update, .delete, .truncate => {},
+            else => return error.InvalidTableClientOriginal,
+        }
+    }
+};
+
 pub const Receipt = struct { binding: d.Binding, changes: [32]u8, outcome: Outcome, transaction: ?p.Transaction.Decision };
 
 pub const Operation = struct {
@@ -109,6 +139,7 @@ pub const Operation = struct {
 };
 
 pub const Record = struct {
+    client: ?ClientOriginal,
     definition: p.Growth.Definition,
     previous: [32]u8,
     root: Root,
@@ -149,6 +180,17 @@ pub const Record = struct {
 
     pub fn validate(self: Record, lsn: u64) !void {
         try self.root.validate();
+        if (self.client) |client| switch (self.action) {
+            .mutation => |value| {
+                if (value.transaction != null) return error.InvalidTableClientOriginal;
+                try client.validate(value.binding);
+            },
+            .operation => |value| {
+                if (value.phase != .rejected) return error.InvalidTableClientOriginal;
+                try client.validate(value.binding);
+            },
+            else => return error.InvalidTableClientOriginal,
+        };
         if (self.root.next_lsn != try std.math.add(u64, lsn, 1)) return error.InvalidTableHistory;
         if (self.action == .declaration and self.root.changed_lsn != self.root.next_lsn) return error.InvalidTableHistory;
         if (self.action == .mutation) if (self.action.mutation.transaction) |tx| {

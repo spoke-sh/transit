@@ -626,6 +626,24 @@ fn observed(self: *Self, binding: d.Binding) !?StoredEvidence.Accepted {
     return accepted;
 }
 
+/// Private routing evidence from the same retained directories used for
+/// terminal recovery after WAL archival. The caller must hold current rights.
+pub fn originalEvidence(self: *Self, binding: d.Binding, guard: Guard) !?StoredEvidence.Record {
+    _ = try guard.acquire(guard.context);
+    defer guard.release(guard.context);
+    try self.ready();
+    try binding.validate();
+    if (!std.meta.eql(binding.target, self.root.interpretation.object)) return error.DataIdentityConflict;
+    const key = try r.operationKey(binding.identity);
+    const primary = try self.tree().get(self.root.receipts, key);
+    const value = primary orelse (try self.tree().get(self.root.operations, key) orelse return null);
+    const record = try StoredEvidence.load(self.allocator, self.objects, value);
+    try record.binding().requireSame(binding);
+    if ((primary != null) != (record.evidence == .receipt) or record.position.partition != self.root.partition or
+        record.position.next_lsn > self.root.next_lsn) return error.InvalidTableEvidence;
+    return record;
+}
+
 fn requireReceiptTransition(self: *Self, before: Root, record: r.Record) !void {
     switch (record.action) {
         .mutation, .declaration => {},
@@ -830,7 +848,7 @@ pub fn operationState(self: *Self, binding: d.Binding, guard: Guard) !OperationS
     return stateOf(try self.operationAt(self.root, binding) orelse return .not_observed);
 }
 
-fn writeOperation(self: *Self, operation: Operation, guard: Guard) !OperationState {
+fn writeOperation(self: *Self, operation: Operation, client: ?r.ClientOriginal, guard: Guard) !OperationState {
     const ordinary_log = self.log;
     const ordinary_store = self.index.store;
     defer {
@@ -847,10 +865,10 @@ fn writeOperation(self: *Self, operation: Operation, guard: Guard) !OperationSta
     var next = self.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     const key = try r.operationKey(operation.binding.identity);
-    const value = try StoredEvidence.stageInTree(&self.index, .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .evidence = .{ .operation = operation } });
+    const value = try StoredEvidence.stageInTree(&self.index, .{ .client = client, .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .evidence = .{ .operation = operation } });
     next.operations = try self.tree().put(next.operations, key, value);
     next.pending = if (operation.phase == .admitted) try self.tree().put(next.pending, key, value) else try self.tree().remove(next.pending, key);
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .operation = operation } }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .operation = operation } }, &.{}, guard);
     try self.reply();
     return stateOf(operation);
 }
@@ -887,7 +905,7 @@ pub fn admit(self: *Self, request: Dml.Request, guard: Guard) !OperationState {
         },
         else => return err,
     };
-    return self.writeOperation(operation, guard);
+    return self.writeOperation(operation, null, guard);
 }
 
 fn expectedIntentContent(self: *Self, allocator: std.mem.Allocator, request: Dml.Request) !d.Content {
@@ -901,9 +919,22 @@ fn expectedIntentContent(self: *Self, allocator: std.mem.Allocator, request: Dml
 /// append. Original request acceptance/recovery may already belong to Catalog;
 /// no intermediate Table admission record is required for this atomic path.
 pub fn commit(self: *Self, request: Dml.Request, guard: Guard) !OperationState {
+    return self.commitOriginal(request, null, guard);
+}
+
+/// One synchronized Table decision owns both the frozen token and its outcome.
+/// The Catalog caller serializes account-wide ID selection before entering.
+pub fn commitOriginal(self: *Self, request: Dml.Request, client: ?r.ClientOriginal, guard: Guard) !OperationState {
     try self.ready();
     try request.validate();
     const state = try self.operationState(request.binding, guard);
+    if (client) |original| {
+        try original.validate(request.binding);
+        if (state != .not_observed) {
+            const record = (try self.originalEvidence(request.binding, guard)) orelse return error.DataIdentityConflict;
+            if (!std.meta.eql(record.client, client)) return error.DataIdentityConflict;
+        }
+    }
     const content = try self.expectedIntentContent(self.allocator, request);
     if (try self.operationAt(self.root, request.binding)) |known| {
         if (!std.meta.eql(known.intent, content)) return error.DataIdentityConflict;
@@ -927,9 +958,9 @@ pub fn commit(self: *Self, request: Dml.Request, guard: Guard) !OperationState {
             else => return err,
         };
         _ = try Dml.stage(self.allocator, self.objects, request);
-        return self.writeOperation(operation, guard);
+        return self.writeOperation(operation, client, guard);
     };
-    return self.performPrepared(operation, request, guard);
+    return self.performPrepared(operation, request, client, guard);
 }
 
 /// Explicit execution uses only the retained intent; it never resolves a name
@@ -937,13 +968,13 @@ pub fn commit(self: *Self, request: Dml.Request, guard: Guard) !OperationState {
 pub fn perform(self: *Self, binding: d.Binding, guard: Guard) !OperationState {
     const state = try self.operationState(binding, guard);
     if (state != .admitted) return state;
-    return self.performPrepared(state.admitted, null, guard);
+    return self.performPrepared(state.admitted, null, null, guard);
 }
-fn performPrepared(self: *Self, operation: Operation, known_request: ?Dml.Request, guard: Guard) !OperationState {
+fn performPrepared(self: *Self, operation: Operation, known_request: ?Dml.Request, client: ?r.ClientOriginal, guard: Guard) !OperationState {
     const binding = operation.binding;
     var memory: f.MemoryBudget = .{ .parent = self.allocator, .limit = self.options.build_resident_bytes };
     defer self.build_resident_peak = memory.peak;
-    const outcome = self.performWithinBudget(memory.allocator(), operation, known_request, guard) catch |cause| {
+    const outcome = self.performWithinBudget(memory.allocator(), operation, known_request, client, guard) catch |cause| {
         const err = buildFailure(&memory, cause);
         var rejected = operation;
         rejected.phase = .rejected;
@@ -958,20 +989,20 @@ fn performPrepared(self: *Self, operation: Operation, known_request: ?Dml.Reques
             else => return err,
         };
         if (known_request) |request| _ = try Dml.stage(self.allocator, self.objects, request);
-        return self.writeOperation(rejected, guard);
+        return self.writeOperation(rejected, client, guard);
     };
     return .{ .committed = .{ .binding = binding, .resulting = self.root.declared(), .outcome = outcome, .transaction = null } };
 }
 
-fn performWithinBudget(self: *Self, allocator: std.mem.Allocator, operation: Operation, known_request: ?Dml.Request, guard: Guard) !Outcome {
+fn performWithinBudget(self: *Self, allocator: std.mem.Allocator, operation: Operation, known_request: ?Dml.Request, client: ?r.ClientOriginal, guard: Guard) !Outcome {
     var loaded = if (known_request == null) try Dml.load(allocator, self.objects, operation.intent) else null;
     defer if (loaded) |*value| value.deinit();
     const request = known_request orelse loaded.?.request;
     try request.binding.requireSame(operation.binding);
     return if (request.statement) |plan|
-        self.applyStatement(allocator, operation, plan, guard)
+        self.applyStatement(allocator, operation, plan, client, guard)
     else
-        self.applyWithinBudget(allocator, operation.binding, request.changes, request.ingestion, guard);
+        self.applyWithinBudget(allocator, operation.binding, request.changes, request.ingestion, client, guard);
 }
 
 pub fn cancel(self: *Self, binding: d.Binding, guard: Guard) !OperationState {
@@ -979,7 +1010,7 @@ pub fn cancel(self: *Self, binding: d.Binding, guard: Guard) !OperationState {
     if (state != .admitted) return state;
     var operation = state.admitted;
     operation.phase = .cancelled;
-    return self.writeOperation(operation, guard);
+    return self.writeOperation(operation, null, guard);
 }
 
 pub const PendingPage = struct { items: [pages.page_entries]Operation = undefined, len: usize = 0, after: ?pages.Key = null };
@@ -1046,10 +1077,10 @@ fn buildFailure(memory: *const f.MemoryBudget, err: anyerror) anyerror {
 pub fn apply(self: *Self, binding: d.Binding, changes: []const Change, ingestion: Ingestion, guard: Guard) !Outcome {
     var memory: f.MemoryBudget = .{ .parent = self.allocator, .limit = self.options.build_resident_bytes };
     defer self.build_resident_peak = memory.peak;
-    return self.applyWithinBudget(memory.allocator(), binding, changes, ingestion, guard) catch |err| return buildFailure(&memory, err);
+    return self.applyWithinBudget(memory.allocator(), binding, changes, ingestion, null, guard) catch |err| return buildFailure(&memory, err);
 }
 
-fn applyWithinBudget(self: *Self, allocator: std.mem.Allocator, binding: d.Binding, changes: []const Change, ingestion: Ingestion, guard: Guard) !Outcome {
+fn applyWithinBudget(self: *Self, allocator: std.mem.Allocator, binding: d.Binding, changes: []const Change, ingestion: Ingestion, client: ?r.ClientOriginal, guard: Guard) !Outcome {
     try self.ready();
     if (changes.len > max_changes) return error.TableBatchTooLarge;
     if (binding.action != .create and binding.action != .insert and binding.action != .update and binding.action != .delete) return error.UnsupportedTableAction;
@@ -1266,7 +1297,7 @@ fn applyWithinBudget(self: *Self, allocator: std.mem.Allocator, binding: d.Bindi
     if (operation != null) next.pending = try self.tree().remove(next.pending, try r.operationKey(binding.identity));
     if (affected != 0 or binding.action == .create) next.changed_lsn = next.next_lsn;
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = matched, .affected = affected, .live_rows = next.live_rows };
-    var record: r.Record = .{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .mutation = .{
+    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .mutation = .{
         .transaction = null,
         .binding = binding,
         .changes = changes_digest,
@@ -1311,7 +1342,7 @@ fn statementReplacement(allocator: std.mem.Allocator, plan: f.TableDml.Plan, ori
 /// Remove changed keys before adding replacements so collisions with survivors
 /// and across groups reject the entire statement. No selected-row collection
 /// grows with durable cardinality; each pass uses a page and one bounded group.
-fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operation, plan: f.TableDml.Plan, guard: Guard) !Outcome {
+fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operation, plan: f.TableDml.Plan, client: ?r.ClientOriginal, guard: Guard) !Outcome {
     try self.ready();
     {
         _ = try guard.acquire(guard.context);
@@ -1334,7 +1365,7 @@ fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operatio
         next.ordered_rows = null;
         next.physical_schemas = null;
         next.live_rows = 0;
-        return self.finishStatement(operation, next, self.root.live_rows, self.root.live_rows, guard);
+        return self.finishStatement(operation, next, self.root.live_rows, self.root.live_rows, client, guard);
     }
     var budget: StatementBudget = .{ .rows = self.options.statement_scan_rows, .bytes = self.options.statement_scan_bytes };
     var before_bytes = try allocator.alloc(u8, 4096);
@@ -1423,16 +1454,16 @@ fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operatio
         }
         if (written != affected) return error.InvalidTableHistory;
     }
-    return self.finishStatement(operation, next, matched, affected, guard);
+    return self.finishStatement(operation, next, matched, affected, client, guard);
 }
 
-fn finishStatement(self: *Self, operation: Operation, successor: Root, matched: u64, affected: u64, guard: Guard) !Outcome {
+fn finishStatement(self: *Self, operation: Operation, successor: Root, matched: u64, affected: u64, client: ?r.ClientOriginal, guard: Guard) !Outcome {
     var next = successor;
     const key = try r.operationKey(operation.binding.identity);
     next.pending = try self.tree().remove(next.pending, key);
     if (affected != 0 or operation.binding.action == .truncate) next.changed_lsn = next.next_lsn;
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = matched, .affected = affected, .live_rows = next.live_rows };
-    var record: r.Record = .{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .transaction = null, .binding = operation.binding, .changes = operation.intent.sha256, .outcome = outcome, .ingestion = .bulk } } };
+    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = client, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .transaction = null, .binding = operation.binding, .changes = operation.intent.sha256, .outcome = outcome, .ingestion = .bulk } } };
     try self.stageReceipt(&record);
     try self.publish(record, &.{}, guard);
     try self.reply();
@@ -1547,7 +1578,7 @@ fn changeDefinitionWithinBudget(self: *Self, allocator: std.mem.Allocator, bindi
         }
     }
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = 0, .affected = 0, .live_rows = next.live_rows };
-    var record: r.Record = .{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .declaration = .{ .binding = binding, .changes = digest, .outcome = outcome } } };
+    var record: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .declaration = .{ .binding = binding, .changes = digest, .outcome = outcome } } };
     try self.stageReceipt(&record);
     try self.publish(record, &.{}, guard);
     // Both allocations were prepared before acceptance. Even a lost reply leaves
@@ -1796,7 +1827,7 @@ pub fn prepareTransaction(self: *Self, binding: @import("TransactionDecisionLog.
     var next = self.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     next.transaction = reference;
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .transaction_prepare }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .transaction_prepare }, &.{}, guard);
     try self.reply();
     return preparation.prepared(reference);
 }
@@ -1815,11 +1846,11 @@ pub fn resolveTransaction(self: *Self, guard: Guard) !?p.Transaction.Decision {
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     next.transaction = null;
     if (decision.outcome == .aborted) {
-        try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .transaction_abort = .{ .prepared = reference, .decision = decision } } }, &.{}, guard);
+        try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .transaction_abort = .{ .prepared = reference, .decision = decision } } }, &.{}, guard);
     } else {
         next = try transactionSuccessor(self.root, preparation);
         const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = preparation.workspace.matched, .affected = preparation.workspace.affected, .live_rows = next.live_rows };
-        var record: r.Record = .{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .binding = preparation.commitBinding(), .changes = reference.content.sha256, .outcome = outcome, .ingestion = .bulk, .transaction = .{ .prepared = reference, .decision = decision } } } };
+        var record: r.Record = .{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .binding = preparation.commitBinding(), .changes = reference.content.sha256, .outcome = outcome, .ingestion = .bulk, .transaction = .{ .prepared = reference, .decision = decision } } } };
         var tree_batch: TreeStore.Batch = .{};
         try self.index.beginBatch(self.options.index_work_bytes, &tree_batch);
         defer self.index.end();
@@ -2342,7 +2373,7 @@ fn publishSegmentRows(self: *Self, allocator: std.mem.Allocator, rows: []const f
         next.scan_rows = try self.tree().mutate(next.scan_rows, changes[0..count]);
         offset += count;
     }
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = if (compaction) .compaction else .checkpoint }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = if (compaction) .compaction else .checkpoint }, &.{}, guard);
     try self.reply();
 }
 
@@ -2543,7 +2574,7 @@ fn publishMaintenance(self: *Self, action: @import("TableMaintenanceState.zig").
     if (self.options.control) |control| self.log = control.log;
     var next = self.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .maintenance = action } }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .maintenance = action } }, &.{}, guard);
     try self.reply();
 }
 
@@ -2659,7 +2690,7 @@ pub fn archive(self: *Self, through: d.Position, limits: Archive.Limits, guard: 
         result.encoded_bytes += size;
     }
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .archive }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .archive }, &.{}, guard);
     try self.reply();
     result.through.next_lsn = next.archive.through;
     result.complete = next.archive.through >= through.next_lsn;
@@ -2686,7 +2717,7 @@ pub fn checkpoint(self: *Self, through: d.Position, guard: Guard) !Recovery.Refe
     var next = self.root;
     next.recovery = reference;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .recovery }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .recovery }, &.{}, guard);
     try self.reply();
     return reference;
 }
@@ -2728,7 +2759,7 @@ pub fn expireHistory(self: *Self, through: d.Position, guard: Guard) !d.Position
     var next = self.root;
     next.history_floor = through.next_lsn;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .history_floor }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .history_floor }, &.{}, guard);
     try self.reply();
     return .{ .partition = next.partition, .next_lsn = next.history_floor };
 }
@@ -2847,7 +2878,7 @@ fn retain(self: *Self, owner: d.Operation, expected: d.Position, retention: Rete
     if (retention == .history) next.history_pins = try self.tree().put(next.history_pins, try Snapshot.historyKey(owner, self.root.next_lsn), try (Snapshot.Pin{ .content = handle.content }).encode());
     const previous_cache = self.snapshot_cache;
     self.snapshot_cache = .{ .handle = handle, .retention = retention, .root = basis };
-    self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .pin = .{ .owner = owner, .basis = handle.content } } }, &.{}, guard) catch |err| {
+    self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .pin = .{ .owner = owner, .basis = handle.content } } }, &.{}, guard) catch |err| {
         self.snapshot_cache = previous_cache;
         return err;
     };
@@ -2891,7 +2922,7 @@ pub fn copySnapshot(self: *Self, owner: d.Operation, source: SnapshotHandle, gua
     // older schema that cannot use the current declaration's snapshot cache.
     // Staging these objects alone grants neither a pin nor read authority.
     try self.index.flush();
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .pin_copy = .{ .owner = owner, .basis = handle.content, .source = source } } }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .pin_copy = .{ .owner = owner, .basis = handle.content, .source = source } } }, &.{}, guard);
     try self.reply();
     return handle;
 }
@@ -2939,7 +2970,7 @@ pub fn releaseSnapshot(self: *Self, handle: SnapshotHandle, guard: Guard) !void 
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     next.pins = try self.tree().put(next.pins, try r.operationKey(handle.owner), try (Snapshot.Pin{ .content = handle.content, .released = true }).encode());
     if (frozen.retention == .history) next.history_pins = try self.tree().remove(next.history_pins, try Snapshot.historyKey(handle.owner, frozen.root.next_lsn));
-    try self.publish(.{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .release = .{ .owner = handle.owner, .basis = handle.content } } }, &.{}, guard);
+    try self.publish(.{ .definition = p.Growth.current_definition, .client = null, .previous = self.chain, .root = next, .action = .{ .release = .{ .owner = handle.owner, .basis = handle.content } } }, &.{}, guard);
     try self.reply();
 }
 
