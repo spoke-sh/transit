@@ -447,7 +447,12 @@ The owner derives the whole candidate before one fenced WAL acceptance. The
 preorder residual tree stores node metadata (`N`), name (`K`) and value (`V`)
 chunks, raw part metadata (`P`) and bytes (`R`), and a `2N`-bit BP stream (`B`) in
 shared `.tseg` key/value rows. Keys are a tag followed by big-endian `u64` node or
-part ID and chunk ordinal. Chunk payloads are at most 240 bytes. BP uses an open
+part ID and chunk ordinal. Chunk payloads are at most 240 bytes. The
+private ordered-tree builder accepts raw-part windows of arbitrary length.
+It retains one partial 240-byte chunk and a running SHA-256. The part becomes
+available to node spans after its declared size and digest agree. An unfinished
+part prevents sealing the tree. Reusing a part ID requires the original size
+and digest and verifies the bytes again. BP uses an open
 bit of one, close bit of zero, least-significant bit first, and zero tail padding.
 Topology is persisted; rank/select directories and constant-time navigation are
 not implemented on this path. Ordinal path resolution scans bounded residual
