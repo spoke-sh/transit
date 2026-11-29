@@ -205,7 +205,7 @@ fn prepareInner(allocator: std.mem.Allocator, client: *c.DirectTableClient, name
             selected.dialect = dialect;
             plan = .{ .relational = try g.direct.DirectRelationalCompilation.prepareProjectedAt(allocator, clients[0..syntax.targets.len], selected_namespace, text, .interactive, selected, location, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
         } else plan = .{ .select = try g.direct.DirectTablePrepared.prepareProjectedAt(allocator, client.*, selected_namespace, text, dialect, detail, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
-    } else if (std.ascii.eqlIgnoreCase(first.text, "INSERT") or std.ascii.eqlIgnoreCase(first.text, "UPDATE") or std.ascii.eqlIgnoreCase(first.text, "DELETE") or std.ascii.eqlIgnoreCase(first.text, "TRUNCATE")) {
+    } else if (c.DirectTablePreparedDml.recognizes(first.text)) {
         if (std.ascii.eqlIgnoreCase(first.text, "DELETE") and try f.KVWorkloadSql.isDelete(allocator, text, dialect)) {
             plan = .{ .kv_write = try c.DirectKVPreparedWrite.prepare(allocator, client.*, namespace, text, dialect, location) };
         } else {

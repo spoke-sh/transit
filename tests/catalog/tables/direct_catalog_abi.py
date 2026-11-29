@@ -205,6 +205,13 @@ def exercise(library, host, root, authority, service, profile, restart, policy):
             else:
                 raise AssertionError('Foreign saved work was accepted')
             client.call(dict(forget=compiled['summary']['id']))
+            for ordinal, expected in enumerate(('9', '0')):
+                reset = stage(compile_sql(f'TRUNCATE TABLE {name}', offset + 5 + ordinal))
+                assert 'admitted' in client.call(dict(admit=reset))['observation']['rows']
+                result = operate(reset, 'execute')['rows']['committed']
+                assert result['binding']['action'] == 'truncate'
+                assert result['outcome']['matched'] == result['outcome']['affected'] == expected, result
+                assert operate(reset, 'inspect')['rows']['committed'] == result
             complete(compile_sql(f'DROP TABLE {name}', offset + 3))
             assert client.call(dict(lookup=dict(namespace=1, name=name)))['metadata'] is None
             complete(compile_sql(f'CREATE TABLE {name} (id BIGINT PRIMARY KEY)', offset + 4, str(int(object_id) - 1)))

@@ -92,6 +92,9 @@ the exact logical frontier and requires the Table delete privilege. The
 accepted successor retains its definition, historical cuts and original
 receipts. Its matched and changed counts both equal the predecessor’s live
 row count. An empty successor publishes a reset even when both counts are zero.
+The direct Catalog caller accepts the same statement through its SQL compiler
+or a typed mutation with action `truncate` and a null predicate. Station
+handler Table statements accept their existing insert, update and delete actions.
 
 ## UPDATE and DELETE
 

@@ -111,7 +111,7 @@ PUBLIC can receive object privileges but cannot receive membership or delegation
 options. See [GRANT](grant.md) and [REVOKE](revoke.md).
 
 The profile excludes column grants, row policies, ABAC, security-definer routines,
-password SQL, SUPERUSER, TRUNCATE, multi-object/grantee statements and DROP SCHEMA
+password SQL, SUPERUSER, a separate TRUNCATE privilege, multi-object/grantee statements and DROP SCHEMA
 CASCADE. Unsupported forms fail before preparation. Compilation alone is neither
 authorization nor evidence of execution. Mixed policy/catalog work has ordered
 outcomes, not a cross-owner transaction.

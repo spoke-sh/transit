@@ -171,7 +171,7 @@ pub const Session = struct {
                 var lexer: f.Sql.Lexer = .{ .text = input.sql, .dialect = input.dialect, .parameters_enabled = true };
                 const first = try lexer.next();
                 if (first.tag != .word) return error.InvalidTableIntent;
-                if (std.ascii.eqlIgnoreCase(first.text, "INSERT") or std.ascii.eqlIgnoreCase(first.text, "UPDATE") or std.ascii.eqlIgnoreCase(first.text, "DELETE")) {
+                if (c.DirectTablePreparedDml.recognizes(first.text)) {
                     if (input.create_object != null) return error.InvalidTableIntent;
                     var prepared = try c.DirectTablePreparedDml.prepare(self.allocator, client, input.namespace, input.sql, input.dialect, location);
                     defer prepared.deinit();

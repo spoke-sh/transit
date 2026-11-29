@@ -130,7 +130,8 @@ other administrative SQL families retain their own stated support boundaries.
 | `CREATE MATERIALIZED VIEW`, `SUBSCRIBE` | **Planned — syntax undecided** | Named definitions, complete changes, resumable backfill, snapshot/change handoff and current disclosure |
 | Event-time windows and watermarks | **Planned — syntax undecided** | Time domains, lateness, corrections and finality; resource revisions are not event time |
 | Query-to-sink bindings and triggers | **Planned — syntax undecided** | Explicit activation, stable recorded intent, atomic input progress plus intent, authorized attempt and captured outcome |
-| Broader object ALTER/DROP, `TRUNCATE` | **Planned — syntax undecided** | Lifecycle for other object families and TRUNCATE; selected Table ALTER/DROP is implemented above |
+| `TRUNCATE TABLE` | **Implemented — Table autocommit** | One Table reset with a retained original outcome. [Removing every row](delete.md#removing-every-row) |
+| Broader object ALTER/DROP | **Planned — syntax undecided** | Other object families require their own lifecycle contracts |
 | `COPY`, SQL `MERGE INTO`, upsert | **Planned — syntax undecided** | Bounded typed transfer or one-resource mutation/conflict semantics; no implicit file/network authority |
 | `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints | **Implemented — local Tables** | [Serializable common cuts, private statements and original decisions](transactions.md); no implicit cross-owner atomicity or rollback of a committed decision |
 | `PREPARE`, `EXECUTE`, parameters | **Explicit parameter bindings; named statements planned** | [Typed `$n` binding](parameters.md) owns plans, checks complete source definitions and current policy; CLI and all SDKs accept explicit bindings; named statements have no execution route |

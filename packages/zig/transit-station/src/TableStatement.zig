@@ -23,6 +23,7 @@ pub const Request = struct {
     /// Exact enclosing catalog/source intent; a digest is not authorization.
     owner_binding: [32]u8 = @splat(0),
     pub fn reference(self: Request, allocator: std.mem.Allocator) !Write.Reference {
+        if (self.plan.action == .truncate) return error.UnsupportedTableAction;
         if (self.resource == 0 or self.resource > p.max_counter or self.principal > p.max_counter or self.operation == 0) return error.InvalidTableWrite;
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
         hash.update("transit.table.statement.v1\x00");
@@ -153,6 +154,7 @@ fn rows(head: Head, progress: Progress, action: f.TableDml.Action) !u64 {
     return switch (action) {
         .insert => add(head.rows, progress.changed),
         .update => head.rows,
+        .truncate => return error.UnsupportedTableAction,
         .delete => std.math.sub(u64, head.rows, progress.changed) catch return error.InvalidTableStatementProgress,
     };
 }
@@ -162,6 +164,7 @@ fn validateCandidate(head: Head, progress: Progress, plan: f.TableDml.Plan) !voi
     if (entries != if (progress.index.root) |root| root.entries else 0) return error.InvalidTableStatementProgress;
     switch (plan.action) {
         .insert => |input| if (progress.cursor != null or progress.ordinal > input.len or progress.matched != progress.ordinal or progress.changed != progress.ordinal) return error.InvalidTableStatementProgress,
+        .truncate => return error.UnsupportedTableAction,
         .update, .delete => if (progress.ordinal != 0 or progress.matched > head.rows) return error.InvalidTableStatementProgress,
     }
 }
@@ -256,6 +259,7 @@ pub fn step(allocator: std.mem.Allocator, turn: *Turn, request: Request) !Write.
     defer if (source_row) |*owned| owned.deinit();
     var cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
     const change: Write.Change = switch (request.plan.action) {
+        .truncate => return error.UnsupportedTableAction,
         .insert => |input| if (progress.ordinal < input.len) .{ .insert = .{ .identity = .{ .origin = reference.principal + 1, .operation = reference.operation, .ordinal = progress.ordinal }, .cells = input[progress.ordinal] } } else return finish(turn, head, result, progress, request.plan.action),
         .update, .delete => blk: {
             source_row = (try original.next(allocator, &reader, progress.cursor)) orelse return finish(turn, head, result, progress, request.plan.action);
@@ -268,7 +272,7 @@ pub fn step(allocator: std.mem.Allocator, turn: *Turn, request: Request) !Write.
             break :blk switch (request.plan.action) {
                 .update => |assignments| .{ .update = .{ .identity = row.identity, .cells = try schema.schema.update(row.cells, assignments, &cells) } },
                 .delete => .{ .delete = row.identity },
-                .insert => unreachable,
+                .insert, .truncate => unreachable,
             };
         },
     };

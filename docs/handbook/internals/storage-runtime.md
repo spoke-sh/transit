@@ -1877,8 +1877,8 @@ as one atomic domain merely because both use WAL.
 Separate-acceptance and candidate combined-acceptance profiles check the same
 finite safety predicates. The latter models an atomic acceptance/decision action;
 it does not prove refinement of the installed multi-step path or implementation
-of transaction coordination. The modeled TRUNCATE action is a proposed empty
-successor, distinct from executable DELETE and from physical reclamation.
+of transaction coordination. The direct Table owner publishes the empty successor in a single reset,
+retaining the original counts and protected cuts for recovery. [TRUNCATE TABLE](../reference/sql/delete.md#removing-every-row)
 
 The executable model guide records bounds, fairness, removed-guard controls and
 selected production Table replay. Fixed row/count oracles and disk-reopen tests

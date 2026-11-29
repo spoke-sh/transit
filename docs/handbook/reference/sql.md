@@ -245,7 +245,7 @@ Start with [syntax, names and literals](sql/syntax.md) for notation and shared r
 | Operation | Current boundary |
 | --- | --- |
 | `DESCRIBE SELECT` | Use `EXPLAIN SELECT` for output column inspection |
-| `TRUNCATE`, non-Table `ALTER`/`DROP` | No execution contract; selected Table ALTER/DROP are described above |
+| `TRUNCATE TABLE` | Empties one Table at its frozen data frontier and reports the count removed. [Removing every row](sql/delete.md#removing-every-row) |
 | `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints | [Serializable local Table transactions](sql/transactions.md), retained cuts and explicit original-decision recovery |
 | `COPY`, `MERGE`, upsert forms | No SQL import/export or mutation contract |
 | `CREATE VIEW`, `CREATE MATERIALIZED VIEW` | Declare a named single-Table projection and optional filter using `CREATE VIEW`. Retire it with `DROP VIEW ... RESTRICT`. Materialized view DDL is outside this profile. [Read or inspect a view](sql/as-of.md) |

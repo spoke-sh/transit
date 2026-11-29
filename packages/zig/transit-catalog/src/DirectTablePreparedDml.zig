@@ -8,6 +8,13 @@ binding: c.DirectTableBinding,
 metadata: c.DirectTableProtocol.Definition = undefined,
 template: f.TableDmlPrepared,
 
+pub fn recognizes(keyword: []const u8) bool {
+    inline for (comptime std.meta.fieldNames(f.TableDml.Action)) |name| {
+        if (std.ascii.eqlIgnoreCase(keyword, name)) return true;
+    }
+    return false;
+}
+
 pub fn right(action: std.meta.Tag(f.TableDml.Action)) c.TableAuthority.Access {
     return switch (action) {
         .insert => .insert,
