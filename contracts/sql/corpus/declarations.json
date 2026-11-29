@@ -131,7 +131,7 @@
     },
     {
       "sql": "CREATE DOCUMENT IF NOT EXISTS notebook",
-      "syntax_error": true
+      "error": "UnsupportedConstruct"
     },
     {
       "sql": "CREATE DOCUMENT notebook; CREATE DOCUMENT other",
