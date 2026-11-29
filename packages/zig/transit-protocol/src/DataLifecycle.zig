@@ -152,7 +152,7 @@ pub const Content = struct {
     }
 };
 
-pub const Action = enum { create, alter, rename, drop, insert, update, delete };
+pub const Action = enum { create, alter, rename, drop, insert, update, delete, truncate };
 
 /// Frozen before sending. The owner checks current policy and these expectations
 /// again at acceptance; an earlier preview grants no right or reservation.
@@ -184,6 +184,7 @@ pub const Binding = struct {
             try expected.validate();
             if (!std.meta.eql(expected.object, self.target)) return error.DataIdentityConflict;
         }
+        if (self.action == .truncate and self.expected_data == null) return error.InvalidDataPosition;
         if (self.expected_data) |position| {
             try position.validate();
             if (self.action == .create) return error.InvalidDataPosition;
@@ -221,7 +222,7 @@ pub const Commit = struct {
         }
         if (self.binding.expected_definition) |expected| {
             switch (self.binding.action) {
-                .insert, .update, .delete => if (!std.meta.eql(expected, self.resulting_definition)) return error.InvalidDataDefinition,
+                .insert, .update, .delete, .truncate => if (!std.meta.eql(expected, self.resulting_definition)) return error.InvalidDataDefinition,
                 .alter, .rename, .drop => if (self.resulting_definition.revision <= expected.revision) return error.InvalidDataDefinition,
                 .create => unreachable,
             }

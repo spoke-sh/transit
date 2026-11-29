@@ -281,3 +281,11 @@ it neither grants current access nor retains source rows.
 `connector`; matched/changed row counts are absent. Only the owning Catalog's
 applied, rejected or cancelled terminal receipt establishes completion. SOURCE
 publication establishes a declaration, not HTTP execution or captured rows.
+
+
+A completed `TRUNCATE TABLE` carries command kind `truncate`, its Table
+operation identity and equal matched and changed counts. Both counts come from
+the live-row count at the accepted predecessor. An empty Table returns zero
+and records its own reset. Recovering the operation returns its original counts.
+The PostgreSQL adapter sends `TRUNCATE TABLE <changed>` as its command tag.
+The MySQL OK packet carries the removed-row count.

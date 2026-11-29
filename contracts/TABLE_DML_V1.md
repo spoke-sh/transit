@@ -1,6 +1,6 @@
 # Typed Table DML compiler v1
 
-`TableDml` compiles finite INSERT/UPDATE/DELETE against an explicitly supplied
+`TableDml` compiles finite INSERT, UPDATE, DELETE and TRUNCATE against an explicitly supplied
 Table name and [complete schema](TABLE_SCHEMA_V1.md). It returns owned typed rows,
 stable column assignments and a shared logical predicate. This is a compiler
 contract, not catalog resolution, authorization or native SQL admission. Its
@@ -48,12 +48,12 @@ This additional typed-caller bound does not change SQL's 1 MiB text limit.
 ## Schema-bound plan payload
 
 `TableDmlCodec` encodes `FDM1`, the 32-byte full schema fingerprint, a u8-length
-UTF-8 Table name, and action tag INSERT=1, UPDATE=2 or DELETE=3. Names contain
+UTF-8 Table name, and action tag INSERT=1, UPDATE=2, DELETE=3 or TRUNCATE=4. Names contain
 1–255 bytes without NUL. Integers are little-endian. INSERT adds row count:u16
 and each complete structured row as length:u32 plus canonical bound cell bytes.
 UPDATE adds assignment count:u16 and each stable column ID:u64 followed by
 DEFAULT=0 or value=1; a value uses length:u32 and bound bytes under that column.
-DELETE has no action payload.
+DELETE and TRUNCATE have no action payload. TRUNCATE requires an absent predicate.
 
 Every action ends with predicate presence:u8. A present predicate has instruction
 count:u8 and tags atom=0, NOT=1, AND=2, OR=3. Atoms encode all=0; state=1 followed
@@ -83,6 +83,15 @@ compose this body; they do not independently establish a source binding. The
 standalone FDM1 envelope still carries its own fingerprint/name. Both use the
 same value and predicate codec, validation and owned result. Earlier TCQ1 bodies
 containing a nested FDM1 envelope reject under the current-v1 cutover.
+
+## TRUNCATE TABLE
+
+`TRUNCATE TABLE name` binds a single Table. The plan accepts no predicate,
+sequence option or dependent-object action. Its native statement owner captures
+the exact logical frontier and requires the Table delete privilege. The
+accepted successor retains its definition, historical cuts and original
+receipts. Its matched and changed counts both equal the predecessor’s live
+row count. An empty successor publishes a reset even when both counts are zero.
 
 ## UPDATE and DELETE
 
@@ -138,7 +147,7 @@ runtime or recovery guarantees.
 
 ## Typed templates
 
-`TableDmlPrepared` owns schema-bound INSERT/UPDATE/DELETE templates and accepts
+`TableDmlPrepared` owns schema-bound INSERT, UPDATE, DELETE and TRUNCATE templates and accepts
 ordered typed operands, including SQL NULL, through the shared binder. Parameters
 occupy complete values or right comparison operands. Preparation and binding are
 pure; catalog identity and current permissions belong to the caller. See

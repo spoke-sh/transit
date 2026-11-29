@@ -580,7 +580,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
                     .cancel => try catalog.cancel(value.binding, policy),
                     .execute => try execution.ddl(execution.context, catalog, value.binding, policy, value.steps),
                 } },
-                .insert, .update, .delete => return .{ .rows = switch (value.command) {
+                .insert, .update, .delete, .truncate => return .{ .rows = switch (value.command) {
                     .inspect => try catalog.rowStatus(value.binding, policy),
                     .cancel => try catalog.cancelRows(value.binding, policy),
                     .execute => try catalog.performRows(value.binding, policy),

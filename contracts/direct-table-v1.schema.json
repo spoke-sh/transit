@@ -2911,7 +2911,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T72": {
@@ -9573,7 +9574,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T345": {
@@ -30876,7 +30878,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T72": {
@@ -39770,7 +39773,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T443": {
@@ -48319,7 +48323,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T803": {
@@ -54003,7 +54008,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T14": {
@@ -62421,7 +62427,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T11": {
@@ -65445,7 +65452,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T11": {
@@ -73897,6 +73905,18 @@
                   "$ref": "#/$defs/HostAction/$defs/T2"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
+                  "$ref": "#/$defs/HostAction/$defs/T2"
+                }
+              }
             }
           ]
         },
@@ -74463,7 +74483,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T291": {
@@ -89810,7 +89831,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T357": {

@@ -43,13 +43,13 @@
           "$ref": "#/$defs/T40"
         },
         "branch": {
-          "$ref": "#/$defs/T109"
+          "$ref": "#/$defs/T108"
         },
         "stream_queue": {
-          "$ref": "#/$defs/T127"
+          "$ref": "#/$defs/T126"
         },
         "document": {
-          "$ref": "#/$defs/T175"
+          "$ref": "#/$defs/T174"
         },
         "document_collection": {
           "$ref": "#/$defs/T206"
@@ -312,7 +312,8 @@
         "drop",
         "insert",
         "update",
-        "delete"
+        "delete",
+        "truncate"
       ]
     },
     "T13": {
@@ -958,19 +959,19 @@
           "$ref": "#/$defs/T59"
         },
         "statement": {
-          "$ref": "#/$defs/T75"
+          "$ref": "#/$defs/T74"
         },
         "prepared": {
-          "$ref": "#/$defs/T76"
+          "$ref": "#/$defs/T75"
         },
         "observation": {
-          "$ref": "#/$defs/T83"
+          "$ref": "#/$defs/T82"
         },
         "log_action": {
-          "$ref": "#/$defs/T86"
+          "$ref": "#/$defs/T85"
         },
         "terminal_receipt": {
-          "$ref": "#/$defs/T108"
+          "$ref": "#/$defs/T107"
         }
       },
       "required": [
@@ -1573,19 +1574,19 @@
       "additionalProperties": false,
       "x-transit-field-order": [
         "guard",
-        "access"
+        "actions"
       ],
       "properties": {
         "guard": {
           "$ref": "#/$defs/T71"
         },
-        "access": {
-          "$ref": "#/$defs/T74"
+        "actions": {
+          "$ref": "#/$defs/T69"
         }
       },
       "required": [
         "guard",
-        "access"
+        "actions"
       ],
       "x-transit-defaults": {}
     },
@@ -1663,13 +1664,6 @@
       "x-transit-defaults": {}
     },
     "T74": {
-      "type": "string",
-      "enum": [
-        "read",
-        "write"
-      ]
-    },
-    "T75": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1695,7 +1689,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T76": {
+    "T75": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1707,13 +1701,13 @@
       ],
       "properties": {
         "attempt": {
-          "$ref": "#/$defs/T77"
+          "$ref": "#/$defs/T76"
         },
         "target": {
-          "$ref": "#/$defs/T78"
+          "$ref": "#/$defs/T77"
         },
         "predecessor": {
-          "$ref": "#/$defs/T81"
+          "$ref": "#/$defs/T80"
         },
         "position": {
           "$ref": "#/$defs/T15"
@@ -1731,7 +1725,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T77": {
+    "T76": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1782,7 +1776,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T78": {
+    "T77": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1795,10 +1789,10 @@
           "$ref": "#/$defs/T4"
         },
         "kind": {
-          "$ref": "#/$defs/T79"
+          "$ref": "#/$defs/T78"
         },
         "partition": {
-          "$ref": "#/$defs/T80"
+          "$ref": "#/$defs/T79"
         }
       },
       "required": [
@@ -1808,7 +1802,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T79": {
+    "T78": {
       "type": "string",
       "enum": [
         "table",
@@ -1818,7 +1812,7 @@
         "queue"
       ]
     },
-    "T80": {
+    "T79": {
       "anyOf": [
         {
           "$ref": "#/$defs/T47"
@@ -1828,7 +1822,7 @@
         }
       ]
     },
-    "T81": {
+    "T80": {
       "oneOf": [
         {
           "type": "object",
@@ -1838,7 +1832,7 @@
           ],
           "properties": {
             "state": {
-              "$ref": "#/$defs/T82"
+              "$ref": "#/$defs/T81"
             }
           }
         },
@@ -1868,7 +1862,7 @@
         }
       ]
     },
-    "T82": {
+    "T81": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1889,7 +1883,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T83": {
+    "T82": {
       "oneOf": [
         {
           "type": "object",
@@ -1935,7 +1929,7 @@
           ],
           "properties": {
             "preparing": {
-              "$ref": "#/$defs/T77"
+              "$ref": "#/$defs/T76"
             }
           }
         },
@@ -1947,13 +1941,13 @@
           ],
           "properties": {
             "decided": {
-              "$ref": "#/$defs/T84"
+              "$ref": "#/$defs/T83"
             }
           }
         }
       ]
     },
-    "T84": {
+    "T83": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -1966,10 +1960,10 @@
       ],
       "properties": {
         "attempt": {
-          "$ref": "#/$defs/T77"
+          "$ref": "#/$defs/T76"
         },
         "outcome": {
-          "$ref": "#/$defs/T85"
+          "$ref": "#/$defs/T84"
         },
         "prepared": {
           "$ref": "#/$defs/T45"
@@ -1994,14 +1988,14 @@
       ],
       "x-transit-defaults": {}
     },
-    "T85": {
+    "T84": {
       "type": "string",
       "enum": [
         "committed",
         "aborted"
       ]
     },
-    "T86": {
+    "T85": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2011,13 +2005,13 @@
       ],
       "properties": {
         "statement": {
-          "$ref": "#/$defs/T75"
+          "$ref": "#/$defs/T74"
         },
         "ordinal": {
           "$ref": "#/$defs/T47"
         },
         "action": {
-          "$ref": "#/$defs/T87"
+          "$ref": "#/$defs/T86"
         }
       },
       "required": [
@@ -2027,7 +2021,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T87": {
+    "T86": {
       "oneOf": [
         {
           "type": "object",
@@ -2037,7 +2031,7 @@
           ],
           "properties": {
             "append": {
-              "$ref": "#/$defs/T88"
+              "$ref": "#/$defs/T87"
             }
           }
         },
@@ -2049,7 +2043,7 @@
           ],
           "properties": {
             "stream_offset": {
-              "$ref": "#/$defs/T96"
+              "$ref": "#/$defs/T95"
             }
           }
         },
@@ -2061,7 +2055,7 @@
           ],
           "properties": {
             "queue_ack": {
-              "$ref": "#/$defs/T100"
+              "$ref": "#/$defs/T99"
             }
           }
         },
@@ -2073,7 +2067,7 @@
           ],
           "properties": {
             "queue_terminal": {
-              "$ref": "#/$defs/T105"
+              "$ref": "#/$defs/T104"
             }
           }
         },
@@ -2085,13 +2079,13 @@
           ],
           "properties": {
             "queue_transfer_append": {
-              "$ref": "#/$defs/T105"
+              "$ref": "#/$defs/T104"
             }
           }
         }
       ]
     },
-    "T88": {
+    "T87": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2111,10 +2105,10 @@
           "$ref": "#/$defs/T11"
         },
         "kind": {
-          "$ref": "#/$defs/T89"
+          "$ref": "#/$defs/T88"
         },
         "producer": {
-          "$ref": "#/$defs/T90"
+          "$ref": "#/$defs/T89"
         },
         "rows": {
           "$ref": "#/$defs/T6"
@@ -2123,7 +2117,7 @@
           "$ref": "#/$defs/T31"
         },
         "capture": {
-          "$ref": "#/$defs/T93"
+          "$ref": "#/$defs/T92"
         }
       },
       "required": [
@@ -2138,24 +2132,24 @@
         "capture": null
       }
     },
-    "T89": {
+    "T88": {
       "type": "string",
       "enum": [
         "stream",
         "queue"
       ]
     },
-    "T90": {
+    "T89": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T91"
+          "$ref": "#/$defs/T90"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T91": {
+    "T90": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2165,7 +2159,7 @@
       ],
       "properties": {
         "id": {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         },
         "epoch": {
           "$ref": "#/$defs/T6"
@@ -2181,7 +2175,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T92": {
+    "T91": {
       "type": "array",
       "minItems": 16,
       "maxItems": 16,
@@ -2189,17 +2183,17 @@
         "$ref": "#/$defs/T8"
       }
     },
-    "T93": {
+    "T92": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T94"
+          "$ref": "#/$defs/T93"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T94": {
+    "T93": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2208,7 +2202,7 @@
       ],
       "properties": {
         "reference": {
-          "$ref": "#/$defs/T95"
+          "$ref": "#/$defs/T94"
         },
         "transaction": {
           "$ref": "#/$defs/T42"
@@ -2220,7 +2214,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T95": {
+    "T94": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2251,7 +2245,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T96": {
+    "T95": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2266,10 +2260,10 @@
           "$ref": "#/$defs/T11"
         },
         "group": {
-          "$ref": "#/$defs/T97"
+          "$ref": "#/$defs/T96"
         },
         "coverage": {
-          "$ref": "#/$defs/T98"
+          "$ref": "#/$defs/T97"
         },
         "expected_next": {
           "$ref": "#/$defs/T6"
@@ -2287,7 +2281,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T97": {
+    "T96": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2313,7 +2307,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T98": {
+    "T97": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2341,7 +2335,7 @@
           "$ref": "#/$defs/T6"
         },
         "complete": {
-          "$ref": "#/$defs/T99"
+          "$ref": "#/$defs/T98"
         }
       },
       "required": [
@@ -2354,10 +2348,10 @@
       ],
       "x-transit-defaults": {}
     },
-    "T99": {
+    "T98": {
       "type": "boolean"
     },
-    "T100": {
+    "T99": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2370,10 +2364,10 @@
           "$ref": "#/$defs/T11"
         },
         "lease": {
-          "$ref": "#/$defs/T101"
+          "$ref": "#/$defs/T100"
         },
         "action": {
-          "$ref": "#/$defs/T102"
+          "$ref": "#/$defs/T101"
         }
       },
       "required": [
@@ -2383,7 +2377,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T101": {
+    "T100": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2424,7 +2418,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T102": {
+    "T101": {
       "oneOf": [
         {
           "type": "object",
@@ -2446,7 +2440,7 @@
           ],
           "properties": {
             "nack": {
-              "$ref": "#/$defs/T103"
+              "$ref": "#/$defs/T102"
             }
           }
         },
@@ -2458,13 +2452,13 @@
           ],
           "properties": {
             "extend": {
-              "$ref": "#/$defs/T104"
+              "$ref": "#/$defs/T103"
             }
           }
         }
       ]
     },
-    "T103": {
+    "T102": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2480,7 +2474,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T104": {
+    "T103": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2496,7 +2490,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T105": {
+    "T104": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2509,10 +2503,10 @@
           "$ref": "#/$defs/T11"
         },
         "source": {
-          "$ref": "#/$defs/T106"
+          "$ref": "#/$defs/T105"
         },
         "destination": {
-          "$ref": "#/$defs/T88"
+          "$ref": "#/$defs/T87"
         }
       },
       "required": [
@@ -2522,7 +2516,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T106": {
+    "T105": {
       "oneOf": [
         {
           "type": "object",
@@ -2532,7 +2526,7 @@
           ],
           "properties": {
             "nack": {
-              "$ref": "#/$defs/T101"
+              "$ref": "#/$defs/T100"
             }
           }
         },
@@ -2544,13 +2538,13 @@
           ],
           "properties": {
             "exhausted": {
-              "$ref": "#/$defs/T107"
+              "$ref": "#/$defs/T106"
             }
           }
         }
       ]
     },
-    "T107": {
+    "T106": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2586,7 +2580,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T108": {
+    "T107": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2595,7 +2589,7 @@
       ],
       "properties": {
         "transfer": {
-          "$ref": "#/$defs/T105"
+          "$ref": "#/$defs/T104"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -2607,7 +2601,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T109": {
+    "T108": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2619,19 +2613,19 @@
       ],
       "properties": {
         "manifest": {
-          "$ref": "#/$defs/T110"
+          "$ref": "#/$defs/T109"
         },
         "head": {
-          "$ref": "#/$defs/T117"
+          "$ref": "#/$defs/T116"
         },
         "attempt": {
-          "$ref": "#/$defs/T118"
+          "$ref": "#/$defs/T117"
         },
         "validation": {
-          "$ref": "#/$defs/T124"
+          "$ref": "#/$defs/T123"
         },
         "decision": {
-          "$ref": "#/$defs/T125"
+          "$ref": "#/$defs/T124"
         }
       },
       "required": [
@@ -2643,7 +2637,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T110": {
+    "T109": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2664,34 +2658,34 @@
           "$ref": "#/$defs/T2"
         },
         "identity": {
-          "$ref": "#/$defs/T111"
+          "$ref": "#/$defs/T110"
         },
         "version": {
           "$ref": "#/$defs/T6"
         },
         "kind": {
-          "$ref": "#/$defs/T112"
+          "$ref": "#/$defs/T111"
         },
         "mode": {
-          "$ref": "#/$defs/T113"
+          "$ref": "#/$defs/T112"
         },
         "catalog": {
           "$ref": "#/$defs/T15"
         },
         "objects": {
-          "$ref": "#/$defs/T114"
+          "$ref": "#/$defs/T113"
         },
         "retention_owner": {
           "$ref": "#/$defs/T11"
         },
         "parent": {
-          "$ref": "#/$defs/T115"
+          "$ref": "#/$defs/T114"
         },
         "merge_parent": {
-          "$ref": "#/$defs/T115"
+          "$ref": "#/$defs/T114"
         },
         "restored_from": {
-          "$ref": "#/$defs/T115"
+          "$ref": "#/$defs/T114"
         }
       },
       "required": [
@@ -2709,7 +2703,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T111": {
+    "T110": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2730,7 +2724,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T112": {
+    "T111": {
       "type": "string",
       "enum": [
         "genesis",
@@ -2740,14 +2734,14 @@
         "restore"
       ]
     },
-    "T113": {
+    "T112": {
       "type": "string",
       "enum": [
         "full_data",
         "schema_only"
       ]
     },
-    "T114": {
+    "T113": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2768,17 +2762,17 @@
       ],
       "x-transit-defaults": {}
     },
-    "T115": {
+    "T114": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T116": {
+    "T115": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2788,7 +2782,7 @@
       ],
       "properties": {
         "identity": {
-          "$ref": "#/$defs/T111"
+          "$ref": "#/$defs/T110"
         },
         "version": {
           "$ref": "#/$defs/T6"
@@ -2804,7 +2798,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T117": {
+    "T116": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2813,7 +2807,7 @@
       ],
       "properties": {
         "reference": {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         },
         "generation": {
           "$ref": "#/$defs/T6"
@@ -2825,7 +2819,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T118": {
+    "T117": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2846,10 +2840,10 @@
           "$ref": "#/$defs/T7"
         },
         "intent": {
-          "$ref": "#/$defs/T119"
+          "$ref": "#/$defs/T118"
         },
         "limits": {
-          "$ref": "#/$defs/T123"
+          "$ref": "#/$defs/T122"
         }
       },
       "required": [
@@ -2861,7 +2855,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T119": {
+    "T118": {
       "oneOf": [
         {
           "type": "object",
@@ -2871,7 +2865,7 @@
           ],
           "properties": {
             "create": {
-              "$ref": "#/$defs/T120"
+              "$ref": "#/$defs/T119"
             }
           }
         },
@@ -2883,7 +2877,7 @@
           ],
           "properties": {
             "merge": {
-              "$ref": "#/$defs/T121"
+              "$ref": "#/$defs/T120"
             }
           }
         },
@@ -2895,7 +2889,7 @@
           ],
           "properties": {
             "restore": {
-              "$ref": "#/$defs/T122"
+              "$ref": "#/$defs/T121"
             }
           }
         },
@@ -2907,13 +2901,13 @@
           ],
           "properties": {
             "drop": {
-              "$ref": "#/$defs/T117"
+              "$ref": "#/$defs/T116"
             }
           }
         }
       ]
     },
-    "T120": {
+    "T119": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2923,13 +2917,13 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T111"
+          "$ref": "#/$defs/T110"
         },
         "source": {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         },
         "mode": {
-          "$ref": "#/$defs/T113"
+          "$ref": "#/$defs/T112"
         }
       },
       "required": [
@@ -2939,7 +2933,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T121": {
+    "T120": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2949,13 +2943,13 @@
       ],
       "properties": {
         "base": {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         },
         "source": {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         },
         "target": {
-          "$ref": "#/$defs/T117"
+          "$ref": "#/$defs/T116"
         }
       },
       "required": [
@@ -2965,7 +2959,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T122": {
+    "T121": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -2974,10 +2968,10 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T117"
+          "$ref": "#/$defs/T116"
         },
         "source": {
-          "$ref": "#/$defs/T116"
+          "$ref": "#/$defs/T115"
         }
       },
       "required": [
@@ -2986,7 +2980,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T123": {
+    "T122": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3017,7 +3011,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T124": {
+    "T123": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3029,7 +3023,7 @@
       ],
       "properties": {
         "attempt": {
-          "$ref": "#/$defs/T118"
+          "$ref": "#/$defs/T117"
         },
         "candidate": {
           "$ref": "#/$defs/T31"
@@ -3041,7 +3035,7 @@
           "$ref": "#/$defs/T6"
         },
         "complete": {
-          "$ref": "#/$defs/T99"
+          "$ref": "#/$defs/T98"
         }
       },
       "required": [
@@ -3053,7 +3047,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T125": {
+    "T124": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3065,7 +3059,7 @@
       ],
       "properties": {
         "attempt": {
-          "$ref": "#/$defs/T118"
+          "$ref": "#/$defs/T117"
         },
         "position": {
           "$ref": "#/$defs/T15"
@@ -3077,7 +3071,7 @@
           "$ref": "#/$defs/T6"
         },
         "outcome": {
-          "$ref": "#/$defs/T126"
+          "$ref": "#/$defs/T125"
         }
       },
       "required": [
@@ -3089,7 +3083,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T126": {
+    "T125": {
       "oneOf": [
         {
           "type": "object",
@@ -3099,7 +3093,7 @@
           ],
           "properties": {
             "published": {
-              "$ref": "#/$defs/T117"
+              "$ref": "#/$defs/T116"
             }
           }
         },
@@ -3141,7 +3135,7 @@
         }
       ]
     },
-    "T127": {
+    "T126": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3170,70 +3164,70 @@
       ],
       "properties": {
         "declaration": {
-          "$ref": "#/$defs/T128"
+          "$ref": "#/$defs/T127"
         },
         "append": {
-          "$ref": "#/$defs/T140"
+          "$ref": "#/$defs/T139"
         },
         "producer": {
-          "$ref": "#/$defs/T141"
+          "$ref": "#/$defs/T140"
         },
         "offset_commit": {
-          "$ref": "#/$defs/T96"
+          "$ref": "#/$defs/T95"
         },
         "group_progress": {
-          "$ref": "#/$defs/T142"
+          "$ref": "#/$defs/T141"
         },
         "group_handle": {
-          "$ref": "#/$defs/T143"
+          "$ref": "#/$defs/T142"
         },
         "progress_handle": {
-          "$ref": "#/$defs/T144"
+          "$ref": "#/$defs/T143"
         },
         "group_assignment": {
-          "$ref": "#/$defs/T155"
+          "$ref": "#/$defs/T154"
         },
         "offset_receipt": {
-          "$ref": "#/$defs/T158"
+          "$ref": "#/$defs/T157"
         },
         "read": {
-          "$ref": "#/$defs/T145"
+          "$ref": "#/$defs/T144"
         },
         "read_cursor": {
-          "$ref": "#/$defs/T152"
+          "$ref": "#/$defs/T151"
         },
         "read_progress": {
-          "$ref": "#/$defs/T151"
+          "$ref": "#/$defs/T150"
         },
         "read_progress_complete": {
-          "$ref": "#/$defs/T151"
+          "$ref": "#/$defs/T150"
         },
         "read_release": {
-          "$ref": "#/$defs/T159"
+          "$ref": "#/$defs/T158"
         },
         "claim": {
-          "$ref": "#/$defs/T161"
+          "$ref": "#/$defs/T160"
         },
         "clock": {
-          "$ref": "#/$defs/T162"
+          "$ref": "#/$defs/T161"
         },
         "settlement": {
-          "$ref": "#/$defs/T163"
+          "$ref": "#/$defs/T162"
         },
         "queue_cursor": {
-          "$ref": "#/$defs/T164"
+          "$ref": "#/$defs/T163"
         },
         "queue_read_release": {
-          "$ref": "#/$defs/T165"
+          "$ref": "#/$defs/T164"
         },
         "queue_observation_basis": {
-          "$ref": "#/$defs/T167"
+          "$ref": "#/$defs/T166"
         },
         "queue_time_observation": {
-          "$ref": "#/$defs/T170"
+          "$ref": "#/$defs/T169"
         },
         "queue_lease_observation": {
-          "$ref": "#/$defs/T171"
+          "$ref": "#/$defs/T170"
         }
       },
       "required": [
@@ -3262,7 +3256,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T128": {
+    "T127": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3283,10 +3277,10 @@
           "$ref": "#/$defs/T31"
         },
         "configuration": {
-          "$ref": "#/$defs/T129"
+          "$ref": "#/$defs/T128"
         },
         "limits": {
-          "$ref": "#/$defs/T139"
+          "$ref": "#/$defs/T138"
         }
       },
       "required": [
@@ -3298,7 +3292,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T129": {
+    "T128": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3308,13 +3302,13 @@
       ],
       "properties": {
         "partitioning": {
-          "$ref": "#/$defs/T130"
+          "$ref": "#/$defs/T129"
         },
         "retention": {
-          "$ref": "#/$defs/T132"
+          "$ref": "#/$defs/T131"
         },
         "policy": {
-          "$ref": "#/$defs/T133"
+          "$ref": "#/$defs/T132"
         }
       },
       "required": [
@@ -3324,7 +3318,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T130": {
+    "T129": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3340,7 +3334,7 @@
           "$ref": "#/$defs/T21"
         },
         "hash": {
-          "$ref": "#/$defs/T131"
+          "$ref": "#/$defs/T130"
         }
       },
       "required": [
@@ -3350,13 +3344,13 @@
       ],
       "x-transit-defaults": {}
     },
-    "T131": {
+    "T130": {
       "type": "string",
       "enum": [
         "sha256_64"
       ]
     },
-    "T132": {
+    "T131": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3372,7 +3366,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T133": {
+    "T132": {
       "oneOf": [
         {
           "type": "object",
@@ -3382,7 +3376,7 @@
           ],
           "properties": {
             "stream": {
-              "$ref": "#/$defs/T134"
+              "$ref": "#/$defs/T133"
             }
           }
         },
@@ -3394,13 +3388,13 @@
           ],
           "properties": {
             "queue": {
-              "$ref": "#/$defs/T135"
+              "$ref": "#/$defs/T134"
             }
           }
         }
       ]
     },
-    "T134": {
+    "T133": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3421,7 +3415,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T135": {
+    "T134": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3435,7 +3429,7 @@
       ],
       "properties": {
         "ordering": {
-          "$ref": "#/$defs/T136"
+          "$ref": "#/$defs/T135"
         },
         "key_column": {
           "$ref": "#/$defs/T21"
@@ -3450,7 +3444,7 @@
           "$ref": "#/$defs/T47"
         },
         "backoff": {
-          "$ref": "#/$defs/T137"
+          "$ref": "#/$defs/T136"
         },
         "dead_letter": {
           "$ref": "#/$defs/T13"
@@ -3467,14 +3461,14 @@
       ],
       "x-transit-defaults": {}
     },
-    "T136": {
+    "T135": {
       "type": "string",
       "enum": [
         "unordered",
         "key_fifo"
       ]
     },
-    "T137": {
+    "T136": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3490,7 +3484,7 @@
           "$ref": "#/$defs/T6"
         },
         "multiplier": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         }
       },
       "required": [
@@ -3500,14 +3494,14 @@
       ],
       "x-transit-defaults": {}
     },
-    "T138": {
+    "T137": {
       "type": "integer",
       "minimum": 0,
       "maximum": 65535,
       "x-transit-bits": 16,
       "x-transit-signed": false
     },
-    "T139": {
+    "T138": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3558,7 +3552,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T140": {
+    "T139": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3570,7 +3564,7 @@
       ],
       "properties": {
         "append": {
-          "$ref": "#/$defs/T88"
+          "$ref": "#/$defs/T87"
         },
         "first": {
           "$ref": "#/$defs/T6"
@@ -3594,7 +3588,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T141": {
+    "T140": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3611,7 +3605,7 @@
           "$ref": "#/$defs/T6"
         },
         "producer": {
-          "$ref": "#/$defs/T91"
+          "$ref": "#/$defs/T90"
         },
         "discarded_through": {
           "$ref": "#/$defs/T6"
@@ -3625,7 +3619,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T142": {
+    "T141": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3638,7 +3632,7 @@
           "$ref": "#/$defs/T55"
         },
         "group": {
-          "$ref": "#/$defs/T97"
+          "$ref": "#/$defs/T96"
         },
         "next": {
           "$ref": "#/$defs/T6"
@@ -3651,7 +3645,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T143": {
+    "T142": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3663,7 +3657,7 @@
           "$ref": "#/$defs/T2"
         },
         "group": {
-          "$ref": "#/$defs/T142"
+          "$ref": "#/$defs/T141"
         }
       },
       "required": [
@@ -3672,7 +3666,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T144": {
+    "T143": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3685,10 +3679,10 @@
           "$ref": "#/$defs/T2"
         },
         "receipt": {
-          "$ref": "#/$defs/T145"
+          "$ref": "#/$defs/T144"
         },
         "progress": {
-          "$ref": "#/$defs/T151"
+          "$ref": "#/$defs/T150"
         }
       },
       "required": [
@@ -3698,7 +3692,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T145": {
+    "T144": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3710,7 +3704,7 @@
       ],
       "properties": {
         "request": {
-          "$ref": "#/$defs/T146"
+          "$ref": "#/$defs/T145"
         },
         "cut": {
           "$ref": "#/$defs/T68"
@@ -3734,7 +3728,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T146": {
+    "T145": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3753,7 +3747,7 @@
           "$ref": "#/$defs/T11"
         },
         "group": {
-          "$ref": "#/$defs/T147"
+          "$ref": "#/$defs/T146"
         },
         "from": {
           "$ref": "#/$defs/T6"
@@ -3762,7 +3756,7 @@
           "$ref": "#/$defs/T21"
         },
         "timestamp": {
-          "$ref": "#/$defs/T148"
+          "$ref": "#/$defs/T147"
         }
       },
       "required": [
@@ -3775,10 +3769,20 @@
       ],
       "x-transit-defaults": {}
     },
+    "T146": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/T96"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "T147": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T97"
+          "$ref": "#/$defs/T148"
         },
         {
           "type": "null"
@@ -3786,16 +3790,6 @@
       ]
     },
     "T148": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/T149"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "T149": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3804,10 +3798,10 @@
       ],
       "properties": {
         "from_us": {
-          "$ref": "#/$defs/T150"
+          "$ref": "#/$defs/T149"
         },
         "until_us": {
-          "$ref": "#/$defs/T150"
+          "$ref": "#/$defs/T149"
         }
       },
       "required": [
@@ -3816,14 +3810,14 @@
       ],
       "x-transit-defaults": {}
     },
-    "T150": {
+    "T149": {
       "type": "integer",
       "minimum": -9223372036854775808,
       "maximum": 9223372036854775807,
       "x-transit-bits": 64,
       "x-transit-signed": true
     },
-    "T151": {
+    "T150": {
       "oneOf": [
         {
           "type": "object",
@@ -3833,7 +3827,7 @@
           ],
           "properties": {
             "exhausted": {
-              "$ref": "#/$defs/T152"
+              "$ref": "#/$defs/T151"
             }
           }
         },
@@ -3845,13 +3839,13 @@
           ],
           "properties": {
             "interval": {
-              "$ref": "#/$defs/T154"
+              "$ref": "#/$defs/T153"
             }
           }
         }
       ]
     },
-    "T152": {
+    "T151": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3861,10 +3855,10 @@
       ],
       "properties": {
         "read": {
-          "$ref": "#/$defs/T153"
+          "$ref": "#/$defs/T152"
         },
         "coverage": {
-          "$ref": "#/$defs/T98"
+          "$ref": "#/$defs/T97"
         },
         "authentication": {
           "$ref": "#/$defs/T7"
@@ -3877,7 +3871,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T153": {
+    "T152": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3898,7 +3892,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T154": {
+    "T153": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3907,10 +3901,10 @@
       ],
       "properties": {
         "first": {
-          "$ref": "#/$defs/T152"
+          "$ref": "#/$defs/T151"
         },
         "last": {
-          "$ref": "#/$defs/T152"
+          "$ref": "#/$defs/T151"
         }
       },
       "required": [
@@ -3919,7 +3913,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T155": {
+    "T154": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3928,7 +3922,7 @@
       ],
       "properties": {
         "assignment": {
-          "$ref": "#/$defs/T156"
+          "$ref": "#/$defs/T155"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -3940,7 +3934,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T156": {
+    "T155": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3958,10 +3952,10 @@
           "$ref": "#/$defs/T68"
         },
         "expected": {
-          "$ref": "#/$defs/T157"
+          "$ref": "#/$defs/T156"
         },
         "group": {
-          "$ref": "#/$defs/T97"
+          "$ref": "#/$defs/T96"
         },
         "next": {
           "$ref": "#/$defs/T6"
@@ -3976,17 +3970,17 @@
       ],
       "x-transit-defaults": {}
     },
-    "T157": {
+    "T156": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T142"
+          "$ref": "#/$defs/T141"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T158": {
+    "T157": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -3995,7 +3989,7 @@
       ],
       "properties": {
         "commit": {
-          "$ref": "#/$defs/T96"
+          "$ref": "#/$defs/T95"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -4007,7 +4001,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T159": {
+    "T158": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4016,7 +4010,7 @@
       ],
       "properties": {
         "release": {
-          "$ref": "#/$defs/T160"
+          "$ref": "#/$defs/T159"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -4028,7 +4022,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T160": {
+    "T159": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4044,7 +4038,7 @@
           "$ref": "#/$defs/T11"
         },
         "read": {
-          "$ref": "#/$defs/T153"
+          "$ref": "#/$defs/T152"
         }
       },
       "required": [
@@ -4054,7 +4048,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T161": {
+    "T160": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4095,7 +4089,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T162": {
+    "T161": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4111,7 +4105,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T163": {
+    "T162": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4120,7 +4114,7 @@
       ],
       "properties": {
         "settlement": {
-          "$ref": "#/$defs/T100"
+          "$ref": "#/$defs/T99"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -4132,7 +4126,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T164": {
+    "T163": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4141,7 +4135,7 @@
       ],
       "properties": {
         "receipt": {
-          "$ref": "#/$defs/T161"
+          "$ref": "#/$defs/T160"
         },
         "next": {
           "$ref": "#/$defs/T47"
@@ -4153,7 +4147,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T165": {
+    "T164": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4162,7 +4156,7 @@
       ],
       "properties": {
         "release": {
-          "$ref": "#/$defs/T166"
+          "$ref": "#/$defs/T165"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -4174,7 +4168,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T166": {
+    "T165": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4186,7 +4180,7 @@
           "$ref": "#/$defs/T11"
         },
         "claim": {
-          "$ref": "#/$defs/T161"
+          "$ref": "#/$defs/T160"
         }
       },
       "required": [
@@ -4195,7 +4189,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T167": {
+    "T166": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4207,7 +4201,7 @@
           "$ref": "#/$defs/T68"
         },
         "time": {
-          "$ref": "#/$defs/T168"
+          "$ref": "#/$defs/T167"
         }
       },
       "required": [
@@ -4216,17 +4210,17 @@
       ],
       "x-transit-defaults": {}
     },
-    "T168": {
+    "T167": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T169"
+          "$ref": "#/$defs/T168"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T169": {
+    "T168": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4247,7 +4241,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T170": {
+    "T169": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4260,7 +4254,7 @@
           "$ref": "#/$defs/T68"
         },
         "time": {
-          "$ref": "#/$defs/T169"
+          "$ref": "#/$defs/T168"
         },
         "floor_ms": {
           "$ref": "#/$defs/T21"
@@ -4273,7 +4267,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T171": {
+    "T170": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4288,10 +4282,10 @@
       ],
       "properties": {
         "original": {
-          "$ref": "#/$defs/T101"
+          "$ref": "#/$defs/T100"
         },
         "state": {
-          "$ref": "#/$defs/T172"
+          "$ref": "#/$defs/T171"
         },
         "epoch": {
           "$ref": "#/$defs/T6"
@@ -4303,13 +4297,13 @@
           "$ref": "#/$defs/T21"
         },
         "blocked": {
-          "$ref": "#/$defs/T173"
+          "$ref": "#/$defs/T172"
         },
         "blocked_after_ms": {
           "$ref": "#/$defs/T21"
         },
         "liveness": {
-          "$ref": "#/$defs/T174"
+          "$ref": "#/$defs/T173"
         }
       },
       "required": [
@@ -4324,7 +4318,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T172": {
+    "T171": {
       "type": "string",
       "enum": [
         "available",
@@ -4333,7 +4327,7 @@
         "archived"
       ]
     },
-    "T173": {
+    "T172": {
       "oneOf": [
         {
           "type": "object",
@@ -4373,7 +4367,7 @@
         }
       ]
     },
-    "T174": {
+    "T173": {
       "type": "string",
       "enum": [
         "live",
@@ -4382,7 +4376,7 @@
         "fenced"
       ]
     },
-    "T175": {
+    "T174": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4397,19 +4391,19 @@
       ],
       "properties": {
         "declaration": {
-          "$ref": "#/$defs/T176"
+          "$ref": "#/$defs/T175"
         },
         "mutation": {
-          "$ref": "#/$defs/T185"
+          "$ref": "#/$defs/T184"
         },
         "replica": {
-          "$ref": "#/$defs/T193"
+          "$ref": "#/$defs/T192"
         },
         "checkpoint": {
-          "$ref": "#/$defs/T194"
+          "$ref": "#/$defs/T193"
         },
         "deletion": {
-          "$ref": "#/$defs/T197"
+          "$ref": "#/$defs/T196"
         },
         "read": {
           "$ref": "#/$defs/T199"
@@ -4433,7 +4427,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T176": {
+    "T175": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4454,10 +4448,10 @@
           "$ref": "#/$defs/T31"
         },
         "configuration": {
-          "$ref": "#/$defs/T177"
+          "$ref": "#/$defs/T176"
         },
         "limits": {
-          "$ref": "#/$defs/T184"
+          "$ref": "#/$defs/T183"
         }
       },
       "required": [
@@ -4469,7 +4463,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T177": {
+    "T176": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4480,16 +4474,16 @@
       ],
       "properties": {
         "partitioning": {
-          "$ref": "#/$defs/T178"
+          "$ref": "#/$defs/T177"
         },
         "profile": {
-          "$ref": "#/$defs/T180"
+          "$ref": "#/$defs/T179"
         },
         "shredding": {
-          "$ref": "#/$defs/T181"
+          "$ref": "#/$defs/T180"
         },
         "retention": {
-          "$ref": "#/$defs/T183"
+          "$ref": "#/$defs/T182"
         }
       },
       "required": [
@@ -4500,7 +4494,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T178": {
+    "T177": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4516,7 +4510,7 @@
           "$ref": "#/$defs/T21"
         },
         "hash": {
-          "$ref": "#/$defs/T179"
+          "$ref": "#/$defs/T178"
         }
       },
       "required": [
@@ -4526,20 +4520,20 @@
       ],
       "x-transit-defaults": {}
     },
-    "T179": {
+    "T178": {
       "type": "string",
       "enum": [
         "sha256_64"
       ]
     },
-    "T180": {
+    "T179": {
       "type": "string",
       "enum": [
         "causal_crdt",
         "versioned"
       ]
     },
-    "T181": {
+    "T180": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4549,13 +4543,13 @@
       ],
       "properties": {
         "frequent_path_threshold": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "max_shredded_columns": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "default_collation": {
-          "$ref": "#/$defs/T182"
+          "$ref": "#/$defs/T181"
         }
       },
       "required": [
@@ -4565,7 +4559,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T182": {
+    "T181": {
       "type": "string",
       "enum": [
         "utf8_binary",
@@ -4573,7 +4567,7 @@
         "ebcdic_cp037"
       ]
     },
-    "T183": {
+    "T182": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4594,7 +4588,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T184": {
+    "T183": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4610,10 +4604,10 @@
           "$ref": "#/$defs/T47"
         },
         "operations_per_change": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "path_depth": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "read_steps": {
           "$ref": "#/$defs/T47"
@@ -4622,7 +4616,7 @@
           "$ref": "#/$defs/T47"
         },
         "unresolved_conflicts": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         }
       },
       "required": [
@@ -4635,7 +4629,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T185": {
+    "T184": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4647,7 +4641,7 @@
       ],
       "properties": {
         "mutation": {
-          "$ref": "#/$defs/T186"
+          "$ref": "#/$defs/T185"
         },
         "accepted_revision": {
           "$ref": "#/$defs/T6"
@@ -4656,7 +4650,7 @@
           "$ref": "#/$defs/T31"
         },
         "unresolved_conflicts": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "accepted": {
           "$ref": "#/$defs/T15"
@@ -4671,7 +4665,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T186": {
+    "T185": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4683,16 +4677,16 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "operation": {
           "$ref": "#/$defs/T11"
         },
         "lineage": {
-          "$ref": "#/$defs/T188"
+          "$ref": "#/$defs/T187"
         },
         "operations": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "payload": {
           "$ref": "#/$defs/T31"
@@ -4707,7 +4701,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T187": {
+    "T186": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4719,7 +4713,7 @@
           "$ref": "#/$defs/T73"
         },
         "document": {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         }
       },
       "required": [
@@ -4728,7 +4722,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T188": {
+    "T187": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4741,7 +4735,7 @@
       ],
       "properties": {
         "profile": {
-          "$ref": "#/$defs/T180"
+          "$ref": "#/$defs/T179"
         },
         "merge_epoch": {
           "$ref": "#/$defs/T6"
@@ -4753,10 +4747,10 @@
           "$ref": "#/$defs/T21"
         },
         "replica": {
-          "$ref": "#/$defs/T189"
+          "$ref": "#/$defs/T188"
         },
         "raw_span": {
-          "$ref": "#/$defs/T191"
+          "$ref": "#/$defs/T190"
         }
       },
       "required": [
@@ -4769,17 +4763,17 @@
       ],
       "x-transit-defaults": {}
     },
-    "T189": {
+    "T188": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T190"
+          "$ref": "#/$defs/T189"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T190": {
+    "T189": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4790,7 +4784,7 @@
       ],
       "properties": {
         "id": {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         },
         "epoch": {
           "$ref": "#/$defs/T6"
@@ -4810,17 +4804,17 @@
       ],
       "x-transit-defaults": {}
     },
-    "T191": {
+    "T190": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T192"
+          "$ref": "#/$defs/T191"
         },
         {
           "type": "null"
         }
       ]
     },
-    "T192": {
+    "T191": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4846,7 +4840,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T193": {
+    "T192": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4857,13 +4851,13 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "principal": {
           "$ref": "#/$defs/T6"
         },
         "replica": {
-          "$ref": "#/$defs/T190"
+          "$ref": "#/$defs/T189"
         },
         "discarded_through": {
           "$ref": "#/$defs/T6"
@@ -4877,7 +4871,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T194": {
+    "T193": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4886,10 +4880,10 @@
       ],
       "properties": {
         "checkpoint": {
-          "$ref": "#/$defs/T195"
+          "$ref": "#/$defs/T194"
         },
         "cut": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         }
       },
       "required": [
@@ -4898,7 +4892,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T195": {
+    "T194": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4912,7 +4906,7 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "operation": {
           "$ref": "#/$defs/T11"
@@ -4944,7 +4938,7 @@
       ],
       "x-transit-defaults": {}
     },
-    "T196": {
+    "T195": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -4957,7 +4951,7 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "merge_epoch": {
           "$ref": "#/$defs/T6"
@@ -4985,16 +4979,20 @@
       ],
       "x-transit-defaults": {}
     },
-    "T197": {
+    "T196": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
         "deletion",
+        "previous",
         "deleted_revision",
         "accepted"
       ],
       "properties": {
         "deletion": {
+          "$ref": "#/$defs/T197"
+        },
+        "previous": {
           "$ref": "#/$defs/T198"
         },
         "deleted_revision": {
@@ -5009,9 +5007,11 @@
         "deleted_revision",
         "accepted"
       ],
-      "x-transit-defaults": {}
+      "x-transit-defaults": {
+        "previous": null
+      }
     },
-    "T198": {
+    "T197": {
       "type": "object",
       "additionalProperties": false,
       "x-transit-field-order": [
@@ -5023,7 +5023,7 @@
           "$ref": "#/$defs/T11"
         },
         "expected": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         }
       },
       "required": [
@@ -5031,6 +5031,16 @@
         "expected"
       ],
       "x-transit-defaults": {}
+    },
+    "T198": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/T195"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "T199": {
       "type": "object",
@@ -5047,7 +5057,7 @@
           "$ref": "#/$defs/T200"
         },
         "cut": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         },
         "through_revision": {
           "$ref": "#/$defs/T6"
@@ -5081,7 +5091,7 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "operation": {
           "$ref": "#/$defs/T11"
@@ -5170,7 +5180,7 @@
       ],
       "properties": {
         "cut": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         },
         "from_revision": {
           "$ref": "#/$defs/T6"
@@ -5188,7 +5198,7 @@
           "$ref": "#/$defs/T47"
         },
         "complete": {
-          "$ref": "#/$defs/T99"
+          "$ref": "#/$defs/T98"
         }
       },
       "required": [
@@ -5233,7 +5243,7 @@
       ],
       "properties": {
         "target": {
-          "$ref": "#/$defs/T187"
+          "$ref": "#/$defs/T186"
         },
         "operation": {
           "$ref": "#/$defs/T11"
@@ -5402,7 +5412,7 @@
           "$ref": "#/$defs/T47"
         },
         "complete": {
-          "$ref": "#/$defs/T99"
+          "$ref": "#/$defs/T98"
         }
       },
       "required": [
@@ -5417,7 +5427,7 @@
     "T211": {
       "anyOf": [
         {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         },
         {
           "type": "null"
@@ -5505,10 +5515,10 @@
       ],
       "properties": {
         "cut": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         },
         "unresolved_conflicts": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         }
       },
       "required": [
@@ -5527,7 +5537,7 @@
       ],
       "properties": {
         "previous": {
-          "$ref": "#/$defs/T196"
+          "$ref": "#/$defs/T195"
         },
         "deleted_revision": {
           "$ref": "#/$defs/T6"
@@ -5891,7 +5901,7 @@
           "$ref": "#/$defs/T230"
         },
         "complete": {
-          "$ref": "#/$defs/T99"
+          "$ref": "#/$defs/T98"
         }
       },
       "required": [
@@ -6277,7 +6287,7 @@
           "$ref": "#/$defs/T11"
         },
         "capture_id": {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         },
         "sequence": {
           "$ref": "#/$defs/T6"
@@ -6351,7 +6361,7 @@
           "$ref": "#/$defs/T11"
         },
         "capture_id": {
-          "$ref": "#/$defs/T92"
+          "$ref": "#/$defs/T91"
         },
         "sequence": {
           "$ref": "#/$defs/T6"
@@ -6360,7 +6370,7 @@
           "$ref": "#/$defs/T6"
         },
         "http_status": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "body_bytes": {
           "$ref": "#/$defs/T6"
@@ -6400,7 +6410,7 @@
           "$ref": "#/$defs/T249"
         },
         "reference": {
-          "$ref": "#/$defs/T95"
+          "$ref": "#/$defs/T94"
         }
       },
       "required": [
@@ -6458,7 +6468,7 @@
           "$ref": "#/$defs/T6"
         },
         "http_status": {
-          "$ref": "#/$defs/T138"
+          "$ref": "#/$defs/T137"
         },
         "body": {
           "$ref": "#/$defs/T250"

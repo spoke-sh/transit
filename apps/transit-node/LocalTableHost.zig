@@ -116,11 +116,11 @@ fn exclusive(action: w.Action) bool {
         .resource_operation => |value| value.command != .inspect,
         .admit_saved => |value| switch (value.binding.action) {
             .create, .alter, .rename, .drop => true,
-            .insert, .update, .delete => false,
+            .insert, .update, .delete, .truncate => false,
         },
         .operation => |value| switch (value.binding.action) {
             .create, .alter, .rename, .drop => value.command != .inspect,
-            .insert, .update, .delete => false,
+            .insert, .update, .delete, .truncate => false,
         },
         else => false,
     };

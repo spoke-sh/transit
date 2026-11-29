@@ -95,10 +95,10 @@ pub fn stateEvidence(kind: c.storage.TableDeclaration.Kind, binding: d.Binding, 
     const expected_revision = switch (binding.action) {
         .create => @as(u64, 1),
         .alter, .rename, .drop => try std.math.add(u64, binding.expected_definition.?.revision, 1),
-        .insert, .update, .delete => binding.expected_definition.?.revision,
+        .insert, .update, .delete, .truncate => binding.expected_definition.?.revision,
     };
     if (value.resulting.interpretation.revision != expected_revision) return error.InvalidTableResponse;
-    if (binding.action == .insert or binding.action == .update or binding.action == .delete) {
+    if (binding.action == .insert or binding.action == .update or binding.action == .delete or binding.action == .truncate) {
         if (!std.meta.eql(binding.expected_definition.?, value.resulting.interpretation)) return error.InvalidTableResponse;
     }
     if (binding.expected_data) |expected| if (value.outcome.position.partition != expected.partition or value.outcome.position.next_lsn <= expected.next_lsn) return error.InvalidTableResponse;
@@ -228,7 +228,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         .admit_rows, .admit_statement => .rows,
         inline .operation, .admit_saved, .commit_saved => |value| switch (value.binding.action) {
             .create, .alter, .rename, .drop => .ddl,
-            .insert, .update, .delete => .rows,
+            .insert, .update, .delete, .truncate => .rows,
         },
         .pin, .retain_history => .pin,
         .history_start, .history_source => .history_source,

@@ -86,7 +86,7 @@ pub fn prepare(allocator: std.mem.Allocator, client: c.DirectTableClient, input:
             .mutate => |value| switch (value.mutation.action) {
                 .insert => .insert,
                 .update => .update,
-                .delete => .delete,
+                .delete, .truncate => .delete,
             },
             .create => unreachable,
         };

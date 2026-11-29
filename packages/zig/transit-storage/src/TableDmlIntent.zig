@@ -32,7 +32,7 @@ pub const Request = struct {
         if (self.interpretation.retired or !std.meta.eql(self.binding.expected_definition, @as(?d.Definition, self.interpretation.interpretation))) return error.InvalidTableMutationIntent;
         if (self.changes.len > Changes.max_changes) return error.TableBatchTooLarge;
         switch (self.binding.action) {
-            .insert, .update, .delete => {},
+            .insert, .update, .delete, .truncate => {},
             else => return error.UnsupportedTableAction,
         }
         if (self.interpretation.kind == .kv) {
@@ -64,6 +64,7 @@ pub const Request = struct {
             if (!std.mem.eql(u8, &try plan.schema.fingerprint(), &self.interpretation.schema_fingerprint)) return error.TableSchemaChanged;
             return;
         }
+        if (self.binding.action == .truncate) return error.InvalidTableStatementIntent;
         for (self.changes) |change| if (change == .put and change.put.expected_revision != null) return error.UnsupportedTableMutationShape;
         for (self.changes, 0..) |change, ordinal| switch (self.binding.action) {
             .insert => {

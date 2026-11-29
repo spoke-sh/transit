@@ -33,3 +33,18 @@ snapshots, accepted inputs or receipts. Retention defaults to unlimited and
 requires application opt-in; quota pressure does not authorize expiry. Use
 [DROP TABLE](drop-table.md) for the selected schema-lifecycle operation, and see
 [retention](../retention.md) for the separate history and cleanup boundary.
+
+
+## Removing every row
+
+`TRUNCATE TABLE items` empties one Table in a single autocommit statement.
+It requires the current DELETE grant. Transit freezes the Table definition
+and data position before acceptance. A concurrent logical change invalidates
+that attempt. The result reports how many live rows the reset removed. An
+already empty Table records a new reset and reports zero.
+
+The Table keeps its identity, schema, grants, and retained snapshots. A caller
+recovering the original operation after a later INSERT sees the original counts
+and can still read the new row. The executable form accepts one Table name,
+optionally schema-qualified. Options and explicit transaction blocks are outside
+this profile.

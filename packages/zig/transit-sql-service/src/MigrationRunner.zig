@@ -175,7 +175,7 @@ fn classifyStatement(
         };
     }
 
-    if (tokenWord(full_text, first, "INSERT") or tokenWord(full_text, first, "UPDATE") or tokenWord(full_text, first, "DELETE")) {
+    if (tokenWord(full_text, first, "INSERT") or tokenWord(full_text, first, "UPDATE") or tokenWord(full_text, first, "DELETE") or tokenWord(full_text, first, "TRUNCATE")) {
         const target = try f.TableDml.target(parse_alloc, stmt_sql);
         return .{
             .step_index = step_index,
@@ -184,6 +184,7 @@ fn classifyStatement(
                 .insert => .insert_rows,
                 .update => .update_rows,
                 .delete => .delete_rows,
+                .truncate => .truncate_table,
             },
             .object_name = if (target.schema_name) |s| try std.fmt.allocPrint(allocator, "{s}.{s}", .{ s, target.name }) else try allocator.dupe(u8, target.name),
             .sql = try allocator.dupe(u8, stmt_sql),

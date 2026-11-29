@@ -20,6 +20,7 @@ pub const StepEffect = enum {
     insert_rows,
     update_rows,
     delete_rows,
+    truncate_table,
     grant_privilege,
     verify_query,
     create_dataflow,

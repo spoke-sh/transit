@@ -23,6 +23,7 @@ pub const Mutation = struct {
         insert: []const []const Assignment,
         update: []const Assignment,
         delete,
+        truncate,
         pub const json_schema_sequence_bounds = .{ .insert = s.max_columns, .update = s.max_columns };
         pub const json_schema_outer_sequence_bounds = .{ .insert = f.TableDml.max_rows };
     },
@@ -115,6 +116,7 @@ pub fn plan(arena: *std.heap.ArenaAllocator, schema: s.Schema, name: []const u8,
         },
         .update => |values| .{ .update = try assignments(allocator, schema, values, &budget) },
         .delete => .delete,
+        .truncate => .truncate,
     };
     const result: f.TableDml.Plan = .{ .name = name, .schema = schema, .action = action, .predicate = try predicate(allocator, schema, mutation.predicate, &budget) };
     _ = try result.fingerprint(allocator);

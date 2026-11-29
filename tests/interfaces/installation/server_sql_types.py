@@ -45,18 +45,23 @@ class Clients:
                 return entries
             after = [str(page['next'])]
 
-    def execute(self, interface, sql, kinds=None, reject=None):
+    def execute(self, interface, sql, kinds=None, reject=None, removed=None):
         if interface == 'console':
             result = self.fixture.console(sql+';\n', expected=1 if reject else 0)
             if reject:
                 assert reject in result.stderr, result.stderr
                 return
+            if removed is not None:
+                counts = result[-1]['completion']['counts']
+                assert counts == dict(matched=str(removed), changed=str(removed)), result
             return native_rows(result[-1]) if kinds is not None else None
         result = subprocess.run([*self.commands[interface], sql], env=self.env, text=True, capture_output=True, timeout=90)
         if reject:
             assert result.returncode != 0 and reject in result.stderr, result
             return
         assert result.returncode == 0, (interface, sql, result.stderr)
+        if removed is not None and interface == 'postgres':
+            assert result.stdout.strip() == f'TRUNCATE TABLE {removed}', result
         if kinds is not None:
             return [tuple(cli_cell(text, kind, interface) for text,kind in zip(line.split('\t'),kinds,strict=True)) for line in result.stdout.splitlines()]
 
@@ -71,7 +76,7 @@ def run(cli, output):
     fixture.config['applications'] = {'port': fixture.reserve_port()}
     fixture.path.write_text(json.dumps(fixture.config))
     interfaces = ('console','postgres','mysql')
-    expected_cases = [f'{creator}.{stage}' for creator in interfaces for stage in ('empty','insert','update','delete','batch','scalars','restart')]+['negative','native-projection','aggregate-aliases','join-wildcards','join-wildcards-restart','table-aliases','table-aliases-restart','view-declaration','view-restart-drop']
+    expected_cases = [f'{creator}.{stage}' for creator in interfaces for stage in ('empty','insert','update','delete','batch','scalars','restart','truncate')]+['negative','native-projection','aggregate-aliases','join-wildcards','join-wildcards-restart','table-aliases','table-aliases-restart','view-declaration','view-restart-drop']
     with open(fixture.cli,'rb') as binary:
         digest = hashlib.file_digest(binary,'sha256').hexdigest()
     report = dict(profile='sql-scalar-interfaces', source=provenance(ROOT), binary_sha256=digest,
@@ -220,6 +225,13 @@ def run(cli, output):
             all_rows(f'SELECT * FROM employees_{creator}',('int32','utf8','decimal'),[(i,None,Decimal(f'{i}.01')) for i in range(65)])
             all_rows(f'SELECT * FROM scalars_{creator}',[case.kind for case in CASES],[tuple(case.value for case in CASES)])
             record(creator+'.restart')
+            table = 'employees_'+creator
+            for remaining in (65, 0):
+                clients.execute(creator, f'TRUNCATE TABLE {table}', removed=remaining)
+                all_rows(f'SELECT id FROM {table}', ('int32',), [])
+            clients.execute(creator, f"INSERT INTO {table} VALUES (17, 'after reset', 0.01)")
+            all_rows(f'SELECT id FROM {table}', ('int32',), [(17,)])
+            record(creator+'.truncate')
         assert set(report['cases']) == set(expected_cases)
         report['complete'] = success = True
     finally:

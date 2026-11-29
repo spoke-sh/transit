@@ -385,8 +385,8 @@ fn requireTransition(before: Root, record: r.Record, operation: ?Operation) !voi
                 if (record.action != .mutation or admitted.phase != .admitted) return error.InvalidTableHistory;
                 try requireAdmissionBasis(before, admitted);
             } else if (!std.meta.eql(before.pending, after.pending)) return error.InvalidTableHistory;
-            if (record.action == .mutation and after.changed_lsn != (if (value.outcome.affected != 0 or binding.action == .create) after.next_lsn else before.changed_lsn)) return error.InvalidTableHistory;
-            if (record.action == .mutation and value.outcome.affected == 0 and
+            if (record.action == .mutation and after.changed_lsn != (if (value.outcome.affected != 0 or binding.action == .create or binding.action == .truncate) after.next_lsn else before.changed_lsn)) return error.InvalidTableHistory;
+            if (record.action == .mutation and binding.action != .truncate and value.outcome.affected == 0 and
                 (!std.meta.eql(before.identities, after.identities) or !std.meta.eql(before.ordered_rows, after.ordered_rows) or !std.meta.eql(before.rows, after.rows) or !std.meta.eql(before.scan_rows, after.scan_rows) or
                     !std.meta.eql(before.physical_schemas, after.physical_schemas) or before.live_rows != after.live_rows or before.next_segment != after.next_segment)) return error.InvalidTableHistory;
             if (before.next_lsn == 0) {
@@ -394,7 +394,13 @@ fn requireTransition(before: Root, record: r.Record, operation: ?Operation) !voi
             } else {
                 if (before.retired or !std.meta.eql(binding.expected_definition, @as(?d.Definition, before.interpretation))) return error.InvalidTableHistory;
                 if (record.action == .mutation) {
-                    if (binding.action != .insert and binding.action != .update and binding.action != .delete) return error.InvalidTableHistory;
+                    if (binding.action == .truncate) {
+                        const basis = binding.expected_data orelse return error.InvalidTableHistory;
+                        if (before.kind != .table or !basis.unchangedAt(.{ .partition = before.partition, .next_lsn = before.next_lsn }, before.changed_lsn) or
+                            after.changed_lsn != after.next_lsn or after.live_rows != 0 or value.outcome.matched != before.live_rows or value.outcome.affected != before.live_rows or
+                            after.rows != null or after.scan_rows != null or after.identities != null or after.ordered_rows != null or after.physical_schemas != null or
+                            before.next_segment != after.next_segment or !std.meta.eql(before.pins, after.pins)) return error.InvalidTableHistory;
+                    } else if (binding.action != .insert and binding.action != .update and binding.action != .delete) return error.InvalidTableHistory;
                     if (!std.meta.eql(before.declared(), after.declared())) return error.InvalidTableHistory;
                 } else {
                     if (binding.action != .alter and binding.action != .rename and binding.action != .drop) return error.InvalidTableHistory;
@@ -1315,15 +1321,27 @@ fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operatio
     }
     if (plan.action == .insert or operation.binding.expected_data == null) return error.InvalidTableStatementIntent;
     if (!std.mem.eql(u8, &try plan.schema.fingerprint(), &self.root.schema_fingerprint)) return error.TableSchemaChanged;
+    var tree_batch: TreeStore.Batch = .{};
+    try self.index.beginBatch(self.options.index_work_bytes, &tree_batch);
+    defer self.index.end();
+    if (plan.action == .truncate) {
+        if (self.root.kind != .table or operation.binding.action != .truncate or plan.predicate != null) return error.InvalidTableStatementIntent;
+        var next = self.root;
+        next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
+        next.rows = null;
+        next.scan_rows = null;
+        next.identities = null;
+        next.ordered_rows = null;
+        next.physical_schemas = null;
+        next.live_rows = 0;
+        return self.finishStatement(operation, next, self.root.live_rows, self.root.live_rows, guard);
+    }
     var budget: StatementBudget = .{ .rows = self.options.statement_scan_rows, .bytes = self.options.statement_scan_bytes };
     var before_bytes = try allocator.alloc(u8, 4096);
     defer allocator.free(before_bytes);
     var after_bytes = try allocator.alloc(u8, 4096);
     defer allocator.free(after_bytes);
     var cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
-    var tree_batch: TreeStore.Batch = .{};
-    try self.index.beginBatch(self.options.index_work_bytes, &tree_batch);
-    defer self.index.end();
     var next = self.root;
     var index_batch: RowIndexBatch = .{ .table = self, .root = &next };
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
@@ -1405,9 +1423,14 @@ fn applyStatement(self: *Self, allocator: std.mem.Allocator, operation: Operatio
         }
         if (written != affected) return error.InvalidTableHistory;
     }
+    return self.finishStatement(operation, next, matched, affected, guard);
+}
+
+fn finishStatement(self: *Self, operation: Operation, successor: Root, matched: u64, affected: u64, guard: Guard) !Outcome {
+    var next = successor;
     const key = try r.operationKey(operation.binding.identity);
     next.pending = try self.tree().remove(next.pending, key);
-    if (affected != 0) next.changed_lsn = next.next_lsn;
+    if (affected != 0 or operation.binding.action == .truncate) next.changed_lsn = next.next_lsn;
     const outcome: Outcome = .{ .position = .{ .partition = next.partition, .next_lsn = next.next_lsn }, .matched = matched, .affected = affected, .live_rows = next.live_rows };
     var record: r.Record = .{ .definition = p.Growth.current_definition, .previous = self.chain, .root = next, .action = .{ .mutation = .{ .transaction = null, .binding = operation.binding, .changes = operation.intent.sha256, .outcome = outcome, .ingestion = .bulk } } };
     try self.stageReceipt(&record);
