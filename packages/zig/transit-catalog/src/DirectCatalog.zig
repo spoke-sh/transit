@@ -7679,8 +7679,9 @@ fn dependencySource(self: *Self, object: d.Object, policy: Policy, privileges: u
         const known = try self.store.partitionRecord(DocumentTree, at);
         const value = known.resulting orelse return error.CatalogDenied;
         if (!std.meta.eql(value.stored.declaration.interpretation.object, object)) return error.InvalidDirectCatalogEntry;
-        if (privileges != 0 and privileges != a.select) return error.InvalidCatalogDependency;
-        const required = try self.documentRequirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (privileges == 0) .inspect else .read);
+        if (privileges != 0 and privileges != a.select and privileges != Dependency.document_read_write) return error.InvalidCatalogDependency;
+        var required = try self.documentRequirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (privileges == 0) .inspect else .read);
+        if (privileges == Dependency.document_read_write) required.requirements[2].?.privileges |= c.DocumentAuthority.mutate;
         return .{ .interpretation = value.stored.declaration.interpretation, .live = known.phase == .complete and !value.stored.retired, .requirements = required };
     }
     if (target.resource) |at| {

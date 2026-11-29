@@ -8,6 +8,8 @@ const p = c.protocol;
 const d = p.DataLifecycle;
 const pages = c.storage.TreeStore.pages;
 
+/// Logical actions for an application that reads and stages direct Document changes.
+pub const document_read_write = c.TableAuthority.select | c.TableAuthority.update;
 pub const Dependent = struct {
     kind: enum(u8) { kv = 1, document = 2, captured = 3, maintained = 4, stream = 5, queue = 6, table = 7, view = 8, property_graph = 9, foreign = 10, managed = 11, source = 12, application = 13, sink = 14 },
     interpretation: d.Definition,

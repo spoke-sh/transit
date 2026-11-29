@@ -6700,6 +6700,26 @@ test "catalog Document tree publishes only verified partition genesis and resume
         try t.expectEqual(1, try wal.log().tail(genesis.partition));
     }
     try t.expectEqualDeep(finished, (try catalog.documentTreeOperation(request.binding, .execute, policy)).operation);
+    var control_columns: [2]c.fuze.TableSchema.Column = undefined;
+    var control = try creation(201, 202, "manuscript_control");
+    control.intent.kind = .kv;
+    control.intent.action.create.schema = (s.KVDeclaration.Spec{ .value_type = .binary, .nullable = false }).schema(control.binding.target.object, &control_columns);
+    control.binding.intent = try control.intent.digest(t.allocator);
+    _ = try catalog.admit(control, policy);
+    _ = try catalog.perform(control.binding, policy);
+    var output: std.heap.ArenaAllocator = .init(t.allocator);
+    defer output.deinit();
+    const stored = (try c.DirectKV.apply(output.allocator(), output.allocator(), &catalog, .{ .observe = control.binding.target }, policy)).definition;
+    var edge = dependencyBinding(definition.stored.declaration.interpretation, 203, control.binding.target.object);
+    edge.edge.dependent = .{ .kind = .application, .interpretation = stored.interpretation.interpretation };
+    edge.edge.privileges = c.DirectDependency.document_read_write;
+    try t.expectEqual(.applied, (try catalog.dependencyOperation(edge, .accept, policy)).outcome.phase);
+    try catalog.checkDependency(edge.edge, policy);
+    for ([_]u64{ c.DocumentAuthority.read, c.DocumentAuthority.mutate }) |mask| {
+        access.denied_privileges = .{ .id = definition.properties.authorization, .mask = mask };
+        try t.expectError(error.CatalogDenied, catalog.checkDependency(edge.edge, policy));
+    }
+    access.denied_privileges = null;
     access.denied_privileges = .{ .id = definition.properties.authorization, .mask = c.DocumentAuthority.inspect };
     try t.expectError(error.CatalogDenied, catalog.resolveDocumentTree(1, intent.name, policy));
     try t.expectError(error.CatalogDenied, catalog.documentTreeOperation(request.binding, .inspect, policy));

@@ -201,7 +201,7 @@ pub fn bootstrap(self: *Self) !void {
             len.* += 1;
         }
     }.add;
-    if (self.actor.document) |part| mergeEdge(&edges, &edge_count, part.interpretation, c.DocumentAuthority.read | c.DocumentAuthority.mutate);
+    if (self.actor.document) |part| mergeEdge(&edges, &edge_count, part.interpretation, c.DirectDependency.document_read_write);
     if (self.actor.timers) |tmr| mergeEdge(&edges, &edge_count, tmr.interpretation, c.LogAuthority.append);
     for (self.actor.mailboxes) |mailbox| mergeEdge(&edges, &edge_count, mailbox.interpretation, c.LogAuthority.append);
 

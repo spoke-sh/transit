@@ -1341,8 +1341,11 @@ Table-owned staged foreign-key edges carry `foreign_key {constraint, column}`
 and zero privileges: protection requires metadata authority and grants no row
 access. Generic `dependency_operation` cannot register or remove these edges.
 Table sources accept Table action masks;
-direct KV sources use `KVAuthority` privileges; named Document sources accept
-SELECT only, mapped to native INSPECT and READ.
+direct KV sources use `KVAuthority` privileges. A SELECT dependency on a named
+Document requires native read authority. A direct Document tree also accepts
+SELECT and UPDATE together for an application that stages changes. The guard
+requires the tree's current read and mutate grants. Named native resources
+continue to require their own INSPECT and READ grants.
 Stream/Queue sources accept their own five-bit action masks; their dependents
 use native metadata inspection or ownership. Queue DLQ publication registers its
 edge atomically as described above and retains it against generic removal.
