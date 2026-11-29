@@ -177,7 +177,7 @@ fn base(binding: d.Binding) !Self {
     try binding.validate();
     return .{ .kind = switch (binding.action) {
         .create, .alter, .rename, .drop => .ddl,
-        .insert, .update, .delete => .dml,
+        .insert, .update, .delete, .truncate => .dml,
     }, .identity = try g.IntentReference.bindingDigest(binding), .resource = binding.identity.scope.resource, .principal = binding.identity.principal, .operation = binding.identity.operation, .object = binding.target.object, .state = .applied };
 }
 pub fn fromResult(binding: d.Binding, result: w.Result) !?Self {
@@ -271,7 +271,7 @@ pub fn cancelledKV(reference: c.DirectKVIntent.Reference) !Self {
 pub fn completion(self: Self, command: g.results.Command, operation: g.results.Operation) !g.results.CommandCompletion {
     try self.validate();
     const expected: @FieldType(Self, "kind") = switch (command) {
-        .insert, .update, .delete, .put => .dml,
+        .insert, .update, .delete, .truncate, .put => .dml,
         .create_table, .drop_table, .create_kv, .drop_kv, .create_document, .drop_document => if (self.kind == .catalog_assertion) .catalog_assertion else .ddl,
         .alter_table, .alter_kv, .alter_document => .ddl,
         .create_schema, .alter_schema, .drop_schema => .namespace_change,

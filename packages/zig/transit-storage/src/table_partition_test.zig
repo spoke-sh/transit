@@ -3953,3 +3953,76 @@ test "Table explicit projection freezes accepted targets and origins across disk
     try table.releaseSnapshot(source, access.guard());
     try t.expectError(error.TableSnapshotReleased, table.scanSnapshotProjected(t.allocator, source, target, null, .{}, access.guard()));
 }
+
+test "TRUNCATE preserves the original WAL reset, exact counts and retained rows after restart" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const definition: s.TableDeclaration.Definition = .{ .object = object, .revision = 1, .schema = schema, .properties = "" };
+    var access: Access = .{};
+    var compiled = try f.TableDml.compile(t.allocator, "TRUNCATE TABLE events", "events", schema, null);
+    defer compiled.deinit();
+    const intent = try compiled.plan.fingerprint(t.allocator);
+    var pin: P.SnapshotHandle = undefined;
+    var original: s.TableDmlIntent.Request = undefined;
+    var receipt: P.Evidence = undefined;
+    var stale: s.TableDmlIntent.Request = undefined;
+    const first: f.Types.Values.Cell = .{ .value = .{ .atom = .{ .signed = 10 } } };
+    const second: f.Types.Values.Cell = .{ .value = .{ .atom = .{ .signed = 11 } } };
+    var key_buffer: [512]u8 = undefined;
+    for (0..2) |restart| {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var table = try P.init(t.allocator, 17, definition, wal.log(), objects.objectStore(), .{ .resident_pages = 1 });
+        defer table.deinit();
+        try table.recover();
+        if (restart == 0) {
+            _ = try table.apply(binding(&table, 1), &.{change(&first, 1)}, .point, access.guard());
+            var old = ddlBinding(&table, 20, .truncate);
+            old.intent = intent;
+            stale = .{ .binding = old, .interpretation = table.root.declared(), .statement = compiled.plan, .changes = &.{}, .ingestion = .bulk };
+            _ = try table.apply(binding(&table, 2), &.{change(&second, 2)}, .point, access.guard());
+            const rejected = (try table.commit(stale, access.guard())).rejected;
+            try t.expectEqual(.data_changed, rejected.reason);
+            try t.expectEqualDeep(rejected, (try table.commit(stale, access.guard())).rejected);
+            var frozen = ddlBinding(&table, 21, .truncate);
+            frozen.intent = intent;
+            original = .{ .binding = frozen, .interpretation = table.root.declared(), .statement = compiled.plan, .changes = &.{}, .ingestion = .bulk };
+            var pin_owner = frozen.identity;
+            pin_owner.operation = 100;
+            pin = try table.pin(pin_owner, frozen.expected_data.?, access.guard());
+            table.lose_reply = true;
+            try t.expectError(error.LostAcknowledgement, table.commit(original, access.guard()));
+            table.lose_reply = false;
+            receipt = (try table.commit(original, access.guard())).committed;
+            try t.expectEqual(2, receipt.outcome.matched);
+            try t.expectEqual(2, receipt.outcome.affected);
+            try t.expectEqual(0, receipt.outcome.live_rows);
+            const page = try table.history(frozen.expected_data.?, receipt.outcome.position, 8, access.guard());
+            try t.expectEqual(1, page.count);
+            try t.expectEqualDeep(frozen, page.entries[0].?.receipt.binding);
+            const previous_change = table.root.changed_lsn;
+            var empty = original;
+            empty.binding = ddlBinding(&table, 22, .truncate);
+            empty.binding.intent = intent;
+            const removed = (try table.commit(empty, access.guard())).committed;
+            try t.expectEqual(0, removed.outcome.matched);
+            try t.expectEqual(0, removed.outcome.affected);
+            try t.expectEqual(previous_change + 1, table.root.changed_lsn);
+            _ = try table.apply(binding(&table, 3), &.{change(&first, 3)}, .point, access.guard());
+        } else {
+            const before = table.root.next_lsn;
+            try t.expectEqualDeep(receipt, (try table.commit(original, access.guard())).committed);
+            try t.expectEqual(before, table.root.next_lsn);
+            try t.expectEqual(1, table.root.live_rows);
+            var retained = (try table.readSnapshot(t.allocator, pin, try key(11, &key_buffer), access.guard())).?;
+            defer retained.deinit();
+            try t.expectEqual(2, retained.row().identity.operation);
+            try t.expect((try table.get(t.allocator, try key(11, &key_buffer), access.guard())) == null);
+            var live = (try table.get(t.allocator, try key(10, &key_buffer), access.guard())).?;
+            defer live.deinit();
+            try t.expectEqual(3, live.row().identity.operation);
+        }
+    }
+}

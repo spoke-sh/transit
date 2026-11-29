@@ -46,6 +46,7 @@ def compiled_bytes(sql,basis):
         for entry in assignments:
             i=find(entry.columnReference()); value=entry.mutationValue()
             data+=struct.pack('<Q',int(columns[i]['id']))+(b'\0' if value.DEFAULT() else b'\1'+sized(assigned(value,i),columns[i]['type']))
+    elif ctx.TRUNCATE():data+=b'\4'
     else: assert ctx.DELETE();data+=b'\3'
     def atom(ctx):
         i=find(ctx.columnReference())
@@ -118,6 +119,12 @@ def postgres_agreement(sql):
         return disjunction(ctx.predicate().disjunction())
     ctx=tree(sql).mutationStatement(); qn_schema, qn_name=qualified_name(ctx.qualifiedName()); names=[identifier(n) for n in ctx.identifier()]
     tag,node=next(iter(json.loads(parse_sql_json(sql))['stmts'][0]['stmt'].items()))
+    if ctx.TRUNCATE():
+        assert tag == 'TruncateStmt' and len(node['relations']) == 1
+        relation = node['relations'][0]['RangeVar']
+        assert relation['relname'] == qn_name and relation.get('schemaname') == qn_schema
+        assert not node.get('restart_seqs') and node.get('behavior', 'DROP_RESTRICT') == 'DROP_RESTRICT'
+        return True
     left={'source':qn_name};right={'source':node['relation']['relname']}
     if qn_schema: left['schema']=qn_schema
     if node['relation'].get('schemaname'): right['schema']=node['relation']['schemaname']

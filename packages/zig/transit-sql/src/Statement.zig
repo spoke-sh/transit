@@ -13,7 +13,7 @@ dialect: f.Sql.Dialect,
 inspection: bool = false,
 plan: union(enum) { select: g.direct.DirectTablePrepared, dml: c.DirectTablePreparedDml, ddl: c.DirectTablePreparedDdl, document_ddl: c.DirectDocumentPreparedDdl, kv_ddl: c.DirectKVPreparedDdl, kv_write: c.DirectKVPreparedWrite, kv_get: c.DirectKVPreparedGet, log_ddl: c.DirectLogPreparedDdl, log_append: c.DirectLogPreparedAppend, log_consume: c.DirectLogPreparedConsume, log_claim: c.DirectLogPreparedClaim, log_settlement: c.DirectLogPreparedSettlement, log_offset: c.DirectLogPreparedOffset, relational: *g.direct.DirectRelationalCompilation, namespace_change: c.DirectAuthorizationSql.NamespacePlan },
 output: ?f.Types.Decoded,
-pub const Kind = enum { select, insert, update, delete, put, get, create, alter, drop, produce, enqueue, consume, claim, ack, nack, extend_lease, commit_offset };
+pub const Kind = enum { select, insert, update, delete, truncate, put, get, create, alter, drop, produce, enqueue, consume, claim, ack, nack, extend_lease, commit_offset };
 pub fn isWorkload(self: *const Self) bool {
     return self.plan == .log_append or self.plan == .log_consume or self.plan == .log_claim or self.plan == .log_settlement or self.plan == .log_offset;
 }
@@ -64,6 +64,7 @@ pub fn kind(self: *const Self) Kind {
             .insert => .insert,
             .update => .update,
             .delete => .delete,
+            .truncate => .truncate,
         },
     };
 }
@@ -204,7 +205,7 @@ fn prepareInner(allocator: std.mem.Allocator, client: *c.DirectTableClient, name
             selected.dialect = dialect;
             plan = .{ .relational = try g.direct.DirectRelationalCompilation.prepareProjectedAt(allocator, clients[0..syntax.targets.len], selected_namespace, text, .interactive, selected, location, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
         } else plan = .{ .select = try g.direct.DirectTablePrepared.prepareProjectedAt(allocator, client.*, selected_namespace, text, dialect, detail, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
-    } else if (std.ascii.eqlIgnoreCase(first.text, "INSERT") or std.ascii.eqlIgnoreCase(first.text, "UPDATE") or std.ascii.eqlIgnoreCase(first.text, "DELETE")) {
+    } else if (std.ascii.eqlIgnoreCase(first.text, "INSERT") or std.ascii.eqlIgnoreCase(first.text, "UPDATE") or std.ascii.eqlIgnoreCase(first.text, "DELETE") or std.ascii.eqlIgnoreCase(first.text, "TRUNCATE")) {
         if (std.ascii.eqlIgnoreCase(first.text, "DELETE") and try f.KVWorkloadSql.isDelete(allocator, text, dialect)) {
             plan = .{ .kv_write = try c.DirectKVPreparedWrite.prepare(allocator, client.*, namespace, text, dialect, location) };
         } else {
@@ -296,6 +297,7 @@ pub fn validate(self: *const Self, client: *c.DirectTableClient) !void {
         .insert => .insert,
         .update => .update,
         .delete => .delete,
+        .truncate => .delete,
         .create => .create_table,
         .alter => .alter,
         .drop => .drop,

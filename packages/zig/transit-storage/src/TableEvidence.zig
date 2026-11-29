@@ -47,9 +47,11 @@ pub const Record = struct {
                 if (!std.meta.eql(self.position, outcome.position) or outcome.affected > outcome.matched or
                     !std.meta.eql(owner.target, value.resulting.interpretation.object) or
                     value.resulting.retired != (owner.action == .drop)) return error.InvalidTableEvidence;
+                if (owner.action == .truncate and (value.ingestion != .bulk or outcome.affected != outcome.matched or outcome.live_rows != 0))
+                    return error.InvalidTableEvidence;
                 switch (owner.action) {
                     .create => if (value.ingestion == .declaration or value.resulting.interpretation.revision != 1) return error.InvalidTableEvidence,
-                    .insert, .update, .delete => if (value.ingestion == .declaration or
+                    .insert, .update, .delete, .truncate => if (value.ingestion == .declaration or
                         !std.meta.eql(owner.expected_definition.?, value.resulting.interpretation)) return error.InvalidTableEvidence,
                     .alter, .rename, .drop => if (value.ingestion != .declaration or
                         value.resulting.interpretation.revision != try std.math.add(u64, owner.expected_definition.?.revision, 1)) return error.InvalidTableEvidence,

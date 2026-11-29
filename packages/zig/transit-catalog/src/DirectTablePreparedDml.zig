@@ -12,7 +12,7 @@ pub fn right(action: std.meta.Tag(f.TableDml.Action)) c.TableAuthority.Access {
     return switch (action) {
         .insert => .insert,
         .update => .update,
-        .delete => .delete,
+        .delete, .truncate => .delete,
     };
 }
 pub fn prepare(allocator: std.mem.Allocator, client: c.DirectTableClient, namespace: u64, text: []const u8, dialect: f.Sql.Dialect, location: ?*f.Sql.Location) !Self {

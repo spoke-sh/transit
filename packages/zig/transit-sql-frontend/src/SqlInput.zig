@@ -412,7 +412,7 @@ fn classifyTableWithAllocator(text: []const u8, roles: []sql.TokenRole, allocato
             return;
         }
         _ = try @import("TableSelect.zig").syntax(&parser, null);
-    } else if (parser.word("INSERT") or parser.word("UPDATE") or parser.word("DELETE")) {
+    } else if (parser.word("INSERT") or parser.word("UPDATE") or parser.word("DELETE") or parser.word("TRUNCATE")) {
         _ = try @import("TableDml.zig").syntax(&parser, null);
     } else if (parser.word("CREATE") or parser.word("ALTER") or parser.word("DROP")) {
         _ = try @import("TableDdl.zig").syntax(&parser, null);

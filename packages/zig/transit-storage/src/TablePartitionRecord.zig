@@ -102,7 +102,7 @@ pub const Operation = struct {
             self.basis.changed_lsn > self.basis.position.next_lsn or
             (self.phase == .rejected) != (self.reason != .none)) return error.InvalidTableOperation;
         switch (self.binding.action) {
-            .insert, .update, .delete => {},
+            .insert, .update, .delete, .truncate => {},
             else => return error.InvalidTableOperation,
         }
     }

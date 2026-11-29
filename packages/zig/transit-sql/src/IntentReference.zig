@@ -25,6 +25,7 @@ pub fn commandKind(self: Reference) !g.results.Command {
             .insert => .insert,
             .update => .update,
             .delete => .delete,
+            .truncate => .truncate,
         },
         .kv => |value| switch (value.kind) {
             .ddl => switch (value.binding.action) {

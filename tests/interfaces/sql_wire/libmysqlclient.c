@@ -50,6 +50,10 @@ static void scalar_types(MYSQL *c) {
     assert(id == INT32_MIN && f == -1.25f && length == 7 && !memcmp(decimal,"-123.45",7));
     assert(mysql_stmt_fetch(read) == MYSQL_NO_DATA);
     mysql_stmt_close(read); mysql_stmt_close(insert);
+    query(c,"TRUNCATE TABLE c_mysql_scalars");
+    assert(mysql_affected_rows(c) == 1);
+    query(c,"TRUNCATE TABLE c_mysql_scalars");
+    assert(mysql_affected_rows(c) == 0);
     puts("libmysqlclient: int32/float32/decimal prepared metadata, NULL flags and exact binary input/output passed");
 }
 int main(int argc, char **argv) {

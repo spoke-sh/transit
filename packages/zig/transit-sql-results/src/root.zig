@@ -18,6 +18,7 @@ pub const Command = enum {
     insert,
     update,
     delete,
+    truncate,
     put,
     create_table,
     alter_table,
@@ -73,6 +74,12 @@ pub const Command = enum {
     ack,
     nack,
     extend_lease,
+    pub fn hasCounts(self: Command) bool {
+        return switch (self) {
+            .insert, .update, .delete, .truncate, .put, .produce, .enqueue, .create_table, .alter_table, .drop_table, .create_kv, .alter_kv, .drop_kv, .create_document, .alter_document, .drop_document, .create_schema, .alter_schema, .drop_schema, .create_stream, .alter_stream, .drop_stream, .create_queue, .alter_queue, .drop_queue => true,
+            else => false,
+        };
+    }
     pub fn connector(self: Command) bool {
         return switch (self) {
             .create_connection, .create_source, .retire_source, .drop_connection, .drop_source, .create_sink, .authorize_sink, .activate_sink, .suspend_sink, .resume_sink, .retire_sink, .drop_sink => true,
@@ -106,7 +113,10 @@ pub const CommandCompletion = struct {
     transaction: ?Transaction = null,
     workload: ?Workload.Evidence = null,
     pub fn validate(self: CommandCompletion) !void {
-        if (self.counts) |counts| try counts.validate();
+        if (self.counts) |counts| {
+            try counts.validate();
+            if (self.kind == .truncate and counts.matched != counts.changed) return error.InvalidCommandCounts;
+        }
         if (self.transaction) |transaction| try transaction.validate(self.kind, self.outcome) else {
             if (self.outcome == .provisional) return error.InvalidCommandCompletion;
             switch (self.kind) {
@@ -114,17 +124,13 @@ pub const CommandCompletion = struct {
                 else => {},
             }
         }
-        const counted = switch (self.kind) {
-            .insert, .update, .delete, .put, .produce, .enqueue, .create_table, .alter_table, .drop_table, .create_kv, .alter_kv, .drop_kv, .create_document, .alter_document, .drop_document, .create_schema, .alter_schema, .drop_schema, .create_stream, .alter_stream, .drop_stream, .create_queue, .alter_queue, .drop_queue => true,
-            .select, .show => return error.InvalidCommandCompletion,
-            else => false,
-        };
-        if (counted != (self.counts != null)) return error.InvalidCommandCompletion;
+        const counted = self.kind.hasCounts();
+        if (self.kind == .select or self.kind == .show or counted != (self.counts != null)) return error.InvalidCommandCompletion;
         if (self.pending_restart and self.kind != .reload) return error.InvalidCommandCompletion;
         if (self.pending_restart and self.outcome != .applied) return error.InvalidCommandCompletion;
         if (self.outcome == .partial and self.kind != .reload) return error.InvalidCommandCompletion;
         if (self.counts) |counts| switch (self.kind) {
-            .insert, .update, .delete, .put, .produce, .enqueue => {},
+            .insert, .update, .delete, .truncate, .put, .produce, .enqueue => {},
             else => if (counts.matched != 0 or counts.changed != 0) return error.InvalidCommandCounts,
         };
         if (self.operation) |operation| {

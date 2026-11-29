@@ -75,7 +75,7 @@ remain unsupported until their ordinary execution owners exist. The former
 | Owner | Effects | Execution authority |
 | --- | --- | --- |
 | `schema_ddl` | `create_table`, `alter_table`, `drop_table`, `create_schema`, `alter_schema`, `drop_schema` | `TableDdl` / `DirectCatalog` via `DatabaseRuntime` |
-| `data_transform` | `insert_rows`, `update_rows`, `delete_rows` | Bounded `TableDml` via `DatabaseRuntime` |
+| `data_transform` | `insert_rows`, `update_rows`, `delete_rows`, `truncate_table` | Bounded `TableDml` via `DatabaseRuntime` |
 | `authorization_grant` | `grant_privilege` | `AuthorizationSql` via `DirectCatalog` (requires explicit `allow_grants`) |
 | `verification` | `verify_query` | Shared SQL read owner, consumed through verified completion |
 | `computation` | `create_dataflow`, `control_dataflow` | Shared `ManagedSql` / `ManagedOperations` / `ManagedTable` owners |

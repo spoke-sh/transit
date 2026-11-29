@@ -117,7 +117,7 @@ fn recordPendingTableClaim(claim_slot: ?*TableClaim, state: c.DirectClientToken.
     const table_claim = claim_slot orelse return;
     if (!state.pending or state.cancel or state.receipt.binding.intent != .table) return;
     switch (state.receipt.binding.intent.table.binding.action) {
-        .insert, .update, .delete => table_claim.pending = state,
+        .insert, .update, .delete, .truncate => table_claim.pending = state,
         else => {},
     }
 }
@@ -814,7 +814,7 @@ fn advance(self: *Self, source: *g.Client.Source, state: c.DirectClientToken.Pro
     // commit_saved resolves an existing receipt before execution. Repeating it
     // with the original frozen reference needs no preceding inspection RPC.
     // Cancellation retains its separate owner transition below.
-    if (reference == .table and (reference.table.binding.action == .insert or reference.table.binding.action == .update or reference.table.binding.action == .delete) and !state.cancel) {
+    if (reference == .table and (reference.table.binding.action == .insert or reference.table.binding.action == .update or reference.table.binding.action == .delete or reference.table.binding.action == .truncate) and !state.cancel) {
         const object = reference.table.binding.target;
         const claim_slot = &self.table_claims[std.hash.Wyhash.hash(0, std.mem.asBytes(&object)) % self.table_claims.len];
         try claim_slot.mutex.lock(self.io);
@@ -1126,7 +1126,7 @@ fn foreground(self: *Self, observer: *g.Client, table: *c.DirectTableClient, sta
     }
     if (intent != .table) return null;
     switch (intent.table.binding.action) {
-        .insert, .update, .delete => {},
+        .insert, .update, .delete, .truncate => {},
         else => return null,
     }
     // Every call carries the activation lease fixed by admission. The claim
