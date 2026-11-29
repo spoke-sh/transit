@@ -240,7 +240,19 @@ fn failHandler(self: *Self, loaded: *Loaded, failure: Failure) !Result {
 /// One bounded turn or one bounded recovery page. Host cancellation is simply
 /// stopping calls: it makes no assertion that accepted work has been rolled back.
 pub fn advance(self: *Self, handler: Handler) !Result {
-    switch (try self.openTurn(handler.failure)) {
+    return self.dispatch(handler, try self.openTurn(handler.failure));
+}
+
+/// Wait for this actor’s next signed claim. Recovery and held inputs proceed immediately.
+/// A timeout creates no empty claim or actor transaction. The original claim identity
+/// follows from the immutable declaration, worker principal and durable next turn.
+pub fn advanceWaiting(self: *Self, handler: Handler, milliseconds: u32) !Result {
+    if (milliseconds == 0 or milliseconds > c.client.WaitHint.max_ms) return error.InvalidQueueWait;
+    return self.dispatch(handler, try self.openWaiting(handler.failure, milliseconds));
+}
+
+fn dispatch(self: *Self, handler: Handler, pending: Dispatch) !Result {
+    switch (pending) {
         .result => |result| return result,
         .ready => |scope| {
             handler.run(handler.context, try self.turnBody(scope)) catch return self.failTurn(scope);
@@ -252,6 +264,10 @@ pub fn advance(self: *Self, handler: Handler) !Result {
 /// Advances an original through acquisition. A ready scope runs its behavior
 /// once. Another invocation that finds a pending original performs recovery.
 pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
+    return self.openWaiting(failure, null);
+}
+
+fn openWaiting(self: *Self, failure: Failure, milliseconds: ?u32) !Dispatch {
     try self.reset();
     const active = try self.output.allocator().create(Active);
     active.loaded = try self.load();
@@ -261,6 +277,20 @@ pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
     if (loaded.head.claim_release != null) _ = try self.finishClaimRelease(loaded);
     if (loaded.head.blocked or loaded.head.retired) return .{ .result = .blocked };
     const turn = loaded.head.next_turn;
+    if (milliseconds) |wait_ms| if (loaded.head.held_input == null) {
+        const claim = self.inputClaim(turn);
+        const waited = try self.applyQueue(&self.scratch, .{ .wait = .{ .claim = claim, .milliseconds = wait_ms } });
+        switch (waited) {
+            .timed_out => return .{ .result = .idle },
+            .recovering => return .{ .result = .recovering },
+            .operation => |maybe| {
+                const receipt = maybe orelse return error.ActorInputUnavailable;
+                if (receipt != .claim) return error.ActorIdentityConflict;
+                try receipt.claim.requireClaim(claim);
+            },
+            else => return error.ActorProgressUnresolved,
+        }
+    };
     active.scope = .{ .handle = self.handle, .declaration = self.digest, .principal = self.activation.principal, .generation = self.activation.generation, .turn = turn };
     active.failure = failure;
     var target_buf: [Actor.max_targets]p.Transaction.Target = undefined;
