@@ -40,6 +40,30 @@ const Admin = @import("fixture_direct_client_admin").Admin;
 fn key(seed: u8) !p.Ed25519.KeyPair {
     return p.Ed25519.KeyPair.generateDeterministic(@splat(seed));
 }
+// Individual proof phases share one on-disk profile. Parse only its populated
+// fields so Debug builds do not reserve every phase's largest decoder frame.
+fn loadProfile(memory: std.mem.Allocator, bytes: []const u8) !*Profile {
+    const parsed = try std.json.parseFromSlice(std.json.Value, memory, bytes, .{});
+    defer parsed.deinit();
+    try p.Json.validateShape(Profile, parsed.value);
+    const result = try memory.create(Profile);
+    inline for (@typeInfo(Profile).@"struct".field_names) |name| {
+        const T = @FieldType(Profile, name);
+        const value = parsed.value.object.get(name);
+        if (comptime @typeInfo(T) == .optional) {
+            @field(result, name) = null;
+            if (value) |v| if (v != .null) try loadProfileField(memory, name, v, result);
+        } else try loadProfileField(memory, name, value orelse return error.MissingField, result);
+    }
+    return result;
+}
+
+noinline fn loadProfileField(memory: std.mem.Allocator, comptime name: []const u8, value: std.json.Value, result: *Profile) !void {
+    const bytes = try std.json.Stringify.valueAlloc(memory, value, .{});
+    defer memory.free(bytes);
+    @field(result, name) = (try p.Json.parseFromSliceOwned(@FieldType(Profile, name), memory, bytes)).value;
+}
+
 fn save(init: std.process.Init, path: []const u8, value: Profile) !void {
     const bytes = try p.Json.valueAlloc(init.arena.allocator(), value);
     try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = path, .data = bytes });
@@ -701,368 +725,380 @@ pub fn main(init: std.process.Init) !void {
         try save(init, args[3], try provision(&admin));
     } else {
         const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[3], init.arena.allocator(), .limited(1024 * 1024));
-        var profile = (try p.Json.parseFromSlice(Profile, init.arena.allocator(), bytes)).value;
+        const profile = try loadProfile(init.arena.allocator(), bytes);
         const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &native, .service = &service, .connection = .{ .scope = profile.catalog.scope, .branch = 1, .audience = profile.catalog.audience, .principal = 101, .role = null }, .key = try key(29) };
-        const directory = try std.Io.Dir.cwd().openDir(init.io, std.fs.path.dirname(args[3]) orelse ".", .{});
-        defer directory.close(init.io);
-        if (std.mem.startsWith(u8, args[2], "retained-input-"))
-            return Captured.RetainedTableInput.run(init, client, &admin, profile.role, args[3], args[2]["retained-input-".len..], Captured.table);
-        if (std.mem.startsWith(u8, args[2], "station-transaction-")) {
-            @import("fixture_transactional_station").run(init, client, &admin, profile.role, args[3], args[2]["station-transaction-".len..]) catch |err| {
-                std.debug.print("Private Station {s}: {s}; native={any} data={any}\n", .{ args[2], @errorName(err), native.last_rejection, service.last_rejection });
-                return err;
-            };
-            return;
+        if (std.mem.startsWith(u8, args[2], "managed-")) {
+            try managedPhase(init, client, args, &admin, profile.role);
+        } else {
+            try otherPhase(init, client, args, &admin, profile, &output.interface);
         }
-        if (std.mem.eql(u8, args[2], "log-baseline-prepare")) {
-            try @import("fixture_log_runtime").prepare(init, client, profile.role, args[3], &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "log-baseline-expiry-ready")) {
-            try @import("fixture_log_runtime").expiryReady(init, client, args[3], &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "log-baseline-measure") or std.mem.eql(u8, args[2], "log-baseline-recover")) {
-            try @import("fixture_log_runtime").execute(init, client, profile.role, args[3], std.mem.eql(u8, args[2], "log-baseline-recover"), &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.startsWith(u8, args[2], "log-baseline-inspect-")) {
-            const operation_id = try std.fmt.parseInt(u64, args[2]["log-baseline-inspect-".len..], 10);
-            try @import("fixture_log_runtime").inspectOriginal(init, client, args[3], operation_id, &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "callers")) {
-            (try client.call(.initialize)).deinit();
-            try Conditions.callers(init.gpa, client);
-        } else if (std.mem.eql(u8, args[2], "growth-write")) {
-            (try client.call(.initialize)).deinit();
-            profile.growth = try Growth.write(init, client, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "growth-recover")) {
-            try Growth.recover(init, client, profile.growth.?);
-        } else if (std.mem.eql(u8, args[2], "dependency-growth-write")) {
-            profile.dependency_growth = try Dependencies.growthWrite(client, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "dependency-growth-recover")) {
-            try Dependencies.growthRecover(client, &admin, profile.dependency_growth.?);
-        } else if (std.mem.eql(u8, args[2], "resource-growth-write")) {
-            const checkpoint = try std.fmt.allocPrint(init.gpa, "{s}.resource-growth", .{args[3]});
-            defer init.gpa.free(checkpoint);
-            profile.resource_growth = try NamedResources.growthWrite(init, client, &admin, profile.role, checkpoint);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "resource-growth-recover")) {
-            try NamedResources.growthRecover(init.gpa, client, profile.resource_growth.?);
-        } else if (std.mem.eql(u8, args[2], "prepared-lifetime")) {
-            try @import("fixture_direct_table_prepared").run(init.gpa, client, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "projection")) {
-            try @import("fixture_direct_table_projection").run(client, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "collations")) {
-            try @import("fixture_direct_table_collations").run(client);
-        } else if (std.mem.eql(u8, args[2], "collations-recover")) {
-            try @import("fixture_direct_table_collations").recover(client);
-        } else if (std.mem.eql(u8, args[2], "count-ranges")) {
-            try @import("fixture_direct_table_count_ranges").run(client, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "resource-save")) {
-            var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
-            defer prepared_arena.deinit();
-            var preparing = client;
-            preparing.allocator = prepared_arena.allocator();
-            profile.named_resources = try NamedResources.prepare(preparing, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "resource-admit")) {
-            try NamedResources.admit(client, profile.named_resources.?);
-        } else if (std.mem.startsWith(u8, args[2], "resource-prepare-")) {
-            const index = try std.fmt.parseInt(u8, args[2]["resource-prepare-".len..], 10);
-            if (index > 1) return error.UnexpectedPhase;
-            try NamedResources.allocationPlan(client, profile.named_resources.?, index);
-        } else if (std.mem.startsWith(u8, args[2], "resource-allocate-")) {
-            const index = try std.fmt.parseInt(u8, args[2]["resource-allocate-".len..], 10);
-            if (index > 1) return error.UnexpectedPhase;
-            try NamedResources.allocate(client, &admin, profile.named_resources.?, index);
-        } else if (std.mem.startsWith(u8, args[2], "resource-initialize-")) {
-            const phase = try std.fmt.parseInt(u8, args[2]["resource-initialize-".len..], 10);
-            if (phase > 2) return error.UnexpectedPhase;
-            try NamedResources.initialize(init.io, client, &admin, profile.named_resources.?, phase);
-        } else if (std.mem.eql(u8, args[2], "resource-publish")) {
-            try NamedResources.publish(client, profile.named_resources.?);
-        } else if (std.mem.eql(u8, args[2], "resource-dependency-save")) {
-            profile.named_resources.?.dependencies = try NamedResources.dependencyPlan(client, profile.named_resources.?);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "resource-dependency-register")) {
-            try NamedResources.dependencyUncertain(client, profile.named_resources.?, false);
-        } else if (std.mem.eql(u8, args[2], "resource-dependency-recover")) {
-            try NamedResources.dependencyRecover(client, &admin, profile.named_resources.?);
-        } else if (std.mem.eql(u8, args[2], "resource-dependency-remove")) {
-            try NamedResources.dependencyUncertain(client, profile.named_resources.?, true);
-        } else if (std.mem.eql(u8, args[2], "resource-verify")) {
-            try NamedResources.verify(init.io, client, &admin, profile.named_resources.?);
-        } else if (std.mem.eql(u8, args[2], "dependency-prepare")) {
-            var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
-            defer prepared_arena.deinit();
-            var preparing = client;
-            preparing.allocator = prepared_arena.allocator();
-            profile.dependencies = try Dependencies.prepare(preparing, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "dependency-register")) {
-            try Dependencies.uncertain(client, profile.dependencies.?.host_registration);
-        } else if (std.mem.eql(u8, args[2], "dependency-recover")) {
-            try Dependencies.recover(client, &admin, profile.dependencies.?);
-        } else if (std.mem.eql(u8, args[2], "dependency-remove")) {
-            try Dependencies.uncertain(client, profile.dependencies.?.host_removal);
-        } else if (std.mem.eql(u8, args[2], "dependency-final")) {
-            try Dependencies.finish(client, profile.dependencies.?);
-        } else if (std.mem.eql(u8, args[2], "growth-read")) {
-            try Growth.read(init, client, profile.growth.?);
-        } else if (std.mem.eql(u8, args[2], "growth-maintenance")) {
-            try Growth.maintenance(client, profile.growth.?, &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "managed-prepare")) {
-            try @import("fixture_managed_table").prepare(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "managed-recover")) {
-            try @import("fixture_managed_table").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "managed-verify")) {
-            try @import("fixture_managed_table").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}), &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "managed-prefix")) {
-            try @import("fixture_managed_table").incomplete(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "kv-prepare")) {
-            try @import("fixture_direct_kv").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "state-transaction-prepare")) {
-            try @import("fixture_direct_state_transaction").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}), false);
-        } else if (std.mem.eql(u8, args[2], "state-transaction-recover")) {
-            try @import("fixture_direct_state_transaction").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "state-transaction-verify")) {
-            try @import("fixture_direct_state_transaction").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-result-prepare")) {
-            try @import("fixture_direct_log_token").prepareResults(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-result-open")) {
-            try @import("fixture_direct_log_token").openResults(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-result-verify")) {
-            try @import("fixture_direct_log_token").verifyResults(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-token-prepare")) {
-            try @import("fixture_direct_log_token").prepareWorkloads(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-token-execute")) {
-            try @import("fixture_direct_log_token").executeWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-token-settle")) {
-            try @import("fixture_direct_log_token").settleWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "workload-token-verify")) {
-            try @import("fixture_direct_log_token").verifyWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "log-token-prepare")) {
-            try @import("fixture_direct_log_token").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "log-token-recover")) {
-            try @import("fixture_direct_log_token").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "log-token-verify")) {
-            try @import("fixture_direct_log_token").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-prepare")) {
-            try @import("fixture_direct_queue_transfer").automaticPrepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-observe")) {
-            const observed = try @import("fixture_direct_queue_transfer").automaticObserve(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}));
-            var encoder: std.json.Stringify = .{ .writer = &output.interface };
-            try p.Json.write(observed, &encoder);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-verify") or std.mem.eql(u8, args[2], "automatic-queue-transfer-reopen")) {
-            try @import("fixture_direct_queue_transfer").automaticVerify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}), std.mem.eql(u8, args[2], "automatic-queue-transfer-reopen"));
-        } else if (std.mem.eql(u8, args[2], "queue-transfer-prepare")) {
-            try @import("fixture_direct_queue_transfer").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-transfer-recover")) {
-            try @import("fixture_direct_queue_transfer").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-transfer-verify")) {
-            try @import("fixture_direct_queue_transfer").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "mixed-transaction-prepare")) {
-            try @import("fixture_direct_state_transaction").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}), true);
-        } else if (std.mem.eql(u8, args[2], "mixed-transaction-recover")) {
-            try @import("fixture_direct_state_transaction").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "mixed-transaction-verify")) {
-            try @import("fixture_direct_state_transaction").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "kv-recover")) {
-            try @import("fixture_direct_kv").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "kv-verify")) {
-            try @import("fixture_direct_kv").verify(init, client, &admin, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-prepare")) {
-            try @import("fixture_direct_queue").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-recover")) {
-            try @import("fixture_direct_queue").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-release") or std.mem.eql(u8, args[2], "queue-release-recover")) {
-            try @import("fixture_direct_queue").releaseReads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}), std.mem.eql(u8, args[2], "queue-release-recover"));
-        } else if (std.mem.eql(u8, args[2], "queue-terminal-prepare")) {
-            try @import("fixture_direct_queue").terminalPrepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-terminal-ack")) {
-            try @import("fixture_direct_queue").terminalAck(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
-        } else if (std.mem.eql(u8, args[2], "queue-terminal-observe")) {
-            const ready = try @import("fixture_direct_queue").terminalObserve(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
-            var encoder: std.json.Stringify = .{ .writer = &output.interface };
-            try p.Json.write(.{ .ready = ready }, &encoder);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "queue-maintenance")) {
-            const expired = try @import("fixture_direct_queue").maintenance(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
-            var encoder: std.json.Stringify = .{ .writer = &output.interface };
-            try p.Json.write(.{ .expired = expired }, &encoder);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "stream-maintenance-prepare")) {
-            try streamMaintenancePrepare(init, client, &profile, args[3]);
-        } else if (std.mem.eql(u8, args[2], "stream-maintenance-check")) {
-            try streamMaintenanceCheck(init, client, &profile, args[3], &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "maintenance-prepare")) {
-            profile.maintenance = try Maintenance.prepare(init, client, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "maintenance-inspect")) {
-            try Maintenance.inspect(client, profile.maintenance.?, &output.interface);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "maintenance-foreground")) {
-            return Maintenance.foreground(init, client, profile.maintenance.?, &output.interface);
-        } else if (std.mem.eql(u8, args[2], "maintenance-plan-writes")) {
-            try Maintenance.planWrites(init, client, &profile.maintenance.?);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "maintenance-write")) {
-            return Maintenance.runWrites(init, client, profile.maintenance.?, false, &output.interface);
-        } else if (std.mem.eql(u8, args[2], "maintenance-recover-writes")) {
-            return Maintenance.runWrites(init, client, profile.maintenance.?, true, &output.interface);
-        } else if (std.mem.eql(u8, args[2], "maintenance-verify-writes")) {
-            try Maintenance.verifyWritten(init, client, &profile.maintenance.?);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "maintenance-wal")) {
-            try Maintenance.verify(init, client, &profile.maintenance.?, false);
-        } else if (std.mem.eql(u8, args[2], "maintenance-flushed")) {
-            try Maintenance.verify(init, client, &profile.maintenance.?, true);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "maintenance-maintained")) {
-            try Maintenance.maintained(init, client, &profile.maintenance.?);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "write")) {
-            try write(init, client, &profile, args[3]);
-            profile.delegation = try Delegation.prepare(client);
-            try SqlPins.prepare(init, client, directory);
-            profile.conditions = try Conditions.prepare(init.gpa, client);
-            profile.history = try History.prepare(client);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "pressure-read")) {
-            var reader = try retainedRows(init, client, profile);
-            defer reader.deinit();
-        } else if (std.mem.eql(u8, args[2], "recover")) {
-            try Delegation.recover(client, &profile.delegation.?);
-            std.debug.print("Direct Table recovery: retained delegation passed\n", .{});
-            try History.recover(client, &profile.history.?);
-            std.debug.print("Direct Table recovery: history checkpoint passed\n", .{});
-            try SqlPins.recover(init, client, directory);
-            std.debug.print("Direct Table recovery: SQL pin journal passed\n", .{});
-            try Conditions.recover(init.gpa, client, &profile.conditions.?);
-            std.debug.print("Direct Table recovery: conditional names passed\n", .{});
-            try recover(init, client, &admin, profile, directory);
-            std.debug.print("Direct Table recovery: original receipts and reads passed\n", .{});
-            var lifecycle = try Lifecycle.evolve(init.gpa, init.io, directory, client, profile.role, profile.delegation.?);
-            defer lifecycle.deinit();
-            profile.lifecycle = lifecycle.value;
-            std.debug.print("Direct Table recovery: lifecycle evolution passed\n", .{});
-            try Delegation.verify(client, profile.delegation.?);
-            std.debug.print("Direct Table recovery: delegated readback passed\n", .{});
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "history-position")) {
-            var reader = try History.tail(client, profile.history.?, profile.history.?.checkpoint.?.source.point.position);
-            defer reader.deinit();
-            _ = try reader.checkpoint();
-        } else if (std.mem.eql(u8, args[2], "lifecycle")) {
-            try Delegation.verify(client, profile.delegation.?);
-            std.debug.print("Direct Table lifecycle: delegated readback passed\n", .{});
-            try Lifecycle.verify(init.gpa, client, profile.lifecycle.?, true);
-            std.debug.print("Direct Table lifecycle: retained sources and closure passed\n", .{});
-            try Conditions.verify(client, profile.conditions.?);
-            std.debug.print("Direct Table lifecycle: conditional names passed\n", .{});
-            try History.verify(client, profile.history.?);
-            std.debug.print("Direct Table lifecycle: history replay passed\n", .{});
-            try History.close(client, profile.history.?);
-            std.debug.print("Direct Table lifecycle: history closure passed\n", .{});
-            try Delegation.close(client, profile.delegation.?);
-            std.debug.print("Direct Table lifecycle: delegation closure passed\n", .{});
-        } else if (std.mem.eql(u8, args[2], "delegated-closed")) {
-            try Delegation.closed(client, profile.delegation.?);
-            try History.closed(client, profile.history.?);
-        } else if (std.mem.eql(u8, args[2], "follow-prepare")) {
-            profile.follow = try Follow.prepare(init, client, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "follow-resume")) {
-            try Follow.recover(init, client, &admin, profile.follow.?);
-        } else if (std.mem.eql(u8, args[2], "follow-example")) {
-            try Follow.example(init, client, &admin, profile.follow.?);
-        } else if (std.mem.eql(u8, args[2], "installed-authorization")) {
-            profile.selected_login = try @import("fixture_direct_table_authorization").installed(client, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "installed-deny") or std.mem.eql(u8, args[2], "installed-allow")) {
-            try @import("fixture_direct_table_authorization").selection(&admin, profile.selected_login.?, profile.role, std.mem.eql(u8, args[2], "installed-allow"));
-        } else if (std.mem.eql(u8, args[2], "authorization-lifetime")) {
-            try @import("fixture_direct_table_authorization").run(init, client, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "capture-prepare")) {
-            profile.captured = try Captured.prepare(init, client, &admin, profile.role);
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "capture-resume")) {
-            try Captured.recover(init, client, &admin, profile.captured.?);
-        } else if (std.mem.eql(u8, args[2], "capture-relational")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            try Captured.relational(init, fresh, &admin);
-        } else if (std.mem.eql(u8, args[2], "capture-named")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            try Captured.namedRelational(init, fresh, &admin);
-        } else if (std.mem.eql(u8, args[2], "caller-deny") or std.mem.eql(u8, args[2], "caller-allow")) {
-            const allow = std.mem.eql(u8, args[2], "caller-allow");
-            const identity = try admin.client.query(.{ .realm = 42, .principal = 101, .kind = .{ .authorization = .{ .kind = .identity } } }, try key(if (allow) 55 else 29));
-            _ = try admin.change(.{ .rotate_credential = .{ .principal = 101, .expected_epoch = identity.body.authorization.body.identity.credential_epoch, .public_key = (try key(if (allow) 29 else 55)).public_key.toBytes() } });
-        } else if (std.mem.eql(u8, args[2], "initialize")) {
-            (try client.call(.initialize)).deinit();
-        } else if (std.mem.eql(u8, args[2], "board-inspector")) {
-            const role = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("board-inspector"), .login = true } })).?;
-            _ = try admin.change(.{ .bind_credential = .{ .principal = 104, .role = role, .public_key = (try key(12)).public_key.toBytes() } });
-            _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .realm, .id = 0 }, .grantee = role, .privileges = p.permission(.inspect) } });
-        } else if (std.mem.eql(u8, args[2], "maintained-initialize")) {
-            (try client.call(.initialize)).deinit();
-            _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .realm, .id = 0 }, .grantee = profile.role, .privileges = p.permission(.inspect) } });
-        } else if (std.mem.eql(u8, args[2], "maintained-prepare")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            profile.maintained = .{ try Maintained.prepare(init, fresh, &admin, profile.role, false), try Maintained.prepare(init, fresh, &admin, profile.role, true) };
-            try save(init, args[3], profile);
-        } else if (std.mem.eql(u8, args[2], "maintained-resume") or std.mem.eql(u8, args[2], "maintained-backfill")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            for (profile.maintained.?) |state| try Maintained.recover(init, fresh, &admin, state, std.mem.eql(u8, args[2], "maintained-backfill"));
-        } else if (std.mem.startsWith(u8, args[2], "relational-failure-")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            try RelationalFailures.run(init, fresh, &admin, profile.role, std.meta.stringToEnum(RelationalFailures.Case, args[2]["relational-failure-".len..]) orelse return error.UnknownProofPhase);
-        } else if (std.mem.startsWith(u8, args[2], "unified-boundary-")) {
-            var fresh = client;
-            fresh.key = try key(if (profile.captured != null) 59 else 29);
-            const boundaries = @import("fixture_direct_unified_boundaries");
-            try boundaries.run(init, fresh, &admin, profile.role, std.meta.stringToEnum(boundaries.Case, args[2]["unified-boundary-".len..]) orelse return error.UnknownProofPhase);
-        } else if (std.mem.startsWith(u8, args[2], "capacity-captured-")) {
-            const capacity = @import("fixture_direct_relational_capacity");
-            const path = std.fs.path.dirname(args[3]) orelse ".";
-            const command = args[2]["capacity-captured-".len..];
-            if (std.mem.eql(u8, command, "status")) {
-                var encoder: std.json.Stringify = .{ .writer = &output.interface };
-                try p.Json.write(try capacity.status(init, client, path), &encoder);
-                return output.interface.flush();
-            }
-            try capacity.run(init, client, &admin, profile.role, path, std.meta.stringToEnum(capacity.Mode, command) orelse return error.UnknownProofPhase);
-        } else if (std.mem.eql(u8, args[2], "capacity-exchange-status")) {
-            var encoder: std.json.Stringify = .{ .writer = &output.interface };
-            try p.Json.write(try @import("fixture_direct_relational_exchanges").status(init, client, std.fs.path.dirname(args[3]) orelse "."), &encoder);
-            return output.interface.flush();
-        } else if (std.mem.eql(u8, args[2], "capture-exchange-workers")) {
-            var fresh = client;
-            fresh.key = try key(if (profile.captured != null) 59 else 29);
-            try @import("fixture_direct_exchange_workers").run(init, fresh, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "capture-exchanges") or std.mem.eql(u8, args[2], "capture-exchanges-prepare") or std.mem.eql(u8, args[2], "capture-exchanges-resume") or std.mem.eql(u8, args[2], "capture-exchanges-pressure")) {
-            var fresh = client;
-            fresh.key = try key(if (profile.captured != null) 59 else 29);
-            const mode: @import("fixture_direct_relational_exchanges").Mode = if (std.mem.endsWith(u8, args[2], "-prepare")) .prepare else if (std.mem.endsWith(u8, args[2], "-resume")) .recover else if (std.mem.endsWith(u8, args[2], "-pressure")) .pressure else .all;
-            try @import("fixture_direct_relational_exchanges").run(init, fresh, &admin, profile.role, std.fs.path.dirname(args[3]) orelse ".", mode);
-        } else if (std.mem.eql(u8, args[2], "capture-source-pages")) {
-            var fresh = client;
-            if (profile.captured != null) fresh.key = try key(59);
-            try Captured.sourcePages(init, fresh, &admin, profile.role);
-            try Predicates.run(init, fresh, &admin, profile.role);
-        } else if (std.mem.eql(u8, args[2], "capture-uncertain-pin") or std.mem.eql(u8, args[2], "capture-uncertain-release")) {
-            profile.captured = try Captured.uncertain(init, client, &admin, profile.captured.?, std.mem.eql(u8, args[2], "capture-uncertain-pin"));
-            try save(init, args[3], profile);
-        } else return error.UnknownProofPhase;
     }
     try output.interface.print("Direct Table {s}: passed\n", .{args[2]});
     try output.interface.flush();
+}
+
+noinline fn managedPhase(init: std.process.Init, client: c.DirectTableClient, args: []const [:0]const u8, admin: *Admin, role: u64) !void {
+    if (std.mem.eql(u8, args[2], "managed-prepare")) {
+        try @import("fixture_managed_table").prepare(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "managed-recover")) {
+        try @import("fixture_managed_table").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "managed-verify")) {
+        try @import("fixture_managed_table").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}), admin, role);
+    } else if (std.mem.eql(u8, args[2], "managed-prefix")) {
+        try @import("fixture_managed_table").incomplete(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.managed", .{args[3]}));
+    } else return error.UnknownProofPhase;
+}
+
+noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args: []const [:0]const u8, admin: *Admin, profile: *Profile, output: *std.Io.Writer) !void {
+    const directory = try std.Io.Dir.cwd().openDir(init.io, std.fs.path.dirname(args[3]) orelse ".", .{});
+    defer directory.close(init.io);
+    if (std.mem.startsWith(u8, args[2], "retained-input-"))
+        return Captured.RetainedTableInput.run(init, client, admin, profile.role, args[3], args[2]["retained-input-".len..], Captured.table);
+    if (std.mem.startsWith(u8, args[2], "station-transaction-")) {
+        @import("fixture_transactional_station").run(init, client, admin, profile.role, args[3], args[2]["station-transaction-".len..]) catch |err| {
+            std.debug.print("Private Station {s}: {s}; native={any} data={any}\n", .{ args[2], @errorName(err), client.authority.last_rejection, client.service.last_rejection });
+            return err;
+        };
+        return;
+    }
+    if (std.mem.eql(u8, args[2], "log-baseline-prepare")) {
+        try @import("fixture_log_runtime").prepare(init, client, profile.role, args[3], output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "log-baseline-expiry-ready")) {
+        try @import("fixture_log_runtime").expiryReady(init, client, args[3], output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "log-baseline-measure") or std.mem.eql(u8, args[2], "log-baseline-recover")) {
+        try @import("fixture_log_runtime").execute(init, client, profile.role, args[3], std.mem.eql(u8, args[2], "log-baseline-recover"), output);
+        return output.flush();
+    } else if (std.mem.startsWith(u8, args[2], "log-baseline-inspect-")) {
+        const operation_id = try std.fmt.parseInt(u64, args[2]["log-baseline-inspect-".len..], 10);
+        try @import("fixture_log_runtime").inspectOriginal(init, client, args[3], operation_id, output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "callers")) {
+        (try client.call(.initialize)).deinit();
+        try Conditions.callers(init.gpa, client);
+    } else if (std.mem.eql(u8, args[2], "growth-write")) {
+        (try client.call(.initialize)).deinit();
+        profile.growth = try Growth.write(init, client, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "growth-recover")) {
+        try Growth.recover(init, client, profile.growth.?);
+    } else if (std.mem.eql(u8, args[2], "dependency-growth-write")) {
+        profile.dependency_growth = try Dependencies.growthWrite(client, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "dependency-growth-recover")) {
+        try Dependencies.growthRecover(client, admin, profile.dependency_growth.?);
+    } else if (std.mem.eql(u8, args[2], "resource-growth-write")) {
+        const checkpoint = try std.fmt.allocPrint(init.gpa, "{s}.resource-growth", .{args[3]});
+        defer init.gpa.free(checkpoint);
+        profile.resource_growth = try NamedResources.growthWrite(init, client, admin, profile.role, checkpoint);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "resource-growth-recover")) {
+        try NamedResources.growthRecover(init.gpa, client, profile.resource_growth.?);
+    } else if (std.mem.eql(u8, args[2], "prepared-lifetime")) {
+        try @import("fixture_direct_table_prepared").run(init.gpa, client, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "projection")) {
+        try @import("fixture_direct_table_projection").run(client, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "collations")) {
+        try @import("fixture_direct_table_collations").run(client);
+    } else if (std.mem.eql(u8, args[2], "collations-recover")) {
+        try @import("fixture_direct_table_collations").recover(client);
+    } else if (std.mem.eql(u8, args[2], "count-ranges")) {
+        try @import("fixture_direct_table_count_ranges").run(client, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "resource-save")) {
+        var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
+        defer prepared_arena.deinit();
+        var preparing = client;
+        preparing.allocator = prepared_arena.allocator();
+        profile.named_resources = try NamedResources.prepare(preparing, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "resource-admit")) {
+        try NamedResources.admit(client, profile.named_resources.?);
+    } else if (std.mem.startsWith(u8, args[2], "resource-prepare-")) {
+        const index = try std.fmt.parseInt(u8, args[2]["resource-prepare-".len..], 10);
+        if (index > 1) return error.UnexpectedPhase;
+        try NamedResources.allocationPlan(client, profile.named_resources.?, index);
+    } else if (std.mem.startsWith(u8, args[2], "resource-allocate-")) {
+        const index = try std.fmt.parseInt(u8, args[2]["resource-allocate-".len..], 10);
+        if (index > 1) return error.UnexpectedPhase;
+        try NamedResources.allocate(client, admin, profile.named_resources.?, index);
+    } else if (std.mem.startsWith(u8, args[2], "resource-initialize-")) {
+        const phase = try std.fmt.parseInt(u8, args[2]["resource-initialize-".len..], 10);
+        if (phase > 2) return error.UnexpectedPhase;
+        try NamedResources.initialize(init.io, client, admin, profile.named_resources.?, phase);
+    } else if (std.mem.eql(u8, args[2], "resource-publish")) {
+        try NamedResources.publish(client, profile.named_resources.?);
+    } else if (std.mem.eql(u8, args[2], "resource-dependency-save")) {
+        profile.named_resources.?.dependencies = try NamedResources.dependencyPlan(client, profile.named_resources.?);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "resource-dependency-register")) {
+        try NamedResources.dependencyUncertain(client, profile.named_resources.?, false);
+    } else if (std.mem.eql(u8, args[2], "resource-dependency-recover")) {
+        try NamedResources.dependencyRecover(client, admin, profile.named_resources.?);
+    } else if (std.mem.eql(u8, args[2], "resource-dependency-remove")) {
+        try NamedResources.dependencyUncertain(client, profile.named_resources.?, true);
+    } else if (std.mem.eql(u8, args[2], "resource-verify")) {
+        try NamedResources.verify(init.io, client, admin, profile.named_resources.?);
+    } else if (std.mem.eql(u8, args[2], "dependency-prepare")) {
+        var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
+        defer prepared_arena.deinit();
+        var preparing = client;
+        preparing.allocator = prepared_arena.allocator();
+        profile.dependencies = try Dependencies.prepare(preparing, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "dependency-register")) {
+        try Dependencies.uncertain(client, profile.dependencies.?.host_registration);
+    } else if (std.mem.eql(u8, args[2], "dependency-recover")) {
+        try Dependencies.recover(client, admin, profile.dependencies.?);
+    } else if (std.mem.eql(u8, args[2], "dependency-remove")) {
+        try Dependencies.uncertain(client, profile.dependencies.?.host_removal);
+    } else if (std.mem.eql(u8, args[2], "dependency-final")) {
+        try Dependencies.finish(client, profile.dependencies.?);
+    } else if (std.mem.eql(u8, args[2], "growth-read")) {
+        try Growth.read(init, client, profile.growth.?);
+    } else if (std.mem.eql(u8, args[2], "growth-maintenance")) {
+        try Growth.maintenance(client, profile.growth.?, output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "kv-prepare")) {
+        try @import("fixture_direct_kv").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "state-transaction-prepare")) {
+        try @import("fixture_direct_state_transaction").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}), false);
+    } else if (std.mem.eql(u8, args[2], "state-transaction-recover")) {
+        try @import("fixture_direct_state_transaction").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "state-transaction-verify")) {
+        try @import("fixture_direct_state_transaction").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.state-transaction", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-result-prepare")) {
+        try @import("fixture_direct_log_token").prepareResults(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-result-open")) {
+        try @import("fixture_direct_log_token").openResults(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-result-verify")) {
+        try @import("fixture_direct_log_token").verifyResults(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-result", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-token-prepare")) {
+        try @import("fixture_direct_log_token").prepareWorkloads(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-token-execute")) {
+        try @import("fixture_direct_log_token").executeWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-token-settle")) {
+        try @import("fixture_direct_log_token").settleWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "workload-token-verify")) {
+        try @import("fixture_direct_log_token").verifyWorkloads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.workload-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "log-token-prepare")) {
+        try @import("fixture_direct_log_token").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "log-token-recover")) {
+        try @import("fixture_direct_log_token").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "log-token-verify")) {
+        try @import("fixture_direct_log_token").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.log-token", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-prepare")) {
+        try @import("fixture_direct_queue_transfer").automaticPrepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-observe")) {
+        const observed = try @import("fixture_direct_queue_transfer").automaticObserve(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}));
+        var encoder: std.json.Stringify = .{ .writer = output };
+        try p.Json.write(observed, &encoder);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "automatic-queue-transfer-verify") or std.mem.eql(u8, args[2], "automatic-queue-transfer-reopen")) {
+        try @import("fixture_direct_queue_transfer").automaticVerify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.automatic-queue-transfer", .{args[3]}), std.mem.eql(u8, args[2], "automatic-queue-transfer-reopen"));
+    } else if (std.mem.eql(u8, args[2], "queue-transfer-prepare")) {
+        try @import("fixture_direct_queue_transfer").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-transfer-recover")) {
+        try @import("fixture_direct_queue_transfer").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-transfer-verify")) {
+        try @import("fixture_direct_queue_transfer").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue-transfer", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "mixed-transaction-prepare")) {
+        try @import("fixture_direct_state_transaction").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}), true);
+    } else if (std.mem.eql(u8, args[2], "mixed-transaction-recover")) {
+        try @import("fixture_direct_state_transaction").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "mixed-transaction-verify")) {
+        try @import("fixture_direct_state_transaction").verify(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.mixed-transaction", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "kv-recover")) {
+        try @import("fixture_direct_kv").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "kv-verify")) {
+        try @import("fixture_direct_kv").verify(init, client, admin, try std.fmt.allocPrint(init.arena.allocator(), "{s}.kv", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-prepare")) {
+        try @import("fixture_direct_queue").prepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-recover")) {
+        try @import("fixture_direct_queue").recover(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-release") or std.mem.eql(u8, args[2], "queue-release-recover")) {
+        try @import("fixture_direct_queue").releaseReads(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}), std.mem.eql(u8, args[2], "queue-release-recover"));
+    } else if (std.mem.eql(u8, args[2], "queue-terminal-prepare")) {
+        try @import("fixture_direct_queue").terminalPrepare(init, client, profile.role, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-terminal-ack")) {
+        try @import("fixture_direct_queue").terminalAck(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
+    } else if (std.mem.eql(u8, args[2], "queue-terminal-observe")) {
+        const ready = try @import("fixture_direct_queue").terminalObserve(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.terminal", .{args[3]}));
+        var encoder: std.json.Stringify = .{ .writer = output };
+        try p.Json.write(.{ .ready = ready }, &encoder);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "queue-maintenance")) {
+        const expired = try @import("fixture_direct_queue").maintenance(init, client, try std.fmt.allocPrint(init.arena.allocator(), "{s}.queue", .{args[3]}));
+        var encoder: std.json.Stringify = .{ .writer = output };
+        try p.Json.write(.{ .expired = expired }, &encoder);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "stream-maintenance-prepare")) {
+        try streamMaintenancePrepare(init, client, profile, args[3]);
+    } else if (std.mem.eql(u8, args[2], "stream-maintenance-check")) {
+        try streamMaintenanceCheck(init, client, profile, args[3], output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "maintenance-prepare")) {
+        profile.maintenance = try Maintenance.prepare(init, client, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "maintenance-inspect")) {
+        try Maintenance.inspect(client, profile.maintenance.?, output);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "maintenance-foreground")) {
+        return Maintenance.foreground(init, client, profile.maintenance.?, output);
+    } else if (std.mem.eql(u8, args[2], "maintenance-plan-writes")) {
+        try Maintenance.planWrites(init, client, &profile.maintenance.?);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "maintenance-write")) {
+        return Maintenance.runWrites(init, client, profile.maintenance.?, false, output);
+    } else if (std.mem.eql(u8, args[2], "maintenance-recover-writes")) {
+        return Maintenance.runWrites(init, client, profile.maintenance.?, true, output);
+    } else if (std.mem.eql(u8, args[2], "maintenance-verify-writes")) {
+        try Maintenance.verifyWritten(init, client, &profile.maintenance.?);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "maintenance-wal")) {
+        try Maintenance.verify(init, client, &profile.maintenance.?, false);
+    } else if (std.mem.eql(u8, args[2], "maintenance-flushed")) {
+        try Maintenance.verify(init, client, &profile.maintenance.?, true);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "maintenance-maintained")) {
+        try Maintenance.maintained(init, client, &profile.maintenance.?);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "write")) {
+        try write(init, client, profile, args[3]);
+        profile.delegation = try Delegation.prepare(client);
+        try SqlPins.prepare(init, client, directory);
+        profile.conditions = try Conditions.prepare(init.gpa, client);
+        profile.history = try History.prepare(client);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "pressure-read")) {
+        var reader = try retainedRows(init, client, profile.*);
+        defer reader.deinit();
+    } else if (std.mem.eql(u8, args[2], "recover")) {
+        try Delegation.recover(client, &profile.delegation.?);
+        std.debug.print("Direct Table recovery: retained delegation passed\n", .{});
+        try History.recover(client, &profile.history.?);
+        std.debug.print("Direct Table recovery: history checkpoint passed\n", .{});
+        try SqlPins.recover(init, client, directory);
+        std.debug.print("Direct Table recovery: SQL pin journal passed\n", .{});
+        try Conditions.recover(init.gpa, client, &profile.conditions.?);
+        std.debug.print("Direct Table recovery: conditional names passed\n", .{});
+        try recover(init, client, admin, profile.*, directory);
+        std.debug.print("Direct Table recovery: original receipts and reads passed\n", .{});
+        var lifecycle = try Lifecycle.evolve(init.gpa, init.io, directory, client, profile.role, profile.delegation.?);
+        defer lifecycle.deinit();
+        profile.lifecycle = lifecycle.value;
+        std.debug.print("Direct Table recovery: lifecycle evolution passed\n", .{});
+        try Delegation.verify(client, profile.delegation.?);
+        std.debug.print("Direct Table recovery: delegated readback passed\n", .{});
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "history-position")) {
+        var reader = try History.tail(client, profile.history.?, profile.history.?.checkpoint.?.source.point.position);
+        defer reader.deinit();
+        _ = try reader.checkpoint();
+    } else if (std.mem.eql(u8, args[2], "lifecycle")) {
+        try Delegation.verify(client, profile.delegation.?);
+        std.debug.print("Direct Table lifecycle: delegated readback passed\n", .{});
+        try Lifecycle.verify(init.gpa, client, profile.lifecycle.?, true);
+        std.debug.print("Direct Table lifecycle: retained sources and closure passed\n", .{});
+        try Conditions.verify(client, profile.conditions.?);
+        std.debug.print("Direct Table lifecycle: conditional names passed\n", .{});
+        try History.verify(client, profile.history.?);
+        std.debug.print("Direct Table lifecycle: history replay passed\n", .{});
+        try History.close(client, profile.history.?);
+        std.debug.print("Direct Table lifecycle: history closure passed\n", .{});
+        try Delegation.close(client, profile.delegation.?);
+        std.debug.print("Direct Table lifecycle: delegation closure passed\n", .{});
+    } else if (std.mem.eql(u8, args[2], "delegated-closed")) {
+        try Delegation.closed(client, profile.delegation.?);
+        try History.closed(client, profile.history.?);
+    } else if (std.mem.eql(u8, args[2], "follow-prepare")) {
+        profile.follow = try Follow.prepare(init, client, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "follow-resume")) {
+        try Follow.recover(init, client, admin, profile.follow.?);
+    } else if (std.mem.eql(u8, args[2], "follow-example")) {
+        try Follow.example(init, client, admin, profile.follow.?);
+    } else if (std.mem.eql(u8, args[2], "installed-authorization")) {
+        profile.selected_login = try @import("fixture_direct_table_authorization").installed(client, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "installed-deny") or std.mem.eql(u8, args[2], "installed-allow")) {
+        try @import("fixture_direct_table_authorization").selection(admin, profile.selected_login.?, profile.role, std.mem.eql(u8, args[2], "installed-allow"));
+    } else if (std.mem.eql(u8, args[2], "authorization-lifetime")) {
+        try @import("fixture_direct_table_authorization").run(init, client, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "capture-prepare")) {
+        profile.captured = try Captured.prepare(init, client, admin, profile.role);
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "capture-resume")) {
+        try Captured.recover(init, client, admin, profile.captured.?);
+    } else if (std.mem.eql(u8, args[2], "capture-relational")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        try Captured.relational(init, fresh, admin);
+    } else if (std.mem.eql(u8, args[2], "capture-named")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        try Captured.namedRelational(init, fresh, admin);
+    } else if (std.mem.eql(u8, args[2], "caller-deny") or std.mem.eql(u8, args[2], "caller-allow")) {
+        const allow = std.mem.eql(u8, args[2], "caller-allow");
+        const identity = try admin.client.query(.{ .realm = 42, .principal = 101, .kind = .{ .authorization = .{ .kind = .identity } } }, try key(if (allow) 55 else 29));
+        _ = try admin.change(.{ .rotate_credential = .{ .principal = 101, .expected_epoch = identity.body.authorization.body.identity.credential_epoch, .public_key = (try key(if (allow) 29 else 55)).public_key.toBytes() } });
+    } else if (std.mem.eql(u8, args[2], "initialize")) {
+        (try client.call(.initialize)).deinit();
+    } else if (std.mem.eql(u8, args[2], "board-inspector")) {
+        const role = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("board-inspector"), .login = true } })).?;
+        _ = try admin.change(.{ .bind_credential = .{ .principal = 104, .role = role, .public_key = (try key(12)).public_key.toBytes() } });
+        _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .realm, .id = 0 }, .grantee = role, .privileges = p.permission(.inspect) } });
+    } else if (std.mem.eql(u8, args[2], "maintained-initialize")) {
+        (try client.call(.initialize)).deinit();
+        _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .realm, .id = 0 }, .grantee = profile.role, .privileges = p.permission(.inspect) } });
+    } else if (std.mem.eql(u8, args[2], "maintained-prepare")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        profile.maintained = .{ try Maintained.prepare(init, fresh, admin, profile.role, false), try Maintained.prepare(init, fresh, admin, profile.role, true) };
+        try save(init, args[3], profile.*);
+    } else if (std.mem.eql(u8, args[2], "maintained-resume") or std.mem.eql(u8, args[2], "maintained-backfill")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        for (profile.maintained.?) |state| try Maintained.recover(init, fresh, admin, state, std.mem.eql(u8, args[2], "maintained-backfill"));
+    } else if (std.mem.startsWith(u8, args[2], "relational-failure-")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        try RelationalFailures.run(init, fresh, admin, profile.role, std.meta.stringToEnum(RelationalFailures.Case, args[2]["relational-failure-".len..]) orelse return error.UnknownProofPhase);
+    } else if (std.mem.startsWith(u8, args[2], "unified-boundary-")) {
+        var fresh = client;
+        fresh.key = try key(if (profile.captured != null) 59 else 29);
+        const boundaries = @import("fixture_direct_unified_boundaries");
+        try boundaries.run(init, fresh, admin, profile.role, std.meta.stringToEnum(boundaries.Case, args[2]["unified-boundary-".len..]) orelse return error.UnknownProofPhase);
+    } else if (std.mem.startsWith(u8, args[2], "capacity-captured-")) {
+        const capacity = @import("fixture_direct_relational_capacity");
+        const path = std.fs.path.dirname(args[3]) orelse ".";
+        const command = args[2]["capacity-captured-".len..];
+        if (std.mem.eql(u8, command, "status")) {
+            var encoder: std.json.Stringify = .{ .writer = output };
+            try p.Json.write(try capacity.status(init, client, path), &encoder);
+            return output.flush();
+        }
+        try capacity.run(init, client, admin, profile.role, path, std.meta.stringToEnum(capacity.Mode, command) orelse return error.UnknownProofPhase);
+    } else if (std.mem.eql(u8, args[2], "capacity-exchange-status")) {
+        var encoder: std.json.Stringify = .{ .writer = output };
+        try p.Json.write(try @import("fixture_direct_relational_exchanges").status(init, client, std.fs.path.dirname(args[3]) orelse "."), &encoder);
+        return output.flush();
+    } else if (std.mem.eql(u8, args[2], "capture-exchange-workers")) {
+        var fresh = client;
+        fresh.key = try key(if (profile.captured != null) 59 else 29);
+        try @import("fixture_direct_exchange_workers").run(init, fresh, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "capture-exchanges") or std.mem.eql(u8, args[2], "capture-exchanges-prepare") or std.mem.eql(u8, args[2], "capture-exchanges-resume") or std.mem.eql(u8, args[2], "capture-exchanges-pressure")) {
+        var fresh = client;
+        fresh.key = try key(if (profile.captured != null) 59 else 29);
+        const mode: @import("fixture_direct_relational_exchanges").Mode = if (std.mem.endsWith(u8, args[2], "-prepare")) .prepare else if (std.mem.endsWith(u8, args[2], "-resume")) .recover else if (std.mem.endsWith(u8, args[2], "-pressure")) .pressure else .all;
+        try @import("fixture_direct_relational_exchanges").run(init, fresh, admin, profile.role, std.fs.path.dirname(args[3]) orelse ".", mode);
+    } else if (std.mem.eql(u8, args[2], "capture-source-pages")) {
+        var fresh = client;
+        if (profile.captured != null) fresh.key = try key(59);
+        try Captured.sourcePages(init, fresh, admin, profile.role);
+        try Predicates.run(init, fresh, admin, profile.role);
+    } else if (std.mem.eql(u8, args[2], "capture-uncertain-pin") or std.mem.eql(u8, args[2], "capture-uncertain-release")) {
+        profile.captured = try Captured.uncertain(init, client, admin, profile.captured.?, std.mem.eql(u8, args[2], "capture-uncertain-pin"));
+        try save(init, args[3], profile.*);
+    } else return error.UnknownProofPhase;
 }
