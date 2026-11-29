@@ -53,7 +53,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         const supplied = (try p.Json.parseFromSlice(wire.Application.Bootstrap, allocator, bytes)).value;
         try supplied.validate();
         if (!std.mem.eql(u8, supplied.contract, "station-ledger-v1")) return error.UnsupportedApplicationContract;
-        break :parsed Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .declaration = (try p.Json.parseFromSlice(Configuration, allocator, supplied.configuration)).value };
+        break :parsed Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .activation_directory = supplied.activation_directory, .declaration = (try p.Json.parseFromSlice(Configuration, allocator, supplied.configuration)).value };
     } else (try p.Json.parseFromSlice(Config, allocator, bytes)).value;
     if ((local or placed) == (config.seed_file != null) or (placed and config.generation != 0)) return error.InvalidBootstrap;
     const actor = try station.Runner.declare(allocator, config.declaration.actor);

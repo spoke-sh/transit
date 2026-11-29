@@ -8663,6 +8663,7 @@
     },
     "packages/zig/transit-catalog/src/DirectQueueClient.zig": {
       "errors": {
+        "AuthorityUnavailable": 1,
         "IncompatibleDefinition": 1,
         "InvalidEffectSource": 1,
         "InvalidQueueIntent": 1,
@@ -8698,12 +8699,13 @@
         "Page.effectSource()": "<inferred>",
         "Saved.validate()": "<inferred>",
         "apply()": "<inferred>",
+        "applyAfterReplay()": "<inferred>",
         "load()": "<inferred>",
         "save()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 18,
         "catch": 0
       },
       "imports": [
