@@ -141,6 +141,91 @@ pub const Workspace = struct {
     }
 };
 
+/// Keyset reads are relative to the supplied lower bound in one exact
+/// transaction workspace. The caller must keep the same revision across pages.
+pub const Read = union(enum) {
+    head: p.DocumentOperation.Target,
+    members: struct { target: p.DocumentOperation.Partition, after: ?[16]u8, limit: u8 },
+    causal_path: struct { target: p.DocumentOperation.Target, path: []const []const u8 },
+
+    pub fn partition(self: Read) p.DocumentOperation.Partition {
+        return switch (self) {
+            .head => |v| v.partition,
+            .members => |v| v.target,
+            .causal_path => |v| v.target.partition,
+        };
+    }
+    pub fn validate(self: Read) !void {
+        switch (self) {
+            .head => |v| try v.validate(),
+            .members => |v| {
+                try v.target.validate();
+                if (v.limit == 0 or v.limit > max_members) return error.InvalidTransactionRead;
+            },
+            .causal_path => |v| {
+                try v.target.validate();
+                if (v.path.len == 0 or v.path.len > std.math.maxInt(u16)) return error.DocumentPathCapacity;
+                for (v.path) |name| if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalOperation;
+            },
+        }
+    }
+};
+const max_members = 8;
+const Head = p.DocumentOperation.Read.Collection.Head;
+pub const ReadResult = union(enum) {
+    head: ?Head,
+    members: struct { heads: [max_members]?Head = @splat(null), count: u8 = 0, complete: bool = false },
+    causal_path: struct {
+        head: ?Head,
+        path: [32]u8,
+        status: ?@import("transit_document").CausalTree(@import("DocumentIndex.zig")).Status,
+        alternatives: u32,
+    },
+
+    pub fn validate(self: ReadResult, request: Read) !void {
+        try request.validate();
+        switch (request) {
+            .head => |v| {
+                if (self != .head) return error.InvalidTransactionRead;
+                if (self.head) |head| {
+                    try head.validate();
+                    try v.requireHistorical(head.basis().target);
+                }
+            },
+            .members => |v| {
+                if (self != .members or self.members.count > v.limit or (self.members.count == 0 and !self.members.complete)) return error.InvalidTransactionRead;
+                var previous = v.after;
+                for (self.members.heads, 0..) |item, i| {
+                    if ((item != null) != (i < self.members.count)) return error.InvalidTransactionRead;
+                    const head = item orelse continue;
+                    try head.validate();
+                    const target = head.basis().target;
+                    try v.target.requireHistorical(target.partition);
+                    if (previous) |id| if (std.mem.order(u8, &id, &target.document) != .lt) return error.InvalidTransactionRead;
+                    previous = target.document;
+                }
+            },
+            .causal_path => |v| {
+                if (self != .causal_path) return error.InvalidTransactionRead;
+                const result = self.causal_path;
+                if (!std.meta.eql(result.path, try @import("DocumentPartition.zig").pathHash(v.path))) return error.InvalidTransactionRead;
+                if (result.head) |head| {
+                    try head.validate();
+                    try v.target.requireHistorical(head.basis().target);
+                }
+                if ((result.status != null) != (result.head != null and result.head.? == .live)) return error.InvalidTransactionRead;
+                if (result.status) |status| {
+                    switch (status) {
+                        .conflict => if (result.alternatives < 2) return error.InvalidTransactionRead,
+                        .value, .null_value => if (result.alternatives != 1) return error.InvalidTransactionRead,
+                        .missing, .type_error => if (result.alternatives != 0) return error.InvalidTransactionRead,
+                    }
+                } else if (result.alternatives != 0) return error.InvalidTransactionRead;
+            },
+        }
+    }
+};
+
 pub const Provisional = struct {
     statement: x.Statement,
     target: p.DocumentOperation.Target,
@@ -184,7 +269,7 @@ pub const Preparation = struct {
             !std.meta.eql(self.predecessor.declared.declaration.interpretation, target.interpretation) or self.predecessor.initialization.ordinal != target.partition or
             self.predecessor.changed_next_lsn != self.guard.source.changed_next_lsn or !std.meta.eql(self.guard.source.heads_digest, if (self.predecessor.documents_root) |v| @as(?[32]u8, v.digest) else null) or
             self.guard.source.observed.partition != self.predecessor.initialization.partition or self.guard.source.observed.next_lsn > self.predecessor.next_lsn or
-            std.meta.eql(self.predecessor.documents_root, self.successor.heads)) return error.InvalidDocumentTransaction;
+            std.meta.eql(self.predecessor.operations_root, self.successor.operations)) return error.InvalidDocumentTransaction;
         _ = try self.preparedPosition();
     }
     pub fn preparedPosition(self: Preparation) !d.Position {

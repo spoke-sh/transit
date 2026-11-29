@@ -2502,9 +2502,14 @@ fn rollbackDocumentDeletion(service: *@import("LocalTableService.zig"), key_valu
     defer later.deinit();
     original.operation += 1;
     const rollback: c.DirectTransactionSavepoint.Request = .{ .transaction = status.begin.identity, .operation = original, .sequence = 2, .basis = later.value.result.transaction.status.revision, .action = .{ .rollback = name } };
-    const resumed = try dispatch(service, .{ .transaction = .{ .savepoint = .{ .key = key_value, .request = rollback, .steps = 8 } } });
+    const command_value: c.DirectTableProtocol.Action = .{ .transaction = .{ .savepoint = .{ .key = key_value, .request = rollback, .steps = 8 } } };
+    const started = try dispatch(service, command_value);
+    defer started.deinit();
+    try t.expect(started.value.result.transaction.savepoint.completed == null);
+    const resumed = try dispatch(service, command_value);
     defer resumed.deinit();
-    const again = try dispatchContext(service, read, null, null, 29, .{ .key = key_value, .revision = resumed.value.result.transaction.savepoint.completed.? });
+    const restored = resumed.value.result.transaction.savepoint.completed orelse return error.TransactionControlPending;
+    const again = try dispatchContext(service, read, null, null, 29, .{ .key = key_value, .revision = restored });
     defer again.deinit();
     try t.expectEqualDeep(visible.value.result.document_data.head, again.value.result.document_data.head);
     const remembered = try dispatch(service, .{ .transaction = .{ .document_outcome = .{ .key = key_value, .request = request } } });
@@ -2605,6 +2610,25 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
         const draft = try dispatchContext(service, .{ .document_data = .{ .head = insert.target } }, null, null, 29, .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision });
         defer draft.deinit();
         try t.expectEqualDeep(results[ordinal].provisional.state.?, draft.value.result.document_data.head.?.basis().state);
+        const page_context: c.DirectTransactionRead.Context = .{ .key = writing.key, .revision = updated_status.value.result.transaction.status.revision };
+        var after: ?[16]u8 = null;
+        var found = false;
+        for (0..3) |_| {
+            const members: c.DirectTableProtocol.Action = .{ .document_data = .{ .transaction_view = .{ .members = .{ .target = insert.target.partition, .after = after, .limit = 1 } } } };
+            const response = try dispatchContext(service, members, null, null, 29, page_context);
+            defer response.deinit();
+            const page = response.value.result.document_data.transaction_view.members;
+            if (page.count != 0) {
+                const member = page.heads[0].?.basis();
+                after = member.target.document;
+                if (std.meta.eql(member.target, insert.target)) {
+                    try t.expectEqualDeep(results[ordinal].provisional.state.?, member.state);
+                    found = true;
+                }
+            }
+            if (page.complete) break;
+        } else return error.DocumentReadLimitExceeded;
+        try t.expect(found);
         try t.expectError(error.TransactionReadChanged, dispatchContext(service, head, null, null, 29, prior_basis));
     }
     // Delete one of the provisional heads and insert its audit row together.
@@ -2636,28 +2660,43 @@ fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), decla
     try t.expectEqual(2, summary.provisional_count);
     try t.expectEqual(1, summary.rows_affected);
     try t.expectEqual(1, summary.document_changes);
-    const again = try dispatch(service, execute);
-    defer again.deinit();
-    try t.expectEqualDeep(summary, again.value.result.transaction.batch);
+    const repeated_batch = try dispatch(service, execute);
+    defer repeated_batch.deinit();
+    try t.expectEqualDeep(summary, repeated_batch.value.result.transaction.batch);
     const invisible = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
     defer invisible.deinit();
     try t.expectEqual(0, invisible.value.result.lookup.?.row_count);
     try rollbackDocumentDeletion(service, writing.key, originals[1]);
     var write_settlement = writing.operation;
     write_settlement.operation += 190;
-    const commit = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = writing.key, .operation = write_settlement, .command = .commit, .steps = 32 } } });
-    defer commit.deinit();
-    try t.expectEqual(.committed, commit.value.result.transaction.status.observation.decided.outcome);
-    try t.expect(commit.value.result.transaction.status.cleanup_complete);
-    const visible = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
-    defer visible.deinit();
-    try t.expectEqual(1, visible.value.result.lookup.?.row_count);
+    var decided: ?p.Transaction.Decision = null;
+    for (0..10) |_| {
+        const advanced = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = writing.key, .operation = write_settlement, .command = .commit, .steps = 1 } } });
+        defer advanced.deinit();
+        const status = advanced.value.result.transaction.status;
+        if (status.observation == .decided) {
+            decided = status.observation.decided;
+            try t.expect(!status.cleanup_complete);
+            break;
+        }
+    }
+    try t.expectEqual(.committed, (decided orelse return error.TransactionDecisionMissing).outcome);
+    // Prepared Tables wait for cleanup. A separate Document reader can resolve
+    // its partition against the same recorded decision in this interval.
+    try t.expectError(error.TransactionPrepared, dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } }));
     const removed = try dispatch(service, .{ .document_data = .{ .original = .{ .deletion = deletion } } });
     defer removed.deinit();
     try t.expectEqualDeep(deletion, removed.value.result.document_data.receipt.?.deletion.deletion);
     const remaining = try dispatch(service, .{ .document_data = .{ .head = originals[1].work.target() } });
     defer remaining.deinit();
     try t.expectEqualDeep(results[1].provisional.state.?, remaining.value.result.document_data.head.?.basis().state);
+    const cleaned = try dispatch(service, .{ .transaction = .{ .advance = .{ .key = writing.key, .steps = 32 } } });
+    defer cleaned.deinit();
+    try t.expectEqualDeep(decided.?, cleaned.value.result.transaction.status.observation.decided);
+    try t.expect(cleaned.value.result.transaction.status.cleanup_complete);
+    const visible = try dispatch(service, .{ .lookup = .{ .namespace = 1, .name = "publications_audit" } });
+    defer visible.deinit();
+    try t.expectEqual(1, visible.value.result.lookup.?.row_count);
     for (originals, results) |saved, reported| {
         const recovered = try dispatch(service, .{ .transaction = .{ .document_outcome = .{ .key = writing.key, .request = saved } } });
         defer recovered.deinit();
