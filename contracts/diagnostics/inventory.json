@@ -6908,6 +6908,8 @@
         "Scalar": [
           "null_value",
           "map",
+          "list",
+          "text",
           "boolean",
           "signed",
           "unsigned",
@@ -6924,7 +6926,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 31,
+        "try": 32,
         "catch": 0
       },
       "imports": [
@@ -6963,9 +6965,9 @@
         "CatalogDenied": 2,
         "DocumentOperationConflict": 2,
         "DocumentPathCapacity": 2,
-        "InvalidDocumentCursor": 3,
+        "InvalidDocumentCursor": 7,
         "InvalidDocumentMutation": 2,
-        "InvalidDocumentResponse": 37,
+        "InvalidDocumentResponse": 51,
         "UnsupportedTransactionRead": 1
       },
       "outcomes": {
@@ -6983,6 +6985,9 @@
           "revision",
           "causal_cursor",
           "causal_page",
+          "sequence_cursor",
+          "sequence_child",
+          "sequence_page",
           "ordered_cursor",
           "ordered_page",
           "ordered_node",
@@ -6999,6 +7004,8 @@
           "revision",
           "causal_cursor",
           "causal_page",
+          "sequence_cursor",
+          "sequence_page",
           "ordered_cursor",
           "ordered_page",
           "ordered_node",
@@ -7023,12 +7030,13 @@
         "Work.validate()": "<inferred>",
         "checkPath()": "<inferred>",
         "checkRead()": "<inferred>",
+        "checkSequence()": "<inferred>",
         "execute()": "<inferred>",
         "openPartition()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 83,
+        "try": 104,
         "catch": 1
       },
       "imports": [
@@ -15242,6 +15250,58 @@
         "std"
       ]
     },
+    "packages/zig/transit-document/src/CausalSequence.zig": {
+      "errors": {
+        "DocumentDependencyMissing": 1,
+        "DocumentEvaluationBudget": 1,
+        "DocumentIdentityConflict": 1,
+        "DocumentReadLimitExceeded": 2,
+        "DocumentWrongDependency": 1,
+        "InvalidDeleteRange": 1,
+        "InvalidDocumentCursor": 2,
+        "InvalidLogicalOperation": 2,
+        "InvalidLogicalState": 10,
+        "InvalidSpanBoundary": 4,
+        "InvalidUtf8Span": 1
+      },
+      "outcomes": {
+        "Kind": [
+          "list",
+          "text"
+        ],
+        "Sequence().<return>.Step": [
+          "progress",
+          "complete",
+          "element",
+          "text"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Sequence().<return>.boundary()": "<inferred>",
+        "Sequence().<return>.edge()": "<inferred>",
+        "Sequence().<return>.erase()": "<inferred>",
+        "Sequence().<return>.get()": "<inferred>",
+        "Sequence().<return>.insert()": "<inferred>",
+        "Sequence().<return>.keyFor()": "<inferred>",
+        "Sequence().<return>.mask()": "<inferred>",
+        "Sequence().<return>.node()": "<inferred>",
+        "Sequence().<return>.part()": "<inferred>",
+        "Sequence().<return>.put()": "<inferred>",
+        "Sequence().<return>.read()": "<inferred>",
+        "Sequence().<return>.requireElement()": "<inferred>",
+        "Sequence().<return>.tick()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 39,
+        "catch": 0
+      },
+      "imports": [
+        "LogicalChange.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-document/src/CausalTree.zig": {
       "errors": {
         "DocumentConflictCapacity": 1,
@@ -15249,13 +15309,18 @@
         "DocumentEvaluationBudget": 1,
         "DocumentIdentityConflict": 1,
         "DocumentKeyCollision": 3,
-        "DocumentPathCapacity": 3,
-        "DocumentTypeError": 1,
+        "DocumentPathCapacity": 5,
+        "DocumentTypeError": 5,
         "DocumentWrongDependency": 1,
         "InvalidLogicalOperation": 1,
-        "InvalidLogicalState": 9
+        "InvalidLogicalState": 11
       },
       "outcomes": {
+        "CausalTree().<return>.Register": [
+          "field",
+          "element",
+          "span"
+        ],
         "CausalTree().<return>.Status": [
           "value",
           "null_value",
@@ -15268,6 +15333,7 @@
       "error_returns": {
         "CausalTree().<return>.active()": "<inferred>",
         "CausalTree().<return>.applyOperation()": "<inferred>",
+        "CausalTree().<return>.applySequence()": "<inferred>",
         "CausalTree().<return>.assignment()": "<inferred>",
         "CausalTree().<return>.assignmentAt()": "<inferred>",
         "CausalTree().<return>.chunks()": "<inferred>",
@@ -15275,21 +15341,27 @@
         "CausalTree().<return>.decodeField()": "<inferred>",
         "CausalTree().<return>.depth()": "<inferred>",
         "CausalTree().<return>.dotKey()": "<inferred>",
+        "CausalTree().<return>.elementField()": "<inferred>",
+        "CausalTree().<return>.elementKey()": "<inferred>",
         "CausalTree().<return>.fieldKey()": "<inferred>",
         "CausalTree().<return>.get()": "<inferred>",
         "CausalTree().<return>.lookup()": "<inferred>",
         "CausalTree().<return>.partKey()": "<inferred>",
         "CausalTree().<return>.put()": "<inferred>",
+        "CausalTree().<return>.readSequence()": "<inferred>",
+        "CausalTree().<return>.recordAssignment()": "<inferred>",
+        "CausalTree().<return>.registerValue()": "<inferred>",
         "CausalTree().<return>.sameChunks()": "<inferred>",
         "CausalTree().<return>.tick()": "<inferred>",
         "CausalTree().<return>.valueChunk()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 47,
-        "catch": 1
+        "try": 60,
+        "catch": 2
       },
       "imports": [
+        "CausalSequence.zig",
         "LogicalChange.zig",
         "std"
       ]
@@ -15375,7 +15447,7 @@
       "errors": {
         "InvalidLogicalChange": 3,
         "InvalidLogicalDot": 1,
-        "InvalidLogicalOperation": 3,
+        "InvalidLogicalOperation": 9,
         "InvalidLogicalValue": 9
       },
       "outcomes": {
@@ -15387,7 +15459,14 @@
           "float",
           "string",
           "binary",
-          "map"
+          "map",
+          "list",
+          "text"
+        ],
+        "SequenceEdit": [
+          "insert",
+          "set",
+          "erase"
         ]
       },
       "error_sets": {},
@@ -15402,7 +15481,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 40,
+        "try": 58,
         "catch": 0
       },
       "imports": [
@@ -15737,6 +15816,7 @@
       },
       "imports": [
         "Bytes.zig",
+        "CausalSequence.zig",
         "CausalTree.zig",
         "Document.zig",
         "LogicalChange.zig",
@@ -23148,7 +23228,7 @@
           "deadline"
         ],
         "Definition": [
-          "cfbe4f1740f9ec21920debd3ed570cc9d5d10a0b090abb0d6a04fa4b5927b3b8"
+          "@\"87b057e07325c72d354ecfaf3fa1daac518975b014f6012634904bf8ee550beb\""
         ],
         "Effect.phase": [
           "pending",
@@ -25539,12 +25619,13 @@
     "packages/zig/transit-query-direct/src/DirectDocumentProjection.zig": {
       "errors": {
         "DocumentConflictLimitExceeded": 1,
-        "DocumentPartitionRecovering": 4,
+        "DocumentPartitionRecovering": 5,
+        "DocumentProjectionCapacity": 1,
         "DocumentSingleRevisionRequired": 1,
         "InvalidDocumentProjection": 1,
-        "InvalidDocumentResponse": 27,
+        "InvalidDocumentResponse": 34,
         "QueryPageBudget": 3,
-        "QueryResultBudget": 3,
+        "QueryResultBudget": 6,
         "QueryWorkBudget": 2,
         "UnsupportedDocumentProjection": 2
       },
@@ -25556,16 +25637,20 @@
       },
       "error_sets": {},
       "error_returns": {
+        "QueryRun.charge()": "<inferred>",
+        "QueryRun.fetch()": "<inferred>",
+        "QueryRun.newCells()": "<inferred>",
         "Selection.validate()": "<inferred>",
         "orderedCell()": "<inferred>",
         "read()": "<inferred>",
         "readOrdered()": "<inferred>",
         "requireSize()": "<inferred>",
-        "scalar()": "<inferred>"
+        "scalar()": "<inferred>",
+        "sequenceValue()": "anyerror"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 1,
       "propagation": {
-        "try": 19,
+        "try": 38,
         "catch": 0
       },
       "imports": [
@@ -46574,7 +46659,7 @@
     "packages/zig/transit-storage/src/DocumentCausalCheckpoint.zig": {
       "errors": {
         "DocumentEvaluationBudget": 1,
-        "InvalidLogicalState": 13
+        "InvalidLogicalState": 18
       },
       "outcomes": {},
       "error_sets": {},
@@ -46586,7 +46671,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 23,
+        "try": 34,
         "catch": 0
       },
       "imports": [
@@ -46905,11 +46990,11 @@
         "DocumentDeletionConflict": 3,
         "DocumentDepthLimitExceeded": 1,
         "DocumentEpochFenced": 4,
-        "DocumentEvaluationBudget": 4,
+        "DocumentEvaluationBudget": 5,
         "DocumentHistoryUnavailable": 7,
         "DocumentInitializationMissing": 1,
         "DocumentLogicalEvaluationRequired": 3,
-        "DocumentLogicalLayoutMismatch": 6,
+        "DocumentLogicalLayoutMismatch": 7,
         "DocumentMutationLimitExceeded": 5,
         "DocumentNotFound": 3,
         "DocumentOperationConflict": 15,
@@ -46918,8 +47003,8 @@
         "DocumentPathCapacity": 3,
         "DocumentPositionExhausted": 1,
         "DocumentProfilePartConflict": 1,
-        "DocumentReadConflict": 11,
-        "DocumentReadLimitExceeded": 16,
+        "DocumentReadConflict": 12,
+        "DocumentReadLimitExceeded": 18,
         "DocumentReadMissing": 3,
         "DocumentReadReleased": 1,
         "DocumentRecoveryMissing": 1,
@@ -46928,15 +47013,17 @@
         "DocumentRevisionBeyondCut": 2,
         "DocumentRevisionConflict": 3,
         "DocumentRevisionExhausted": 1,
+        "DocumentSequenceMissing": 3,
         "DocumentSingleRevisionRequired": 3,
         "DocumentStateObjectMissing": 1,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 2,
+        "DocumentTypeError": 2,
         "IncompatibleDefinition": 2,
         "InvalidDocumentArchive": 2,
         "InvalidDocumentCheckpoint": 3,
         "InvalidDocumentCollection": 3,
-        "InvalidDocumentCursor": 11,
+        "InvalidDocumentCursor": 17,
         "InvalidDocumentLineage": 6,
         "InvalidDocumentMutation": 3,
         "InvalidDocumentPartitionRecord": 12,
@@ -46945,7 +47032,7 @@
         "InvalidDocumentRecoveryBudget": 1,
         "InvalidDocumentStateObject": 4,
         "InvalidLogicalOperation": 1,
-        "InvalidLogicalState": 7,
+        "InvalidLogicalState": 10,
         "InvalidOrderedState": 1,
         "InvalidTransactionCut": 1,
         "InvalidTransactionPartition": 1,
@@ -46983,6 +47070,12 @@
           "revision",
           "collection",
           "transaction"
+        ],
+        "SequencePage.part": [
+          "progress",
+          "complete",
+          "text",
+          "element"
         ]
       },
       "error_sets": {},
@@ -47004,6 +47097,7 @@
         "beginRead()": "<inferred>",
         "causalCursor()": "<inferred>",
         "checkpointRecovery()": "<inferred>",
+        "childSequenceCursor()": "<inferred>",
         "collectionCursor()": "<inferred>",
         "decisionRoot()": "<inferred>",
         "declarationRoot()": "<inferred>",
@@ -47033,6 +47127,7 @@
         "originalOutcome()": "<inferred>",
         "pathHash()": "<inferred>",
         "pinTransaction()": "<inferred>",
+        "pinnedCausalTree()": "<inferred>",
         "pinnedRevision()": "<inferred>",
         "prepareProgress()": "<inferred>",
         "prepareTransaction()": "<inferred>",
@@ -47047,6 +47142,7 @@
         "readNextRevision()": "<inferred>",
         "readOrderedPage()": "<inferred>",
         "readOrderedPageInner()": "<inferred>",
+        "readSequencePage()": "<inferred>",
         "readTransaction()": "<inferred>",
         "recoverStep()": "<inferred>",
         "releaseCollectionRead()": "<inferred>",
@@ -47066,8 +47162,11 @@
         "retainedMember()": "<inferred>",
         "revisionKey()": "<inferred>",
         "selectCheckpoint()": "<inferred>",
+        "sequenceCursor()": "<inferred>",
+        "sequencePageInner()": "<inferred>",
         "signCausal()": "<inferred>",
         "signOrdered()": "<inferred>",
+        "signPage()": "<inferred>",
         "stageBytes()": "<inferred>",
         "transactionGuard()": "<inferred>",
         "transactionPinState()": "<inferred>",
@@ -47075,8 +47174,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 580,
-        "catch": 9
+        "try": 610,
+        "catch": 10
       },
       "imports": [
         "DocumentCausalCheckpoint.zig",

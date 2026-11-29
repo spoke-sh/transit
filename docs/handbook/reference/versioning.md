@@ -108,12 +108,12 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`cfbe4f1740f9ec21920debd3ed570cc9d5d10a0b090abb0d6a04fa4b5927b3b8`.
+`87b057e07325c72d354ecfaf3fa1daac518975b014f6012634904bf8ee550beb`.
 
-This revision binds a Station declaration to its optional direct Document
-partition, the typed change input, and the original transaction that decides
-its edits and deletions. It also binds activation and the input claim at release. The definition covers retained Document membership, authenticated
-ordered-node reads and the full causal assignment identity in Fuze cells.
+This revision binds causal list and text edits, the immutable sequence index,
+and signed nested continuations to the accepted Document revision. It covers
+the registered SOURCE original and its installed importer, alongside Station's
+transactional Document participant, activation, and input claim.
 Earlier saved requests, cursors, result envelopes and stores require their
 matching runtime for recovery.
 
