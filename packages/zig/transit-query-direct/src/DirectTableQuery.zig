@@ -36,7 +36,7 @@ pub const Batch = struct {
         return row;
     }
 };
-const PreparedRow = struct { row: logical.Row, bytes: u64 };
+pub const PreparedRow = struct { row: logical.Row, bytes: u64 };
 compiled: f.TableSelect.Owned,
 execution: Engine,
 limits: Limits,
@@ -147,10 +147,16 @@ pub fn nextBatch(self: *Self, maximum: u8) !Batch {
         self.native_rejection = self.execution.scan.rejection;
     }
     try self.execution.scan.checkCancellation();
+    return pullBatch(self, maximum);
+}
+
+/// Common owned-row, byte-budget and terminal-coverage lifecycle for finite
+/// relational and Document executions. Their scans own current authorization.
+pub fn pullBatch(self: anytype, maximum: u8) !Batch {
     var result: Batch = .{};
     errdefer result.deinit();
     if (!self.complete) while (result.len < maximum) {
-        const prepared = if (self.pending_row) |row| row else (try self.prepareRow()) orelse break;
+        const prepared = if (self.pending_row) |row| row else (try prepareRow(self)) orelse break;
         self.pending_row = prepared;
         if (prepared.bytes > Batch.max_bytes) return error.QueryResultBudget;
         if (result.bytes + prepared.bytes > Batch.max_bytes) break;
@@ -167,7 +173,7 @@ pub fn nextBatch(self: *Self, maximum: u8) !Batch {
     self.complete = result.complete;
     return result;
 }
-fn prepareRow(self: *Self) !?PreparedRow {
+fn prepareRow(self: anytype) !?PreparedRow {
     var row = (try self.execution.next()) orelse return null;
     errdefer row.deinit();
     if (self.execution.emitted > self.limits.rows) return error.QueryResultBudget;

@@ -7,6 +7,7 @@ const c = q.catalog;
 const d = q.protocol.DataLifecycle;
 const KV = c.DirectKVClient;
 const Remote = q.DirectTableRetention;
+const Document = q.DirectDocumentRetention;
 const Grant = c.DirectReadDelegation;
 const Input = @This();
 const max_record_bytes = 8192;
@@ -41,11 +42,31 @@ pub const Slot = struct {
 };
 
 pub const Phase = enum { acquiring, pinned, closing, closed };
+pub const Source = union(enum) {
+    relational: Remote.Retained,
+    document: Document.Retained,
+
+    pub fn fingerprint(self: Source, grant: Grant) ![32]u8 {
+        return switch (self) {
+            .relational => |r| if (grant.binding.document == null) (try r.basis(grant)).fingerprint() else error.InvalidQueryRecord,
+            .document => |r| r.fingerprint(grant),
+        };
+    }
+
+    pub fn guard(self: Source, grant: Grant, subject: q.protocol.Authorization.Subject) !q.protocol.Authorization.Guard {
+        return switch (self) {
+            .relational => |r| r.authority.readGuard(subject, if (grant.binding.kv_prefix == null) .table else .kv),
+            .document => |r| r.authority.readGuard(subject, .document),
+        };
+    }
+};
+
 const State = struct {
     slot: Slot,
     grant: Grant,
+    document: ?Document.Acquisition = null,
     phase: Phase,
-    retained: ?Remote.Retained = null,
+    retained: ?Source = null,
     cleanup: ?Grant.Closure = null,
 
     fn validate(self: State, allocator: std.mem.Allocator, slot: Slot) !void {
@@ -56,7 +77,9 @@ const State = struct {
         try self.grant.validate(allocator);
         if ((self.phase == .acquiring and self.retained != null) or (self.phase == .pinned and self.retained == null) or
             (self.cleanup != null and self.phase != .closing and self.phase != .closed)) return error.InvalidQueryRecord;
-        if (self.retained) |retained| _ = try retained.basis(self.grant);
+        if ((self.document != null) != (self.grant.binding.document != null)) return error.InvalidQueryRecord;
+        if (self.document) |acquisition| try acquisition.require(self.grant);
+        if (self.retained) |retained| _ = try retained.fingerprint(self.grant);
         if (self.cleanup) |cleanup| _ = try cleanup.proof(self.grant, allocator);
     }
 };
@@ -74,18 +97,22 @@ fn requireWorker(self: Input, grant: Grant) !c.DirectTableClient {
     return Remote.delegatedClient(self.worker, grant);
 }
 
-fn checkCurrent(client: c.DirectTableClient, grant: Grant) !void {
-    const status = try client.call(Remote.statusAction(grant));
+fn checkCurrent(client: c.DirectTableClient, grant: Grant, document: ?Document.Acquisition) !void {
+    const status = if (document) |r| try Document.call(client, .{ .original = r.work() }) else try client.call(Remote.statusAction(grant));
     defer status.deinit();
 }
 
 /// A permanent pin-owner claim and the original signed acquisition are one KV
 /// decision. Exact repeats return the original phase, including terminal closure.
 pub fn prepare(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !Phase {
-    const state: State = .{ .slot = self.slot, .grant = grant, .phase = .acquiring };
+    return self.prepareSource(arena, grant, null);
+}
+
+pub fn prepareSource(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant, document: ?Document.Acquisition) !Phase {
+    const state: State = .{ .slot = self.slot, .grant = grant, .document = document, .phase = .acquiring };
     try state.validate(arena.allocator(), self.slot);
     const client = try self.requireWorker(grant);
-    try checkCurrent(client, grant);
+    try checkCurrent(client, grant, document);
     if (try self.load(arena)) |known| {
         if (!std.meta.eql(known.state.grant, grant)) return error.QueryNamespaceInUse;
         return known.state.phase;
@@ -143,11 +170,17 @@ fn save(self: Input, arena: *std.heap.ArenaAllocator, prior: Loaded, state: Stat
 /// A stale worker can repeat the exact acquisition after reply loss. Its
 /// revision-conditional write cannot undo a concurrent closing decision.
 pub fn acquire(self: Input, arena: *std.heap.ArenaAllocator) !c.DirectTableReader.Basis {
+    const active = try self.acquireSource(arena);
+    if (active.source != .relational) return error.InvalidQueryRequest;
+    return active.source.relational.basis(active.grant);
+}
+
+pub fn acquireSource(self: Input, arena: *std.heap.ArenaAllocator) !struct { source: Source, grant: Grant } {
     const prior = try self.require(arena);
     var state = prior.state;
     if (state.phase == .closing or state.phase == .closed) return error.QueryClosed;
     const remote: Remote = .{ .client = self.worker };
-    const actual = try remote.pin(state.grant);
+    const actual: Source = if (state.document) |r| .{ .document = try Document.pin(try self.requireWorker(state.grant), r) } else .{ .relational = try remote.pin(state.grant) };
     if (state.retained) |known| {
         if (!std.meta.eql(known, actual)) return error.SourceChanged;
     } else {
@@ -155,24 +188,30 @@ pub fn acquire(self: Input, arena: *std.heap.ArenaAllocator) !c.DirectTableReade
         state.retained = actual;
         try self.save(arena, prior, state);
     }
-    return actual.basis(state.grant);
+    return .{ .source = actual, .grant = state.grant };
 }
 
 /// Reopen only a committed active acquisition, preserving its original caller
 /// and exact source. This check also fences a cursor buffered before closure.
 pub fn pinned(self: Input, arena: *std.heap.ArenaAllocator) !struct { client: c.DirectTableClient, basis: c.DirectTableReader.Basis } {
+    const active = try self.activeSource(arena);
+    if (active.source != .relational) return error.InvalidQueryRequest;
+    return .{ .client = active.client, .basis = try active.source.relational.basis(active.client.delegation.?) };
+}
+
+pub fn activeSource(self: Input, arena: *std.heap.ArenaAllocator) !struct { client: c.DirectTableClient, source: Source } {
     const loaded = try self.require(arena);
     if (loaded.state.phase == .acquiring) return error.IncompleteSource;
     if (loaded.state.phase != .pinned) return error.QueryClosed;
     return .{
         .client = try self.requireWorker(loaded.state.grant),
-        .basis = try loaded.state.retained.?.basis(loaded.state.grant),
+        .source = loaded.state.retained.?,
     };
 }
 
 pub const Receipt = struct {
     grant: Grant,
-    retained: Remote.Retained,
+    retained: Source,
     phase: Phase,
     key: [32]u8,
     row: KV.BinaryRow,
@@ -185,7 +224,7 @@ pub const Receipt = struct {
     }
 
     pub fn executionGuard(self: Receipt) !q.protocol.Authorization.Guard {
-        return self.retained.authority.readGuard(.{ .signed = self.grant.proof }, if (self.grant.binding.kv_prefix == null) .table else .kv);
+        return self.retained.guard(self.grant, .{ .signed = self.grant.proof });
     }
 };
 
@@ -196,7 +235,7 @@ pub fn receipt(self: Input, arena: *std.heap.ArenaAllocator) !Receipt {
 
 pub const Closing = struct {
     grant: Grant,
-    retained: ?Remote.Retained,
+    retained: ?Source,
     phase: Phase,
     change: ?c.storage.KVPartition.Change = null,
 };
@@ -234,7 +273,7 @@ pub fn authorizeCleanup(self: Input, arena: *std.heap.ArenaAllocator, authorizat
     if (state.phase != .closing) return error.QueryActive;
     var client = try self.requireWorker(state.grant);
     client.closure = authorization;
-    try checkCurrent(client, state.grant);
+    try checkCurrent(client, state.grant, state.document);
     if (state.cleanup) |saved| {
         if (std.meta.eql(saved, authorization)) return;
         if (authorization.credential_epoch <= saved.credential_epoch) return error.QueryDenied;
@@ -248,9 +287,15 @@ pub fn settle(self: Input, arena: *std.heap.ArenaAllocator) !void {
     var state = prior.state;
     if (state.phase == .closed) return;
     if (state.phase != .closing) return error.QueryActive;
-    const handle = if (state.retained) |value| value.handle else null;
-    const remote: Remote = .{ .client = self.worker };
-    if (state.cleanup) |authorization| try remote.closeAuthorized(state.grant, authorization, handle) else try remote.close(state.grant, handle);
+    if (state.document) |document| {
+        var client = try self.requireWorker(state.grant);
+        client.closure = state.cleanup;
+        try Document.close(client, state.grant, document, if (state.retained) |value| value.document else null);
+    } else {
+        const handle = if (state.retained) |value| value.relational.handle else null;
+        const remote: Remote = .{ .client = self.worker };
+        if (state.cleanup) |authorization| try remote.closeAuthorized(state.grant, authorization, handle) else try remote.close(state.grant, handle);
+    }
     state.phase = .closed;
     try self.save(arena, prior, state);
 }

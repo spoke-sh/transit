@@ -241,15 +241,18 @@ and encoded-result limits.
 
 ### Private retained Table execution
 
-An explicitly configured query host can run a finite SELECT over one retained Table or KV prefix
+An explicitly configured query host can run a finite SELECT over one retained Table, KV prefix or Document source
 from a sealed request in a named KV. Its worker owns a separate control KV
 for the original input pin, ordered logical Arrow pages, terminal counts and
 closure. The requester's delegation binds the job, source ordinal, upload
 location, statement and limits. For KV, it also binds the exact binary prefix
 and source frontier. Rows expose the original typed key and value in binary key
-order. Reopening a result checks the requester's
+order. For Documents, select a declared SQL row collection or project one
+typed causal path or ordered node from an exact revision. The sealed request
+identifies the selection and the signed acquisition fixes the read range and
+budgets. A row collection retains the original SQL schema. Reopening a result checks the requester's
 current read rights on the original source, including after pin release or
-Table name reuse. A Table result can span multiple Arrow batches. The
+name reuse. A retained result can span multiple Arrow batches. The
 terminal manifest binds the row count and ordered batch chain. Restart and
 eviction to the immutable object tier preserve the original rows. The public KV and Document adapters continue through the
 existing captured-query service. [Query host](../../../apps/transit-query-host/README.md#retained-table-worker)

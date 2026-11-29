@@ -1,0 +1,144 @@
+//! Finite SELECT over a frozen Document collection or one projected revision.
+const std = @import("std");
+const q = @import("root.zig");
+const c = q.catalog;
+const f = q.fuze;
+const Query = q.DirectTableQuery;
+const Remote = q.DirectDocumentRetention;
+const Self = @This();
+
+const Scan = struct {
+    allocator: std.mem.Allocator,
+    client: c.DirectTableClient,
+    receipt: c.DirectDocumentData.ReadReceipt,
+    data: union(enum) {
+        rows: c.DirectDocumentRows,
+        projection: struct { output: std.heap.ArenaAllocator, cells: [1]f.Types.Values.Cell, requests: u64 },
+    },
+    request_limit: u64,
+    complete: bool = false,
+
+    pub fn deinit(self: *Scan) void {
+        switch (self.data) {
+            .rows => |*rows| rows.deinit(),
+            .projection => |*value| value.output.deinit(),
+        }
+        self.* = undefined;
+    }
+    pub fn batchAvailable(_: *const Scan) usize {
+        return 0;
+    }
+    pub fn nextBorrowed(self: *Scan) !?[]const f.Types.Values.Cell {
+        if (self.complete) return null;
+        switch (self.data) {
+            .rows => |*rows| {
+                const value = try rows.nextBorrowed();
+                self.complete = value == null;
+                return value;
+            },
+            .projection => |*value| {
+                self.complete = true;
+                return &value.cells;
+            },
+        }
+    }
+    pub fn check(self: *Scan, client: c.DirectTableClient) !void {
+        const count = switch (self.data) {
+            .rows => |*r| &r.requests,
+            .projection => |*v| &v.requests,
+        };
+        if (count.* > self.request_limit or self.request_limit - count.* < 2) return error.QueryPageBudget;
+        count.* += 2;
+        const response = try Remote.call(client, switch (self.receipt) {
+            .revision => |r| .{ .cursor = r },
+            .collection => |r| .{ .collection_cursor = r },
+        });
+        response.deinit();
+    }
+    pub fn validateCurrent(self: *Scan) !void {
+        try self.check(self.client);
+    }
+};
+
+compiled: f.TableSelect.Owned,
+execution: f.BatchExecution.Execution(Scan, .selected_prefix),
+limits: Query.Limits,
+pending_row: ?Query.PreparedRow = null,
+result_bytes: u64,
+complete: bool = false,
+failed: bool = false,
+
+pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, text: []const u8, limits: Query.Limits, compute: Query.Compute) !Self {
+    try limits.validate();
+    const basis = try retained.fingerprint(client.delegation orelse return error.QueryDenied);
+    const response = try Remote.call(client, .{ .retained_source = retained.receipt });
+    defer response.deinit();
+    const info = response.value.result.document_data.retained_source;
+    if (!std.meta.eql(info.authority, retained.authority)) return error.SourceChanged;
+    const allocator = client.allocator;
+    var scan: Scan = .{ .allocator = allocator, .client = client, .receipt = retained.receipt, .data = undefined, .request_limit = limits.requests };
+    var compiled = switch (retained.receipt) {
+        .collection => |r| rows: {
+            if (projection != null) return error.InvalidDocumentProjection;
+            var frozen = try info.decodeRows(allocator, r);
+            defer frozen.deinit();
+            const table = frozen.definition.schema;
+            var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+            var semantics: [f.TableSchema.max_columns]f.ColumnSemantics = undefined;
+            for (table.columns, 0..) |column, i| semantics[i] = column.semantics;
+            var plan = try f.TableSelect.compileSemantics(allocator, text, name, try table.rowType(&fields), basis, null, null, semantics[0..table.columns.len]);
+            errdefer plan.deinit();
+            plan.plan.collations = .fromTable(table);
+            // Reserve both exchanges already spent reading the frozen declaration.
+            scan.data = .{ .rows = try c.DirectDocumentRows.openSchema(client, (try frozen.stored()).declaration, table, r, limits.requests - 2) };
+            scan.data.rows.requests += 2;
+            scan.data.rows.request_limit = limits.requests;
+            break :rows plan;
+        },
+        .revision => |r| logical: {
+            const selection = projection orelse return error.InvalidDocumentProjection;
+            const bytes = try selection.schema.decode(allocator, f.Types.max_encoding_bytes);
+            defer allocator.free(bytes);
+            var descriptor = try f.Types.decode(allocator, bytes);
+            defer descriptor.deinit();
+            if (descriptor.type != .structure or descriptor.type.structure.len != 1) return error.InvalidDocumentProjection;
+            var plan = try f.TableSelect.compile(allocator, text, name, descriptor.type, basis, null);
+            errdefer plan.deinit();
+            var output = std.heap.ArenaAllocator.init(allocator);
+            errdefer output.deinit();
+            var scratch = std.heap.ArenaAllocator.init(allocator);
+            defer scratch.deinit();
+            const value = try q.DirectDocumentProjection.read(&output, &scratch, client, .{ .receipt = r, .selector = selection.selector, .field = descriptor.type.structure[0] }, (limits.requests - 2) / 2, limits.result_bytes, r.request.max_steps);
+            scan.data = .{ .projection = .{ .output = output, .cells = .{value.cell}, .requests = value.requests * 2 + 2 } };
+            break :logical plan;
+        },
+    };
+    errdefer compiled.deinit();
+    errdefer scan.deinit();
+    var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+    var buffer: [f.Types.max_encoding_bytes]u8 = undefined;
+    const size = (try (try compiled.plan.outputSchema(&fields)).encode(&buffer)).len;
+    if (size > limits.result_bytes) return error.QueryResultBudget;
+    var execution = try @FieldType(Self, "execution").initBudget(scan, compiled.plan, compute.limits);
+    execution.runner = compute.runner;
+    return .{ .compiled = compiled, .execution = execution, .limits = limits, .result_bytes = size };
+}
+
+pub fn schema(self: *const Self, fields: *[f.TableSchema.max_columns]f.Types.Field) !f.Types.Type {
+    if (self.failed) return error.FailedQuery;
+    return self.compiled.plan.outputSchema(fields);
+}
+
+pub fn nextBatch(self: *Self, maximum: u8) !Query.Batch {
+    if (maximum == 0 or maximum > Query.Batch.max_rows) return error.InvalidQueryBudget;
+    if (self.failed) return error.FailedQuery;
+    errdefer self.failed = true;
+    return Query.pullBatch(self, maximum);
+}
+
+pub fn deinit(self: *Self) void {
+    if (self.pending_row) |*row| row.row.deinit();
+    self.execution.deinit();
+    self.compiled.deinit();
+    self.* = undefined;
+}

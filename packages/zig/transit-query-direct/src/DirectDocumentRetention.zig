@@ -1,0 +1,108 @@
+//! Capture and release one original Document read under its signed executor.
+const std = @import("std");
+const q = @import("root.zig");
+const c = q.catalog;
+const data = c.DirectDocumentData;
+const Grant = c.DirectReadDelegation;
+const doc = q.protocol.DocumentOperation;
+
+pub const Acquisition = union(enum) {
+    revision: doc.Read.Request,
+    collection: doc.Read.Collection.Request,
+
+    pub fn work(self: Acquisition) data.Work {
+        return switch (self) {
+            .revision => |r| .{ .read = r },
+            .collection => |r| .{ .collection_read = r },
+        };
+    }
+    pub fn require(self: Acquisition, grant: Grant) !void {
+        try grant.allow(.{ .document_data = .{ .original = self.work() } });
+    }
+};
+
+pub const Projection = struct {
+    selector: q.DirectDocumentProjection.Selector,
+    /// Canonically encoded, single-field Fuze STRUCT with its value rules.
+    schema: c.DirectTableProtocol.Binary,
+};
+pub const Selection = struct {
+    acquisition: Acquisition,
+    projection: ?Projection,
+
+    pub fn validate(self: Selection, allocator: std.mem.Allocator) !void {
+        try self.acquisition.work().validate();
+        if (self.acquisition == .collection) {
+            if (self.projection != null) return error.InvalidQueryRequest;
+            return;
+        }
+        const r = self.acquisition.revision;
+        if (r.through_revision != r.from_revision) return error.DocumentSingleRevisionRequired;
+        const projection = self.projection orelse return error.InvalidQueryRequest;
+        const bytes = try projection.schema.decode(allocator, q.fuze.Types.max_encoding_bytes);
+        defer allocator.free(bytes);
+        var schema = try q.fuze.Types.decode(allocator, bytes);
+        defer schema.deinit();
+        if (schema.type != .structure or schema.type.structure.len != 1) return error.InvalidDocumentProjection;
+        switch (projection.selector) {
+            .causal_path => |path| {
+                if (path.len == 0) return error.InvalidDocumentProjection;
+                for (path) |field| if (field.len == 0 or !std.unicode.utf8ValidateSlice(field)) return error.InvalidDocumentProjection;
+            },
+            .ordered_node => {},
+        }
+    }
+};
+
+pub const Retained = struct {
+    receipt: data.ReadReceipt,
+    authority: c.DirectReadAuthority,
+
+    pub fn fingerprint(self: Retained, grant: Grant) ![32]u8 {
+        try self.receipt.validate();
+        try self.authority.validate();
+        try grant.allow(.{ .document_data = .{ .retained_source = self.receipt } });
+        return q.protocol.Json.hashBounded("transit.query.document.source.v1", self, 8192);
+    }
+};
+
+pub fn call(client: c.DirectTableClient, request: data.Request) !c.DirectTableClient.OwnedResponse {
+    const response = client.call(.{ .document_data = request }) catch |err| return q.DirectTableRetention.readFailure(client, err);
+    errdefer response.deinit();
+    if (response.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    return response;
+}
+
+fn acquire(client: c.DirectTableClient, acquisition: Acquisition) !data.ReadReceipt {
+    const response = try call(client, .{ .apply = .{ .work = acquisition.work(), .payload = null } });
+    defer response.deinit();
+    const receipt = response.value.result.document_data.receipt orelse return error.IncompleteSource;
+    return switch (receipt) {
+        .read => |r| .{ .revision = r },
+        .collection_read => |r| .{ .collection = r },
+        else => error.InvalidDocumentResponse,
+    };
+}
+
+pub fn pin(client: c.DirectTableClient, acquisition: Acquisition) !Retained {
+    const receipt = try acquire(client, acquisition);
+    const source = try call(client, .{ .retained_source = receipt });
+    defer source.deinit();
+    return .{ .receipt = receipt, .authority = source.value.result.document_data.retained_source.authority };
+}
+
+pub fn close(client: c.DirectTableClient, grant: Grant, acquisition: Acquisition, known: ?Retained) !void {
+    const receipt = if (known) |original| original.receipt else original: {
+        const observed = try call(client, .{ .read_eligibility = .{ .work = acquisition.work(), .expected = grant.binding.expected } });
+        defer observed.deinit();
+        switch (observed.value.result.document_data.read_eligibility) {
+            .unavailable => return,
+            .waiting => return error.IncompleteSource,
+            .original, .eligible => break :original try acquire(client, acquisition),
+        }
+    };
+    var release_id = grant.binding.owner;
+    release_id.operation = grant.binding.document.?.release_operation;
+    const response = try call(client, .{ .apply = .{ .work = receipt.release(release_id), .payload = null } });
+    defer response.deinit();
+}

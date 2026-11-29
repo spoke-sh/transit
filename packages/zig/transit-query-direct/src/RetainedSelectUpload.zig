@@ -159,5 +159,5 @@ pub fn request(self: Self, output: *std.heap.ArenaAllocator) !Select.Request {
     try self.verify(loaded.head, sql);
     const current = try self.load(&scratch);
     if (!std.meta.eql(current.row.revision, loaded.row.revision)) return error.QueryUploadIdentityConflict;
-    return .{ .name = try allocator.dupe(u8, descriptor.name.slice()), .sql = sql, .limits = descriptor.limits, .prefix = if (descriptor.prefix) |prefix| .{ .base64 = try allocator.dupe(u8, prefix.base64) } else null };
+    return .{ .name = try allocator.dupe(u8, descriptor.name.slice()), .sql = sql, .limits = descriptor.limits, .document = if (descriptor.document) |selection| (try q.protocol.Json.parseFromSliceOwned(q.DirectDocumentRetention.Selection, allocator, try q.protocol.Json.valueAllocBounded(scratch.allocator(), selection, max_head_bytes))).value else null, .prefix = if (descriptor.prefix) |prefix| .{ .base64 = try allocator.dupe(u8, prefix.base64) } else null };
 }

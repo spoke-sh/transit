@@ -135,7 +135,7 @@ fail; neither behavior retries the originating application operation.
 ## Retained Table worker
 
 `transit-query-host --retained-table CONFIG.json` runs one explicitly bound
-Table or KV-prefix query to its recorded outcome and settles its input pin. Configure the
+Table, KV-prefix or Document query to its recorded outcome and settles its input pin. Configure the
 current `definition`, native service `url`, worker `seed_file` and `binding`.
 The binding contains the worker's database connection, the original
 job slot and the maximum number of rows in a stored page (1–8). The slot
@@ -143,6 +143,9 @@ identifies the worker control KV, requester upload KV, job, source ordinal
 and request commitment. The worker reads the sealed upload with its own KV
 grant. For a KV source, the request includes a canonical base64 binary prefix.
 The delegated input requires that exact prefix, definition and frontier.
+For a Document source, the sealed request supplies an exact collection read
+or single-revision read. The latter includes a causal path or ordered node and
+a single-field Fuze output type. A collection uses its retained SQL row schema.
 Initial admission requires the requester's signed read delegation in
 `admission`. Replacements can omit that field once the input is durable.
 

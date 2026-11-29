@@ -27,7 +27,7 @@ pub fn run(client: c.DirectTableClient, binding: Binding, admission: ?c.DirectRe
         request = try upload.request(&arena);
         const grant = admission orelse return error.MissingQueryAdmission;
         try request.?.requireSource(grant);
-        phase = try input.prepare(&arena, grant);
+        phase = try input.prepareSource(&arena, grant, if (request.?.document) |doc| doc.acquisition else null);
     } else if (admission) |grant| {
         // Inspect immutable equality locally. A terminal restart does not need
         // a fresh delegation, access to the upload, or renewed source rights.
@@ -40,7 +40,7 @@ pub fn run(client: c.DirectTableClient, binding: Binding, admission: ?c.DirectRe
         request = try upload.request(&arena);
         try request.?.requireSource(try input.admission(&arena));
     }
-    if (phase == .acquiring) _ = input.acquire(&arena) catch |err| return resolve(input, &arena, err);
+    if (phase == .acquiring) _ = input.acquireSource(&arena) catch |err| return resolve(input, &arena, err);
     var writer = Result.Writer.open(input, request.?, binding.page_rows) catch |err| return resolve(input, &arena, err);
     defer writer.deinit();
     while (true) {

@@ -106,12 +106,12 @@ pub const Writer = struct {
         const input = self.select.input;
         const original = try input.receipt(arena);
         const keep = try original.keepActive();
-        const basis = try (try original.retained.basis(original.grant)).fingerprint();
-        if (!std.mem.eql(u8, &basis, &try self.select.query.source().fingerprint())) return error.SourceChanged;
+        const basis = try original.retained.fingerprint(original.grant);
+        if (!std.mem.eql(u8, &basis, &self.select.fingerprint)) return error.SourceChanged;
         if (self.select.buffer == null or self.select.disclosed) try self.select.fill(self.page_rows);
         const batch = self.select.buffer.?;
         var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
-        const schema = try self.select.query.schema(&fields);
+        const schema = try self.select.schema(&fields);
         var rows: [q.DirectTableQuery.Batch.max_rows]f.LogicalArrow.Row = undefined;
         for (batch.rows[0..batch.len], rows[0..batch.len]) |item, *row| row.* = .{ .cells = item.?.cells };
         const bytes = try f.LogicalArrow.encode(schema, rows[0..batch.len], self.workspace, self.output);
@@ -204,7 +204,7 @@ pub fn cancel(input: Input, viewer: c.DirectTableClient, arena: *std.heap.ArenaA
     guard.requirements[0] = .{ .object = c.TableAuthority.reference(database), .privileges = c.TableAuthority.connect };
     _ = try client.check(guard);
     const row = try load(input, arena, null);
-    const basis = if (closing.retained) |source| try (try source.basis(closing.grant)).fingerprint() else zero;
+    const basis = if (closing.retained) |source| try source.fingerprint(closing.grant) else zero;
     var head = (try headOf(input, row, arena.allocator())) orelse start(input, basis, zero, 0);
     if (head.phase != .running) return head.phase;
     if (closing.phase == .closed) return error.QueryClosed;
@@ -250,12 +250,12 @@ pub const Reader = struct {
         const original = try input.receipt(arena);
         const client = try caller(input, viewer, original.grant);
         const context = try p.Json.hashBounded("transit.query.retained-result.read.v1", .{ input.slot, self.index, self.rows, self.previous }, 8192);
-        const guard = try original.retained.authority.readGuard(try client.proof(viewer.connection.audience, context), if (original.grant.binding.kv_prefix == null) .table else .kv);
+        const guard = try original.retained.guard(original.grant, try client.proof(viewer.connection.audience, context));
         _ = try client.check(guard);
         const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
         if (head.phase == .cancelled) return error.QueryCancelled;
         if (head.phase != .complete) return error.IncompleteQueryResult;
-        if (!std.mem.eql(u8, &head.basis, &try (try original.retained.basis(original.grant)).fingerprint())) return error.SourceChanged;
+        if (!std.mem.eql(u8, &head.basis, &try original.retained.fingerprint(original.grant))) return error.SourceChanged;
         if (self.done) {
             if (self.index != head.pages or self.rows != head.rows or !std.mem.eql(u8, &self.previous, &head.chain)) return error.IncompleteQueryResult;
             _ = try client.check(guard);
