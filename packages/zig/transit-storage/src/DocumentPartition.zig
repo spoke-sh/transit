@@ -1779,12 +1779,25 @@ fn getDocumentHead(self: *Self, document_id: [16]u8) !?collection.LiveHead {
 }
 
 fn lookupHead(self: *Self, document_id: [16]u8) !?DocumentHead {
-    const val = (try self.tree().get(self.root.documents_root, try docKey(document_id))) orelse return null;
+    return self.lookupHeadAt(self.root.documents_root, self.collectionCut(), document_id);
+}
+
+pub fn transactionHead(self: *Self, frozen: Transaction.Source, target: doc.Target, guard: Guard) !?DocumentHead {
+    try authorize(guard);
+    try self.root.initialization.requireSame(frozen.initialization);
+    if (!std.meta.eql(target.partition, frozen.guard.source.target)) return error.InvalidTransactionRead;
+    const head = try self.lookupHeadAt(frozen.heads, frozen.guard.source, target.document);
+    try authorize(guard);
+    return head;
+}
+
+fn lookupHeadAt(self: *Self, root: ?pages.Reference, frontier: collection.Cut, document_id: [16]u8) !?DocumentHead {
+    const val = (try self.tree().get(root, try docKey(document_id))) orelse return null;
     const head = try self.decodeValue(DocumentHead, val);
     try head.validate();
     const cut = head.basis();
-    try self.requirePartition(cut.target.partition);
-    if (!std.mem.eql(u8, &document_id, &cut.target.document) or head.position().partition != self.root.initialization.partition or head.position().next_lsn > self.root.changed_next_lsn)
+    try frontier.target.requireHistorical(cut.target.partition);
+    if (!std.mem.eql(u8, &document_id, &cut.target.document) or head.position().partition != frontier.observed.partition or head.position().next_lsn > frontier.changed_next_lsn)
         return error.InvalidDocumentPartitionRecord;
     return head;
 }

@@ -878,12 +878,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                     .document => return error.UnsupportedTransactionParticipant,
                 },
                 .participant => |participant| {
-                    if (participant == .document) return error.UnsupportedTransactionParticipant;
+                    if (participant == .document and participant.writes()) return error.UnsupportedTransactionParticipant;
                     if (participant == .log) {
                         if (participant.log.actions) |actions| try workspace.enqueue(.{ .log_actions = .{ .identity = value.identity, .guard = participant.log.guard, .directory = actions } });
                     }
                 },
-                .source => |source| if (source.guard == .document) return error.UnsupportedTransactionParticipant,
+                // Partition pin directories trace retained source content until
+                // release. A terminal catalog receipt may outlive that content.
+                .source => {},
             }
             value.after = entry.cursor();
             return false;

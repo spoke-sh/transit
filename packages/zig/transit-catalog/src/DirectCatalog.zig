@@ -190,6 +190,7 @@ options: Options,
 transaction_read: ?c.DirectTransactionRead.Context = null,
 /// Borrowed only during the enclosing trusted host dispatch.
 log_environment: ?*const c.DirectTransactionLog.Environment = null,
+document_secret: ?*const [32]u8 = null,
 /// Borrowed only during the protected owner call, never cached authority.
 queue_transfer_owner: ?ProtectedTransactionOwner = null,
 capture_owner: ?ProtectedTransactionOwner = null,
@@ -3458,8 +3459,12 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
         for (page.entries) |slot| if (slot) |entry_value| {
             _ = scratch.reset(.retain_capacity);
             const participant = entry_value.participant;
-            if (participant == .log) {
-                try self.acquireTransactionLog(&sources, begin, participant, previous != null, policy, &epoch, scratch.allocator());
+            if (participant != .state) {
+                switch (participant) {
+                    .log => try self.acquireTransactionLog(&sources, begin, participant, previous != null, policy, &epoch, scratch.allocator()),
+                    .document => try self.acquireTransactionDocument(&sources, begin, participant, previous != null, policy, &epoch, scratch.allocator()),
+                    .state => unreachable,
+                }
                 count = try std.math.add(u64, count, 1);
                 if (count > begin.objects.count) return error.InvalidTransactionDirectory;
                 continue;
@@ -3539,6 +3544,57 @@ fn transactionLogAdmission(self: *Self, scratch: std.mem.Allocator, kind: p.Stre
         return authorized;
     }
     return self.logAuthorization(scratch, kind, target, .settle, policy);
+}
+
+fn transactionDocumentDefinition(self: *Self, object: d.Object) !DocumentTree.Definition {
+    if (!std.meta.eql(object.scope, self.config().scope) or object.branch != self.config().branch) return error.CatalogDenied;
+    const known = try self.partitionRecord(DocumentTree, object.object) orelse return error.DocumentDeclarationConflict;
+    if (known.phase != .complete) return error.DocumentDeclarationConflict;
+    return known.resulting.?;
+}
+
+fn transactionDocumentView(self: *Self, definition: DocumentTree.Definition, ordinal: u32, guard_value: P.Guard) !s.DocumentPartition {
+    const secret = self.document_secret orelse return error.InvalidDocumentReadSecret;
+    var owner = try s.DocumentPartition.open(self.allocator, self.data_log, self.data_objects, try definition.genesis(ordinal), guard_value, .{
+        .read_secret = secret.*,
+        .resident_pages = self.options.resident_pages,
+        .index_work_bytes = self.options.index_work_bytes,
+    });
+    errdefer owner.deinit();
+    while (!owner.ready) _ = try owner.recoverStep(guard_value, 64);
+    try owner.adoptDeclaration(definition.stored, guard_value);
+    return owner;
+}
+
+fn acquireTransactionDocument(self: *Self, sources: *s.TransactionDirectory, begin: p.Transaction.Begin, participant: p.Transaction.Participant, acquired: bool, policy: Policy, epoch: *?P.Guard.Fence, scratch: std.mem.Allocator) !void {
+    try participant.validate(begin.identity);
+    if (participant.document.access != .read) return error.InvalidTransactionBegin;
+    const expected = participant.document.guard.source;
+    const authorized = try self.documentAuthorization(scratch, expected.target, .read, policy);
+    var checked: CutFence = .{ .underlying = authorized.guard, .epoch = epoch };
+    const current = checked.guard();
+    var view = try self.transactionDocumentView(authorized.definition, expected.target.partition, current);
+    defer view.deinit();
+    const prior = try view.transactionPinState(begin.identity.begin, current);
+    const pin = if (prior.handle) |handle| blk: {
+        if (prior.released) return error.DocumentTransactionSourceReleased;
+        break :blk handle;
+    } else blk: {
+        if (acquired) return error.DocumentTransactionSourceMissing;
+        const live = try view.transactionGuard(current);
+        if (!std.meta.eql(live.source.target, expected.target) or live.source.observed.partition != expected.observed.partition) return error.TransactionConflict;
+        break :blk try view.pinTransaction(begin.identity, live.source.observed, current);
+    };
+    const frozen = try view.inspectTransactionPin(pin, current);
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(frozen.guard.source.target, expected.target) or frozen.guard.source.observed.partition != expected.observed.partition) return error.TransactionConflict;
+    if (!acquired) {
+        if (view.root.declared.retired) return error.TransactionConflict;
+        try frozen.guard.requireUnchanged(try view.transactionGuard(current));
+        try sources.put(.{ .source = .{ .guard = .{ .document = frozen.guard }, .pin = pin } });
+    } else {
+        const source = (try sources.get(participant.guard().target()) orelse return error.IncompleteTransactionCut).source;
+        if (source.guard != .document or !std.meta.eql(source.guard.document, frozen.guard) or !std.meta.eql(source.pin, pin)) return error.InvalidTransactionCut;
+    }
 }
 
 fn acquireTransactionLog(self: *Self, sources: *s.TransactionDirectory, begin: p.Transaction.Begin, participant: p.Transaction.Participant, acquired: bool, policy: Policy, epoch: *?P.Guard.Fence, scratch: std.mem.Allocator) !void {
@@ -3676,7 +3732,10 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
                     defer view.deinit();
                     try selected.put(.{ .participant = .{ .log = .{ .guard = try view.basis(), .actions = null } } });
                 },
-                .document => return error.UnsupportedTransactionParticipant,
+                .document => {
+                    const definition = try self.transactionDocumentDefinition(object.object);
+                    try self.selectTransactionDocument(&selected, definition, object.partition.?, policy, scratch.allocator());
+                },
             }
         },
         .authorized_catalog_objects => {
@@ -3689,6 +3748,18 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
                     try target.validate(self.config());
                     if (!std.meta.eql(item.key, try r.idKey(target.object))) return error.InvalidDirectCatalogEntry;
                     if (target.resource != null) continue;
+                    if (target.document != null) {
+                        const known = try self.partitionRecord(DocumentTree, target.object) orelse continue;
+                        if (known.phase != .complete) continue;
+                        const definition = known.resulting.?;
+                        if (!definition.stored.retired) for (0..definition.count()) |ordinal| {
+                            self.selectTransactionDocument(&selected, definition, @intCast(ordinal), policy, scratch.allocator()) catch |err| switch (err) {
+                                error.CatalogDenied, error.AccessDenied, error.Forbidden => break,
+                                else => return err,
+                            };
+                        };
+                        continue;
+                    }
                     if (target.log != null) {
                         try self.selectTransactionLog(&selected, target, request.mode, policy, scratch.allocator());
                         continue;
@@ -3720,6 +3791,15 @@ fn selectTransactionTable(self: *Self, selected: *s.TransactionDirectory, target
     if (view.table.root.transaction != null) return error.TransactionPrepared;
     try selected.put(.{ .participant = .{ .state = .{ .kind = if (view.table.root.kind == .kv) .kv else .table, .access = .read, .guard = transactionTableGuard(view.table.root) } } });
     return true;
+}
+
+fn selectTransactionDocument(self: *Self, selected: *s.TransactionDirectory, definition: DocumentTree.Definition, ordinal: u32, policy: Policy, scratch: std.mem.Allocator) !void {
+    const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = definition.stored.declaration.interpretation, .partition = ordinal };
+    const authorized = try self.documentAuthorization(scratch, target, .read, policy);
+    if (definition.stored.retired) return error.TransactionConflict;
+    var view = try self.transactionDocumentView(authorized.definition, ordinal, authorized.guard);
+    defer view.deinit();
+    try selected.put(.{ .participant = .{ .document = .{ .access = .read, .guard = try view.transactionGuard(authorized.guard) } } });
 }
 
 fn selectTransactionLog(self: *Self, selected: *s.TransactionDirectory, target: r.Entry, mode: p.Transaction.Mode, policy: Policy, scratch: std.mem.Allocator) !void {
@@ -5157,6 +5237,25 @@ pub fn transactionReadHead(self: *Self, context: c.DirectTransactionRead.Context
     return head;
 }
 
+pub fn transactionDocumentHead(self: *Self, head: TransactionWorkspace.Head, target: p.DocumentOperation.Target, policy: Policy) !?s.DocumentPartition.DocumentHead {
+    const begin = head.acquired.cut.begin;
+    const object = target.partition.interpretation.object;
+    try begin.identity.requireObject(object);
+    var guards = std.heap.ArenaAllocator.init(self.allocator);
+    defer guards.deinit();
+    const authorized = try self.documentAuthorization(guards.allocator(), target.partition, .read, policy);
+    var sources = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .sources, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    defer sources.deinit();
+    try sources.restore(head.acquired.cut.sources);
+    const source = (try sources.get(.{ .object = object, .kind = .document, .partition = target.partition.partition }) orelse return error.TransactionObjectNotSelected).source;
+    if (source.guard != .document or !std.meta.eql(target.partition, source.guard.document.source.target)) return error.InvalidTransactionRead;
+    var owner = try self.transactionDocumentView(authorized.definition, target.partition.partition, authorized.guard);
+    defer owner.deinit();
+    const frozen = try owner.inspectTransactionPin(source.pin, authorized.guard);
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(frozen.guard, source.guard.document)) return error.InvalidTransactionCut;
+    return owner.transactionHead(frozen, target, authorized.guard);
+}
+
 fn overlayTransactionRead(self: *Self, view: *View, context: c.DirectTransactionRead.Context, current: P.Guard, policy: Policy) !void {
     const head = try self.transactionReadHead(context, policy);
     const begin = head.acquired.cut.begin;
@@ -5428,6 +5527,10 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
         const page = try selected.page(after);
         for (page.entries) |slot| if (slot) |entry_value| {
             const selected_guard = if (head != null) entry_value.source.guard else entry_value.participant.guard();
+            if (selected_guard == .document) {
+                try participants.put(.{ .participant = .{ .document = .{ .guard = selected_guard.document, .access = .read } } });
+                continue;
+            }
             if (selected_guard == .log) {
                 const private = try private_logs.get(entry_value.target());
                 if (private) |value| if (value.participant != .log or !std.meta.eql(value.participant.log.guard, selected_guard.log)) return error.InvalidTransactionWorkspace;
@@ -5508,6 +5611,19 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
                     break;
                 }
                 _ = scratch.reset(.retain_capacity);
+                if (entry_value.participant == .document) {
+                    const dependency = entry_value.participant.document;
+                    if (dependency.access != .read) return error.UnsupportedTransactionParticipant;
+                    const target = dependency.guard.source.target;
+                    const authorized = try self.documentAuthorization(scratch.allocator(), target, .read, policy);
+                    var fence: CutFence = .{ .underlying = authorized.guard, .epoch = &epoch };
+                    var view = try self.transactionDocumentView(authorized.definition, target.partition, fence.guard());
+                    defer view.deinit();
+                    if (begin.mode != .read_only) try dependency.guard.requireUnchanged(try view.transactionGuard(fence.guard()));
+                    control.prepared_after = entry_value.cursor();
+                    remaining -= 1;
+                    continue;
+                }
                 if (entry_value.participant == .log) {
                     const participant = entry_value.participant.log;
                     const authorized = try self.transactionLogAdmission(scratch.allocator(), switch (participant.guard.kind) {
@@ -5572,6 +5688,17 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
                 complete = false;
                 break;
             }
+            if (entry_value.participant == .document) {
+                const target = entry_value.participant.document.guard.source.target;
+                const definition = try self.transactionDocumentDefinition(target.interpretation.object);
+                var view = try self.transactionDocumentView(definition, target.partition, guard_value);
+                defer view.deinit();
+                const pin = try view.transactionPinState(begin.identity.begin, guard_value);
+                if (pin.handle) |handle| if (!pin.released) try view.releaseTransactionPin(handle, guard_value);
+                control.cleanup_after = entry_value.cursor();
+                remaining -= 1;
+                continue;
+            }
             if (entry_value.participant == .log) {
                 const selected = entry_value.participant.log.guard;
                 const known = try self.logRecord(entry_value.object().object) orelse return error.LogDeclarationConflict;
@@ -5623,6 +5750,13 @@ fn authorizeTransactionStatements(self: *Self, control: TransactionControl.State
         const page = try selected.page(after);
         for (page.entries) |slot| if (slot) |entry_value| {
             _ = scratch.reset(.retain_capacity);
+            if (entry_value.participant == .document) {
+                const dependency = entry_value.participant.document;
+                const authorized = try self.documentAuthorization(scratch.allocator(), dependency.guard.source.target, .read, policy);
+                var read: CutFence = .{ .underlying = authorized.guard, .epoch = epoch };
+                try check(read.guard());
+                continue;
+            }
             if (entry_value.participant == .log) {
                 const dependency = entry_value.participant.log;
                 const authorized = try self.transactionLogAdmission(scratch.allocator(), switch (dependency.guard.kind) {
@@ -5694,6 +5828,20 @@ const TransactionVerification = struct {
     fn releaseHeld(_: *anyopaque) void {}
     fn participant(raw: *anyopaque, value: p.Transaction.Participant) !void {
         const self: *@This() = @ptrCast(@alignCast(raw));
+        if (value == .document) {
+            try value.validate(self.binding.begin.identity);
+            if (value.document.access != .read) return error.UnsupportedTransactionParticipant;
+            const target = value.document.guard.source.target;
+            const definition = try self.catalog.transactionDocumentDefinition(target.interpretation.object);
+            const current: P.Guard = .{ .context = self, .acquire = held, .release = releaseHeld };
+            var view = try self.catalog.transactionDocumentView(definition, target.partition, current);
+            defer view.deinit();
+            const pin = try view.transactionPinState(self.binding.begin.identity.begin, current);
+            const source = try view.inspectTransactionPin(pin.handle orelse return error.DocumentTransactionSourceMissing, current);
+            if (!std.meta.eql(value.document.guard, source.guard)) return error.InvalidTransactionCut;
+            if (self.binding.begin.mode != .read_only) try source.guard.requireUnchanged(try view.transactionGuard(current));
+            return;
+        }
         if (value == .log) {
             try value.validate(self.binding.begin.identity);
             const expected = value.log.guard;
