@@ -71,6 +71,7 @@ pub const DirectLogPreparedSettlement = @import("DirectLogPreparedSettlement.zig
 pub const DirectLogPreparedConsume = @import("DirectLogPreparedConsume.zig");
 pub const DirectLogClient = @import("PartitionCatalogClient.zig").For(DirectLog, DirectLogProtocol, "log");
 pub const DirectDocumentTreeClient = @import("PartitionCatalogClient.zig").For(DirectDocumentTree, DirectDocumentTreeProtocol, "document_tree");
+pub const DirectCatalogDocuments = @import("DirectCatalogDocuments.zig");
 pub const DirectDocumentClient = @import("DirectDocumentClient.zig");
 pub const DirectStreamMutation = @import("DirectStreamMutation.zig");
 pub const DirectStream = @import("DirectStream.zig");
@@ -128,6 +129,8 @@ test {
     _ = DirectCatalogProjection;
     _ = DirectTableValues;
     _ = DirectTableBridge;
+    _ = DirectCatalogDocuments;
+    _ = @import("DocumentHostValues.zig");
     _ = DirectCatalogInspection;
     _ = DirectCatalogAdministration;
     _ = DirectCatalogDependencies;

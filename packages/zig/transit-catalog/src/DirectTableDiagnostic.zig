@@ -23,6 +23,11 @@ fn identity(action: b.Action) ?p.DataLifecycle.Operation {
         .name_assertion => |binding| (binding.native() catch return null).identity(),
     };
     return switch (action) {
+        .documents => |value| switch (value) {
+            inline .admit, .preview => |original| (original.binding.native() catch return null).identity,
+            .operation => |op| (op.original.binding.native() catch return null).identity,
+            else => null,
+        },
         .history => |value| value.identity() catch null,
         .retention => |value| (switch (value) {
             .acquire => |acquisition| acquisition.owner,
@@ -53,6 +58,13 @@ fn stage(action: b.Action) d.Stage {
         .retention => |value| if (value == .status or value == .metadata) .read else .prepare,
         .compile => .compile,
         .operation => |value| if (value.command == .inspect) .read else .prepare,
+        .documents => |value| switch (value) {
+            .lookup, .list, .pending => .read,
+            .data => |operation| if (operation == .apply) .prepare else .read,
+            .source => |operation| if (operation == .inspect or operation == .list or operation == .attached) .read else .prepare,
+            .operation => |operation| if (operation.command == .inspect) .read else .prepare,
+            .prepare, .preview, .admit => .prepare,
+        },
         .dependencies => |value| if (value != .operation or value.operation.command == .inspect) .read else .prepare,
         .resources => |value| switch (value) {
             .lookup, .list => .read,
