@@ -6,7 +6,6 @@ import { BoardError } from "@transit/board-client/request";
 import { type RecordsResponse } from "@transit/board-client";
 import { message } from "./inspection-state";
 import { GrpcMetadata } from "./grpc-metadata";
-import { DocumentMetadata } from "./document-metadata";
 import { HttpMetadata } from "./http-metadata";
 import { useRead } from "./use-observation";
 
@@ -157,7 +156,6 @@ function ExchangeEvidence({ detail }: { detail: Declaration }) {
 export function Records({ resource }: { resource: number }) {
   const [cursor, setCursor] = useState<{ revision: number; after: string }>();
   const [refresh, setRefresh] = useState(0);
-  const [selectedDocument, setSelectedDocument] = useState<string>();
   const [selectedHttp, setSelectedHttp] = useState<string>();
   const [selectedGrpc, setSelectedGrpc] = useState<string>();
   const state = useRead(JSON.stringify(["records", resource, cursor, refresh]), (signal) =>
@@ -169,8 +167,8 @@ export function Records({ resource }: { resource: number }) {
     <section aria-label={`Resource ${resource} records`} className="panel">
       <h2>Resource {resource} records</h2>
       <p>
-        Eight authorized records per page. Recognized Exchange, Document and query metadata includes
-        source keys and revisions.
+        Eight authorized records per page. Recognized Exchange and query metadata includes source
+        keys and revisions.
       </p>
       <button
         onClick={() => {
@@ -219,19 +217,6 @@ export function Records({ resource }: { resource: number }) {
                     Inspect RPC metadata
                   </button>
                 )}
-              {page.documents[index] && (
-                <>
-                  <h3>
-                    Document {page.documents[index].declaration.document} · revision{" "}
-                    {page.documents[index].declaration.revision}
-                  </h3>
-                  <button
-                    onClick={() => setSelectedDocument(page.documents[index]!.declaration.document)}
-                  >
-                    Inspect Document metadata
-                  </button>
-                </>
-              )}
               {page.queries[index] && (
                 <section aria-label="Finite query metadata">
                   <QueryEvidence detail={page.queries[index].declaration} />
@@ -266,9 +251,7 @@ export function Records({ resource }: { resource: number }) {
           Next records
         </button>
       )}
-      {page && selectedDocument && (
-        <DocumentMetadata key={selectedDocument} resource={resource} document={selectedDocument} />
-      )}
+
       {page && selectedGrpc && (
         <GrpcMetadata key={selectedGrpc} resource={resource} exchange={selectedGrpc} />
       )}

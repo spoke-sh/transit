@@ -153,13 +153,13 @@ grpc-browser:
 
 # Accepted Document metadata with source cuts, current grants and retained gaps.
 document-test:
-    zig build transit transit-client-host test-native-client-fixture transit-station-document-worker example-station-document transit-board
-    python3 -B examples/station-document/run.py --board
+    zig build transit -Doptimize=ReleaseSafe
+    python3 -B tests/runner/launch.py tests/interfaces/board/document_board.py zig-out/bin/transit
 
 # Real embedded metadata view and clearing after current read revocation.
 document-browser:
-    zig build transit transit-client-host test-native-client-fixture transit-station-document-worker example-station-document transit-board
-    python3 -B examples/station-document/run.py --browser
+    zig build transit -Doptimize=ReleaseSafe
+    python3 -B tests/runner/launch.py tests/interfaces/board/document_board.py zig-out/bin/transit --browser
 
 # Independent-reader computation metadata over the real managed Table fixture.
 computations-test:

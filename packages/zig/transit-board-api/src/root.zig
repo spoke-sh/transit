@@ -5,8 +5,6 @@ pub const Http = @import("Http.zig");
 pub const HttpResponse = Http.Response;
 pub const Grpc = @import("Grpc.zig");
 pub const GrpcResponse = Grpc.Response;
-pub const Document = @import("Document.zig");
-pub const DocumentResponse = Document.Response;
 pub const Query = @import("Query.zig");
 pub const InspectionDiagnostic = @import("InspectionDiagnostic.zig");
 pub const FailureResponse = @import("FailureResponse.zig");
@@ -19,7 +17,6 @@ test {
     _ = Json;
     _ = Storage;
     _ = Exchange;
-    _ = Document;
     _ = Query;
 }
 pub const protocol = @import("transit_protocol");
@@ -78,7 +75,6 @@ pub const RecordsResponse = struct {
     resource: p.Growth.Resource,
     page: p.Growth.Batch(RecordIdentity, p.Value),
     exchanges: [p.Growth.page_size]?ExchangeLens = @splat(null),
-    documents: [p.Growth.page_size]?Document.Lens = @splat(null),
     queries: [p.Growth.page_size]?Query.Lens = @splat(null),
 };
 pub fn projectRecords(allocator: std.mem.Allocator, realm: u64, position: u64, resource: p.Growth.Resource, page: p.Growth.Batch(p.Growth.Entry, p.Value)) !RecordsResponse {
@@ -86,7 +82,6 @@ pub fn projectRecords(allocator: std.mem.Allocator, realm: u64, position: u64, r
     for (page.entries, 0..) |slot, index| if (slot) |entry| {
         result.page.entries[index] = .{ .key = entry.key, .revision = entry.revision };
         if (try Query.decode(allocator, resource.writer, resource.id, entry.key, entry.value)) |detail| result.queries[index] = .{ .source = .{ .realm = realm, .pid = resource.writer, .resource = resource.id, .key = entry.key, .entry_revision = entry.revision, .resource_revision = resource.revision, .position = position }, .declaration = detail };
-        if (try Document.decode(allocator, entry.key, entry.value)) |detail| result.documents[index] = .{ .source = .{ .realm = realm, .pid = resource.writer, .resource = resource.id, .key = entry.key, .entry_revision = entry.revision, .resource_revision = resource.revision, .position = position }, .declaration = detail };
         if (try Exchange.decode(allocator, resource.writer, resource.id, entry.key, entry.value)) |detail| result.exchanges[index] = .{ .source = .{ .realm = realm, .pid = resource.writer, .resource = resource.id, .key = entry.key, .entry_revision = entry.revision, .resource_revision = resource.revision, .position = position }, .declaration = detail };
     };
     return result;

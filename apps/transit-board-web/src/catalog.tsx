@@ -1,3 +1,4 @@
+import { DocumentMetadata } from "./document-metadata";
 import { WorkbenchScope } from "./workbench-layout";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -159,8 +160,8 @@ function CatalogPageContent() {
             <div className="workbench-related">
               <h2>Other data and operational evidence</h2>
               <p>
-                Existing KV and Document projections, resource observations and finite Live sessions
-                remain available in Resources.
+                KV projections, resource observations and finite Live sessions remain available in
+                Resources.
               </p>
               <Link to="/resources" search={{}}>
                 Open Resources →
@@ -249,6 +250,11 @@ function DocumentCollections({ namespace }: { namespace: number }) {
                           <td>
                             {entry.name}
                             <small>Object {entry.interpretation.object.object}</small>
+                            <DocumentMetadata
+                              key={entry.interpretation.digest}
+                              interpretation={entry.interpretation}
+                              partitions={entry.partitions}
+                            />
                           </td>
                           <td>{entry.profile}</td>
                           <td>{entry.interpretation.revision}</td>

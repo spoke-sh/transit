@@ -209,6 +209,17 @@ test("Document metadata pages show the published definition and the caller’s p
   }
   await expect(row).toContainText("18446744073709551512");
   await expect(row.getByRole("cell")).toHaveText([/field_notes/, "versioned", "1", "2"]);
+  await row.getByText("Inspect a Document head", { exact: true }).click();
+  await row.getByLabel("Document ID").fill("31".repeat(16));
+  await row.getByRole("button", { name: "Inspect head" }).click();
+  const head = row.getByRole("region", { name: "Document head" });
+  await expect(head.getByText("Deleted", { exact: true })).toBeVisible();
+  await expect(head.getByText("Earliest retained revision")).toBeVisible();
+  await expect(head).not.toContainText("private fixture text");
+  await row.getByLabel("Document ID").fill("32".repeat(16));
+  await expect(head).toHaveCount(0);
+  await row.getByRole("button", { name: "Inspect head" }).click();
+  await expect(head.getByText("No Document head observed.")).toBeVisible();
   await panel.getByLabel("Show").selectOption("pending");
   await expect(panel.getByText("No pending operations on this page.")).toBeVisible();
   await expect(panel.getByText("field_notes")).toHaveCount(0);

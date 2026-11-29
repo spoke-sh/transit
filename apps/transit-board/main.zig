@@ -314,8 +314,7 @@ const Server = struct {
         const records = parseRecords(target) catch return self.failure(req, .bad_request, .InvalidQuery);
         const http_metadata = parseMetadata(target, "http") catch return self.failure(req, .bad_request, .InvalidQuery);
         const grpc_metadata = parseMetadata(target, "grpc") catch return self.failure(req, .bad_request, .InvalidQuery);
-        const document_metadata = parseDocument(target) catch return self.failure(req, .bad_request, .InvalidQuery);
-        const special = capabilities or storage or participation != null or records != null or http_metadata != null or grpc_metadata != null or document_metadata != null;
+        const special = capabilities or storage or participation != null or records != null or http_metadata != null or grpc_metadata != null;
         const atlas = std.mem.eql(u8, target, "/api/v1/atlas") or std.mem.startsWith(u8, target, "/api/v1/atlas?");
         const state_query = if (special or atlas) null else parseStateQuery(target, self.config.realm, self.config.principal) catch return self.failure(req, .bad_request, .InvalidQuery);
         const inspection_query = if (special or atlas or state_query != null) null else parseQuery(target, self.config.realm, self.config.principal) catch return self.failure(req, .bad_request, .InvalidQuery);
@@ -336,7 +335,7 @@ const Server = struct {
         }
         if (capabilities) {
             const reader = growing.identity(&upstream, self.config.realm, self.config.principal, key) catch |err| return self.queryFailure(req, &upstream, err);
-            return self.json(req, .ok, api.Capabilities{ .profile = .native_v1, .query_enabled = self.config.query != null, .realm = self.config.realm, .scope_pid = reader.body.identity.pid, .page_size = client.protocol.Growth.page_size, .max_request_bytes = query_api.Workspace.max_request_bytes, .http_connector = true, .grpc_connector = true, .documents = true, .reactive_table = self.config.reactive != null });
+            return self.json(req, .ok, api.Capabilities{ .profile = .native_v1, .query_enabled = self.config.query != null, .realm = self.config.realm, .scope_pid = reader.body.identity.pid, .page_size = client.protocol.Growth.page_size, .max_request_bytes = query_api.Workspace.max_request_bytes, .http_connector = true, .grpc_connector = true, .documents = if (self.config.workbench) |wb| wb.catalog != null else false, .reactive_table = self.config.reactive != null });
         }
         if (participation) |selection| {
             const result = growing.participation(&upstream, self.config.realm, self.config.principal, key, selection) catch |err| return self.queryFailure(req, &upstream, err);
@@ -358,12 +357,6 @@ const Server = struct {
             var arena = std.heap.ArenaAllocator.init(self.allocator);
             defer arena.deinit();
             const result = growing.metadata(api.Grpc, &upstream, self.config.realm, self.config.principal, key, selection, arena.allocator()) catch |err| return self.queryFailure(req, &upstream, err);
-            return self.json(req, .ok, result);
-        }
-        if (document_metadata) |selection| {
-            var arena = std.heap.ArenaAllocator.init(self.allocator);
-            defer arena.deinit();
-            const result = growing.document(&upstream, self.config.realm, self.config.principal, key, selection, arena.allocator()) catch |err| return self.queryFailure(req, &upstream, err);
             return self.json(req, .ok, result);
         }
         if (inspection_query) |selector| {
@@ -477,7 +470,6 @@ fn logRoute(target: []const u8) []const u8 {
     if ((parseParticipation(path) catch null) != null) return "/api/v1/resources/{resource}/participation";
     if ((parseRecords(path) catch null) != null) return "/api/v1/resources/{resource}/records";
     if ((parseMetadata(path, "http") catch null) != null) return "/api/v1/resources/{resource}/http/{exchange}";
-    if ((parseDocument(path) catch null) != null) return "/api/v1/resources/{resource}/documents/{document}";
     if ((parseMetadata(path, "grpc") catch null) != null) return "/api/v1/resources/{resource}/grpc/{exchange}";
     if (parseStateQuery(path, 1, 1) catch null) |q| return switch (q.kind) {
         .resources => if (q.resource == null) "/api/v1/resources" else "/api/v1/resources/{resource}",
@@ -617,33 +609,6 @@ fn parseMetadata(target: []const u8, comptime protocol: []const u8) !?growing.Ex
     if (resource == 0 or value.len == 0 or value.len > 20 or value[0] == '0') return error.InvalidQuery;
     for (value) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidQuery;
     return .{ .resource = resource, .exchange = std.fmt.parseInt(u64, value, 10) catch return error.InvalidQuery };
-}
-fn parseDocument(target: []const u8) !?growing.DocumentCursor {
-    const sep = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
-    const selected = (try parseMetadata(target[0..sep], "documents")) orelse return null;
-    var result: growing.DocumentCursor = .{ .resource = selected.resource, .document = selected.exchange };
-    if (sep < target.len) {
-        var fields = std.mem.splitScalar(u8, target[sep + 1 ..], '&');
-        var seen: u8 = 0;
-        while (fields.next()) |field| {
-            const equal = std.mem.indexOfScalar(u8, field, '=') orelse return error.InvalidQuery;
-            const name = field[0..equal];
-            const value = field[equal + 1 ..];
-            const bit: u8 = if (std.mem.eql(u8, name, "revision")) 1 else if (std.mem.eql(u8, name, "after")) 2 else return error.InvalidQuery;
-            if (seen & bit != 0) return error.InvalidQuery;
-            seen |= bit;
-            if (bit == 1) {
-                result.revision = try number(value);
-            } else {
-                if (value.len == 0 or value.len > 128 * 2 or value.len % 2 != 0) return error.InvalidQuery;
-                for (value) |byte| if (!(byte >= '0' and byte <= '9') and !(byte >= 'a' and byte <= 'f')) return error.InvalidQuery;
-                var bytes: [128]u8 = undefined;
-                result.after = try api.Document.adapter.station.ImmutableIndex.Key.init(std.fmt.hexToBytes(&bytes, value) catch return error.InvalidQuery);
-            }
-        }
-        if (result.after != null and result.revision == null) return error.InvalidQuery;
-    }
-    return result;
 }
 fn parseParticipation(target: []const u8) !?growing.ParticipationCursor {
     const end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
@@ -1025,17 +990,6 @@ test "HTTP metadata paths preserve full-width exchange identities" {
     try t.expectEqual(std.math.maxInt(u64), (try parseMetadata(target, "http")).?.exchange);
     try t.expectEqualStrings("/api/v1/resources/{resource}/http/{exchange}", logRoute(target));
     inline for (.{ "0", "01", "+1", "18446744073709551616", "1?view=1", "1/body", "" }) |id| try t.expectError(error.InvalidQuery, parseMetadata("/api/v1/resources/7/http/" ++ id, "http"));
-}
-
-test "Document metadata selection binds bounded continuation and hides cursor from logs" {
-    const t = std.testing;
-    const target = "/api/v1/resources/7/documents/18446744073709551615?revision=9&after=52";
-    const cursor = (try parseDocument(target)).?;
-    try t.expectEqual(std.math.maxInt(u64), cursor.document);
-    try t.expectEqual(@as(?u64, 9), cursor.revision);
-    try t.expectEqualStrings("R", cursor.after.?.slice());
-    try t.expectEqualStrings("/api/v1/resources/{resource}/documents/{document}", logRoute(target));
-    inline for (.{ "?after=52", "?revision=9&after=5g", "?revision=9&revision=10", "?value=secret", "/body" }) |suffix| try t.expectError(error.InvalidQuery, parseDocument("/api/v1/resources/7/documents/1" ++ suffix));
 }
 
 test "participation cursors separate process and association coverage" {

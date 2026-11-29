@@ -139,6 +139,38 @@ def qualify_documents(fixture, definition, connection, seed, request):
     assert entry['interpretation']['digest'] == bytes(observed['resulting']['stored']['declaration']['interpretation']['digest']).hex()
     assert document_pages(request, 'document_operations') == []
 
+    target = dict(partition=dict(definition=definition, interpretation=observed['resulting']['stored']['declaration']['interpretation'], partition=0),
+                  document=[0x31] * 16)
+    selected = dict(interpretation=entry['interpretation'], partition=0, document=bytes(target['document']).hex())
+    def inspect():
+        response = request('catalog', dict(document_head=selected))
+        subprocess.run(['node', str(ROOT / 'tests/interfaces/board/board_document_client.mjs')],
+                       input=json.dumps(response), text=True, check=True, timeout=20)
+        result = response['document_head']['observed']
+        assert result['target'] == selected and int(result['policy_revision']) > 0
+        return result['head']
+
+    assert inspect() is None
+    private_value = b'private fixture text'
+    body = (b'DORDER01' + bytes.fromhex(definition) + bytes(target['document']) + struct.pack('<QQHII', 1, 0, 0, 1, 0)
+            + struct.pack('<IBII', 0, 4, 0, len(private_value)) + private_value + b'\x00')
+    change = dict(target=target, operation=dict(binding['identity'], operation=operation + 1),
+                  lineage=dict(profile='versioned', merge_epoch=1, base_revision=0, parent_revision=None, replica=None, raw_span=None),
+                  operations=1, payload=dict(bytes=len(body), sha256=list(hashlib.sha256(body).digest())))
+    def apply(work, payload=None):
+        return direct(dict(document_data=dict(apply=dict(work=work, payload=payload))))['document_data']['receipt']
+    receipt = apply(dict(mutation=change), dict(base64=base64.b64encode(body).decode()))['mutation']
+    live = inspect()['live']
+    assert live['cut']['accepted_revision'] == '1' and live['unresolved_conflicts'] == 0
+    assert live['cut']['accepted']['next_lsn'] == str(receipt['accepted']['next_lsn'])
+    assert private_value.decode() not in json.dumps(live)
+    deletion = dict(operation=dict(binding['identity'], operation=operation + 2),
+                    expected=direct(dict(document_data=dict(head=target)))['document_data']['head']['live']['cut'])
+    removed = apply(dict(deletion=deletion))['deletion']
+    tombstone = inspect()['deleted']
+    assert tombstone['previous'] == live['cut'] and tombstone['deleted_revision'] == str(removed['deleted_revision'])
+    return selected
+
 
 def retained_metrics(fixture, definition, connection, seed, operation=900030, name='metrics', native_snapshot=None):
     """Provision through the signed owner, outside Board's read-only boundary."""
@@ -436,7 +468,7 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         request('catalog', dict(storage=invalid_binding), 400)
         native_connection = dict(scope=catalog['scope'], branch=catalog['branch'], audience=catalog['audience'],
                                  principal=account['principals']['table'], role=None)
-        qualify_documents(fixture, definition, native_connection, account_dir / 'table.seed', request)
+        inspected_document = qualify_documents(fixture, definition, native_connection, account_dir / 'table.seed', request)
         selector, _ = retained_metrics(fixture, definition, native_connection, account_dir / 'table.seed')
         def history(action, expected=200):
             return request('catalog', dict(history=action), expected)
@@ -767,6 +799,7 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         request('workbook', dict(close=denied_book))
         request('catalog', dict(tables=dict(namespace=1, cursor=None)), 403)
         request('catalog', dict(storage=table['metadata']['binding']), 403)
+        request('catalog', dict(document_head=inspected_document), 403)
         for action in ('document_collections', 'document_operations'):
             request('catalog', {action: dict(namespace=1, after=None)}, 403)
         history(dict(source=dict(selector=selector, object=historical_object)), 403)

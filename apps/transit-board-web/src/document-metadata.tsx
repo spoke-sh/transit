@@ -1,87 +1,106 @@
-import { useCallback, useState } from "react";
-import { documentMetadata } from "@transit/board-client/evidence";
-import { type DocumentCursor } from "@transit/board-client";
-import { useMetadata } from "./use-metadata";
+import { useState } from "react";
+import { DataCatalog } from "@transit/board-client/catalog";
+import { useMetadata, Unavailable } from "./data-metadata";
 
-export function DocumentMetadata({ resource, document }: { resource: number; document: string }) {
-  const [cursor, setCursor] = useState<DocumentCursor>();
-  const load = useCallback(
-    (id: number, doc: string, signal?: AbortSignal) => documentMetadata(id, doc, cursor, signal),
-    [cursor],
+const catalog = new DataCatalog();
+type Selector = Parameters<DataCatalog["documentHead"]>[0];
+
+export function DocumentMetadata({
+  interpretation,
+  partitions,
+}: {
+  interpretation: Selector["interpretation"];
+  partitions: number;
+}) {
+  const [document, setDocument] = useState("");
+  const [partition, setPartition] = useState("0");
+  const [selection, setSelection] = useState<Selector>();
+  const state = useMetadata(
+    JSON.stringify(["document head", selection]),
+    (signal) => catalog.documentHead(selection!, signal),
+    selection !== undefined,
   );
-  const { page, error } = useMetadata(resource, document, load, JSON.stringify(cursor));
+  const result = state.value;
+  const head = result && "observed" in result ? result.observed.head : null;
+  const cut = head && ("live" in head ? head.live.cut : head.deleted.previous);
   return (
-    <section aria-label={`Document ${document} metadata`} className="panel">
-      <h3>Document {document} · accepted metadata</h3>
-      <button onClick={() => setCursor(undefined)}>Latest Document metadata</button>
-      <p role="status">
-        {error ||
-          (page
-            ? `Resource revision ${page.source.resource_revision} · authority position ${page.source.position}`
-            : "Reading current Document grant…")}
-      </p>
-      {page && (
-        <>
-          <dl>
-            <dt>Accepted revision / epoch</dt>
-            <dd>
-              {page.declaration.revision} / {page.declaration.epoch}
-            </dd>
-            <dt>Type / change format</dt>
-            <dd>
-              {page.declaration.type_revision} / {page.declaration.change_format}
-            </dd>
-            <dt>Retained history floor</dt>
-            <dd>{page.declaration.floor}</dd>
-            <dt>Merge window</dt>
-            <dd>
-              {page.declaration.merge_window === "0" ? "Unlimited" : page.declaration.merge_window}
-            </dd>
-            <dt>Pending publication job</dt>
-            <dd>{page.declaration.active_job === "0" ? "None" : page.declaration.active_job}</dd>
-            <dt>Lifecycle</dt>
-            <dd>{page.declaration.retired ? "Permanently retired" : "Active"}</dd>
-            <dt>Writer / head entry revision</dt>
-            <dd>
-              PID {page.source.pid} / {page.source.entry_revision}
-            </dd>
-          </dl>
-          {page.declaration.floor !== "0" && (
-            <p>
-              History before revision {page.declaration.floor} is unavailable for merging. Stale
-              replicas require authorized resynchronization.
-            </p>
-          )}
-          {page.registers && (
-            <>
-              <p>
-                Register page: {page.registers.count} registers · {page.registers.conflicts}{" "}
-                conflicts · {page.registers.assignments} assignments.
-              </p>
-              <p>
-                Counts cover this page only, including detached and deleted history. They are not
-                totals for visible fields. Application values remain opaque.
-              </p>
-              {page.registers.next !== null && (
-                <button
-                  onClick={() =>
-                    setCursor({
-                      revision: page.source.resource_revision,
-                      after: page.registers!.next!,
-                    })
-                  }
-                >
-                  Next register metadata
-                </button>
+    <details
+      onToggle={(event) => {
+        if (!event.currentTarget.open) setSelection(undefined);
+      }}
+    >
+      <summary>Inspect a Document head</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSelection({ interpretation, document, partition: Number(partition) });
+        }}
+      >
+        <label>
+          Document ID
+          <input
+            value={document}
+            required
+            pattern="[0-9a-f]{32}"
+            maxLength={32}
+            placeholder="32 lowercase hex digits"
+            onChange={(event) => {
+              setDocument(event.currentTarget.value);
+              setSelection(undefined);
+            }}
+          />
+        </label>
+        <label>
+          Partition
+          <input
+            type="number"
+            step="1"
+            min={0}
+            max={partitions - 1}
+            required
+            value={partition}
+            onChange={(event) => {
+              setPartition(event.currentTarget.value);
+              setSelection(undefined);
+            }}
+          />
+        </label>
+        <button disabled={!/^[0-9a-f]{32}$/.test(document) || /^0+$/.test(document)}>
+          Inspect head
+        </button>
+      </form>
+      {selection && (
+        <section aria-label="Document head">
+          {!result ? (
+            <Unavailable error={state.error} retry={state.retry} />
+          ) : "recovering" in result ? (
+            <p>Recovering through log position {result.recovering.position.next_lsn}.</p>
+          ) : !head || !cut ? (
+            <p>No Document head observed.</p>
+          ) : (
+            <dl>
+              <dt>Status</dt>
+              <dd>{"live" in head ? "Live" : "Deleted"}</dd>
+              <dt>Revision</dt>
+              <dd>{"live" in head ? cut.accepted_revision : head.deleted.deleted_revision}</dd>
+              <dt>Merge epoch</dt>
+              <dd>{cut.merge_epoch}</dd>
+              <dt>Earliest retained revision</dt>
+              <dd>{cut.retained_from}</dd>
+              <dt>Definition revision at acceptance</dt>
+              <dd>{cut.target.partition.interpretation.revision}</dd>
+              <dt>Accepted log position</dt>
+              <dd>{"live" in head ? cut.accepted.next_lsn : head.deleted.accepted.next_lsn}</dd>
+              {"live" in head && (
+                <>
+                  <dt>Unresolved conflicts</dt>
+                  <dd>{head.live.unresolved_conflicts}</dd>
+                </>
               )}
-            </>
+            </dl>
           )}
-          <details>
-            <summary>Head source key</summary>
-            <code>{page.source.key}</code>
-          </details>
-        </>
+        </section>
       )}
-    </section>
+    </details>
   );
 }

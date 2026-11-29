@@ -26,14 +26,7 @@ const groups = [
   ["storage-validators", ["StorageResponse"]],
   [
     "evidence-validators",
-    [
-      "AtlasResponse",
-      "ParticipationResponse",
-      "RecordsResponse",
-      "HttpResponse",
-      "GrpcResponse",
-      "DocumentResponse",
-    ],
+    ["AtlasResponse", "ParticipationResponse", "RecordsResponse", "HttpResponse", "GrpcResponse"],
   ],
   ["query-validators", ["UnifiedQueryRequest", "UnifiedQueryResponse"]],
   ["relational-validators", relational],

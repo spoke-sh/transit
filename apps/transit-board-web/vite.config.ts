@@ -78,7 +78,7 @@ export default defineConfig({
             },
             {
               name: "catalog",
-              test: /transit-board-web\/src\/(?:catalog|retained-[^/]+)\.tsx?$|transit-board-client\/src\/catalog(?:-validators)?\.(?:ts|js)$/,
+              test: /transit-board-web\/src\/(?:catalog|document-metadata|retained-[^/]+)\.tsx?$|transit-board-client\/src\/catalog(?:-validators)?\.(?:ts|js)$/,
             },
             {
               name: "operations",
@@ -96,7 +96,7 @@ export default defineConfig({
             },
             {
               name: "inspection",
-              test: /transit-board-web\/src\/(?:atlas|atlas-observation|activity|process-evidence|inspection-state|inspection-evidence|components|resources|framework|records|participation|capture-failure|http-metadata|grpc-metadata|document-metadata|use-metadata)\.tsx?$|transit-board-client\/src\/(?:inspection|evidence)(?:-validators)?\.(?:ts|js)$|transit-board-client\/src\/effects\.ts$/,
+              test: /transit-board-web\/src\/(?:atlas|atlas-observation|activity|process-evidence|inspection-state|inspection-evidence|components|resources|framework|records|participation|capture-failure|http-metadata|grpc-metadata|use-metadata)\.tsx?$|transit-board-client\/src\/(?:inspection|evidence)(?:-validators)?\.(?:ts|js)$|transit-board-client\/src\/effects\.ts$/,
             },
             {
               name: "recovery",

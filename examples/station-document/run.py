@@ -33,7 +33,7 @@ class DocumentSystem(InstalledServer):
         return path, public_key(path)
 
 
-def run(*, board=False, browser=False):
+def run():
     binaries = {name: ROOT / "zig-out/bin" / name for name in (
         "transit-board", "transit", "transit-client-host", "transit-station-document-worker", "example-station-document")}
     started = time.monotonic()
@@ -200,13 +200,8 @@ def run(*, board=False, browser=False):
                 deliver()
                 return caller(role, "receive", namespace, change)
 
-            inspection = None
             try:
                 assert worker("create")["revision"] == "0"
-                if board or browser:
-                    from interfaces.board.document_board import DocumentBoard
-                    inspection = DocumentBoard(system, writer, command, query, write, binaries, browser)
-                    assert inspection.request("/api/v1/capabilities")["documents"]
                 invoke([binaries["transit-station-document-worker"], system.root / "writer.json"], error="FreshOwnershipRequired")
                 assert submit("left", 1, seed)["phase"] == "accepted"
                 assert fault["retried"], "Acceptance uncertainty did not retain exact signed bytes"
@@ -239,7 +234,6 @@ def run(*, board=False, browser=False):
                 assert caller("left", "receive", 2, left)["phase"] == "accepted"
                 view = caller("right", "inspect", change=right)
                 assert (view["title_status"], view["alternatives"], view["text"]) == ("conflict", 2, "A🙂a"), view
-                if inspection: inspection.prove()
                 assert submit("left", 3, left)["phase"] == "duplicate"
                 assert submit("left", 4, resolve)["revision"] == "4"
                 assert caller("right", "inspect", change=right)["title_status"] == "scalar"
@@ -250,12 +244,10 @@ def run(*, board=False, browser=False):
                 assert rejected["phase"] == "rejected" and rejected["reason"] == "resynchronize", rejected
                 sync = caller("right", "resynchronize", change=right)
                 assert sync["epoch"] == 2 and sync["floor"] == 4 and sync["previous_counter"] == 5, sync
-                if inspection: inspection.inspect(5, 4)
                 worker("retire")
                 retired = submit("right", 3, right)
                 assert retired["phase"] == "rejected" and retired["reason"] == "retired", retired
                 caller("right", "inspect", change=right, error="DocumentRetired")
-                if inspection: inspection.inspect(5, 4, retired=True)
                 assert not fault["errors"], fault["errors"]
                 assert fault["max_mutations"] == 4
                 print("Document example evidence:", json.dumps({"profile": "local", "seconds": round(time.monotonic()-started, 2),
@@ -263,7 +255,6 @@ def run(*, board=False, browser=False):
                     "writer_turn_attempts": fault["turns"], "max_mutations": fault["max_mutations"],
                     "disk_cache_bytes": 32*1024*1024, "cold_objects": cold.native_data_objects(), "cold_bytes": cold.file_bytes()}, sort_keys=True), flush=True)
             finally:
-                if inspection: inspection.close()
                 release.set()
                 proxy.shutdown()
                 proxy.server_close()
@@ -273,14 +264,11 @@ def run(*, board=False, browser=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("local", "compose", "reference"), default="local")
-    parser.add_argument("--board", action="store_true")
-    parser.add_argument("--browser", action="store_true")
     args = parser.parse_args()
     if args.profile == "local":
         if hasattr(os, "sched_getaffinity"):
             os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-        run(board=args.board, browser=args.browser)
+        run()
     else:
-        if args.board or args.browser: parser.error("Board qualification uses the local profile")
         from placed import run as run_placed
         run_placed(args.profile)

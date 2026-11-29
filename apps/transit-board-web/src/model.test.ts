@@ -7,12 +7,11 @@ import {
   validateRecords,
   validateHttp,
   validateGrpc,
-  validateDocument,
-  type DocumentResponse,
   type GrpcResponse,
   type HttpResponse,
   BoardError,
 } from "@transit/board-client";
+import { matchesDocumentObservation } from "@transit/board-client/catalog";
 import { message } from "./inspection-state";
 import { readDefinition } from "@transit/query-client";
 describe("inspection semantics", () => {
@@ -111,7 +110,6 @@ describe("exchange metadata boundary", () => {
       entries: [{ key: "0045", revision: 18 }, ...Array(7).fill(null)],
       next: null,
     },
-    documents: Array(8).fill(null),
     queries: Array(8).fill(null),
     exchanges: [
       {
@@ -419,57 +417,67 @@ describe("RPC metadata boundary", () => {
   });
 });
 
-describe("Document metadata boundary", () => {
-  const page = (): DocumentResponse => ({
-    version: 1,
-    source: {
-      realm: 1,
-      pid: 2,
-      resource: 3,
-      key: "0044ffffffffffffffff680000000000000000",
-      entry_revision: 9,
-      resource_revision: 10,
-      position: 12,
+describe("catalog Document head observations", () => {
+  const object = {
+    scope: { realm: 1, resource: 2, catalog: "3" },
+    branch: "1",
+    object: "18446744073709551615",
+  };
+  const interpretation = { object, revision: "4", digest: "aa".repeat(32) };
+  const selected = { interpretation, partition: 2, document: "bc".repeat(16) };
+  const cut = {
+    target: {
+      document: selected.document,
+      partition: { definition: readDefinition, interpretation, partition: 2 },
     },
-    declaration: {
-      document: "18446744073709551615",
-      epoch: "2",
-      type_revision: 1,
-      change_format: 1,
-      revision: "5",
-      floor: "4",
-      merge_window: "2",
-      active_job: "0",
-      retired: false,
-    },
-    registers: {
-      count: 8,
-      conflicts: 1,
-      assignments: 9,
-      next: "52" + "0000000000000001".repeat(2),
-    },
-  });
-  it("keeps bounded counts distinct from values, retention gaps and retirement", () => {
-    expect(validateDocument(page())).toBe(true);
-    for (const document of ["18446744073709551616", "01", "0", "1e3"]) {
-      const bad = page();
-      bad.declaration.document = document;
-      expect(validateDocument(bad)).toBe(false);
-    }
-    const floor = page();
-    floor.declaration.floor = "6";
-    expect(validateDocument(floor)).toBe(false);
-    const count = page();
-    count.registers!.count = 9;
-    expect(validateDocument(count)).toBe(false);
-    const source = page();
-    source.source.key = "00440000000000000001680000000000000000";
-    expect(validateDocument(source)).toBe(false);
-    const retired = page();
-    retired.declaration.retired = true;
-    expect(validateDocument(retired)).toBe(false);
-    retired.registers = null;
-    expect(validateDocument(retired)).toBe(true);
-    expect(validateDocument({ ...page(), text: "private body" })).toBe(false);
+    merge_epoch: "2",
+    retained_from: "3",
+    accepted_revision: "5",
+    state: { bytes: "10", sha256: "77".repeat(32) },
+    accepted: { partition: "31", next_lsn: "105" },
+  };
+  it("binds live and deleted heads to a selected Document and its accepted definition", () => {
+    const live = {
+      observed: {
+        target: selected,
+        policy_revision: "7",
+        head: { live: { cut, unresolved_conflicts: 2 } },
+      },
+    };
+    expect(matchesDocumentObservation(selected, live)).toBe(true);
+    expect(matchesDocumentObservation({ ...selected, document: "ab".repeat(16) }, live)).toBe(
+      false,
+    );
+    const deleted = {
+      observed: {
+        target: selected,
+        policy_revision: "8",
+        head: {
+          deleted: {
+            previous: cut,
+            deleted_revision: "6",
+            accepted: { partition: "31", next_lsn: "106" },
+          },
+        },
+      },
+    };
+    expect(matchesDocumentObservation(selected, deleted)).toBe(true);
+    deleted.observed.head.deleted.accepted.next_lsn = cut.accepted.next_lsn;
+    expect(matchesDocumentObservation(selected, deleted)).toBe(false);
+    const changed = structuredClone(live);
+    changed.observed.head.live.cut.target.partition.interpretation.digest = "03".repeat(32);
+    // Keep the outer selector intact even when the original fixture shared references.
+    changed.observed.target = selected;
+    expect(matchesDocumentObservation(selected, changed)).toBe(false);
+    expect(
+      matchesDocumentObservation(selected, {
+        observed: { target: selected, policy_revision: "8", head: null },
+      }),
+    ).toBe(true);
+    expect(
+      matchesDocumentObservation(selected, {
+        recovering: { position: { partition: "8", next_lsn: "10" }, examined: 3, complete: true },
+      }),
+    ).toBe(false);
   });
 });

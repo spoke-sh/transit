@@ -20,6 +20,81 @@ export type CatalogDependencies = Extract<
   { dependencies: unknown }
 >["dependencies"];
 
+type DocumentSelector = Extract<
+  CatalogRequest["action"],
+  { document_head: unknown }
+>["document_head"];
+type DocumentObservation = Extract<CatalogResponse, { document_head: unknown }>["document_head"];
+function counter(text: string) {
+  return /^[1-9][0-9]{0,19}$/.test(text) && BigInt(text) <= 0xffffffffffffffffn;
+}
+function sameObject(
+  a: DocumentSelector["interpretation"]["object"],
+  b: DocumentSelector["interpretation"]["object"],
+) {
+  return (
+    a.object === b.object &&
+    a.branch === b.branch &&
+    a.scope.realm === b.scope.realm &&
+    a.scope.resource === b.scope.resource &&
+    a.scope.catalog === b.scope.catalog
+  );
+}
+export function matchesDocumentObservation(
+  selection: DocumentSelector,
+  result: DocumentObservation,
+) {
+  if ("recovering" in result) {
+    const progress = result.recovering;
+    return (
+      !progress.complete &&
+      progress.examined <= 64 &&
+      counter(progress.position.partition) &&
+      counter(progress.position.next_lsn)
+    );
+  }
+  const { target, policy_revision, head } = result.observed;
+  const expected = selection.interpretation;
+  if (
+    !counter(policy_revision) ||
+    target.document !== selection.document ||
+    target.partition !== selection.partition ||
+    target.interpretation.revision !== expected.revision ||
+    target.interpretation.digest !== expected.digest ||
+    !sameObject(target.interpretation.object, expected.object)
+  )
+    return false;
+  if (head === null) return true;
+  const cut = "live" in head ? head.live.cut : head.deleted.previous;
+  const basis = cut.target.partition.interpretation;
+  if (
+    cut.target.partition.definition !== readDefinition ||
+    cut.target.document !== target.document ||
+    cut.target.partition.partition !== target.partition ||
+    !sameObject(basis.object, expected.object) ||
+    !counter(basis.revision) ||
+    !counter(expected.revision) ||
+    BigInt(basis.revision) > BigInt(expected.revision) ||
+    (basis.revision === expected.revision && basis.digest !== expected.digest) ||
+    !counter(cut.merge_epoch) ||
+    !counter(cut.retained_from) ||
+    !counter(cut.accepted_revision) ||
+    BigInt(cut.retained_from) > BigInt(cut.accepted_revision) ||
+    !counter(cut.accepted.partition) ||
+    !counter(cut.accepted.next_lsn)
+  )
+    return false;
+  if ("live" in head) return true;
+  const deleted = head.deleted;
+  return (
+    counter(deleted.deleted_revision) &&
+    BigInt(deleted.deleted_revision) === BigInt(cut.accepted_revision) + 1n &&
+    deleted.accepted.partition === cut.accepted.partition &&
+    counter(deleted.accepted.next_lsn) &&
+    BigInt(deleted.accepted.next_lsn) > BigInt(cut.accepted.next_lsn)
+  );
+}
+
 type HistoryResult = Extract<CatalogResponse, { history: unknown }>["history"];
 export type HistoricalSource = Extract<HistoryResult, { source: unknown }>["source"];
 export type HistoricalTables = Extract<HistoryResult, { listing: unknown }>["listing"];
@@ -153,6 +228,15 @@ export class DataCatalog {
     const value = await this.call({ document_collections: { namespace, after } }, signal);
     if (!("document_collections" in value)) throw new QueryError(0, "InvalidResponse");
     return value.document_collections;
+  }
+  async documentHead(selected: DocumentSelector, signal?: AbortSignal) {
+    if (!/^[0-9a-f]{32}$/.test(selected.document) || /^0+$/.test(selected.document))
+      throw new QueryError(0, "InvalidCatalogRequest");
+    const value = await this.call({ document_head: selected }, signal);
+    if (!("document_head" in value)) throw new QueryError(0, "InvalidResponse");
+    const result = value.document_head;
+    if (!matchesDocumentObservation(selected, result)) throw new QueryError(0, "InvalidResponse");
+    return result;
   }
   async documentOperations(namespace: number, after: string | null, signal?: AbortSignal) {
     const value = await this.call({ document_operations: { namespace, after } }, signal);

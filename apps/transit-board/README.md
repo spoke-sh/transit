@@ -206,15 +206,13 @@ revocation clears the protected workspace. No offline history or result cache is
 created. [Configuration](docs/configuration.md#atlas-and-resource-inspection)
 and [frontend behavior](../transit-board-web/README.md) describe the limits.
 
-The growing profile exposes selected accepted Document metadata at
-`GET /api/v1/resources/{resource}/documents/{document}`. `document` is a canonical
-nonzero uint64 decimal string. Optional `revision` (resource revision) and `after`
-(opaque lowercase hex index key, at most 128 bytes) bind bounded continuation;
-`after` requires `revision`. Public current-policy reads supply head evidence and
-at most eight retained register counts. No application values or tentative changes
-are returned. Changed cuts return `QueryExpired`, retained gaps `HistoryReclaimed`,
-and current denial `Forbidden`; permanent Document retirement remains visible as
-head metadata with no register page. The inspection identity gains no write power.
+In Catalog, open a published Document collection and select **Inspect a Document
+head**. Enter the 32 lowercase hex digits of its stable ID and a partition
+ordinal. Board uses the signed catalog reader to inspect that exact collection
+definition. A live head shows its accepted revision, merge epoch, retained
+floor, conflict count and position. A deleted head identifies the deletion
+position and its predecessor. A missing head and partition recovery have
+separate results. Current read authorization applies on every refresh.
 
 The opt-in [live Table guide](docs/reactive.md) describes the composed reactive
 host, metadata-only inspection panel, finite query Follow/Pause lifecycle and

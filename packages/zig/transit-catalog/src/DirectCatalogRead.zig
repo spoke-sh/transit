@@ -5,6 +5,35 @@ const h = c.DirectTableValues;
 const doc = c.DirectDocumentTree;
 const DocumentSelection = struct { namespace: u64, after: ?[]const u8 };
 
+const DocumentSelector = struct { interpretation: h.Interpretation, partition: u32, document: []const u8 };
+const DocumentObservation = union(enum) {
+    recovering: c.DirectHostValues.Value(c.storage.DocumentPartition.RecoveryProgress),
+    observed: struct {
+        target: DocumentSelector,
+        policy_revision: []const u8,
+        head: ?c.DirectHostValues.Value(c.protocol.DocumentOperation.Read.Collection.Head),
+    },
+};
+
+fn documentHead(a: std.mem.Allocator, client: c.DirectTableClient, selected: DocumentSelector) !DocumentObservation {
+    const target: c.protocol.DocumentOperation.Target = .{
+        .partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = try selected.interpretation.native(), .partition = selected.partition },
+        .document = try c.DirectHostValues.native([16]u8, a, selected.document),
+    };
+    try target.validate();
+    const response = try client.call(.{ .document_data = .{ .head = target } });
+    defer response.deinit();
+    return switch (response.value.result.document_data) {
+        .head => |head| .{ .observed = .{
+            .target = .{ .interpretation = try h.Interpretation.foreign(a, target.partition.interpretation), .partition = selected.partition, .document = try c.TableValues.hex(a, &target.document) },
+            .policy_revision = try c.TableValues.decimal(a, response.value.policy_revision),
+            .head = try c.DirectHostValues.foreign(@TypeOf(head), a, head),
+        } },
+        .recovering => |progress| .{ .recovering = try c.DirectHostValues.foreign(@TypeOf(progress), a, progress) },
+        else => error.InvalidDocumentResponse,
+    };
+}
+
 const DocumentCollection = struct {
     name: []const u8,
     interpretation: h.Interpretation,
@@ -53,6 +82,7 @@ pub const Request = struct {
         namespaces: ?c.DirectCatalogInspection.Cursor,
         tables: @FieldType(c.DirectCatalogInspection.Action, "tables"),
         resources: @FieldType(c.DirectCatalogResources.Action, "list"),
+        document_head: DocumentSelector,
         document_collections: DocumentSelection,
         document_operations: DocumentSelection,
         table: struct { namespace: u64, name: []const u8, expected: h.Interpretation },
@@ -62,6 +92,7 @@ pub const Request = struct {
 };
 pub const Response = union(enum) {
     catalog: c.DirectCatalogInspection.Result,
+    document_head: DocumentObservation,
     document_collections: c.DirectCatalogDocuments.Page(DocumentCollection),
     document_operations: c.DirectCatalogDocuments.Page(DocumentOperation),
     history: c.DirectCatalogHistory.ReadResult,
@@ -81,6 +112,7 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, reque
         .namespaces => |cursor| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .namespaces = cursor }) },
         .tables => |input| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .tables = input }) },
         .resources => |input| .{ .resources = (try c.DirectCatalogResources.apply(a, client, .{ .list = input })).list },
+        .document_head => |input| .{ .document_head = try documentHead(a, client, input) },
         inline .document_collections, .document_operations => |input, tag| blk: {
             const action = if (tag == .document_collections) "list" else "pending";
             const selection = @unionInit(c.DirectDocumentTreeClient.Action, action, .{

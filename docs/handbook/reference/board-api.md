@@ -72,6 +72,11 @@ owned by that identity, with the original operation and initialized partition
 count. Both actions take a namespace and an optional decimal `after` cursor.
 Each page reports its observed catalog partition and next LSN. Follow `next`
 even on an empty page. Board rechecks current grants on every page.
+The `document_head` action selects a published interpretation, partition
+ordinal and nonzero 16-byte Document ID in lowercase hex. The signed head
+observation includes the policy revision and the accepted cut or deletion
+tombstone. An absent head and bounded partition recovery are distinct.
+The action reads current metadata without acquiring a retention pin.
 
 The catalog's `definitions` action reads accepted view, property-graph and
 foreign-layout interpretations through the same owner. It supports current and
