@@ -165,12 +165,13 @@ fn tierOverhead(self: *Self) usize {
 }
 
 /// Single background operation; accepted storage and cache budgets stay separate.
-pub fn tierStep(self: *Self) !void {
-    const tier = self.objects.tier orelse return;
-    const removed = try tier.step();
+pub fn tierStep(self: *Self) !bool {
+    const tier = self.objects.tier orelse return false;
+    const removed = (try tier.step()) orelse return false;
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     self.allocated -|= removed;
+    return true;
 }
 
 fn countFiles(io: std.Io, directory: std.Io.Dir) !u64 {

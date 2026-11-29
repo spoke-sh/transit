@@ -37,7 +37,8 @@ budgets. Deleting local identity is not a way to adopt a remote namespace.
 Foreground immutable publication first records a bounded durable upload intent,
 then its per-key generation and synced local bytes; all must complete before
 native/direct WAL acceptance. It performs no remote upload. The node owns a
-joined background transfer task. Each step reads one persisted intent, uploads
+joined background transfer task. It advances one queued intent at a time and
+waits between polls when idle or after a provider error. Each upload reads one persisted intent, uploads
 its original content, reads it back through the verified S3 adapter, records
 coverage durably, then releases only local content bytes. The original local
 key/content descriptor remains. Incomplete staging after process death remains

@@ -405,7 +405,7 @@ fn cached(self: *Self, key: []const u8, expected: Objects.ObjectMeta, bytes: []u
 }
 /// One bounded background step. Errors retain original work, with no implicit
 /// provider retry. The host owns scheduling, cancellation and joined shutdown.
-pub fn step(self: *Self) !u64 {
+pub fn step(self: *Self) !?u64 {
     return self.stepImpl() catch |err| {
         if (err == error.Canceled) return err;
         self.status_mutex.lockUncancelable(self.io);
@@ -421,11 +421,11 @@ pub fn step(self: *Self) !u64 {
         return err;
     };
 }
-fn stepImpl(self: *Self) !u64 {
+fn stepImpl(self: *Self) !?u64 {
     try self.worker.lock(self.io);
     defer self.worker.unlock(self.io);
     try self.check();
-    const record = (try self.queue.next()) orelse return 0;
+    const record = (try self.queue.next()) orelse return null;
     const key = record.item.key.slice();
     const held = try self.lock(key);
     defer held.close(self.io);

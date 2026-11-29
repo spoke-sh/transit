@@ -225,7 +225,7 @@ const Fixture = struct {
         var steps: usize = 0;
         while ((try tier.queue.current()).pending_objects != 0) : (steps += 1) {
             if (steps == 200_000) return error.FixtureBudget;
-            try self.owner.tierStep();
+            try t.expect(try self.owner.tierStep());
         }
         try t.expectEqual(@as(u64, 0), (try tier.observation()).pending_upload_bytes);
     }

@@ -352,7 +352,7 @@ pub fn main(init: std.process.Init) !void {
     try incompatibleHistory(&journal, &page_store, genesis, writing);
     // Drain exact recorded uploads before process death; retained references on
     // the next open must fetch original objects with a fresh memory/disk cache.
-    if (owner.objects.tier) |tier| while ((try tier.queue.current()).pending_objects != 0) try owner.tierStep();
+    if (owner.objects.tier) |tier| while ((try tier.queue.current()).pending_objects != 0) try t.expect(try owner.tierStep());
     // Remove only the current descriptor in this disposable fault fixture.
     // Missing trusted identity must not become an empty state or remote adoption.
     if (trimmed) {

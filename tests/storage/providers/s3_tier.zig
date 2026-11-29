@@ -39,8 +39,9 @@ pub fn run(init: std.process.Init, settings: storage.S3ObjectStore.Options, args
         var iterations: usize = 0;
         while ((try tier.queue.current()).pending_objects > 0) : (iterations += 1) {
             if (iterations > 16) return error.UnboundedTierWork;
-            try owner.tierStep();
+            try t.expect(try owner.tierStep());
         }
+        try t.expect(!try owner.tierStep());
         try t.expectEqual(@as(u64, 0), (try tier.queue.current()).pending_bytes);
         try t.expectError(error.FileNotFound, owner.objects.local.objectStore().getObject(key, tier.upload_buffer));
         // Descriptor and trusted original identity survive eviction.

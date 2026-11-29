@@ -220,12 +220,15 @@ fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintena
         }
         fn tier(io: std.Io, owner: *backend.Backend, runtime: *telemetry.Runtime) anyerror!void {
             while (true) {
-                owner.tierStep() catch |err| switch (err) {
+                const progressed = owner.tierStep() catch |err| switch (err) {
                     error.Canceled => return error.Canceled,
                     error.TierRecoveryRequired => return error.LocalWalReopenRequired,
-                    else => runtime.event(.{ .name = "storage.tier.failed", .level = .warn, .operation = "transfer", .error_type = @errorName(err) }),
+                    else => blk: {
+                        runtime.event(.{ .name = "storage.tier.failed", .level = .warn, .operation = "transfer", .error_type = @errorName(err) });
+                        break :blk false;
+                    },
                 };
-                try io.sleep(.fromMilliseconds(100), .awake);
+                if (!progressed) try io.sleep(.fromMilliseconds(100), .awake);
             }
         }
         fn watch(io: std.Io, owner: *backend.Backend, runtime: *telemetry.Runtime) anyerror!void {
