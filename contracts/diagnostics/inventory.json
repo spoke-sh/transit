@@ -2225,7 +2225,7 @@
       "errors": {
         "ActorProgressUnresolved": 1,
         "AuthorityTransportDenied": 2,
-        "AuthorityUnavailable": 1,
+        "AuthorityUnavailable": 2,
         "ExpectedConfig": 1,
         "FileNotFound": 1,
         "InvalidClock": 1,
@@ -2262,6 +2262,7 @@
         "Mode.controller()": "<inferred>",
         "OutboxRegistration.validate()": "<inferred>",
         "QueueWorker.check()": "<inferred>",
+        "QueueWorker.checkAvailable()": "<inferred>",
         "QueueWorker.from()": "<inferred>",
         "QueueWorker.step()": "<inferred>",
         "advance()": "<inferred>",
@@ -2275,8 +2276,8 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 44,
-        "catch": 10
+        "try": 45,
+        "catch": 11
       },
       "imports": [
         "Files.zig",
@@ -4480,6 +4481,7 @@
         "InvalidCatalogPrepared": 1,
         "InvalidCatalogRecord": 1,
         "InvalidColumnName": 1,
+        "InvalidDocumentKeyColumn": 1,
         "InvalidFrame": 1,
         "InvalidHttpBudget": 1,
         "InvalidMutationColumns": 1,
@@ -4505,6 +4507,7 @@
         "TableWriteNotFound": 1,
         "Timeout": 1,
         "Unavailable": 1,
+        "UnsupportedDocumentPrimaryKey": 1,
         "UnsupportedStatement": 1,
         "WriteFailed": 1
       },
@@ -5048,12 +5051,14 @@
         "CatalogObservationChanged": 2,
         "CatalogRegistrationRequired": 13,
         "CheckConstraintViolation": 1,
-        "ClientOperationConflict": 15,
+        "ClientBudgetConflict": 2,
+        "ClientOperationConflict": 16,
         "ClientOperationMissing": 35,
         "ClientOperationPending": 11,
+        "ClientRoutingRecovering": 1,
         "ClientTokenBudget": 3,
-        "ClientTokenCapacity": 1,
-        "ClientTokenConflict": 11,
+        "ClientTokenCapacity": 2,
+        "ClientTokenConflict": 12,
         "ColumnReferencedByCheckConstraint": 1,
         "ColumnReferencedByForeignKey": 1,
         "ConflictingRetry": 1,
@@ -5080,7 +5085,7 @@
         "DocumentReplicaSequenceGap": 1,
         "DocumentRevisionConflict": 1,
         "DocumentSourceMissing": 1,
-        "DocumentSourceOperationRequired": 7,
+        "DocumentSourceOperationRequired": 8,
         "DocumentSourceWorkLimit": 1,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 1,
@@ -5153,7 +5158,7 @@
         "InvalidStreamReadAuthority": 2,
         "InvalidTableAccessRequest": 1,
         "InvalidTableBasis": 2,
-        "InvalidTableClientOriginal": 1,
+        "InvalidTableClientOriginal": 4,
         "InvalidTableKey": 1,
         "InvalidTransactionBegin": 3,
         "InvalidTransactionControl": 10,
@@ -5198,7 +5203,7 @@
         "ReadOnlyTransaction": 9,
         "SourceCaptureMissing": 1,
         "SourceCaptureNotPublished": 6,
-        "SourceCaptureOperationRequired": 10,
+        "SourceCaptureOperationRequired": 11,
         "SourceCapturePublicationPending": 4,
         "SourceCapturePublicationRequired": 3,
         "SourceCaptureWorkLimit": 1,
@@ -5393,11 +5398,14 @@
         "claimDataBinding()": "<inferred>",
         "claimQueueBinding()": "<inferred>",
         "claimStreamBinding()": "<inferred>",
+        "clientCharge()": "<inferred>",
         "clientProgress()": "<inferred>",
         "clientProgressWithWorkloads()": "<inferred>",
         "clientToken()": "<inferred>",
         "clientTokenSelected()": "<inferred>",
         "closeDependencies()": "<inferred>",
+        "commitClientTable()": "<inferred>",
+        "commitSavedRows()": "<inferred>",
         "connectorConnection()": "<inferred>",
         "connectorCurrent()": "<inferred>",
         "connectorDependencies()": "<inferred>",
@@ -5438,6 +5446,7 @@
         "documentStatementBounded()": "<inferred>",
         "documentTreeOperation()": "<inferred>",
         "documentTreeRegistration()": "<inferred>",
+        "ensureRoutes()": "<inferred>",
         "entry()": "<inferred>",
         "evaluateDocumentWork()": "<inferred>",
         "evaluateTransactionLogStatement()": "<inferred>",
@@ -5527,6 +5536,7 @@
         "namespacePending()": "<inferred>",
         "namespaceReason()": "<inferred>",
         "namespaceRegistration()": "<inferred>",
+        "nextClientId()": "<inferred>",
         "observe()": "<inferred>",
         "observeTransactionCall()": "anyerror",
         "open()": "<inferred>",
@@ -5638,6 +5648,7 @@
         "resumeTransaction()": "<inferred>",
         "retainHistory()": "<inferred>",
         "retireBranch()": "<inferred>",
+        "routeTree()": "<inferred>",
         "rowOperation()": "<inferred>",
         "rowStatus()": "<inferred>",
         "scanColumns()": "<inferred>",
@@ -5721,13 +5732,14 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3299,
+        "try": 3335,
         "catch": 43
       },
       "imports": [
         "DirectCatalogIntent.zig",
         "DirectCatalogRecords.zig",
         "DirectCatalogStore.zig",
+        "DirectTableRouting.zig",
         "root.zig",
         "std"
       ]
@@ -5877,6 +5889,60 @@
         "catch": 1
       },
       "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectCatalogDocuments.zig": {
+      "errors": {
+        "CatalogIdentityConflict": 2,
+        "IncompatibleDefinition": 2
+      },
+      "outcomes": {
+        "Action": [
+          "prepare",
+          "preview",
+          "admit",
+          "operation",
+          "lookup",
+          "list",
+          "pending",
+          "data",
+          "source"
+        ],
+        "Prepare.action": [
+          "create",
+          "alter",
+          "rename",
+          "drop"
+        ],
+        "Result": [
+          "prepared",
+          "preview",
+          "operation",
+          "lookup",
+          "list",
+          "pending",
+          "data",
+          "source"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Definition.from()": "<inferred>",
+        "Operation.from()": "<inferred>",
+        "Page().<return>.from()": "<inferred>",
+        "Saved.load()": "<inferred>",
+        "apply()": "<inferred>",
+        "prepare()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 55,
+        "catch": 0
+      },
+      "imports": [
+        "DocumentHostValues.zig",
         "root.zig",
         "std"
       ]
@@ -6129,7 +6195,7 @@
         "InvalidDirectCatalogName": 1,
         "InvalidDirectCatalogOperation": 12,
         "InvalidDirectCatalogProperties": 3,
-        "InvalidDirectCatalogRoot": 6,
+        "InvalidDirectCatalogRoot": 7,
         "InvalidNativeBindingKind": 1,
         "UnsupportedKVAlter": 1,
         "WriteFailed": 4
@@ -6432,7 +6498,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 444,
+        "try": 445,
         "catch": 1
       },
       "imports": [
@@ -6490,7 +6556,7 @@
         "InvalidSourceCaptureState": 2,
         "InvalidTableResponse": 2,
         "TransactionAccountCapacity": 1,
-        "UnsupportedTableAction": 1
+        "UnsupportedTableAction": 2
       },
       "outcomes": {
         "ProgressRequest": [
@@ -6499,6 +6565,7 @@
           "list",
           "update",
           "advance",
+          "commit_table",
           "stage_original",
           "retain_original",
           "attach_original",
@@ -6506,7 +6573,8 @@
         ],
         "ProgressResult": [
           "state",
-          "page"
+          "page",
+          "table_commit"
         ],
         "Request": [
           "lookup",
@@ -6517,6 +6585,7 @@
       "error_returns": {
         "Binding.fromTable()": "<inferred>",
         "Binding.retry()": "<inferred>",
+        "Binding.tableAdmission()": "<inferred>",
         "Binding.tableOriginal()": "<inferred>",
         "Binding.validate()": "<inferred>",
         "Fence.validate()": "<inferred>",
@@ -6536,6 +6605,7 @@
         "accountKey()": "<inferred>",
         "accountPrefix()": "<inferred>",
         "bind()": "<inferred>",
+        "commitTable()": "<inferred>",
         "inspect()": "<inferred>",
         "list()": "<inferred>",
         "lookup()": "<inferred>",
@@ -6545,7 +6615,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 66,
+        "try": 72,
         "catch": 0
       },
       "imports": [
@@ -9383,6 +9453,7 @@
           "administration",
           "dependencies",
           "resources",
+          "documents",
           "retention",
           "projection",
           "history",
@@ -9411,6 +9482,7 @@
           "administration",
           "dependencies",
           "resources",
+          "documents",
           "retention",
           "projection",
           "history",
@@ -9451,7 +9523,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 52,
+        "try": 53,
         "catch": 1
       },
       "imports": [
@@ -9510,7 +9582,7 @@
       "open_error_set_uses": 3,
       "propagation": {
         "try": 10,
-        "catch": 10
+        "catch": 12
       },
       "imports": [
         "CallerCodes.zig",
@@ -10094,7 +10166,7 @@
         "DataIdentityConflict": 3,
         "IncompatibleDefinition": 1,
         "InvalidKVResponse": 3,
-        "InvalidTableResponse": 175
+        "InvalidTableResponse": 179
       },
       "outcomes": {},
       "error_sets": {},
@@ -10121,8 +10193,42 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 253,
+        "try": 256,
         "catch": 12
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectTableRouting.zig": {
+      "errors": {
+        "DataIdentityConflict": 1,
+        "InvalidTableClientOriginal": 14,
+        "StaleStorageEpoch": 1
+      },
+      "outcomes": {
+        "Coverage.phase": [
+          "select",
+          "verify",
+          "complete"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Coverage.advance()": "<inferred>",
+        "Coverage.step()": "<inferred>",
+        "decision()": "<inferred>",
+        "find()": "<inferred>",
+        "operation()": "<inferred>",
+        "ordered()": "<inferred>",
+        "page()": "<inferred>",
+        "read()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 34,
+        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -11180,6 +11286,27 @@
       "propagation": {
         "try": 5,
         "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DocumentHostValues.zig": {
+      "errors": {
+        "InvalidCatalogIdentity": 1,
+        "InvalidCatalogInteger": 3
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "foreign()": "<inferred>",
+        "native()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 18,
+        "catch": 1
       },
       "imports": [
         "root.zig",
@@ -12547,6 +12674,7 @@
         "DirectCatalogAdministration.zig",
         "DirectCatalogDefinitions.zig",
         "DirectCatalogDependencies.zig",
+        "DirectCatalogDocuments.zig",
         "DirectCatalogHistory.zig",
         "DirectCatalogInspection.zig",
         "DirectCatalogProjection.zig",
@@ -39712,6 +39840,7 @@
         "Cancelled": 7,
         "CatalogIdentityConflict": 2,
         "ClientOperationConflict": 1,
+        "ClientOperationMissing": 1,
         "ClientOperationPending": 1,
         "Conflict": 3,
         "DuplicateBatchKey": 2,
@@ -39750,6 +39879,7 @@
       "error_returns": {
         "Deadline.check()": "<inferred>",
         "ReadSources.resolve()": "anyerror",
+        "acceptWrite()": "<inferred>",
         "activate()": "<inferred>",
         "admit()": "<inferred>",
         "admitWithWake()": "<inferred>",
@@ -39795,8 +39925,8 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 172,
-        "catch": 26
+        "try": 178,
+        "catch": 27
       },
       "imports": [
         "root.zig",
@@ -49168,6 +49298,35 @@
         "transit_fuze"
       ]
     },
+    "packages/zig/transit-storage/src/TableClientRoutes.zig": {
+      "errors": {
+        "ClientBudgetConflict": 1,
+        "ClientTokenCapacity": 1,
+        "ClientTokenConflict": 1,
+        "InvalidDataIndexReference": 1,
+        "InvalidTableClientOriginal": 5
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Root.validate()": "<inferred>",
+        "Usage.decode()": "<inferred>",
+        "Usage.encode()": "<inferred>",
+        "append()": "<inferred>",
+        "usage()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 18,
+        "catch": 0
+      },
+      "imports": [
+        "TableEvidence.zig",
+        "TreeStore.zig",
+        "std",
+        "transit_protocol"
+      ]
+    },
     "packages/zig/transit-storage/src/TableDeclaration.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
@@ -49421,7 +49580,7 @@
         "InvalidPartitionLease": 1,
         "InvalidSegmentIndex": 1,
         "InvalidTableBasis": 10,
-        "InvalidTableClientOriginal": 8,
+        "InvalidTableClientOriginal": 11,
         "InvalidTableCompactionBudget": 1,
         "InvalidTableDeclaration": 1,
         "InvalidTableEvidence": 1,
@@ -49663,6 +49822,7 @@
         "segmentDecision()": "<inferred>",
         "segmentKey()": "<inferred>",
         "segmentScanStart()": "<inferred>",
+        "stageClientRoutes()": "<inferred>",
         "stageReceipt()": "<inferred>",
         "stageSegment()": "<inferred>",
         "statementEncode()": "<inferred>",
@@ -49674,7 +49834,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 781,
+        "try": 783,
         "catch": 19
       },
       "imports": [
@@ -49682,6 +49842,7 @@
         "PublicationGuard.zig",
         "TableArchive.zig",
         "TableChanges.zig",
+        "TableClientRoutes.zig",
         "TableDeclaration.zig",
         "TableDmlIntent.zig",
         "TableEvidence.zig",
@@ -49706,7 +49867,7 @@
     "packages/zig/transit-storage/src/TablePartitionRecord.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidTableClientOriginal": 7,
+        "InvalidTableClientOriginal": 10,
         "InvalidTableHistory": 10,
         "InvalidTableKey": 1,
         "InvalidTableOperation": 2,
@@ -49778,11 +49939,12 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 38,
+        "try": 39,
         "catch": 0
       },
       "imports": [
         "TableArchive.zig",
+        "TableClientRoutes.zig",
         "TableDeclaration.zig",
         "TableMaintenanceState.zig",
         "TableRecovery.zig",
@@ -50484,6 +50646,7 @@
         "StreamPartition.zig",
         "SyncBatch.zig",
         "TableArchive.zig",
+        "TableClientRoutes.zig",
         "TableDeclaration.zig",
         "TableDmlIntent.zig",
         "TableEvidence.zig",
