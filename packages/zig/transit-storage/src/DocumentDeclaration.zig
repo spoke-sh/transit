@@ -69,6 +69,30 @@ pub const Definition = struct {
     }
 };
 
+/// A live partition may skip intermediate catalog revisions. Only appended
+/// columns have an initial value for documents accepted under an older schema.
+pub fn requireSchemaEvolution(before: f.TableSchema.Schema, after: f.TableSchema.Schema) !void {
+    try before.validate();
+    try after.validate();
+    if (before.revision == after.revision) {
+        if (!std.mem.eql(u8, &try before.fingerprint(), &try after.fingerprint())) return error.UnsupportedDocumentSchemaChange;
+        return;
+    }
+    if (after.revision < before.revision or after.columns.len <= before.columns.len) return error.UnsupportedDocumentSchemaChange;
+    const additions = after.columns[before.columns.len..];
+    if (after.next_column != try std.math.add(u64, before.next_column, additions.len) or
+        after.revision - before.revision > additions.len) return error.UnsupportedDocumentSchemaChange;
+    var prefix = after;
+    prefix.columns = after.columns[0..before.columns.len];
+    prefix.next_column = before.next_column;
+    prefix.revision = before.revision;
+    if (!std.mem.eql(u8, &try prefix.fingerprint(), &try before.fingerprint())) return error.UnsupportedDocumentSchemaChange;
+    for (additions, before.next_column..) |column, expected_id| {
+        if (column.id != expected_id or (!column.nullable and column.default == null)) return error.UnsupportedDocumentSchemaChange;
+        try column.validateCell(column.initial());
+    }
+}
+
 pub const Stored = struct {
     declaration: decl.Declaration,
     content: d.Content,

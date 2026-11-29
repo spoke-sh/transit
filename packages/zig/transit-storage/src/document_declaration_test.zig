@@ -91,3 +91,20 @@ test "document declarations reject primary keys and nullable or unknown partitio
     def.schema.primary_key = &.{1};
     try t.expectError(error.UnsupportedDocumentPrimaryKey, def.validate());
 }
+
+test "document schema extension preserves historical columns and their initial values" {
+    const before = sampleDefinition().schema;
+    var columns: [f.TableSchema.max_columns]f.TableSchema.Column = undefined;
+    const add = (try f.TableEvolution.apply(before, .{ .add = .{ .name = "note", .type = .utf8 } }, &columns)).after;
+    try D.requireSchemaEvolution(before, add);
+    var later: [f.TableSchema.max_columns]f.TableSchema.Column = undefined;
+    const next = (try f.TableEvolution.apply(add, .{ .add = .{ .name = "flag", .type = .boolean, .nullable = false, .default = .{ .value = .{ .atom = .{ .boolean = false } } } } }, &later)).after;
+    try D.requireSchemaEvolution(before, next);
+    try D.requireSchemaEvolution(add, next);
+    try t.expectError(error.UnsupportedDocumentSchemaChange, D.requireSchemaEvolution(next, before));
+    later[0].collation = .utf8_binary;
+    try t.expectError(error.UnsupportedDocumentSchemaChange, D.requireSchemaEvolution(before, next));
+    later[0] = before.columns[0];
+    later[next.columns.len - 1].default = null;
+    try t.expectError(error.UnsupportedDocumentSchemaChange, D.requireSchemaEvolution(before, next));
+}

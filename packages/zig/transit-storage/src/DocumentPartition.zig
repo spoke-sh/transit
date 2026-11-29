@@ -263,10 +263,16 @@ fn declarationRoot(self: *Self, declared: Declaration.Stored) !Records.Root {
     const prior = self.root.declared.declaration;
     const next = declared.declaration;
     if (self.root.declared.retired or !std.meta.eql(next.interpretation.object, prior.interpretation.object) or
-        next.interpretation.revision <= prior.interpretation.revision or !std.meta.eql(prior.schema, next.schema)) return error.DocumentPartitionConflict;
+        next.interpretation.revision <= prior.interpretation.revision) return error.DocumentPartitionConflict;
     try prior.configuration.requireEvolution(next.configuration);
     var owned = try Declaration.load(self.scratch.allocator(), self.objects, declared);
     defer owned.deinit();
+    if (!std.meta.eql(prior.schema, next.schema)) {
+        var previous = try Declaration.load(self.scratch.allocator(), self.objects, self.root.declared);
+        defer previous.deinit();
+        if (owned.definition.schema.revision -| previous.definition.schema.revision > next.interpretation.revision - prior.interpretation.revision) return error.DocumentPartitionConflict;
+        try Declaration.requireSchemaEvolution(previous.definition.schema, owned.definition.schema);
+    }
     var root = self.root;
     root.next_lsn = (try self.nextPosition()).next_lsn;
     root.declared = declared;

@@ -1650,3 +1650,46 @@ fn collectionDisk(comptime ordered: bool) !void {
     const unavailable = try owner.collectionCursor(still_live, 7, policy.guard());
     try t.expectError(error.MissingDataIndexObject, owner.readCollectionPage(unavailable, 7, policy.guard()));
 }
+
+test "idle document partition adopts an additive schema and recovers the same definition" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var definition = sampleDefinition();
+    var first = try s.DocumentDeclaration.prepare(t.allocator, definition);
+    defer first.deinit();
+    const seed = try s.DocumentDeclaration.stage(objects.objectStore(), &first);
+    const init_request: s.DocumentInitialization.Request = .{ .definition = p.Growth.current_definition, .declared = seed, .operation = operation(1), .ordinal = 0, .partition = 111 };
+    var policy: Policy = .{};
+    _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_request, policy.guard());
+    var columns: [f.TableSchema.max_columns]f.TableSchema.Column = undefined;
+    definition.schema = (try f.TableEvolution.apply(definition.schema, .{ .add = .{ .name = "note", .type = .utf8 } }, &columns)).after;
+    definition.revision = 3; // No local operation needed the intermediate catalog definition.
+    var extended = try s.DocumentDeclaration.prepare(t.allocator, definition);
+    defer extended.deinit();
+    const stored = try s.DocumentDeclaration.stage(objects.objectStore(), &extended);
+    {
+        var partition = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_request, policy.guard(), .{ .read_secret = @splat(7) });
+        defer partition.deinit();
+        try partition.adoptDeclaration(stored, policy.guard());
+        const position = partition.root.next_lsn;
+        try partition.adoptDeclaration(stored, policy.guard());
+        try t.expectEqual(position, partition.root.next_lsn);
+    }
+    var reopened = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_request, policy.guard(), .{ .read_secret = @splat(7) });
+    defer reopened.deinit();
+    try t.expectEqualDeep(seed, reopened.root.initialization.declared);
+    try t.expectEqualDeep(stored, reopened.root.declared);
+    try t.expectError(error.DocumentPartitionConflict, reopened.adoptDeclaration(seed, policy.guard()));
+    var replaced = definition;
+    replaced.revision += 1;
+    replaced.schema.revision += 1;
+    columns[0].name = "replaced";
+    var invalid = try s.DocumentDeclaration.prepare(t.allocator, replaced);
+    defer invalid.deinit();
+    try t.expectError(error.UnsupportedDocumentSchemaChange, reopened.adoptDeclaration(try s.DocumentDeclaration.stage(objects.objectStore(), &invalid), policy.guard()));
+    try t.expectEqualDeep(stored, reopened.root.declared);
+}

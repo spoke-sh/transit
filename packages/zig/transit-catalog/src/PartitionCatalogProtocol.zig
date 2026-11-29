@@ -13,7 +13,10 @@ pub fn For(comptime Domain: type) type {
             name: []const u8,
             action: union(enum) {
                 create: struct { owner: u64, schema: w.Binary, configuration: Domain.Policy.Configuration, limits: Domain.Policy.Limits },
-                alter: struct { configuration: Domain.Policy.Configuration, limits: Domain.Policy.Limits },
+                alter: if (Domain == c.DirectDocumentTree)
+                    struct { configuration: Domain.Policy.Configuration, limits: Domain.Policy.Limits, schema: ?w.Binary = null }
+                else
+                    struct { configuration: Domain.Policy.Configuration, limits: Domain.Policy.Limits },
                 rename: []const u8,
                 drop,
             },
@@ -21,7 +24,13 @@ pub fn For(comptime Domain: type) type {
             pub fn request(self: Ddl, allocator: std.mem.Allocator) !Domain.Request {
                 return .{ .binding = self.binding, .intent = .{ .kind = self.kind, .namespace = self.namespace, .name = try .init(self.name), .action = switch (self.action) {
                     .create => |value| .{ .create = .{ .owner = value.owner, .schema = (try c.fuze.TableSchema.decode(allocator, try value.schema.decode(allocator, c.fuze.TableSchema.max_bytes))).schema, .configuration = value.configuration, .limits = value.limits } },
-                    .alter => |value| .{ .alter = .{ .configuration = value.configuration, .limits = value.limits } },
+                    .alter => |value| blk: {
+                        var alter: @FieldType(@FieldType(Domain.Intent, "action"), "alter") = .{ .configuration = value.configuration, .limits = value.limits };
+                        if (Domain == c.DirectDocumentTree) {
+                            if (value.schema) |schema| alter.schema = (try c.fuze.TableSchema.decode(allocator, try schema.decode(allocator, c.fuze.TableSchema.max_bytes))).schema;
+                        }
+                        break :blk .{ .alter = alter };
+                    },
                     .rename => |value| .{ .rename = try .init(value) },
                     .drop => .drop,
                 } } };
@@ -41,7 +50,16 @@ pub fn For(comptime Domain: type) type {
                         var buffer: [c.fuze.TableSchema.max_bytes]u8 = undefined;
                         break :blk .{ .create = .{ .owner = creation.owner, .schema = try w.Binary.encode(allocator, try creation.schema.encode(&buffer)), .configuration = creation.configuration, .limits = creation.limits } };
                     },
-                    .alter => |alteration| .{ .alter = .{ .configuration = alteration.configuration, .limits = alteration.limits } },
+                    .alter => |value_| blk: {
+                        var alter: @FieldType(@FieldType(Ddl, "action"), "alter") = .{ .configuration = value_.configuration, .limits = value_.limits };
+                        if (Domain == c.DirectDocumentTree) {
+                            if (value_.schema) |schema| {
+                                var buffer: [c.fuze.TableSchema.max_bytes]u8 = undefined;
+                                alter.schema = try w.Binary.encode(allocator, try schema.encode(&buffer));
+                            }
+                        }
+                        break :blk .{ .alter = alter };
+                    },
                     .rename => |name| .{ .rename = try allocator.dupe(u8, name.slice()) },
                     .drop => .drop,
                 } };

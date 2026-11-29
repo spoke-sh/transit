@@ -553,8 +553,13 @@ A partition adopts the catalog's published definition with a fenced declaration
 record. Adoption preserves all head, revision, replica, outcome and pin roots.
 Recovery checks that a declaration record changed only the declaration and WAL
 position, verifies the staged immutable declaration, and rejects regression,
-repartitioning, schema replacement and revival after retirement. Idle partitions
-can adopt a later catalog revision directly. Retried operations retain their
+repartitioning and revival after retirement. An ALTER may append columns to the
+declared projection when every added column is nullable or has a valid default.
+The Catalog checks the proposed schema against its captured predecessor before
+admission. Column identities advance monotonically. The partition verifies the
+original column definitions, defaults, constraints and ordering again when it
+adopts the change, including when it skips unused Catalog revisions. Historical
+pins and original mutation receipts retain the interpretation that accepted them. Retried operations retain their
 original definition, payload commitment and receipt.
 
 A new point pin requires the current live definition. Its cut identifies the

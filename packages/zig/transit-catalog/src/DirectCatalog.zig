@@ -800,6 +800,13 @@ fn validatePartitionRequest(self: *Self, comptime Domain: type, request: Domain.
             var stored = try Domain.Declaration.load(self.allocator, self.data_objects, value.stored);
             defer stored.deinit();
             var next = stored.definition;
+            if (Domain == DocumentTree) {
+                if (request.intent.action.alter.schema) |schema_| {
+                    if (schema_.revision != try std.math.add(u64, next.schema.revision, 1)) return error.UnsupportedDocumentSchemaChange;
+                    try s.DocumentDeclaration.requireSchemaEvolution(next.schema, schema_);
+                    next.schema = schema_;
+                }
+            }
             next.configuration = request.intent.action.alter.configuration;
             next.limits = request.intent.action.alter.limits;
             try next.validate();
@@ -986,6 +993,13 @@ fn preparePartitionDefinition(self: *Self, comptime Domain: type, request: Domai
         .drop => next.retired = true,
         .alter => |value| {
             try next.configuration.requireEvolution(value.configuration);
+            if (Domain == DocumentTree) {
+                if (value.schema) |schema_| {
+                    if (schema_.revision != try std.math.add(u64, next.schema.revision, 1)) return error.UnsupportedDocumentSchemaChange;
+                    try s.DocumentDeclaration.requireSchemaEvolution(next.schema, schema_);
+                    next.schema = schema_;
+                }
+            }
             next.configuration = value.configuration;
             next.limits = value.limits;
         },

@@ -15,7 +15,7 @@ pub fn validateDefinition(self: anytype) !void {
     if (self.first_partition == 0 or initial.interpretation.revision != 1 or self.seed.retired or
         !std.meta.eql(current.interpretation.object, initial.interpretation.object) or
         !std.meta.eql(self.initialization.scope, initial.interpretation.object.scope) or
-        !std.meta.eql(current.schema, initial.schema) or
+        (@TypeOf(self) != c.DirectDocumentTree.Definition and !std.meta.eql(current.schema, initial.schema)) or
         (current.interpretation.revision == 1 and !std.meta.eql(self.stored, self.seed))) return @TypeOf(self).invalid_definition;
     try initial.configuration.requireEvolution(current.configuration);
     _ = try self.partition(self.count() - 1);

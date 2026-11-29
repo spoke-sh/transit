@@ -21,9 +21,7 @@ pub const Intent = struct {
     name: c.TableAuthority.Name,
     action: union(enum) {
         create: struct { owner: u64, schema: c.fuze.TableSchema.Schema, configuration: q.Configuration, limits: q.Limits },
-        /// The first ALTER profile changes policy and operation budgets only.
-        /// Schema, routing, key and ordering changes reject before admission.
-        alter: struct { configuration: q.Configuration, limits: q.Limits },
+        alter: struct { configuration: q.Configuration, limits: q.Limits, schema: ?c.fuze.TableSchema.Schema = null },
         rename: c.TableAuthority.Name,
         drop,
     },
@@ -49,6 +47,10 @@ pub const Intent = struct {
             .alter => |value| {
                 try value.configuration.validate();
                 try value.limits.validate();
+                if (value.schema) |schema| {
+                    try schema.validate();
+                    if (schema.object != binding.target.object) return error.InvalidDocumentCatalogIntent;
+                }
             },
             .rename => |name| try name.validate(),
             .drop => {},
