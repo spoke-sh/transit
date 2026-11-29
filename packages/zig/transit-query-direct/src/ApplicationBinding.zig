@@ -196,7 +196,7 @@ pub fn privileges(self: Self, use: a.Types.Use) !u64 {
     if ((use.dispatch and self.kind() != .sink) or ((use.consume or use.observe_time) and self.kind() != .queue)) return error.ProgramResourceKindMismatch;
     if (self.kind() == .sink and (use.read or use.write or use.guard)) return error.ProgramResourceKindMismatch;
     return switch (self.kind()) {
-        .document => (if (use.read or use.guard or use.write) @as(u64, c.DocumentAuthority.read) else 0) | (if (use.write) @as(u64, c.DocumentAuthority.mutate) else 0),
+        .document => if (use.write) c.DirectDependency.document_read_write else if (use.read or use.guard) c.TableAuthority.select else 0,
         .table => (if (use.read or use.guard or use.write) @as(u64, c.TableAuthority.select) else 0) |
             (if (use.write) @as(u64, c.TableAuthority.insert) else 0),
         .kv => (if (use.read or use.guard or use.write) c.KVAuthority.read |
