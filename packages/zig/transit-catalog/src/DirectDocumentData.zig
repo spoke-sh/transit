@@ -1,0 +1,372 @@
+//! Signed payload operations on a catalogued Document tree. A caller retains
+//! its original operation across uncertain publication and partition recovery.
+const std = @import("std");
+const c = @import("root.zig");
+const p = c.protocol;
+const d = p.DataLifecycle;
+const doc = p.DocumentOperation;
+const collection = doc.Read.Collection;
+const s = c.storage;
+const P = s.DocumentPartition;
+const w = c.DirectTableProtocol;
+const Outcome = s.DocumentEvidence.Outcome;
+
+pub const Work = union(enum) {
+    mutation: doc.Mutation,
+    deletion: doc.Delete,
+    checkpoint: doc.Checkpoint,
+    read: doc.Read.Request,
+    read_release: doc.Read.Release,
+    collection_read: collection.Request,
+    collection_release: collection.Release,
+
+    pub fn target(self: Work) doc.Partition {
+        return switch (self) {
+            .deletion => |v| v.expected.target.partition,
+            inline .collection_read, .collection_release => |v| v.target,
+            inline else => |v| v.target.partition,
+        };
+    }
+    pub fn identity(self: Work) d.Operation {
+        return switch (self) {
+            inline else => |v| v.operation,
+        };
+    }
+    pub fn validate(self: Work) !void {
+        switch (self) {
+            inline else => |v| try v.validate(),
+        }
+    }
+    fn access(self: Work) c.DocumentAuthority.Access {
+        return switch (self) {
+            .mutation, .deletion => .mutate,
+            .checkpoint => .checkpoint,
+            else => .read,
+        };
+    }
+    pub fn content(self: Work) ?d.Content {
+        return switch (self) {
+            .mutation => |v| v.payload,
+            .checkpoint => |v| v.checkpoint,
+            else => null,
+        };
+    }
+    pub fn requireOutcome(self: Work, value: Outcome) !void {
+        try value.validate();
+        switch (self) {
+            inline else => |work, tag| {
+                const name = @tagName(tag);
+                if (!std.mem.eql(u8, name, @tagName(value))) return error.DocumentOperationConflict;
+                const receipt = @field(value, name);
+                const original = switch (comptime tag) {
+                    .mutation => receipt.mutation,
+                    .deletion => receipt.deletion,
+                    .checkpoint => receipt.checkpoint,
+                    .read, .collection_read => receipt.request,
+                    .read_release, .collection_release => receipt.release,
+                };
+                if (!std.meta.eql(work, original)) return error.DocumentOperationConflict;
+            },
+        }
+    }
+};
+
+fn checkRead(receipt: doc.Read.Receipt, cursor: anytype) !void {
+    try receipt.validate();
+    if (receipt.request.from_revision != receipt.through_revision or !std.meta.eql(cursor.read, receipt.handle()) or
+        cursor.revision != receipt.through_revision or cursor.steps > receipt.request.max_steps or cursor.bytes > receipt.request.max_bytes or
+        std.mem.allEqual(u8, &cursor.authentication, 0)) return error.InvalidDocumentCursor;
+}
+fn checkPath(path: []const []const u8) !void {
+    if (path.len == 0 or path.len > std.math.maxInt(u16)) return error.DocumentPathCapacity;
+    var total: usize = 0;
+    for (path) |name| {
+        if (name.len == 0 or name.len > w.max_work_bytes - total or !std.unicode.utf8ValidateSlice(name)) return error.DocumentPathCapacity;
+        total += name.len;
+    }
+}
+
+pub const Request = union(enum) {
+    apply: struct { work: Work, payload: ?w.Binary },
+    original: Work,
+    head: doc.Target,
+    cursor: doc.Read.Receipt,
+    revision: doc.Read.Cursor,
+    causal_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8 },
+    causal_page: struct { receipt: doc.Read.Receipt, path: []const []const u8, cursor: P.CausalCursor },
+    ordered_cursor: struct { receipt: doc.Read.Receipt, selection: P.OrderedSelection },
+    ordered_page: struct { receipt: doc.Read.Receipt, cursor: P.OrderedCursor },
+    ordered_node: struct { receipt: doc.Read.Receipt, ordinal: u64 },
+    collection_cursor: collection.Receipt,
+    collection_page: struct { receipt: collection.Receipt, cursor: collection.Cursor },
+
+    pub fn target(self: Request) doc.Partition {
+        return switch (self) {
+            .apply => |v| v.work.target(),
+            .original => |v| v.target(),
+            .head => |v| v.partition,
+            .cursor => |v| v.request.target.partition,
+            .revision => |v| v.coverage.cut.target.partition,
+            .collection_cursor => |v| v.request.target,
+            .collection_page => |v| v.receipt.request.target,
+            inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.target.partition,
+        };
+    }
+    pub fn identity(self: Request) ?d.Operation {
+        return switch (self) {
+            .apply => |v| v.work.identity(),
+            .original => |v| v.identity(),
+            inline .cursor, .collection_cursor => |v| v.request.operation,
+            .revision => |v| v.read.owner,
+            .collection_page => |v| v.cursor.read.owner,
+            inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
+            .head => null,
+        };
+    }
+    pub fn control(self: Request) bool {
+        return self == .original or (self == .apply and (self.apply.work == .read_release or self.apply.work == .collection_release));
+    }
+    fn access(self: Request) c.DocumentAuthority.Access {
+        return switch (self) {
+            .apply => |v| v.work.access(),
+            .original => |v| v.access(),
+            else => .read,
+        };
+    }
+    pub fn mutation(self: Request) bool {
+        return self == .apply;
+    }
+    pub fn validate(self: Request, principal: u64, scope: d.Scope) !void {
+        const selected = self.target();
+        try selected.validate();
+        if (!std.meta.eql(selected.interpretation.object.scope, scope)) return error.CatalogDenied;
+        if (self.identity()) |op| {
+            try selected.requireOperation(op);
+            if (op.principal != principal) return error.CatalogDenied;
+        }
+        switch (self) {
+            .apply => |v| {
+                try v.work.validate();
+                if ((v.payload != null) != (v.work.content() != null)) return error.InvalidDocumentMutation;
+            },
+            inline .causal_cursor, .causal_page => |v| {
+                try v.receipt.validate();
+                try checkPath(v.path);
+                if (@hasField(@TypeOf(v), "cursor")) {
+                    try checkRead(v.receipt, v.cursor);
+                    if (!std.meta.eql(try P.pathHash(v.path), v.cursor.path)) return error.InvalidDocumentCursor;
+                }
+            },
+            .ordered_cursor => |v| {
+                try v.receipt.validate();
+                try v.selection.validate();
+            },
+            .ordered_node => |v| try v.receipt.validate(),
+            .ordered_page => |v| {
+                try checkRead(v.receipt, v.cursor);
+                try v.cursor.selection.validate();
+            },
+            .collection_page => |v| {
+                try v.receipt.validate();
+                try v.cursor.validate();
+                if (!std.meta.eql(v.receipt.handle(), v.cursor.read)) return error.InvalidDocumentCursor;
+            },
+            inline else => |v| try v.validate(),
+        }
+    }
+};
+
+pub const Result = union(enum) {
+    recovering: P.RecoveryProgress,
+    receipt: ?Outcome,
+    head: ?collection.Head,
+    cursor: doc.Read.Cursor,
+    revision: ?struct { revision: u64, state: w.Binary, cursor: doc.Read.Cursor },
+    causal_cursor: P.CausalCursor,
+    causal_page: ?P.CausalPage,
+    ordered_cursor: P.OrderedCursor,
+    ordered_page: ?P.OrderedPage,
+    ordered_node: P.OrderedNodeInspection,
+    collection_cursor: collection.Cursor,
+    collection_page: collection.Page,
+
+    pub fn validate(self: Result, allocator: std.mem.Allocator, request: Request) !void {
+        if (self == .recovering) {
+            try self.recovering.position.validate();
+            if (self.recovering.complete or self.recovering.examined > 64 or self.recovering.position.next_lsn == 0) return error.InvalidDocumentResponse;
+            return;
+        }
+        switch (request) {
+            .apply, .original => {
+                if (self != .receipt) return error.InvalidDocumentResponse;
+                if (self.receipt) |v| try (if (request == .original) request.original else request.apply.work).requireOutcome(v) else if (request == .apply) return error.InvalidDocumentResponse;
+            },
+            .head => |target| {
+                if (self != .head) return error.InvalidDocumentResponse;
+                if (self.head) |head| {
+                    try head.validate();
+                    try target.requireHistorical(head.basis().target);
+                }
+            },
+            .cursor => |v| {
+                if (self != .cursor) return error.InvalidDocumentResponse;
+                try self.cursor.validate();
+                if (!std.meta.eql(self.cursor.read, v.handle()) or !std.meta.eql(self.cursor.coverage, try v.initialCoverage())) return error.InvalidDocumentResponse;
+            },
+            .revision => |before| {
+                if (self != .revision) return error.InvalidDocumentResponse;
+                if (self.revision) |step| {
+                    try step.cursor.validate();
+                    const bytes = try step.state.decode(allocator, w.max_work_bytes);
+                    defer allocator.free(bytes);
+                    var expected = before.coverage;
+                    if (expected.complete or step.revision != expected.next_revision) return error.InvalidDocumentResponse;
+                    expected.next_revision = try std.math.add(u64, expected.next_revision, 1);
+                    expected.steps = try std.math.add(u32, expected.steps, 1);
+                    expected.bytes = try std.math.add(u32, expected.bytes, @intCast(bytes.len));
+                    expected.complete = step.revision == expected.through_revision;
+                    if (bytes.len == 0 or !std.meta.eql(before.read, step.cursor.read) or !std.meta.eql(expected, step.cursor.coverage)) return error.InvalidDocumentResponse;
+                } else if (!before.coverage.complete) return error.InvalidDocumentResponse;
+            },
+            .causal_cursor => |v| {
+                if (self != .causal_cursor) return error.InvalidDocumentResponse;
+                const got = self.causal_cursor;
+                try checkRead(v.receipt, got);
+                if (!std.meta.eql(try P.pathHash(v.path), got.path) or got.complete or got.assignment != 0 or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
+            },
+            .ordered_cursor => |v| {
+                if (self != .ordered_cursor) return error.InvalidDocumentResponse;
+                const got = self.ordered_cursor;
+                try checkRead(v.receipt, got);
+                const section: P.OrderedSection = switch (v.selection.kind) {
+                    .tree => .node,
+                    .part => .raw,
+                    .topology => .topology,
+                };
+                if (!std.meta.eql(v.selection, got.selection) or got.section != section or got.ordinal != 0 or got.complete or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
+            },
+            inline .causal_page, .ordered_page => |v, tag| {
+                if (!std.mem.eql(u8, @tagName(self), @tagName(tag))) return error.InvalidDocumentResponse;
+                const page = @field(self, @tagName(tag)) orelse {
+                    if (!v.cursor.complete) return error.InvalidDocumentResponse;
+                    return;
+                };
+                try page.data.validate(false);
+                try checkRead(v.receipt, page.cursor);
+                if (v.cursor.complete or page.cursor.steps <= v.cursor.steps or page.cursor.bytes < v.cursor.bytes or
+                    page.data.len > page.cursor.bytes - v.cursor.bytes or page.offset != v.cursor.offset or
+                    page.offset > page.total_bytes or page.data.len > page.total_bytes - page.offset or
+                    !std.mem.allEqual(u8, page.data.data[page.data.len..], 0)) return error.InvalidDocumentResponse;
+                if (comptime tag == .causal_page) {
+                    if (!std.meta.eql(v.cursor.path, page.cursor.path) or (page.dot == null) != (page.kind == null) or
+                        page.data.len != page.cursor.bytes - v.cursor.bytes or page.cursor.assignment < v.cursor.assignment or
+                        page.cursor.assignment > page.alternatives) return error.InvalidDocumentResponse;
+                    if (page.dot) |dot| try dot.validate(false);
+                } else {
+                    if (!std.meta.eql(v.cursor.selection, page.cursor.selection) or v.cursor.section != page.section or
+                        v.cursor.ordinal != page.ordinal or page.cursor.ordinal < v.cursor.ordinal) return error.InvalidDocumentResponse;
+                }
+            },
+            .ordered_node => |v| {
+                if (self != .ordered_node or self.ordered_node.revision != v.receipt.through_revision or
+                    self.ordered_node.node.ordinal != v.ordinal or self.ordered_node.steps > v.receipt.request.max_steps) return error.InvalidDocumentResponse;
+            },
+            .collection_cursor => |receipt| {
+                if (self != .collection_cursor) return error.InvalidDocumentResponse;
+                try self.collection_cursor.validate();
+                const coverage = self.collection_cursor.coverage;
+                if (!std.meta.eql(self.collection_cursor.read, receipt.handle()) or coverage.steps != 0 or coverage.after != null or coverage.complete) return error.InvalidDocumentResponse;
+            },
+            .collection_page => |v| {
+                if (self != .collection_page) return error.InvalidDocumentResponse;
+                try self.collection_page.validate();
+                const after = self.collection_page.cursor;
+                const before = v.cursor.coverage;
+                if (!std.meta.eql(after.read, v.cursor.read) or after.coverage.heads != try std.math.add(u64, before.heads, self.collection_page.count) or
+                    after.coverage.steps < before.steps or after.coverage.bytes < before.bytes or (before.complete and !std.meta.eql(after, v.cursor))) return error.InvalidDocumentResponse;
+                if (after.coverage.bytes > v.receipt.request.max_bytes or after.coverage.steps > v.receipt.request.max_steps or
+                    after.coverage.bytes - before.bytes > v.receipt.request.page_bytes or self.collection_page.count > v.receipt.request.page_heads) return error.InvalidDocumentResponse;
+                var previous = before.after;
+                for (self.collection_page.heads[0..self.collection_page.count]) |row| {
+                    const basis = row.?.basis();
+                    try v.receipt.cut.target.requireHistorical(basis.target.partition);
+                    const position = row.?.position();
+                    if (position.partition != v.receipt.cut.observed.partition or position.next_lsn > v.receipt.cut.changed_next_lsn) return error.InvalidDocumentResponse;
+                    if (previous) |id| if (std.mem.order(u8, &id, &basis.target.document) != .lt) return error.InvalidDocumentResponse;
+                    previous = basis.target.document;
+                }
+                if (!std.meta.eql(previous, after.coverage.after)) return error.InvalidDocumentResponse;
+            },
+        }
+    }
+};
+
+pub const Cached = struct {
+    initialization: s.DocumentInitialization.Request,
+    owner: P,
+    pub fn deinit(self: *Cached) void {
+        self.owner.deinit();
+    }
+};
+
+pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
+    try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
+    const target = request.target();
+    const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
+    const genesis = try current.definition.genesis(target.partition);
+    if (slot.*) |*prior| if (!std.meta.eql(prior.initialization, genesis)) {
+        prior.deinit();
+        slot.* = null;
+    };
+    if (slot.* == null) slot.* = .{ .initialization = genesis, .owner = try P.open(catalog.allocator, catalog.data_log, catalog.data_objects, genesis, current.guard, .{ .read_secret = secret }) };
+    const owner = &slot.*.?.owner;
+    if (!owner.ready or try catalog.data_log.tail(genesis.partition) != owner.root.next_lsn) {
+        const progress = try owner.recoverStep(current.guard, 64);
+        if (!progress.complete) return .{ .recovering = progress };
+    }
+    try owner.adoptDeclaration(current.definition.stored, current.guard);
+    const result: Result = switch (request) {
+        .original => |work| blk: {
+            try c.OperationBinding.document(scratch, catalog.data_objects, work, false);
+            const outcome = try owner.originalOutcome(work.identity(), current.guard);
+            if (outcome) |found| try work.requireOutcome(found);
+            break :blk .{ .receipt = outcome };
+        },
+        .apply => |v| blk: {
+            const payload = if (v.payload) |wire| try wire.decode(scratch, w.max_work_bytes) else "";
+            if (v.work.content()) |content| if (!std.meta.eql(s.LogBatch.content(payload), content)) return error.InvalidDocumentMutation;
+            {
+                _ = try current.guard.acquire(current.guard.context);
+                defer current.guard.release(current.guard.context);
+                try c.OperationBinding.document(scratch, catalog.data_objects, v.work, true);
+            }
+            const receipt: Outcome = switch (v.work) {
+                .mutation => |m| .{ .mutation = if (m.lineage.profile == .causal_crdt) try owner.applyCausal(m, payload, current.guard) else try owner.applyOrdered(m, payload, current.guard) },
+                .deletion => |v1| .{ .deletion = try owner.delete(v1, current.guard) },
+                .checkpoint => |v1| .{ .checkpoint = try owner.publishCheckpoint(v1, payload, current.guard) },
+                .read => |v1| .{ .read = try owner.beginRead(v1, current.guard) },
+                .read_release => |v1| .{ .read_release = try owner.releaseRead(v1, current.guard) },
+                .collection_read => |v1| .{ .collection_read = try owner.beginCollectionRead(v1, current.guard) },
+                .collection_release => |v1| .{ .collection_release = try owner.releaseCollectionRead(v1, current.guard) },
+            };
+            break :blk .{ .receipt = receipt };
+        },
+        .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
+        .cursor => |v| .{ .cursor = try owner.readCursor(v, current.guard) },
+        .revision => |v| blk: {
+            var step = try owner.readNextRevision(scratch, v, current.guard) orelse break :blk .{ .revision = null };
+            defer step.deinit(scratch);
+            break :blk .{ .revision = .{ .revision = step.revision, .state = try w.Binary.encode(output, step.state), .cursor = step.cursor } };
+        },
+        .causal_cursor => |v| .{ .causal_cursor = try owner.causalCursor(v.receipt, v.path, current.guard) },
+        .causal_page => |v| .{ .causal_page = try owner.readCausalPage(v.cursor, v.path, current.guard) },
+        .ordered_cursor => |v| .{ .ordered_cursor = try owner.orderedCursor(v.receipt, v.selection, current.guard) },
+        .ordered_page => |v| .{ .ordered_page = try owner.readOrderedPage(v.cursor, current.guard) },
+        .ordered_node => |v| .{ .ordered_node = try owner.inspectOrderedNode(v.receipt, v.ordinal, current.guard) },
+        .collection_cursor => |v| .{ .collection_cursor = try owner.collectionCursor(v, policy.subject.principal(), current.guard) },
+        .collection_page => |v| .{ .collection_page = try owner.readCollectionPage(v.cursor, policy.subject.principal(), current.guard) },
+    };
+    _ = try current.guard.acquire(current.guard.context);
+    current.guard.release(current.guard.context);
+    return result;
+}

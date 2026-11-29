@@ -2268,7 +2268,7 @@ test "log privileges enforce separate native domains and current disclosure righ
 fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), role: u64) !void {
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
-    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64 }};
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
     const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init("publications"), .action = .{ .create = .{
         .owner = role,
         .schema = .{ .object = 10888, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} },
@@ -2298,6 +2298,90 @@ fn documentTreeLifecycleDispatch(service: *@import("LocalTableService.zig"), rol
     defer decoded.deinit();
     try t.expectEqualDeep(intent.action.create.configuration, decoded.definition.configuration);
     try t.expectEqualDeep(try intent.action.create.schema.fingerprint(), try decoded.definition.schema.fingerprint());
+    try documentDataDispatch(service, value.declaration);
+}
+
+fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.DirectDocumentTree.Definition) !void {
+    const DData = c.DirectDocumentData;
+    const selected = (try declared.genesis(0)).target();
+    const target: p.DocumentOperation.Target = .{ .partition = selected, .document = @splat(7) };
+    var bytes: [1024]u8 = undefined;
+    const payload = try c.storage.OrderedDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = 0, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .kind = .text, .depth = 0, .value = "first" }}, &bytes);
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    var operation = declared.initialization;
+    operation.operation = 11100;
+    const work: DData.Work = .{ .mutation = .{ .target = target, .operation = operation, .operations = 1, .payload = c.storage.LogBatch.content(payload), .lineage = .{ .profile = .versioned, .merge_epoch = 1, .base_revision = 0, .replica = null, .parent_revision = null, .raw_span = null } } };
+    const unaccepted = try dispatch(service, .{ .document_data = .{ .original = work } });
+    defer unaccepted.deinit();
+    try t.expect(unaccepted.value.result.document_data.receipt == null);
+    const apply: c.DirectTableProtocol.Action = .{ .document_data = .{ .apply = .{ .work = work, .payload = try .encode(arena.allocator(), payload) } } };
+    const first = try dispatch(service, apply);
+    defer first.deinit();
+    const accepted = first.value.result.document_data.receipt.?.mutation;
+    try t.expectEqual(1, accepted.accepted_revision);
+    const again = try dispatch(service, apply);
+    defer again.deinit();
+    try t.expectEqualDeep(accepted, again.value.result.document_data.receipt.?.mutation);
+    var collision = work;
+    collision.mutation.target.document = @splat(3);
+    try t.expectError(error.DataIdentityConflict, dispatch(service, .{ .document_data = .{ .original = collision } }));
+    const reader = (try change(service.engine, .{ .create_role = .{ .name = try .init("document-reader"), .login = true } })).?;
+    _ = try change(service.engine, .{ .bind_credential = .{ .principal = 181, .role = reader, .public_key = (try key(81)).public_key.toBytes() } });
+    const policy = service.configuration.authority;
+    for ([_]u64{ policy.database, policy.initial_schema_authority }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage }) |object, privileges| {
+        _ = try change(service.engine, .{ .grant = .{ .object = c.TableAuthority.reference(object), .grantee = reader, .privileges = privileges } });
+    }
+    const grant: @FieldType(a.Action, "grant") = .{ .object = c.TableAuthority.reference(declared.properties.authorization), .grantee = reader, .privileges = c.DocumentAuthority.read };
+    var read_grant = (try change(service.engine, .{ .grant = grant })).?;
+    const head = try dispatchIdentity(service, .{ .document_data = .{ .head = target } }, null, null, 81, null, 181);
+    defer head.deinit();
+    try t.expectEqualDeep(accepted.state, head.value.result.document_data.head.?.basis().state);
+    var reader_op = operation;
+    reader_op.principal = 181;
+    reader_op.operation += 1;
+    const read_work: DData.Work = .{ .read = .{ .target = target, .operation = reader_op, .from_revision = 1, .through_revision = 1, .max_steps = 256, .max_bytes = 8192 } };
+    const point = try dispatchIdentity(service, .{ .document_data = .{ .apply = .{ .work = read_work, .payload = null } } }, null, null, 81, null, 181);
+    defer point.deinit();
+    const pin = point.value.result.document_data.receipt.?.read;
+    const selected_cursor = try dispatchIdentity(service, .{ .document_data = .{ .ordered_cursor = .{ .receipt = pin, .selection = .{ .kind = .tree } } } }, null, null, 81, null, 181);
+    defer selected_cursor.deinit();
+    var logical_cursor = selected_cursor.value.result.document_data.ordered_cursor;
+    const node = try dispatchIdentity(service, .{ .document_data = .{ .ordered_page = .{ .receipt = pin, .cursor = logical_cursor } } }, null, null, 81, null, 181);
+    defer node.deinit();
+    try t.expectEqual(.text, node.value.result.document_data.ordered_page.?.node.?.kind);
+    logical_cursor = node.value.result.document_data.ordered_page.?.cursor;
+    const text = try dispatchIdentity(service, .{ .document_data = .{ .ordered_page = .{ .receipt = pin, .cursor = logical_cursor } } }, null, null, 81, null, 181);
+    defer text.deinit();
+    try t.expectEqualStrings("first", text.value.result.document_data.ordered_page.?.data.slice());
+    try t.expect(text.value.result.document_data.ordered_page.?.cursor.complete);
+    reader_op.operation += 1;
+    const reading: DData.Work = .{ .collection_read = .{ .target = selected, .operation = reader_op, .max_steps = 256, .max_bytes = 65536, .page_heads = 1, .page_bytes = 8192 } };
+    const held = try dispatchIdentity(service, .{ .document_data = .{ .apply = .{ .work = reading, .payload = null } } }, null, null, 81, null, 181);
+    defer held.deinit();
+    const receipt = held.value.result.document_data.receipt.?.collection_read;
+    const cursor = try dispatchIdentity(service, .{ .document_data = .{ .collection_cursor = receipt } }, null, null, 81, null, 181);
+    defer cursor.deinit();
+    const page: c.DirectTableProtocol.Action = .{ .document_data = .{ .collection_page = .{ .receipt = receipt, .cursor = cursor.value.result.document_data.collection_cursor } } };
+    const observed = try dispatchIdentity(service, page, null, null, 81, null, 181);
+    defer observed.deinit();
+    try t.expectEqualDeep(accepted.state, observed.value.result.document_data.collection_page.heads[0].?.basis().state);
+    const Revoke = struct {
+        fn run(raw: *anyopaque, engine: *Engine) !void {
+            const id: *const u64 = @ptrCast(@alignCast(raw));
+            _ = try change(engine, .{ .revoke = .{ .id = id.*, .privileges = c.DocumentAuthority.read } });
+        }
+    };
+    service.before_reply = .{ .context = &read_grant, .run = Revoke.run };
+    defer service.before_reply = null;
+    try t.expectError(error.Forbidden, dispatchIdentity(service, page, null, null, 81, null, 181));
+    service.before_reply = null;
+    try t.expectError(error.Forbidden, dispatchIdentity(service, page, null, null, 81, null, 181));
+    _ = try change(service.engine, .{ .grant = grant });
+    reader_op.operation += 1;
+    const release = try dispatchIdentity(service, .{ .document_data = .{ .apply = .{ .work = .{ .collection_release = .{ .target = selected, .operation = reader_op, .read = receipt.handle() } }, .payload = null } } }, null, null, 81, null, 181);
+    defer release.deinit();
+    try t.expectEqualDeep(receipt.handle(), release.value.result.document_data.receipt.?.collection_release.release.read);
 }
 
 fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !void {

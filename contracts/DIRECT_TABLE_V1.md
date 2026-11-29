@@ -1540,6 +1540,27 @@ owner authorize disclosure of retained diagnostics without requiring the old
 name or interpretation to remain live. Its response is fenced after buffering;
 retained-read delegations and borrowed-read grants do not permit this action.
 
+### Document partition data
+
+The `document_data` action selects an exact Document partition by stable
+object, interpretation and ordinal. Its `apply` work variants accept causal or
+ordered canonical mutation bytes, conditional deletion, checkpoint, and
+revision/collection pin acquisition and release. Payload-bearing work binds the
+content hash and length. The append preserves the caller's exact operation.
+`original` observes that work under its owning principal and current native
+privilege. A missing outcome leaves the original unresolved. A `recovering`
+response carries bounded replay progress. Reads require current CONNECT, USAGE
+and Document READ, including after buffering and before release. An independent
+reader can obtain a head and open its own retained read.
+
+A single-revision read can open an authenticated causal path, ordered tree,
+raw part or topology cursor, or inspect one node. Each continuation binds the
+original read receipt and cumulative step/byte coverage. A collection pin
+freezes membership and logical deletion evidence for one partition. A page
+returns ordered heads and its next authenticated cursor. Separate partition
+cuts have independent WAL frontiers. Closing a client preserves original
+outcome and remote pin ownership.
+
 ### Delegated retained reads
 
 `DirectReadDelegation.encode` retains the original grant in a canonical 433-byte
