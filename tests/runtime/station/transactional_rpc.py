@@ -106,7 +106,9 @@ def installed_replay(library, host, file, url, expected, status):
             client.close()
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None):
+    if consumer and (outbox or interrupt or bindings):
+        raise ValueError("An installed caller requires its own uninterrupted Exchange")
     base = Path(f"{profile}.station-rpc")
     def file(suffix):
         return Path(str(base) + "." + suffix)
@@ -131,14 +133,16 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
     file("status").write_text(str(status.value[0]))
     method_path = "/test.Peer/" + method
     file("metadata").write_text(json.dumps(dict(version=1, method=method_path, shape=shape,
-        descriptor_digest=digest.hex(), metadata=[dict(name="authorization", value=dict(secret=dict(binding="peer", version=1)))]),
+        descriptor_digest=digest.hex(), metadata=[dict(name="authorization", value=dict(secret=dict(binding="peer", version=1))),
+            dict(name="x-original-bin", value=dict(literal_hex="00ff80"))]),
         separators=(",", ":")))
 
     seen = []
     def peer(request, context):
         values = [request] if shape in ("unary", "server_streaming") else list(request)
         seen.append(values)
-        if values != tx or ("authorization", secret) not in list(context.invocation_metadata()):
+        headers = list(context.invocation_metadata())
+        if values != tx or ("authorization", secret) not in headers or ("x-original-bin", bytes([0, 255, 128])) not in headers:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid binding")
         context.send_initial_metadata((("x-private", secret),))
         context.set_code(status)
@@ -157,10 +161,14 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         try:
             file("route").write_text(json.dumps(dict(endpoint=dict(host="localhost", address="127.0.0.1", port=port,
                     ca_file=str(file("pem")), timeout_ms=60000), revision=1,
-                scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization"]),
+                scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=["authorization", "x-original-bin"]),
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
             phase("setup")
-            if bindings and not outbox:
+            if consumer:
+                phase("proposal")
+                consumer("prepare", url, base)
+                phase("attach")
+            elif bindings and not outbox:
                 phase("proposal")
                 public_capture(*bindings, file, url)
                 phase("attach")
@@ -201,6 +209,9 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         print("Transactional RPC reserved before first send settled closed_unknown without peer or credentials.", flush=True)
         return
     phase("rpcverify")
+    if consumer:
+        consumer("replay", url, base)
+        consumer("complete", url, base)
     if bindings:
         installed_replay(*bindings, file, url, rx, status.value[0])
         public_capture(*bindings, file, url, complete=True)
@@ -247,7 +258,7 @@ def qualify_flight(worker, caller, profile, url, restart, *, outbox=None):
         file("route").write_text(json.dumps(dict(endpoint=dict(host="localhost", address="127.0.0.1",
                 port=peer.port, ca_file=str(file("pem")), timeout_ms=60000), revision=1,
             scope=dict(method="/arrow.flight.protocol.FlightService/DoGet", shape="server_streaming",
-                       descriptor_digest=list(digest), metadata=["authorization"]),
+                       descriptor_digest=list(digest), metadata=["authorization", "x-original-bin"]),
             credentials=[dict(binding="peer", version=1, metadata="authorization")])))
         for name in (("setup", "stage") if outbox else ("setup", "stage", "freeze", "attach")):
             phase(name)

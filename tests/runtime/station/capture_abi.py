@@ -32,6 +32,13 @@ def public_capture(library, host, file, url, *, complete=False):
                 assert command({'create': capture}) == {'done': {}}
                 assert port.exchange({'capture': {'create': capture}}) == {'done': {}}
                 refused({'prepare': dict(proposal, ordinal=0, trust_digest='00'*32)})
+                protocol, request = next(iter(proposal['request'].items()))
+                metadata = base64.b64decode(request['metadata']['base64'], validate=True)
+                altered = dict(request, metadata=binary(b' ' + metadata))
+                refused({'prepare': dict(proposal, ordinal=0, request={protocol: altered})})
+                route = request['route']
+                altered = dict(request, route=dict(route, endpoint=dict(route['endpoint'], ca_file=str(file('pem')))))
+                refused({'prepare': dict(proposal, ordinal=0, request={protocol: altered})})
                 for ordinal in range(capture['limits']['segments']):
                     action = {'prepare': dict(proposal, ordinal=ordinal)}
                     part = command(action)['prepared']

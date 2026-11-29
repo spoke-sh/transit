@@ -42314,7 +42314,8 @@
     "packages/zig/transit-station-bindings/src/Capture.zig": {
       "errors": {
         "InvalidGrpcEndpoint": 1,
-        "InvalidHttpEndpoint": 1
+        "InvalidHttpEndpoint": 1,
+        "InvalidHttpRequest": 1
       },
       "outcomes": {
         "Action": [
@@ -42338,7 +42339,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 19,
         "catch": 0
       },
       "imports": [

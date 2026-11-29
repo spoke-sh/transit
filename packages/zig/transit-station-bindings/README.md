@@ -79,8 +79,8 @@ reader’s credential and works after removing the network peer and its secret.
 
 The signed `station_capture_call` and the port's `capture` request prepare an
 original Exchange through the same HTTP or gRPC request publisher as installed
-workers. Supply the exact declaration, route, template, trust digest, body or
-message batch, and an ordinal. Repeat an uncertain ordinal with the same
+workers. Supply the exact declaration, route, canonical request metadata, trust digest, body or
+message batch, and an ordinal. The native request codecs supply the metadata bytes. Repeat an uncertain ordinal with the same
 proposal. A successful member receipt identifies the declaration, ordinal and
 whether the request is complete. Trust digests refer to the installed
 deployment. The worker verifies its own anchors before sending.

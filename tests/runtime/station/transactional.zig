@@ -1902,13 +1902,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             var route = try rpcRoute(init, path);
             var anchors = try route.trust(a, init.io);
             defer anchors.deinit(a);
-            var req = try RpcWorker.rpc.Request.parse(a, try rpcFile(init, path, "metadata", 8192));
-            defer req.deinit();
+            const metadata = try rpcFile(init, path, "metadata", 8192);
             route.endpoint.ca_file = null;
             return save(init, output, .{
                 .capture = try h.foreign(Capture, a, capture),
                 .trust_digest = try h.foreign(?[32]u8, a, if (route.endpoint.tls) anchors.digest() else null),
-                .request = .{ .grpc = .{ .route = try h.foreign(RpcWorker.Route, a, route), .template = try h.foreign(RpcWorker.rpc.Request, a, req.request), .batch = try c.DirectTableProtocol.Binary.encode(a, try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes)) } },
+                .request = .{ .grpc = .{ .route = try h.foreign(RpcWorker.Route, a, route), .metadata = try c.DirectTableProtocol.Binary.encode(a, metadata), .batch = try c.DirectTableProtocol.Binary.encode(a, try rpcFile(init, path, "batch", RpcWorker.rpc.Batch.maximum_bytes)) } },
             });
         }
         if (saved.case == .http_success) {
@@ -1919,10 +1918,13 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             const scope = httpScope(saved.case);
             const route: HttpWorker.Route = .{ .endpoint = endpoint, .revision = 1, .scope = scope };
             const request: HttpWorker.http.Request = .{ .method = scope.method, .target = &.{.{ .literal = scope.target }}, .body_bytes = large_value.len };
+            var metadata: [HttpWorker.http.Request.maximum_head_bytes]u8 = undefined;
+            var writer: std.Io.Writer = .fixed(&metadata);
+            try request.provenance(&writer);
             return save(init, output, .{
                 .capture = try h.foreign(Capture, a, capture),
                 .trust_digest = try h.foreign(?[32]u8, a, anchors.digest()),
-                .request = .{ .http = .{ .route = try h.foreign(HttpWorker.Route, a, route), .template = try h.foreign(HttpWorker.http.Request, a, request), .body = try c.DirectTableProtocol.Binary.encode(a, &large_value) } },
+                .request = .{ .http = .{ .route = try h.foreign(HttpWorker.Route, a, route), .metadata = try c.DirectTableProtocol.Binary.encode(a, writer.buffered()), .body = try c.DirectTableProtocol.Binary.encode(a, &large_value) } },
             });
         }
         return error.InvalidExchangeRecord;
