@@ -537,7 +537,7 @@ pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id:
         const selection = try self.maintenanceNext(&next.objects, guard_value);
         complete = selection.pass_complete;
         if (selection.object) |object| {
-            var view = (try self.maintenanceOpen(self.allocator, object, guard_value)) orelse return error.InvalidDirectCatalogEntry;
+            var view = (try self.openPhysical(self.allocator, object, guard_value, .client_evidence)) orelse return error.InvalidDirectCatalogEntry;
             defer view.deinit();
             result.directory = view.table.root.client_routes;
             if (view.table.root.client_head) |head| {
@@ -550,7 +550,7 @@ pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id:
         }
     } else {
         const current = next.active.?;
-        var view = (try self.maintenanceOpen(self.allocator, current.object, guard_value)) orelse return error.InvalidDirectCatalogEntry;
+        var view = (try self.openPhysical(self.allocator, current.object, guard_value, .client_evidence)) orelse return error.InvalidDirectCatalogEntry;
         defer view.deinit();
         const evidence = try view.table.readClientLink(current.link);
         const decision = evidence.client.?;
@@ -594,6 +594,10 @@ fn validateEntry(self: *Self, value: r.Entry, key: pages.Key) !void {
 /// retains both locks through the physical unit. Revalidate the current entry;
 /// the cursor contains no borrowed schema, stale owner, or authorization.
 pub fn maintenanceOpen(self: *Self, allocator: std.mem.Allocator, object: u64, guard_value: P.Guard) !?View {
+    return self.openPhysical(allocator, object, guard_value, .maintenance);
+}
+
+fn openPhysical(self: *Self, allocator: std.mem.Allocator, object: u64, guard_value: P.Guard, usage: enum { maintenance, client_evidence }) !?View {
     try check(guard_value);
     try self.requireInitialized();
     const target = try self.entry(object) orelse {
@@ -604,7 +608,16 @@ pub fn maintenanceOpen(self: *Self, allocator: std.mem.Allocator, object: u64, g
         try check(guard_value);
         return null;
     }
-    var view = try self.open(allocator, target, false);
+    // Token routing reads only accepted TEVID links. A prepared partition
+    // retains those links in its published root. Reopen under transaction
+    // control to verify them without resolving or reading provisional data.
+    var view = self.open(allocator, target, false) catch |err| switch (err) {
+        error.TransactionPrepared => if (usage == .client_evidence)
+            try self.openTransaction(allocator, target, false, true)
+        else
+            return err,
+        else => return err,
+    };
     errdefer view.deinit();
     try check(guard_value);
     return view;
