@@ -9,7 +9,7 @@ pub const max_bytes = 128 * 1024;
 pub const original_format: u32 = 0x53544131; // private STA1
 pub const spec: c.storage.KVDeclaration.Spec = .{ .value_type = .binary, .nullable = false };
 pub const max_mailboxes = 4;
-pub const max_targets = 5 + 1 + max_mailboxes;
+pub const max_targets = 5 + 1 + 1 + max_mailboxes;
 pub const Protocol = enum { raw_cast, envelope };
 
 pub const Declaration = struct {
@@ -24,6 +24,7 @@ pub const Declaration = struct {
     state: d.Definition,
     table: d.Definition,
     table_name: c.TableAuthority.Name,
+    document: ?p.DocumentOperation.Partition = null,
     inbox: p.StreamQueue.Partition,
     journal: p.StreamQueue.Partition,
     outbox: p.StreamQueue.Partition,
@@ -58,6 +59,11 @@ pub const Declaration = struct {
             try object.validate();
             try self.connection.object(object.object);
             for (objects[0..i]) |prior| if (std.meta.eql(object.object, prior.object)) return error.InvalidActorDeclaration;
+        }
+        if (self.document) |part| {
+            try part.validate();
+            try self.connection.object(part.interpretation.object);
+            for (objects) |existing| if (std.meta.eql(existing.object, part.interpretation.object)) return error.InvalidActorDeclaration;
         }
         try self.inbox.validate();
         try self.journal.validate();
@@ -108,6 +114,10 @@ pub const Declaration = struct {
                 len.* += 1;
             }
         }.push;
+        if (self.document) |part| {
+            buffer[count] = .{ .object = part.interpretation.object, .kind = .document, .partition = part.partition };
+            count += 1;
+        }
         if (self.timers) |tmr| addQueue(buffer, &count, tmr);
         for (self.mailboxes) |mailbox| addQueue(buffer, &count, mailbox);
         const slice = buffer[0..count];

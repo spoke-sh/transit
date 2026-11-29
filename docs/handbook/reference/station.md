@@ -45,7 +45,9 @@ object. See [Tables](tables.md) for direct operation and retained-read semantics
 An internal qualification composition executes behaviors, correlated calls and
 replies, delayed Timer Queue tickets, conditional `Registry` names, bounded
 `Supervisor` child state and zero-idle-worker `Pool` multiplexing over declared
-Queue, KV, Table and Stream objects in standard database transactions. Its native
+Queue, KV, Table and Stream objects in standard database transactions. A behavior
+can also declare a Document partition and stage a logical change or deletion in
+the same transaction. Its native
 PID execution condition is checked at the common decision and recorded on log
 appends as execution origin provenance; Queue lease ownership remains a separate
 requirement, and concurrent inbox conflicts retry optimistically without invoking

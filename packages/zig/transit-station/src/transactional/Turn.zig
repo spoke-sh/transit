@@ -22,6 +22,10 @@ pub const Limits = struct {
 pub const Binary = c.DirectTableProtocol.Binary;
 pub const Put = struct { key: Binary, value: ?Binary };
 pub const Table = struct { sql: []const u8, parameters: []const ?c.fuze.Types.Values.Atom };
+pub const DocumentWrite = union(enum) {
+    mutate: struct { document: [16]u8, lineage: p.DocumentOperation.Lineage, operations: u16, payload: []const u8 },
+    delete: p.DocumentOperation.Cut,
+};
 pub const TargetedOutput = struct {
     target: p.StreamQueue.Partition,
     pid: u64,
@@ -44,6 +48,8 @@ pub const Row = struct {
 pub const Read = struct {
     context: *anyopaque,
     get: *const fn (*anyopaque, std.mem.Allocator, []const u8) anyerror!?[]const u8,
+    document_head: ?*const fn (*anyopaque, [16]u8) anyerror!?c.storage.DocumentPartition.DocumentHead = null,
+    document_write: ?*const fn (*anyopaque, DocumentWrite) anyerror!void = null,
     row: ?*const fn (*anyopaque, []const c.fuze.Types.Values.Cell) anyerror!?Row = null,
     table: ?*const fn (*anyopaque, Table) anyerror!void = null,
 };
@@ -66,6 +72,7 @@ input: []const u8,
 context: Context = .{},
 puts: std.ArrayList(Put) = .empty,
 tables: std.ArrayList([]const u8) = .empty,
+document_writes: usize = 0,
 outputs: std.ArrayList(Binary) = .empty,
 messages: std.ArrayList(TargetedOutput) = .empty,
 journal_bytes: Binary = .{ .base64 = "" },
@@ -187,7 +194,7 @@ pub fn putFramework(self: *Self, key: []const u8, value: []const u8) !void {
 
 fn writeInternal(self: *Self, key: []const u8, value: ?[]const u8) !void {
     if (self.poisoned) return error.PoisonedTurn;
-    if (self.puts.items.len + self.tables.items.len >= self.limits.writes) return error.TurnCapacity;
+    if (self.puts.items.len + self.tables.items.len + self.document_writes >= self.limits.writes) return error.TurnCapacity;
     const encoded_val = if (value) |bytes| try self.binary(bytes) else null;
     try self.puts.append(self.allocator, .{ .key = try self.binary(key), .value = encoded_val });
 }
@@ -195,7 +202,7 @@ fn writeInternal(self: *Self, key: []const u8, value: ?[]const u8) !void {
 pub fn table(self: *Self, sql: []const u8, parameters: []const ?c.fuze.Types.Values.Atom) !void {
     errdefer self.poisoned = true;
     if (self.poisoned) return error.PoisonedTurn;
-    if (self.puts.items.len + self.tables.items.len >= self.limits.writes) return error.TurnCapacity;
+    if (self.puts.items.len + self.tables.items.len + self.document_writes >= self.limits.writes) return error.TurnCapacity;
     const Atom = c.fuze.Types.Values.Atom;
     const fixed = try std.math.mul(usize, parameters.len, @sizeOf(?Atom));
     if (fixed > self.limits.bytes - self.bytes) return error.TurnCapacity;
@@ -213,6 +220,32 @@ pub fn table(self: *Self, sql: []const u8, parameters: []const ?c.fuze.Types.Val
     try self.tables.append(self.allocator, text);
     const stage = self.reader.table orelse return error.UnsupportedTableWrite;
     try stage(self.reader.context, .{ .sql = text, .parameters = owned });
+}
+
+/// Read the head at this turn's transaction cut, including its provisional writes.
+pub fn documentHead(self: *Self, document: [16]u8) !?c.storage.DocumentPartition.DocumentHead {
+    errdefer self.poisoned = true;
+    if (self.poisoned) return error.PoisonedTurn;
+    if (self.reads == self.limits.reads) return error.TurnCapacity;
+    self.reads += 1;
+    const read = self.reader.document_head orelse return error.UndeclaredActorDocument;
+    const head = try read(self.reader.context, document) orelse return null;
+    if (@sizeOf(@TypeOf(head)) > self.limits.bytes - self.bytes) return error.TurnCapacity;
+    self.bytes += @sizeOf(@TypeOf(head));
+    return head;
+}
+
+/// Stage under the turn's durable statement identity before accepting more handler work.
+pub fn writeDocument(self: *Self, work: DocumentWrite) !void {
+    errdefer self.poisoned = true;
+    if (self.poisoned) return error.PoisonedTurn;
+    if (self.puts.items.len + self.tables.items.len + self.document_writes >= self.limits.writes) return error.TurnCapacity;
+    const stage = self.reader.document_write orelse return error.UndeclaredActorDocument;
+    const bytes = if (work == .mutate) work.mutate.payload.len else 0;
+    if (bytes > self.limits.bytes - self.bytes) return error.TurnCapacity;
+    try stage(self.reader.context, work);
+    self.bytes += bytes;
+    self.document_writes += 1;
 }
 
 pub fn emit(self: *Self, bytes: []const u8) !void {

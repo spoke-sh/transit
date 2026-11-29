@@ -16,6 +16,12 @@ const Stream = c.DirectStreamClient;
 const Actor = s.Actor;
 const Runner = s.Runner;
 pub const Case = enum { small, large, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared, poison, exception, capacity, stop, stale, measured, capture, http_success, http_unknown, http_pre_dispatch, http_authorized, http_sealed, http_observed, rpc, flight, source_http, http_outbox, http_other_outbox };
+const LogicalChange = @import("transit_document").LogicalChange;
+const document_id: [16]u8 = @splat(13);
+const deleted_id: [16]u8 = @splat(14);
+fn hasDocument(case: Case) bool {
+    return case == .executed or case == .decision or case == .exception;
+}
 fn hasCapture(case: Case) bool {
     return switch (case) {
         .capture, .http_success, .http_unknown, .http_pre_dispatch, .http_authorized, .http_sealed, .http_observed, .rpc, .flight, .source_http, .http_outbox, .http_other_outbox => true,
@@ -61,6 +67,20 @@ fn createLog(init: std.process.Init, client: c.DirectTableClient, output: *std.h
     try t.expectEqual(.complete, completed.phase);
     return .{ .definition = p.Growth.current_definition, .interpretation = completed.resulting.?.stored.declaration.interpretation, .partition = 0 };
 }
+fn createDocument(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, role: u64, object: u64, name: []const u8) !p.DocumentOperation.Partition {
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init(name), .action = .{ .create = .{
+        .owner = role,
+        .schema = .{ .object = object, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{} },
+        .configuration = .{ .partitioning = .{ .count = 1, .key_column = 1, .hash = .sha256_64 }, .profile = .causal_crdt, .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
+        .limits = .{ .change_bytes = 65536, .operations_per_change = 32, .path_depth = 16, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
+    } } };
+    const request: c.DirectDocumentTree.Request = .{ .intent = intent, .binding = .{ .definition = p.Growth.current_definition, .identity = op(client, object + 100), .target = .{ .scope = client.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(init.gpa) } };
+    _ = try c.DirectDocumentTreeClient.apply(output, client, .{ .admit = request });
+    const completed = (try c.DirectDocumentTreeClient.apply(output, client, .{ .operation = .{ .binding = request.binding, .command = .execute, .steps = 16 } })).operation.operation;
+    try t.expectEqual(.complete, completed.phase);
+    return .{ .definition = p.Growth.current_definition, .interpretation = completed.resulting.?.stored.declaration.interpretation, .partition = 0 };
+}
 fn save(init: std.process.Init, path: []const u8, data: anytype) !void {
     const bytes = try p.Json.valueAlloc(init.gpa, data);
     defer init.gpa.free(bytes);
@@ -91,8 +111,9 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const inbox = try createLog(init, client, &output, role, base + 3, try std.fmt.allocPrint(allocator, "actor_inbox_{s}", .{@tagName(case)}), .queue);
     const journal = try createLog(init, client, &output, role, base + 4, try std.fmt.allocPrint(allocator, "actor_journal_{s}", .{@tagName(case)}), .stream);
     const outbox = try createLog(init, client, &output, role, base + 5, try std.fmt.allocPrint(allocator, "actor_outbox_{s}", .{@tagName(case)}), .queue);
+    const document = if (hasDocument(case)) try createDocument(init, client, &output, role, base + 6, try std.fmt.allocPrint(allocator, "actor_doc_{s}", .{@tagName(case)})) else null;
     const predicate = try Runner.mailboxPredicate(allocator, inbox, pid);
-    const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
+    const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .document = document, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
     var runner = try Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
     try runner.bootstrap();
@@ -125,7 +146,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
         }
         try save(init, try std.fmt.allocPrint(allocator, "{s}.config", .{path}), capture);
     }
-    if (case == .large or case == .dispatch or case == .small) {
+    if (case == .large or case == .dispatch or case == .small or case == .decision) {
         const binding = .{
             .actor = try c.DirectHostValues.foreign(Actor.Input, allocator, actor.input()),
             .activation = try c.DirectHostValues.foreign(p.Transaction.Execution, allocator, activation),
@@ -154,6 +175,24 @@ const Body = struct {
         try turn.table(sql, &.{.{ .signed = @intCast(42 + self.index) }});
         const row = (try turn.readTable(&.{.{ .value = .{ .atom = .{ .signed = @intCast(42 + self.index) } } }})).?;
         try t.expectEqual(@as(i128, @intCast(42 + self.index)), row[0].value.atom.signed);
+        if (hasDocument(self.case)) {
+            for ([_][16]u8{ document_id, deleted_id }) |id| {
+                try t.expect(try turn.documentHead(id) == null);
+                const replica: [16]u8 = @splat(42);
+                var buffer: [256]u8 = undefined;
+                const payload = try LogicalChange.encode(.{ .definition = p.Growth.definition_bytes, .document = id, .epoch = 1, .replica = replica, .sequence = 1, .preceding_sequence = 0, .operations = 1 }, &.{.{ .field = "status", .value = .{ .kind = .string, .bytes = "handled" } }}, &buffer);
+                try turn.writeDocument(.{ .mutate = .{ .document = id, .lineage = .{ .profile = .causal_crdt, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .replica = .{ .id = replica, .epoch = 1, .sequence = 1, .preceding_sequence = 0 }, .raw_span = null }, .operations = 1, .payload = payload } });
+                const head = (try turn.documentHead(id)).?;
+                try t.expect(head == .live);
+                try t.expectEqual(@as(u64, 1), head.live.cut.accepted_revision);
+                if (std.meta.eql(id, deleted_id)) {
+                    try turn.writeDocument(.{ .delete = head.live.cut });
+                    const tombstone = (try turn.documentHead(id)).?;
+                    try t.expect(tombstone == .deleted);
+                    try t.expectEqual(@as(u64, 2), tombstone.deleted.deleted_revision);
+                }
+            }
+        }
         try turn.journal("handled");
         try turn.emit(expected);
         if (self.case == .exception or self.case == .stop) return error.DeliberateHandlerFailure;
@@ -196,6 +235,22 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
     var output: std.heap.ArenaAllocator = .init(init.gpa);
     defer output.deinit();
     const expected = committed(saved.case);
+    if (saved.actor.document) |partition| {
+        const tombstone = (try c.DirectDocumentClient.apply(&output, client, .{ .head = .{ .partition = partition, .document = deleted_id } })).head;
+        try t.expectEqual(expected, tombstone != null);
+        if (tombstone) |entry| {
+            try t.expect(entry == .deleted);
+            try t.expectEqual(@as(u64, 2), entry.deleted.deleted_revision);
+            try t.expectEqual(deleted_id, entry.deleted.previous.target.document);
+        }
+        const head = (try c.DirectDocumentClient.apply(&output, client, .{ .head = .{ .partition = partition, .document = document_id } })).head;
+        try t.expectEqual(expected, head != null);
+        if (head) |accepted| {
+            try t.expect(accepted == .live);
+            try t.expectEqual(@as(u64, 1), accepted.live.cut.accepted_revision);
+            try t.expectEqual(document_id, accepted.live.cut.target.document);
+        }
+    }
     const keys = [_][]const u8{ "value", "two", "three", "four", "five", "six" };
     for (keys[0..@as(usize, if (saved.case == .large) 6 else 1)]) |key| {
         const read = (try KV.apply(&output, client, .{ .get = .{ .object = saved.actor.state.object, .key = key } })).value;
@@ -245,7 +300,7 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
         try t.expectEqualDeep(saved.actor.inbox, recorded.input.target);
         try t.expectEqual(@as(u32, 0), recorded.input.ordinal);
         try t.expectEqualSlices(u8, "handled", try recorded.body.decode(output.allocator(), 8192));
-        try t.expectEqualDeep(Actor.operation(saved.actor.connection, digest, turn, "statement", if (saved.case == .large) 7 else 2), entries.rows[0].operation);
+        try t.expectEqualDeep(Actor.operation(saved.actor.connection, digest, turn, "statement", if (saved.case == .large) 7 else if (hasDocument(saved.case)) 5 else 2), entries.rows[0].operation);
         var outbox_client = client;
         if (saved.case == .large) {
             outbox_client.connection.principal = replacement(saved.case);
@@ -257,7 +312,7 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
         try t.expect(output_rows.cursor.complete());
         try t.expectEqual(@as(usize, 1), output_rows.rows.len);
         try t.expectEqualSlices(u8, if (saved.case == .large) &large_value else &sequenceValue(index), output_rows.rows[0].value.cells[1].value.atom.bytes);
-        try t.expectEqualDeep(Actor.operation(saved.actor.connection, digest, turn, "statement", if (saved.case == .large) 8 else 3), output_rows.rows[0].operation);
+        try t.expectEqualDeep(Actor.operation(saved.actor.connection, digest, turn, "statement", if (saved.case == .large) 8 else if (hasDocument(saved.case)) 6 else 3), output_rows.rows[0].operation);
         const ack: p.StreamQueue.Settlement = .{ .operation = Actor.operation(outbox_client.connection, digest, turn, "outbox-oracle-ack", 0), .lease = output_rows.rows[0].lease.original, .action = .ack };
         if (saved.case == .large) {
             var declaring = saved.actor;

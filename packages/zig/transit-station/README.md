@@ -102,7 +102,12 @@ original and settles it under the existing recovery rules. The synchronous
 `advance` callback uses the same operations.
 
 An immutable declaration binds one native PID/code/workload, a control KV, one
-state KV, one Table, an inbox Queue, replay Stream and output Queue. Bootstrap
+state KV, one Table, an inbox Queue, replay Stream and output Queue. A declaration
+may also name a direct Document partition. A callback can read a logical ID's
+head, stage a change or conditionally delete the head it read. Reads see earlier
+writes in the same turn. The shared statement sequence records the original
+Document operation, and the transaction decides its visibility together with
+the KV, Table, input settlement and outputs. Bootstrap
 retains that declaration as an original `SOR1` record and registers explicit
 Catalog dependencies. It creates no worker. A control KV row holds discoverable
 pending work; the row is progress, while native PID ownership and current grants

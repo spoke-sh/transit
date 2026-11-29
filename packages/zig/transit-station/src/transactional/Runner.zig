@@ -201,6 +201,7 @@ pub fn bootstrap(self: *Self) !void {
             len.* += 1;
         }
     }.add;
+    if (self.actor.document) |part| mergeEdge(&edges, &edge_count, part.interpretation, c.DocumentAuthority.read | c.DocumentAuthority.mutate);
     if (self.actor.timers) |tmr| mergeEdge(&edges, &edge_count, tmr.interpretation, c.LogAuthority.append);
     for (self.actor.mailboxes) |mailbox| mergeEdge(&edges, &edge_count, mailbox.interpretation, c.LogAuthority.append);
 
@@ -344,14 +345,14 @@ pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
     const raw_input = try loaded.head.pending.?.input.?.decode(self.output.allocator(), self.actor.limits.bytes);
     active.body = blk: {
         if (self.actor.protocol == .raw_cast) {
-            break :blk try Turn.initWithContext(self.output.allocator(), self.actor.limits, .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table }, loaded.head.pending.?.source.?, raw_input, .{ .turn_id = turn, .actor_pid = self.actor.pid, .state = self.actor.state });
+            break :blk try Turn.initWithContext(self.output.allocator(), self.actor.limits, .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table, .document_head = Reader.documentHead, .document_write = Reader.documentWrite }, loaded.head.pending.?.source.?, raw_input, .{ .turn_id = turn, .actor_pid = self.actor.pid, .state = self.actor.state });
         }
         const env = Envelope.decode(raw_input) catch return .{ .result = try self.failHandler(loaded, failure) };
         const orig = env.verifyOrigin(loaded.head.pending.?.source.?.operation, loaded.head.pending.?.execution_origin) catch return .{ .result = try self.failHandler(loaded, failure) };
         break :blk try Turn.initWithContext(
             self.output.allocator(),
             self.actor.limits,
-            .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table },
+            .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table, .document_head = Reader.documentHead, .document_write = Reader.documentWrite },
             loaded.head.pending.?.source.?,
             env.payload,
             .{
@@ -491,6 +492,33 @@ const Reader = struct {
         if (read.workspace == null or !std.meta.eql(read.interpretation.interpretation, runner.actor.state)) return error.ActorIdentityConflict;
         return if (read.value) |value| try allocator.dupe(u8, try cellBytes(value)) else null;
     }
+    fn documentHead(raw: *anyopaque, id: [16]u8) !?c.storage.DocumentPartition.DocumentHead {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        const runner = self.runner;
+        const partition = runner.actor.document orelse return error.UndeclaredActorDocument;
+        const result = self.transaction.read(runner.tableClient(), &runner.output, .{ .document_head = .{ .partition = partition, .document = id } }) catch |err| {
+            if (err == error.TransactionConflict) self.conflict_detected = true;
+            return err;
+        };
+        return result.document_head;
+    }
+    fn documentWrite(raw: *anyopaque, input: Turn.DocumentWrite) !void {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        self.deinit();
+        const runner = self.runner;
+        const partition = runner.actor.document orelse return error.UndeclaredActorDocument;
+        const operation = runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement);
+        const work: c.storage.DocumentTransaction.Change = switch (input) {
+            .mutate => |m| .{ .mutation = .{ .target = .{ .partition = partition, .document = m.document }, .operation = operation, .lineage = m.lineage, .operations = m.operations, .payload = c.storage.LogBatch.content(m.payload) } },
+            .delete => |cut| deleted: {
+                try partition.requireSame(cut.target.partition);
+                break :deleted .{ .deletion = .{ .operation = operation, .expected = cut } };
+            },
+        };
+        try work.validate();
+        const payload = if (input == .mutate) try c.DirectTableProtocol.Binary.encode(runner.output.allocator(), input.mutate.payload) else null;
+        try self.write(.{ .document = .{ .work = work, .payload = payload } });
+    }
     fn table(raw: *anyopaque, statement: Turn.Table) !void {
         const self: *@This() = @ptrCast(@alignCast(raw));
         self.deinit();
@@ -501,7 +529,10 @@ const Reader = struct {
         var work = try prepared.bind(runner.memory.allocator(), client, runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement).operation, statement.parameters, .bulk, null);
         defer work.deinit();
         if (!std.meta.eql(work.parsed.value.work.binding().target, runner.actor.table.object) or !std.meta.eql(work.parsed.value.work.binding().expected_definition, @as(?d.Definition, runner.actor.table))) return error.ActorIdentityConflict;
-        const result = try self.transaction.apply(runner.tableClient(), .{ .write = .{ .table = work.parsed.value.work } });
+        try self.write(.{ .table = work.parsed.value.work });
+    }
+    fn write(self: *@This(), work: c.DirectTransactionRequest.BatchWrite) !void {
+        const result = try self.transaction.apply(self.runner.tableClient(), .{ .write = work });
         if (result == .checkpoint_failed) return result.checkpoint_failed.cause;
         switch (result.statement) {
             .state => |value| switch (value.outcome) {
