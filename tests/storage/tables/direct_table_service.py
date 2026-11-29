@@ -640,7 +640,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                                 fault["document_pin"] = True
                         if retained_host and fault.get("terminal_host") and (("get" in kv and kv["get"]["object"]["object"] == 91703) or "pin" in envelope["action"]):
                             fault["terminal_reread"] = True
-                        if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and "get" in kv:
+                        if mode == "retained-input" and fault.get("buffer_armed") and response.status == 200 and \
+                                "get" in kv and kv["get"]["key"] == fault["original_first_page"]:
                             value = json.loads(data)["result"]["kv"]["value"]["encoded"]
                             if value and b'{"page":{"index":0,' in base64.b64decode(value["base64"], validate=True):
                                 fault["buffer_armed"] = False
@@ -667,6 +668,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                                     fault["host_armed"] = False
                                     fault["host_reply"] = True
                                 else:
+                                    fault["original_first_page"] = mutation["changes"][-1]["put"]["key"]
                                     fault["result_reply"] = True
                         if mode == "kv" and response.status == 200:
                             identity = (kv.get("mutate", {}).get("binding", {}).get("identity")

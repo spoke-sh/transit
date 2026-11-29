@@ -278,7 +278,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
         try savePublicReference(init, profile, "result-original", fresh, .{ .slot = saved.slot, .authority = auth });
         try savePublicReference(init, profile, "result-joined", fresh, .{
-            .slot = vector.first.slot, .authority = (try vector.member(0).receipt(&arena)).retained.relational.authority,
+            .slot = vector.first.slot,
+            .authority = (try vector.member(0).receipt(&arena)).retained.relational.authority,
             .secondary = (try vector.member(1).receipt(&arena)).retained.relational.authority,
         });
         var n: u64 = 0;
