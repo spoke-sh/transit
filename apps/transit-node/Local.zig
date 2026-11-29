@@ -149,7 +149,11 @@ pub const Runtime = struct {
     }
     pub fn configureTable(self: *Runtime, config: TableHost.Config) !void {
         if (self.table != null) return error.LocalTableAlreadyConfigured;
-        self.table = try TableHost.init(self.admission.allocator(false), self.init.io, config, &self.engine);
+        self.table = @as(TableHost, undefined);
+        self.table.?.init(self.admission.allocator(false), self.init.io, config, &self.engine) catch |err| {
+            self.table = null;
+            return err;
+        };
         errdefer {
             self.table.?.deinit();
             self.table = null;
