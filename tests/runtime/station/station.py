@@ -13,7 +13,7 @@ def run(node, caller, server, cli, ledger, operations):
                    station_case=lambda *args: declared_ledger.exercise(ledger, server, *args))
     station_services.run(node, caller, server)
     station_lifetime.run(server, cli)
-    station_local_services.run(server, ledger)
+    station_local_services.run(server, ledger, cli)
 
 
 if __name__ == "__main__":

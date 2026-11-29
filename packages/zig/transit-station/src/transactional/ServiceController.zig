@@ -331,7 +331,9 @@ fn loadActorHead(self: *Self, caller: c.DirectTableClient, control: d.Definition
     };
 }
 
-pub fn inspectBlockedFailure(self: *Self, watch: Watch, pid: u64) !?struct { generation: u64, failure: u64 } {
+pub const BlockedFailure = struct { generation: u64, failure: u64 };
+
+pub fn inspectBlockedFailure(self: *Self, watch: Watch, pid: u64) !?BlockedFailure {
     self.reset();
     const ch = watch.child orelse return null;
     if (ch.pid != pid) return null;

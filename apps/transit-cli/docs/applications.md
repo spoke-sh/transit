@@ -157,26 +157,18 @@ visibility is independently filtered by its current grants.
 ## Station services
 
 A declaration's optional `station` list registers up to eight server-owned
-services. Each has a unique `name`, `mode` (`observe` or `lifecycle`), one to four
-`watches`, and optional polling/request budgets. A watch names an application
-`resource` and optionally a `child` role. Lifecycle watches require one common
-child; that role must associate the watched resource. For example:
+services. Each has a unique `name`, `mode` (`observe` or `lifecycle`), a catalog
+audience, one to four watches and optional polling and request budgets. A timer
+watch names its declared Queue partition. A child watch names two installed
+worker roles and the exact supervisor state KV and child control KV definitions.
+An observer also names the supervisor inbox. Lifecycle watches bind to one child.
 
-```json
-{
-"station": [
-  {"name": "observer", "mode": "observe", "watches": [{"resource": "supervisor"}, {"resource": "waiting"}]},
-  {"name": "retry", "mode": "lifecycle", "watches": [{"resource": "supervisor", "child": "worker"}]}
-]
-}
-```
-
-Include these entries in the complete signed declaration before installation.
-The manager provisions distinct service identities and explicit read grants once,
-records their receipts, and starts services before application workers. Worker
-bootstrap exposes named `services` principal bindings so handlers can record the
-correct observer when creating a wait or supervision policy. These bindings grant
-no permissions. Caller connections never receive service seeds.
+Install the complete signed declaration. Management status returns the workers'
+and services' allocated principals. The data policy owner can now grant the
+required Queue and KV permissions. Services report initial refusals while awaiting
+those grants and workers start after the first authorized service pass. Worker
+bootstrap exposes named service principals for timer tickets and supervisor policy.
+Each service keeps its own private signing credential.
 
 Management `status.services` distinguishes service readiness and completed scan
 passes from role activation and domain progress. The original declaration and

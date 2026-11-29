@@ -7,7 +7,7 @@ pub const version = 1;
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
 /// Identifies the Station behavior ABI, host negotiation and transaction-backed public runner.
 pub const Definition = enum {
-    @"2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac",
+    @"0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;

@@ -60,7 +60,7 @@ def run():
         station["runtimeControllers"] = [{"nameOverride": "runtime-ledger", "existingSecret": "runtime-ledger-key",
             "config": {"realm": 49, "principal": 8, "pid": 1, "worker": 1, "provider": {"authority_host": "transit.proof.svc.cluster.local", "container": "station"}}}]
         station['node']['station'] = dict(version=1, definition='fixture', realm=49, services=[
-            dict(name='observer', principal=10, mode='observe', seed_file='/secrets/observer', watches=[dict(pid=1, resource=2)])])
+            dict(name='observer', principal=10, mode='observe', seed_file='/secrets/observer', transactional=[dict(connection=dict(scope=dict(realm=49, resource=2, catalog=1), branch=1, audience=1, principal=10, role=None), timers=dict(definition='fixture', interpretation=dict(object=dict(scope=dict(realm=49, resource=2, catalog=1), branch=1, object=5), revision=1, digest=[0] * 32), partition=0))])])
         station['node']['config']['station'] = dict(file='/config/station.json')
         composed = render(station)
         for name in ("runtime-ledger",):

@@ -68,7 +68,21 @@ def exercise(binary, server, caller, profile, url, restart):
     observation(None, None)
     invoke("--once", "idle", actors["ledger"], "NoPendingInput")
     send("coordinator", 842000, "init")
-    step("coordinator")
+    refused = []
+    def refuse_state_read(envelope):
+        action = envelope["action"]
+        get = action.get("kv", {}).get("get") if isinstance(action, dict) else None
+        if get and get["object"] == inspect["coordinator_state"]["object"]:
+            if not refused:
+                refused.append(get)
+                return True
+            if len(refused) == 1:
+                assert get == refused[0], "The refused registry point read changed during retry"
+                refused.append(get)
+        return False
+    with CapacityProxy(url, before_direct=refuse_state_read) as proxy:
+        invoke("--once", "coordinator-read-pressure", dict(actors["coordinator"], url=proxy.url))
+        assert proxy.refusals == 1 and len(refused) == 2
     send("ledger", 842001, "7")
     step("ledger")
     send("ledger", 842002, "5")

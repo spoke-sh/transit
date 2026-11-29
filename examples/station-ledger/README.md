@@ -22,6 +22,14 @@ request upload KV and result KV. The installer records exact operation and
 object identities. It can reopen the original definitions after a lost reply.
 `--declare` binds one actor to its resources through the signed activation.
 
+When the local application manager allocates PIDs, use `--provision-data`
+to declare the same resources with their chosen owner roles first. Supply each
+worker's data definitions, the three inbox partitions, the observer name and
+the operator principal in its installed role configuration. On bootstrap the
+worker resolves its PID, peers and observer from the installation receipts.
+The policy owner binds the allocated worker and service principals to their
+data roles. [Local Station services](../../apps/transit-cli/docs/applications.md#station-services)
+
 `--enqueue` takes a saved destination, operation and payload. It verifies
 the resulting Queue receipt. A worker runs from a configuration file and
 `--once` waits for one input and drives one turn. Its declaration names the

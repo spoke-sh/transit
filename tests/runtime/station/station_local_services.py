@@ -1,137 +1,202 @@
-"""Server-owned local Station services: installation, joined retry and revocation."""
+"""Install declared workers and exercise service-owned local supervision."""
 import ctypes
 import json
 import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
+import sys
 import time
 
 from harness.processes import children, command, joined
 from interfaces.installation.server_applications import Applications
-from interfaces.installation.server_application_faults import ExistingKey, native, post
-import struct
+from interfaces.installation.server_application_faults import post
+from runner.paths import ROOT
+
+sys.path.insert(0, str(ROOT / "launchers"))
+from authorization import Changes, grant_station_resources
+from common import write
 
 
-def frame(payload):
-    return (b"STN1" + bytes([1]) + struct.pack("<Q", 0) + payload).hex()
-
-
-def run(server, worker):
+def run(server, worker, cli):
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     fixture = Applications(server, server, server)
-    fixture.config['executables'] = {}
-    fixture.config['sql']['native'] = {'local': False}
+    fixture.config["executables"] = {}
+    fixture.config["sql"]["native"] = {"local": False}
     fixture.path.write_text(json.dumps(fixture.config))
     success = False
     try:
         fixture.start()
         fixture.ready()
-        roles = []
-        for name, peer in (('parent', 'child'), ('child', 'parent')):
-            accesses = [dict(name='data', resource=name, permissions=7)]
-            if name == 'child':
-                accesses.append(dict(name='supervisor', resource='parent', permissions=3, required=False))
-            roles.append(dict(name=name, contract='station-ledger-v1', artifact=dict(path=str(Path(worker).resolve())),
-                configuration=json.dumps(dict(role='coordinator', destination=peer, observer='observer')), accesses=accesses))
-        declaration = dict(version=1, application='supervision', roles=roles,
-            resources=[dict(name=name, writer=name) for name in ('parent', 'child')],
-            callers=[dict(name=name, send_to=name) for name in ('parent', 'child')],
-            initialize=[dict(role=name, caller=name, value=frame(b'init')) for name in ('parent', 'child')],
-            station=[dict(name='observer', mode='observe', watches=[dict(resource='parent'), dict(resource='child')]),
-                     dict(name='lifecycle', mode='lifecycle', watches=[dict(resource='parent', child='child')])])
-        path = fixture.root / 'supervision.json'
-        path.write_text(json.dumps(declaration))
-        fixture.app('install', '--file', path, '--operation', 'install-supervision')
-        initial = fixture.active('supervision')
-        assert all(service['ready'] for service in initial['services']), initial
-        identities = [(service['name'], service['principal']) for service in initial['services']]
-        parent, child = (role['pid'] for role in initial['roles'])
-        resource = initial['resources'][0]['id']
-        root = ExistingKey(fixture.root, fixture.installation / 'root.seed')
-        realm = fixture.config['realm']
-        port = fixture.config['ports']['node']
-
-        def query(kind):
-            return post(port, '/v1/query', native(root, realm, 0, kind), retry_unavailable=True)
-
-        def submit(value):
-            sequence = query({'capabilities': {}})['principal_sequence'] + 1
-            # Admission pressure can follow acceptance. Retry only this frozen
-            # signature/sequence through the shared bounded transport helper.
-            signed = native(root, realm, 0, value, sequence)
-            return post(port, '/v1/command', signed, retry_unavailable=True)
-
-        def state():
-            key = b'\x00c' + child.to_bytes(8, 'little') + b'\x00'
-            entry = query({'read_entries': dict(resource=resource, revision=None, view=None, keys=[key.hex()] + [None] * 7)})['body']['read_entries']['entries'][0]
-            return bytes.fromhex(entry['value']) if entry else None
-
-        def until(predicate):
-            deadline = time.monotonic() + 45
-            while time.monotonic() < deadline:
-                result = predicate()
-                if result: return result
-                assert fixture.process.poll() is None
-                time.sleep(.05)
-            status = fixture.status('supervision')
-            observed = {}
-            try:
-                for name, pid in (('parent', parent), ('child', child)):
-                    process = query({'process': pid})['body']['process']['process']
-                    observed[name] = {key: process[key] for key in ('pid', 'owner', 'generation', 'failure', 'lifecycle')}
-            except Exception as error:
-                observed['observation_error'] = str(error)
-            raise AssertionError(dict(roles=status['roles'], services=status['services'], native=observed))
-
-        submit({'grant_resource': dict(resource=resource, subject=0, permissions=3)})
-        until(lambda: state() is not None)
-        # A real private child interruption is repaired without rotating service
-        # principals or broadening grants. Workers retain their native identities.
-        observer = next(pid for pid in children(fixture.process.pid) if '/station/observer/config.json' in command(pid))
-        os.kill(observer, signal.SIGKILL)
-        until(lambda: any(pid != observer and '/station/observer/config.json' in command(pid) for pid in children(fixture.process.pid)))
-        until(lambda: all(service['ready'] for service in fixture.status('supervision')['services']))
-        assert [(service['name'], service['principal']) for service in fixture.status('supervision')['services']] == identities
-        old_child = next(pid for pid in children(fixture.process.pid) if '/child.bootstrap.json' in command(pid))
-        accepted = submit({'send': dict(pid=child, value=frame(b'invalid'))})
-        until(lambda: state()[14] == 4)  # one retry, then exhausted
-        outcome = query({'process': child})['body']['process']
-        assert outcome['process']['failure'] == accepted['position']
-        assert state()[13] == 1 and outcome['process']['failure'] is not None
-        joined([old_child])
-        directory = fixture.installation / 'applications/supervision/station/lifecycle'
-        request = json.loads((directory / 'stop.json').read_text())
-        assert json.loads((directory / 'stopped.json').read_text()) == request
-        assert request['pid'] == child and request['generation'] < outcome['process']['generation']
-        # Retained restart reuses identities and keeps the exhausted head blocked.
-        parent_generation = fixture.status('supervision')['roles'][0]['generation']
-        fixture.stop(kill=True)
-        fixture.start()
-        fixture.ready()
-        until(lambda: all(service['ready'] for service in fixture.status('supervision')['services']))
-        # Service readiness precedes worker activation. Let the manager finish
-        # its root-signed rotation before this test uses that same root identity
-        # to revoke access; competing root sequencers correctly conflict.
-        def parent_active():
-            role = fixture.status('supervision')['roles'][0]
-            return role['state'] == 'ready' and role['generation'] > parent_generation
-        until(parent_active)
-        assert state()[13:15] == bytes([1, 4])
-        assert query({'process': child})['body']['process']['process']['failure'] == accepted['position']
-        assert [(service['name'], service['principal']) for service in fixture.status('supervision')['services']] == identities
-        # Idle access loss blocks this application without regranting its scope.
-        submit({'grant_resource': dict(resource=resource, subject=identities[0][1], permissions=0)})
-        until(lambda: all(not service['ready'] and service['error_name'] for service in fixture.status('supervision')['services']))
-        fixture.stop()
-        fixture.start()
-        fixture.ready()
-        assert all(not service['ready'] for service in fixture.status('supervision')['services'])
+        exercise(fixture, str(Path(worker).resolve()), cli)
         success = True
-        print('Local Station services: retained identity, child recovery, joined bounded retry, original input and idle revocation passed.')
     finally:
         fixture.cleanup()
         if success:
             shutil.rmtree(fixture.root)
         else:
-            print('Failed local Station evidence retained:', fixture.root)
+            print("Failed local Station evidence retained:", fixture.root, flush=True)
+
+
+def exercise(fixture, worker, cli):
+    root = fixture.root
+    record = fixture.record()
+    realm, port = fixture.config["realm"], fixture.config["ports"]["node"]
+    connection = record["default_table"]["connection"]
+    definition = record["definition"]
+    names = ("ledger", "requester", "coordinator")
+    root_seed = fixture.installation / "root.seed"
+    operator_seed = root / "ledger-operator.seed"
+    write(operator_seed, os.urandom(32).hex())
+
+    def native(mode, value):
+        path = root / "native-request.json"
+        write(path, dict(version=1, definition=definition, realm=realm, principal=0, **value))
+        return json.loads(subprocess.check_output([cli, "native", mode, root_seed, path], timeout=10))
+
+    def query(kind):
+        return post(port, "/v1/query", native("sign-query", dict(kind=kind)), retry_unavailable=True)
+
+    def submit(name, action):
+        path = root / "requests" / (name + ".json")
+        if not path.exists():
+            sequence = query({"capabilities": {}})["principal_sequence"] + 1
+            write(path, native("sign", dict(sequence=sequence, command=action)))
+        frozen = json.loads(path.read_text())
+        return post(port, "/v1/command", frozen, retry_unavailable=True)["position"]
+
+    def ledger(flag, name, value):
+        path = root / (name + ".json")
+        write(path, value)
+        return json.loads(subprocess.check_output([worker, flag, path], text=True, timeout=180))
+
+    def until(observe, description, seconds=90):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            assert fixture.process.poll() is None
+            current = observe()
+            if current:
+                return current
+            time.sleep(.1)
+        raise AssertionError((description, fixture.status("supervision")))
+
+    changes = Changes(root / "policy", submit, query)
+    owner = record["authorization_steps"][0]
+    roles = {}
+    for name in (*names, "operator", "query", "viewer", "observer", "lifecycle"):
+        roles[name] = changes.apply(name + "-role", {"create_role": {
+            "name": ("supervision/" + name).encode().hex(), "login": name == "operator"}})
+        for label, target in zip(("database", "namespace"), record["authorization_steps"][6:8], strict=True):
+            changes.apply(name + "-" + label, {"grant": dict(object=dict(kind="domain", id=target),
+                                                              grantee=roles[name], privileges=1)})
+    for name in (*names, "query", "operator"):
+        changes.apply(name + "-placement", {"membership": dict(member=owner, role=roles[name], inherit=True, set=True)})
+    operator = 44002
+    public = json.loads(subprocess.check_output([cli, "native", "public-key", operator_seed]))
+    changes.apply("operator-credential", {"bind_credential": dict(principal=operator, role=roles["operator"], public_key=public)})
+    base = dict(url=f"http://127.0.0.1:{port}", definition=definition)
+    planned = dict(**base, seed_file=str(fixture.installation / "caller.seed"), connection=connection,
+                   namespace=1, first_object=1000, first_operation=1000, owners={name: roles[name] for name in names},
+                   operator_role=roles["operator"], query_worker=dict(principal=operator, role=roles["query"]))
+    data = ledger("--provision-data", "data-plan", planned)
+    assert data == ledger("--provision-data", "data-plan", planned)
+    grant_station_resources(changes, data, roles)
+    resources = data["resources"]
+    inboxes = {name: resources[name]["inbox"]["target"] for name in names}
+    workers = []
+    for name in names:
+        config = dict(definition=definition, namespace=1, audience=connection["audience"], data_role=roles[name],
+                      resources=resources[name], inboxes=inboxes, timers=data["timers"]["target"], observer="observer",
+                      operator=operator)
+        workers.append(dict(name=name, contract="station-ledger-v1", artifact=dict(path=worker),
+                            configuration=json.dumps(config, separators=(",", ":")), accesses=[]))
+    child = dict(supervisor="coordinator", state=resources["coordinator"]["state"]["definition"],
+                 worker="ledger", control=resources["ledger"]["control"]["definition"])
+    services = [dict(name="observer", mode="observe", watches=[dict(child=dict(child, inbox=inboxes["coordinator"])),
+                    dict(timers=data["timers"]["target"])], audience=connection["audience"]),
+                dict(name="lifecycle", mode="lifecycle", watches=[dict(child=dict(child, inbox=None))],
+                     audience=connection["audience"])]
+    path = root / "supervision.json"
+    write(path, dict(version=1, application="supervision", roles=workers, resources=[], callers=[], station=services))
+    fixture.app("install", "--file", path, "--operation", "install-supervision")
+
+    def waiting():
+        status = fixture.status("supervision")
+        assert all(role["state"] != "failed" for role in status["roles"]), status
+        return status if status["installed"] and all(not service["ready"] and service["error_name"] for service in status["services"]) else None
+
+    status = until(waiting, "Allocated service identities never reported their missing data policy")
+    principals = {entry["name"]: entry["principal"] for entry in status["roles"] + status["services"]}
+    pids = {entry["name"]: entry["pid"] for entry in status["roles"]}
+    private = {}
+    cursor = None
+    while True:
+        page = changes.read({"roles": cursor})["body"]["roles"]
+        for row in page["records"]:
+            if row and row["native"] and row["enabled"] and not row["retired"]:
+                for name, principal in principals.items():
+                    if bytes.fromhex(row["name"]).decode() == f"native/{principal}/{row['id']}":
+                        private[name] = row["id"]
+        cursor = page["next"]
+        if cursor is None:
+            break
+    assert private.keys() == principals.keys(), private
+    edges = {}
+    for name in (*names, "lifecycle", "observer"):
+        edges[name] = changes.apply("bind-" + name, {"membership": dict(member=private[name], role=roles[name],
+                                                                         inherit=True, set=name in names)})
+    initial = fixture.active("supervision")
+    assert all(service["ready"] for service in initial["services"]), initial
+    caller = dict(**base, connection=dict(connection, principal=operator, role=roles["operator"]),
+                  seed_file=str(operator_seed))
+    inspect = dict(**caller, namespace=1, table=resources["ledger"]["table"]["definition"],
+                   requester_state=resources["requester"]["state"]["definition"], ledger_pid=pids["ledger"],
+                   coordinator_state=resources["coordinator"]["state"]["definition"])
+
+    def enqueue(name, number, value):
+        return ledger("--enqueue", f"input-{number}", dict(**caller, destination=dict(pid=pids[name], inbox=inboxes[name]),
+                                                          operation=number, payload=value))
+
+    enqueue("coordinator", 2000, "init")
+    until(lambda: ledger("--inspect", "inspection", inspect)["child"], "The supervisor did not register its installed child")
+    enqueue("ledger", 2001, "7")
+    until(lambda: ledger("--inspect", "inspection", inspect)["balance"] == 7, "Installed ledger did not commit its Table")
+    observer = next(pid for pid in children(fixture.process.pid) if "/station/observer/config.json" in command(pid))
+    os.kill(observer, signal.SIGKILL)
+    until(lambda: any(pid != observer and "/station/observer/config.json" in command(pid) for pid in children(fixture.process.pid)),
+          "Observer process was never replaced")
+    until(lambda: all(item["ready"] for item in fixture.status("supervision")["services"]), "Replacement observer never authenticated")
+
+    child_host = next(pid for pid in children(fixture.process.pid) if "/ledger.bootstrap.json" in command(pid))
+    original = enqueue("ledger", 2002, "invalid")
+    def exhausted():
+        child_status = ledger("--inspect", "inspection", inspect)["child"]
+        return child_status if child_status and child_status["phase"] == "exhausted" and child_status["attempts"] == 1 else None
+    failed = until(exhausted, "The original invalid Queue input did not exhaust its one authorized retry")
+    assert enqueue("ledger", 2002, "invalid") == original
+    joined([child_host])
+    directory = fixture.installation / "applications/supervision/station/lifecycle"
+    stopped = json.loads((directory / "stopped.json").read_text())
+    assert stopped == json.loads((directory / "stop.json").read_text())
+    assert stopped["pid"] == pids["ledger"] and stopped["generation"] < failed["generation"]
+    previous = next(row["generation"] for row in fixture.status("supervision")["roles"] if row["name"] == "coordinator")
+    fixture.stop(kill=True)
+    fixture.start()
+    fixture.ready()
+    def replacement():
+        status = fixture.status("supervision")
+        parent = next(row for row in status["roles"] if row["name"] == "coordinator")
+        return status if parent["state"] == "ready" and parent["generation"] > previous else None
+    resumed = until(replacement, "Restart did not retain and reactivate the supervisor")
+    assert principals == {row["name"]: row["principal"] for row in resumed["roles"] + resumed["services"]}
+    assert pids == {row["name"]: row["pid"] for row in resumed["roles"]}
+    assert exhausted() == failed and enqueue("ledger", 2002, "invalid") == original
+    changes.apply("revoke-observation", {"revoke_membership": {"id": edges["observer"], "option": "inherit"}})
+    until(lambda: all(not item["ready"] and item["error_name"] for item in fixture.status("supervision")["services"]),
+          "Idle revocation did not withdraw service readiness")
+    fixture.stop()
+    fixture.start()
+    fixture.ready()
+    assert all(not row["ready"] and row["error_name"] for row in fixture.status("supervision")["services"])
+    print("Local installation retained actor and service identities, joined one retry of the original Queue input, and preserved revocation.")

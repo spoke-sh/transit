@@ -23,11 +23,28 @@ pub const Resource = struct { name: []const u8, writer: []const u8 };
 pub const Read = struct { resource: []const u8, permissions: u8 = read_permissions };
 pub const Caller = struct { name: []const u8, send_to: ?[]const u8 = null, reads: []const Read = &.{} };
 pub const Initialize = struct { role: []const u8, caller: []const u8, value: p.Value };
-pub const StationWatch = struct { resource: []const u8, child: ?[]const u8 = null };
+pub const StationWatch = union(enum) {
+    timers: p.StreamQueue.Partition,
+    child: struct {
+        supervisor: []const u8,
+        state: p.DataLifecycle.Definition,
+        inbox: ?p.StreamQueue.Partition,
+        worker: []const u8,
+        control: p.DataLifecycle.Definition,
+    },
+
+    pub fn target(self: StationWatch) p.DataLifecycle.Object {
+        return switch (self) {
+            .timers => |queue| queue.interpretation.object,
+            .child => |child| child.state.object,
+        };
+    }
+};
 pub const StationService = struct {
     name: []const u8,
     mode: enum { observe, lifecycle },
     watches: []const StationWatch,
+    audience: u64,
     interval_ms: u32 = 100,
     request_timeout_ms: u32 = 2000,
 };
@@ -60,20 +77,33 @@ pub const Declaration = struct {
         try unique(self.station);
         for (self.station) |service| {
             if (service.watches.len == 0 or service.watches.len > 4 or service.interval_ms == 0 or service.interval_ms > 60000 or service.request_timeout_ms == 0 or service.request_timeout_ms > 60000) return error.InvalidStationService;
+            if (service.audience == 0 or service.audience > p.max_counter) return error.InvalidStationService;
             for (service.watches, 0..) |watch, i| {
-                _ = index(Resource, self.resources, watch.resource) orelse return error.UnknownApplicationResource;
-                for (service.watches[0..i]) |old| if (std.mem.eql(u8, old.resource, watch.resource)) return error.InvalidStationService;
-                if (watch.child) |child| {
-                    const role = self.roles[index(Role, self.roles, child) orelse return error.UnknownApplicationRole];
-                    if (service.mode == .lifecycle) {
-                        var associated = false;
-                        for (role.accesses) |access| if (std.mem.eql(u8, access.resource, watch.resource)) {
-                            associated = true;
-                        };
-                        if (!associated) return error.InvalidApplicationGrant;
-                        if (i > 0 and !std.mem.eql(u8, service.watches[0].child.?, child)) return error.InvalidStationService;
-                    }
-                } else if (service.mode == .lifecycle) return error.InvalidStationService;
+                switch (watch) {
+                    .timers => |queue| {
+                        if (service.mode != .observe) return error.InvalidStationService;
+                        try queue.validate();
+                        for (service.watches[0..i]) |other| if (other == .timers and std.meta.eql(other.timers, queue)) return error.InvalidStationService;
+                    },
+                    .child => |child| {
+                        _ = index(Role, self.roles, child.worker) orelse return error.UnknownApplicationRole;
+                        _ = index(Role, self.roles, child.supervisor) orelse return error.UnknownApplicationRole;
+                        try child.state.validate();
+                        try child.control.validate();
+                        const target = child.state.object;
+                        if (target.branch != 1 or !sameBranch(target, child.control.object)) return error.InvalidStationService;
+                        if (service.mode == .observe and child.inbox == null) return error.InvalidStationService;
+                        if (child.inbox) |inbox| {
+                            try inbox.validate();
+                            if (!sameBranch(target, inbox.interpretation.object)) return error.InvalidStationService;
+                        }
+                        if (service.mode == .lifecycle and !std.mem.eql(u8, child.worker, service.watches[0].child.worker)) return error.InvalidStationService;
+                        for (service.watches[0..i]) |other| if (other == .child and
+                            std.mem.eql(u8, child.worker, other.child.worker) and std.mem.eql(u8, child.supervisor, other.child.supervisor) and
+                            std.meta.eql(child.state, other.child.state) and std.meta.eql(child.control, other.child.control) and
+                            std.meta.eql(child.inbox, other.child.inbox)) return error.InvalidStationService;
+                    },
+                }
             }
         }
         for (self.roles, 0..) |role, i| {
@@ -127,6 +157,10 @@ pub const Declaration = struct {
         }
     }
 };
+fn sameBranch(a: p.DataLifecycle.Object, b: p.DataLifecycle.Object) bool {
+    return a.branch == b.branch and std.meta.eql(a.scope, b.scope);
+}
+
 pub const Replacement = struct {
     application: []const u8,
     role: []const u8,
@@ -481,18 +515,27 @@ test "v1 declarations sign explicit inspection scopes and reject other versions"
     try std.testing.expectError(error.InvalidApplicationGrant, declaration.validate());
 }
 
-test "Station declarations bind observations and scoped lifecycle to named resources" {
-    const observer: StationService = .{ .name = "timer", .mode = .observe, .watches = &.{.{ .resource = "state" }} };
-    var declaration: Declaration = .{ .application = "actors", .roles = &.{.{ .name = "child", .contract = "child-v1", .artifact = .{ .path = "/worker", .sha256 = @splat(1) }, .accesses = &.{.{ .name = "state", .resource = "state", .permissions = 7 }} }}, .resources = &.{.{ .name = "state", .writer = "child" }}, .callers = &.{}, .station = &.{observer} };
+test "Station services bind exact data declarations and installed role names" {
+    const state: p.DataLifecycle.Definition = .{ .object = .{ .scope = .{ .realm = 1, .resource = 1, .catalog = 1 }, .branch = 1, .object = 2 }, .revision = 1, .digest = @splat(1) };
+    const timers: p.StreamQueue.Partition = .{ .definition = g.current_definition, .interpretation = state, .partition = 0 };
+    var watch: StationWatch = .{ .child = .{ .worker = "child", .supervisor = "parent", .state = state, .control = state, .inbox = null } };
+    var service: StationService = .{ .name = "controller", .mode = .observe, .audience = 1, .watches = &.{.{ .timers = timers }} };
+    const child: Role = .{ .name = "child", .contract = "child-v1", .artifact = .{ .path = "/worker", .sha256 = @splat(1) }, .accesses = &.{} };
+    var parent = child;
+    parent.name = "parent";
+    const declaration: Declaration = .{ .application = "actors", .roles = &.{ child, parent }, .resources = &.{}, .callers = &.{}, .station = (&service)[0..1] };
     try declaration.validate();
-    const before = try digest(std.testing.allocator, declaration);
-    declaration.station = &.{.{ .name = "retry", .mode = .lifecycle, .watches = &.{.{ .resource = "state", .child = "child" }} }};
-    try declaration.validate();
-    try std.testing.expect(!std.mem.eql(u8, &before, &try digest(std.testing.allocator, declaration)));
-    declaration.station = &.{.{ .name = "retry", .mode = .lifecycle, .watches = &.{.{ .resource = "state" }} }};
+    service.mode = .lifecycle;
     try std.testing.expectError(error.InvalidStationService, declaration.validate());
-    declaration.station = &.{.{ .name = "timer", .mode = .observe, .watches = &.{.{ .resource = "unknown" }} }};
-    try std.testing.expectError(error.UnknownApplicationResource, declaration.validate());
-    declaration.station = &.{ observer, observer };
-    try std.testing.expectError(error.DuplicateApplicationName, declaration.validate());
+    service.watches = (&watch)[0..1];
+    try declaration.validate();
+    watch.child.worker = "unknown";
+    try std.testing.expectError(error.UnknownApplicationRole, declaration.validate());
+    watch.child.worker = "child";
+    service.mode = .observe;
+    try std.testing.expectError(error.InvalidStationService, declaration.validate());
+    watch.child.inbox = timers;
+    try declaration.validate();
+    watch.child.inbox.?.interpretation.object.scope.catalog += 1;
+    try std.testing.expectError(error.InvalidStationService, declaration.validate());
 }

@@ -7,7 +7,7 @@ const p = station.protocol;
 const wire = c.client;
 const App = @import("AccountBehavior.zig");
 
-pub fn run(init: std.process.Init, path: []const u8, comptime Config: type, comptime perform: anytype) !void {
+pub fn run(init: std.process.Init, path: []const u8, comptime access: enum { read, command }, comptime Config: type, comptime perform: anytype) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, path, arena.allocator(), .limited(wire.max_body));
@@ -19,10 +19,31 @@ pub fn run(init: std.process.Init, path: []const u8, comptime Config: type, comp
     defer transport.deinit();
     transport.timeout_ms = 30000;
     const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &transport, .service = &transport, .connection = config.connection, .key = key };
-    if (Config == @import("Declarations.zig").Config) (try client.call(.initialize)).deinit();
-    const result = try perform(&arena, client, config);
+    if (Config == @import("Declarations.zig").Config or Config == @import("Declarations.zig").ResourcePlan) (try client.call(.initialize)).deinit();
+    // These two commands only observe their original definitions or saved job.
+    // A refused read can restart from the beginning before anything is printed.
+    if (access == .read) {
+        const io = init.io;
+        var attempt: u2 = 0;
+        while (true) {
+            var output: std.heap.ArenaAllocator = .init(init.gpa);
+            defer output.deinit();
+            const observed = perform(&output, client, config) catch |err| {
+                if (attempt == 3 or err != error.AuthorityUnavailable or
+                    (transport.last_rejection != .HttpCapacity and transport.last_rejection != .ControlCapacity)) return err;
+                try io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
+                attempt += 1;
+                continue;
+            };
+            // Keep the observation alive until serialization completes.
+            return print(io, observed);
+        }
+    }
+    try print(init.io, try perform(&arena, client, config));
+}
+fn print(io: std.Io, result: anytype) !void {
     var buffer: [8192]u8 = undefined;
-    var output = std.Io.File.stdout().writer(init.io, &buffer);
+    var output = std.Io.File.stdout().writer(io, &buffer);
     var encoded: std.json.Stringify = .{ .writer = &output.interface };
     try p.Json.write(result, &encoded);
     try output.interface.writeByte('\n');

@@ -3,7 +3,6 @@
 const std = @import("std");
 const q = @import("transit_query");
 const tx_station = @import("station_behavior");
-const Controller = q.station.Controller;
 const Http = @import("transactional_http_internal");
 const Rpc = @import("transactional_grpc_internal");
 const TxController = tx_station.ServiceController;
@@ -17,7 +16,7 @@ pub const Mode = enum {
     http_outbox,
     rpc_outbox,
     query_queue,
-    pub fn controller(self: @This()) !Controller.Mode {
+    pub fn controller(self: @This()) !TxController.Mode {
         return switch (self) {
             .observe => .observe,
             .lifecycle => .lifecycle,
@@ -108,7 +107,6 @@ pub const Config = struct {
     query_queue: ?q.direct.RetainedTableQueue = null,
     query_result_port: ?u16 = null,
     query_result_container: bool = false,
-    watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
     interval_ms: u32 = 100,
@@ -179,7 +177,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if (registered != null and config.request_timeout_ms <= @min(config.interval_ms, 1000)) return error.InvalidConfiguration;
     if (config.http_exchange != null or registered != null) {
         const connection = if (config.http_exchange) |binding| binding.connection else registered.?.connection();
-        if (config.watches.len != 0 or config.transactional.len != 0 or config.local_stop != null or
+        if (config.transactional.len != 0 or config.local_stop != null or
             connection.principal != config.principal or connection.scope.realm != config.realm) return error.InvalidController;
         var key = try q.wire.readKey(init.gpa, init.io, config.seed_file);
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
@@ -187,42 +185,24 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         if (registered) |worker| return runQueue(init, config, worker, data);
         return runHttp(init, config, config.http_exchange.?, data);
     }
-    if ((config.watches.len > 0) == (config.transactional.len > 0)) return error.InvalidController;
+    if (config.transactional.len == 0) return error.InvalidController;
     var gate: Gate = .{ .init = init, .config = config, .scratch = .init(init.gpa) };
     defer gate.scratch.deinit();
 
-    const is_tx = config.transactional.len > 0;
-    var legacy_controller: ?Controller = if (!is_tx) .{
-        .client = &client,
-        .realm = config.realm,
-        .principal = config.principal,
-        .key = try q.wire.readKey(init.gpa, init.io, config.seed_file),
-        .mode = try config.mode.controller(),
-        .watches = config.watches,
-    } else null;
-    defer if (legacy_controller) |*ctrl| std.crypto.secureZero(u8, std.mem.asBytes(&ctrl.key));
-
-    var tx_controller: ?TxController = if (is_tx) try TxController.init(
+    var controller = try TxController.init(
         init.gpa,
         &client,
         &data_client,
         config.realm,
         config.principal,
         try q.wire.readKey(init.gpa, init.io, config.seed_file),
-        switch (try config.mode.controller()) {
-            .observe => .observe,
-            .lifecycle => .lifecycle,
-        },
+        try config.mode.controller(),
         config.transactional,
         config.lease_ms,
         bootInstance(config.boot),
-    ) else null;
-    defer if (tx_controller) |*ctrl| ctrl.deinit();
-
-    if (config.local_stop != null) {
-        if (legacy_controller) |*ctrl| ctrl.retry_gate = .{ .context = &gate, .stopped = Gate.stopped };
-        if (tx_controller) |*ctrl| ctrl.retry_gate = .{ .context = &gate, .stopped = Gate.stopped };
-    }
+    );
+    defer controller.deinit();
+    if (config.local_stop != null) controller.retry_gate = .{ .context = &gate, .stopped = Gate.stopped };
 
     var status: Status = .{ .boot = config.boot, .ready = false, .completed_passes = 0 };
     try Files.json(init.io, init.gpa, config.status_file, status);
@@ -234,12 +214,12 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     var checked: ?std.Io.Timestamp = null;
     var failures: u8 = 0;
     var published: ?std.Io.Timestamp = null;
-    const pure_timer_wait = is_tx and config.mode == .observe and config.transactional.len == 1 and
+    const pure_timer_wait = config.mode == .observe and config.transactional.len == 1 and
         config.transactional[0].timers != null and config.transactional[0].child == null;
 
     while (true) {
         const now = std.Io.Clock.awake.now(init.io);
-        const progress = advance(init, if (legacy_controller) |*c_ref| c_ref else null, if (tx_controller) |*t_ref| t_ref else null, config.interval_ms, &checked, now) catch |err| {
+        const progress = advance(&controller, config.interval_ms, &checked, now) catch |err| {
             status.ready = false;
             status.error_name = @errorName(err);
             status.observed_ms = @intCast(std.Io.Clock.awake.now(init.io).toMilliseconds());
@@ -264,7 +244,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         status.ready = true;
         status.error_name = null;
         if (recovered or published == null or published.?.durationTo(now).toMilliseconds() >= 1000) {
-            status.completed_passes = if (legacy_controller) |ctrl| ctrl.completed_passes else tx_controller.?.completed_passes;
+            status.completed_passes = controller.completed_passes;
             status.observed_ms = @intCast(now.toMilliseconds());
             _ = try Files.jsonIfChanged(init.io, init.gpa, config.status_file, status);
             published = now;
@@ -419,23 +399,15 @@ fn runHttp(init: std.process.Init, config: Config, binding: Http.Binding, client
 }
 
 fn advance(
-    init: std.process.Init,
-    legacy: ?*Controller,
-    transactional: ?*TxController,
+    controller: *TxController,
     interval_ms: u32,
     checked: *?std.Io.Timestamp,
     now: std.Io.Timestamp,
 ) !bool {
     if (checked.* == null or checked.*.?.durationTo(now).toMilliseconds() >= 1000) {
-        if (legacy) |ctrl| try ctrl.check();
-        if (transactional) |ctrl| try ctrl.check();
+        try controller.check();
         checked.* = now;
     }
-    if (legacy) |ctrl| {
-        const wall = std.Io.Clock.real.now(init.io).toMilliseconds();
-        if (wall <= 0 or wall > std.math.maxInt(u64)) return error.InvalidClock;
-        return ctrl.step(@intCast(wall));
-    }
     const wait_ms: u32 = @min(interval_ms, 1000);
-    return transactional.?.step(wait_ms);
+    return controller.step(wait_ms);
 }

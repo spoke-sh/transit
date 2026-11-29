@@ -707,40 +707,23 @@ shutdown. Station's durable wait and supervisor records remain the source of wor
 See [names, waits and supervision](../../../packages/zig/transit-station/docs/services.md)
 for mailbox ordering, retry limits and retirement semantics.
 
-Local applications declare `station` services with named resources and optional
-child roles in their signed [application declaration](applications.md#station-services).
-External-worker installations instead set `station.file` to a JSON manifest:
+Local applications bind services to declared Queue partitions, KV definitions and
+named workers in their [signed application declaration](applications.md#station-services).
+External installations supply a `station.file` JSON manifest with the current
+definition, realm and services. For a timer observer, set `mode` to `observe`
+and supply a `transactional` entry containing its direct data connection and the
+exact `timers` partition returned by Queue declaration. Provision its principal
+and grants before starting the service. The
+[ledger launcher](../../../launchers/station_example.py) assembles a complete
+observer and lifecycle manifest from public resource receipts.
 
-```json
-{
-  "version": 1,
-  "definition": "CURRENT_SHARED_DEFINITION",
-  "realm": 49,
-  "services": [
-    {
-      "name": "observer",
-      "principal": 10,
-      "seed_file": "/run/secrets/observer",
-      "mode": "observe",
-      "watches": [{"pid": 7, "resource": 9}]
-    }
-  ]
-}
-```
-
-Replace `CURRENT_SHARED_DEFINITION` with the matching
-[definition identifier](../../../docs/handbook/reference/versioning.md#current-native-definition).
-Provision the named PIDs, resources, associations and service grants through
-public operations first. Initial server bootstrap can run without a manifest;
-restart with the manifest before activating workers that depend on its services.
 The first authenticated manifest is frozen in the retained installation. Changing
 or removing it rejects on restart. There is no live topology update, reassignment
 of an accepted observer, or inference of watches from all application state.
 Keep the referenced private seed files available across restarts.
 
 Each service has a unique name and nonzero dedicated principal. An observer or
-lifecycle service declares one set of native `watches` or `transactional`
-data-plane targets. A private `http_exchange` service instead declares one
+lifecycle service declares one set of `transactional` data-plane targets. A private `http_exchange` service instead declares one
 finite HTTP binding. Its `mode` and binding field are both named
 `http_exchange`. The binding uses the admitted row key and the exact endpoint
 and policy committed by the transactional caller. Startup checks current data
@@ -790,16 +773,10 @@ To run only transactional delivery in a provider-placed installation, set
 `external.delivery` to `actor_outboxes` on first startup. This profile
 provisions the node and maintenance and starts the declared Station services.
 It omits the native courier process and its grant. Provision the actor and its
-Queue, then restart with the service manifest. Native watches require the
-`native_courier` profile, which is the default. The installation identity
-freezes this choice across restarts and runtime replacement.
+Queue, then restart with the service manifest. The installation freezes its selected delivery profile
+across restarts and runtime replacement.
 
-For
-native `watches`, observers require exactly inspect/send permissions (20), each
-watched resource needs an explicit inspect/read grant (3) with its writer
-matching `pid`, and scoped lifecycle identities also need an association from the
-child to the supervisor resource. For `transactional` targets, observers require
-realm inspect (or inspect/send) plus Queue `inspect`/`read`/`acquire`/`settle` on
+Observers require realm inspect (or inspect/send) plus Queue `inspect`/`read`/`acquire`/`settle` on
 declared `timers` Queues, Queue `inspect`/`append` on target inboxes, and KV
 `inspect`/`read` on watched `supervisor_state` and `child.control` objects; they
 claim visible `TimerTicket` rows via `QueueWait` and read `SUC1` and `Actor.Head`

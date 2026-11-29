@@ -1276,23 +1276,25 @@
     },
     "apps/transit-cli/server/Applications.zig": {
       "errors": {
-        "AccessDenied": 8,
+        "AccessDenied": 9,
         "ApplicationArtifactChanged": 3,
         "ApplicationBusy": 2,
         "ApplicationCapacity": 3,
         "ApplicationCheckpointCapacity": 1,
         "ApplicationManagerFailed": 1,
         "AuthorityRollback": 2,
+        "CatalogDenied": 1,
         "Conflict": 1,
         "ConflictingApplicationDeclaration": 1,
         "ConflictingApplicationOperation": 2,
         "FileNotFound": 6,
+        "Forbidden": 1,
         "IncompatibleApplicationReplacement": 1,
         "InstallationSyncFailed": 2,
         "InvalidApplicationCatalog": 7,
         "InvalidApplicationCursor": 1,
         "InvalidRegistration": 4,
-        "InvalidWatch": 1,
+        "InvalidWatch": 2,
         "NoSpaceLeft": 1,
         "ProcessUnavailable": 6,
         "RegistrationTimeout": 1,
@@ -1359,8 +1361,8 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 187,
-        "catch": 16
+        "try": 190,
+        "catch": 17
       },
       "imports": [
         "../Settings.zig",
@@ -1372,6 +1374,7 @@
         "Process.zig",
         "Provider.zig",
         "StationServices.zig",
+        "station_behavior",
         "std",
         "transit_http_server",
         "transit_query"
@@ -2317,7 +2320,6 @@
         "AuthorityUnavailable": 2,
         "ExpectedConfig": 1,
         "FileNotFound": 1,
-        "InvalidClock": 1,
         "InvalidConfiguration": 4,
         "InvalidController": 3,
         "QueryQueueUnresolved": 1,
@@ -2366,7 +2368,7 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 50,
+        "try": 47,
         "catch": 11
       },
       "imports": [
@@ -2383,9 +2385,8 @@
       "errors": {
         "DuplicateStationService": 2,
         "FileNotFound": 2,
-        "InvalidController": 10,
-        "InvalidStationManifest": 6,
-        "InvalidWatch": 5,
+        "InvalidController": 9,
+        "InvalidStationManifest": 5,
         "MissingStationManifest": 1,
         "ServerStopped": 1,
         "StationManifestChanged": 1,
@@ -2398,18 +2399,18 @@
       "error_sets": {},
       "error_returns": {
         "Group.access()": "<inferred>",
+        "Group.blockedChild()": "<inferred>",
         "Group.check()": "<inferred>",
         "Group.create()": "<inferred>",
         "Group.joinStops()": "<inferred>",
         "Service.jsonStringify()": "<inferred>",
         "checkAccess()": "<inferred>",
         "external()": "<inferred>",
-        "txMode()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 54,
+        "try": 50,
         "catch": 2
       },
       "imports": [
@@ -13222,18 +13223,18 @@
         "InvalidApplicationConfiguration": 1,
         "InvalidApplicationDeadline": 1,
         "InvalidApplicationEndpoint": 3,
-        "InvalidApplicationGrant": 9,
+        "InvalidApplicationGrant": 8,
         "InvalidApplicationIdentity": 1,
         "InvalidApplicationName": 3,
         "InvalidApplicationPath": 1,
         "InvalidApplicationRequest": 2,
         "InvalidApplicationResponse": 16,
         "InvalidStartupDependency": 2,
-        "InvalidStationService": 4,
+        "InvalidStationService": 9,
         "UnknownApplicationBinding": 1,
         "UnknownApplicationCaller": 1,
-        "UnknownApplicationResource": 4,
-        "UnknownApplicationRole": 4,
+        "UnknownApplicationResource": 3,
+        "UnknownApplicationRole": 5,
         "UnsupportedApplicationVersion": 1
       },
       "outcomes": {
@@ -13257,6 +13258,10 @@
         "StationService.mode": [
           "observe",
           "lifecycle"
+        ],
+        "StationWatch": [
+          "timers",
+          "child"
         ]
       },
       "error_sets": {},
@@ -13287,7 +13292,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 80,
+        "try": 84,
         "catch": 1
       },
       "imports": [
@@ -23532,7 +23537,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac\""
+          "@\"0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47\""
         ],
         "Effect.phase": [
           "pending",
@@ -44463,40 +44468,6 @@
         "transit_client"
       ]
     },
-    "packages/zig/transit-station/src/Controller.zig": {
-      "errors": {
-        "InvalidAuthorityResponse": 1,
-        "InvalidController": 2,
-        "InvalidWatch": 3,
-        "UnsafeControllerPrincipal": 3
-      },
-      "outcomes": {
-        "Mode": [
-          "observe",
-          "lifecycle"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "check()": "<inferred>",
-        "prepare()": "<inferred>",
-        "retry_gate.stopped()": "anyerror",
-        "step()": "<inferred>",
-        "view()": "<inferred>"
-      },
-      "open_error_set_uses": 1,
-      "propagation": {
-        "try": 18,
-        "catch": 1
-      },
-      "imports": [
-        "Supervisor.zig",
-        "Turn.zig",
-        "Waiting.zig",
-        "std",
-        "transit_client"
-      ]
-    },
     "packages/zig/transit-station/src/Frame.zig": {
       "errors": {
         "ExpectedProcessOrigin": 1,
@@ -44727,7 +44698,6 @@
       },
       "imports": [
         "BlockRecord.zig",
-        "Controller.zig",
         "GenServer.zig",
         "ImmutableIndex.zig",
         "Metadata.zig",
@@ -46447,12 +46417,12 @@
         "ActorScopeClosed": 1,
         "ActorScopeMismatch": 1,
         "ActorStatementRefused": 4,
-        "AuthorityUnavailable": 8,
+        "AuthorityUnavailable": 9,
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
         "InvalidQueueWait": 1,
-        "TransactionConflict": 6,
+        "TransactionConflict": 3,
         "TurnCapacity": 2,
         "UndeclaredActorDocument": 2,
         "UnexpectedReplySource": 1,
@@ -46502,6 +46472,7 @@
         "Reader.documentHead()": "<inferred>",
         "Reader.documentWrite()": "<inferred>",
         "Reader.get()": "<inferred>",
+        "Reader.pointRead()": "<inferred>",
         "Reader.row()": "<inferred>",
         "Reader.table()": "<inferred>",
         "Reader.write()": "<inferred>",
@@ -46544,8 +46515,8 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 158,
-        "catch": 14
+        "try": 163,
+        "catch": 11
       },
       "imports": [
         "Actor.zig",

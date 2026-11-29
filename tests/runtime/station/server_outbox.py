@@ -118,7 +118,7 @@ def run(transit, caller):
         host.path.write_text(json.dumps(host.config))
         host.start()
         assert host.process.wait(timeout=30) != 0
-        assert "InvalidStationManifest" in Path(host.logs[-1].name).read_text()
+        assert "UnknownField" in Path(host.logs[-1].name).read_text()
         host.stop()
         assert host.record()["station_manifest"] is None
         register(mode="http_outbox", http_outbox=registration)

@@ -33,6 +33,7 @@ const Record = struct {
     selected: [A.max_roles]?Candidate = @splat(null),
     next: u32 = 0,
     installed: bool = false,
+    station_activated: bool = false,
     inspection_next: u8 = 0,
     blocked: ?[]const u8 = null,
     rejected: ?Pending = null,
@@ -57,6 +58,8 @@ const Runtime = struct {
     workers: [A.max_roles]Worker = @splat(.{}),
     services: ?*StationServices.Group = null,
     service_restarts: u8 = 0,
+    awaiting_policy: ?[]const u8 = null,
+    checked_policy: ?std.Io.Timestamp = null,
     fn label(self: *const Runtime) []const u8 {
         return self.name[0..self.length];
     }
@@ -383,7 +386,7 @@ fn status(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: Reco
     const services = try allocator.alloc(A.ServiceStatus, record.declaration.station.len);
     for (record.declaration.station, 0..) |service, i| {
         const progress: StationServices.Group.Progress = if (app.services) |group| group.progress(i) else .{ .ready = false, .completed_passes = 0 };
-        services[i] = .{ .name = service.name, .principal = record.services[i], .mode = service.mode, .ready = progress.ready and record.blocked == null, .completed_passes = progress.completed_passes, .error_name = record.blocked };
+        services[i] = .{ .name = service.name, .principal = record.services[i], .mode = service.mode, .ready = progress.ready and record.blocked == null, .completed_passes = progress.completed_passes, .error_name = record.blocked orelse app.awaiting_policy };
     }
     return .{ .application = app.label(), .declaration = record.digest, .installed = record.installed, .roles = roles, .resources = try bindings(allocator, record, .resources), .receipts = receipts, .services = services, .next = if (after + count < record.receipt_count) after + count else null };
 }
@@ -417,9 +420,8 @@ fn plan(self: *Self, allocator: std.mem.Allocator, record: Record) !?Step {
         if (at(record.next, &n)) {
             var key = try q.wire.readKey(allocator, self.init.io, try self.path(allocator, d.application, try std.fmt.allocPrint(allocator, "service-{d}.seed", .{i})));
             defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-            return .{ .command = .{ .create_principal = .{ .subject = record.services[i], .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) | (if (service.mode == .observe) p.permission(.send) else p.permission(.admin)), .pid = if (service.mode == .lifecycle) record.pids[A.index(A.Role, d.roles, service.watches[0].child.?).?].? else null } } };
+            return .{ .command = .{ .create_principal = .{ .subject = record.services[i], .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) | (if (service.mode == .lifecycle) p.permission(.admin) else @as(u16, 0)), .pid = if (service.mode == .lifecycle) record.pids[A.index(A.Role, d.roles, service.watches[0].child.worker).?].? else null } } };
         }
-        for (service.watches) |watch| if (at(record.next, &n)) return .{ .command = .{ .grant_resource = .{ .resource = record.resources[A.index(A.Resource, d.resources, watch.resource).?].?, .subject = record.services[i], .permissions = A.read_permissions } } };
     }
     for (d.initialize) |initial| if (at(record.next, &n)) return .{ .principal = record.callers[A.index(A.Caller, d.callers, initial.caller).?], .command = .{ .send = .{ .pid = record.pids[A.index(A.Role, d.roles, initial.role).?].?, .value = initial.value } } };
     if (record.next != n) return error.InvalidApplicationCatalog;
@@ -569,16 +571,47 @@ fn advance(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: *Re
             // request. Its process exit or stale heartbeat establishes failure.
             if (!ready) return;
         } else {
+            const now = std.Io.Clock.awake.now(self.init.io);
+            if (app.checked_policy) |last| if (last.durationTo(now).toMilliseconds() < 1000) return;
             const services = try allocator.alloc(StationServices.Service, record.declaration.station.len);
             for (record.declaration.station, 0..) |service, i| {
-                const watches = try allocator.alloc(q.station.Controller.Watch, service.watches.len);
+                const Watch = @import("station_behavior").ServiceController.Watch;
+                const watches = try allocator.alloc(Watch, service.watches.len);
                 for (service.watches, 0..) |watch, j| {
-                    const r = A.index(A.Resource, record.declaration.resources, watch.resource).?;
-                    watches[j] = .{ .pid = record.pids[A.index(A.Role, record.declaration.roles, record.declaration.resources[r].writer).?].?, .resource = record.resources[r].?, .child = if (watch.child) |child| record.pids[A.index(A.Role, record.declaration.roles, child).?].? else null };
+                    const target = watch.target();
+                    if (target.scope.realm != self.installation.config.realm) return error.InvalidWatch;
+                    watches[j] = .{ .connection = .{ .scope = target.scope, .branch = target.branch, .audience = service.audience, .principal = record.services[i], .role = null } };
+                    switch (watch) {
+                        .timers => |queue| watches[j].timers = queue,
+                        .child => |child| {
+                            const supervisor = A.index(A.Role, record.declaration.roles, child.supervisor).?;
+                            const worker = A.index(A.Role, record.declaration.roles, child.worker).?;
+                            watches[j].supervisor_pid = record.pids[supervisor].?;
+                            watches[j].supervisor_state = child.state;
+                            watches[j].supervisor_inbox = child.inbox;
+                            watches[j].child = .{ .pid = record.pids[worker].?, .worker_principal = record.workers[worker], .control = child.control };
+                        },
+                    }
                 }
-                services[i] = .{ .name = service.name, .principal = record.services[i], .seed_file = try self.path(allocator, app.label(), try std.fmt.allocPrint(allocator, "service-{d}.seed", .{i})), .mode = if (service.mode == .observe) .observe else .lifecycle, .watches = watches, .interval_ms = service.interval_ms, .request_timeout_ms = service.request_timeout_ms };
+                services[i] = .{ .name = service.name, .principal = record.services[i], .seed_file = try self.path(allocator, app.label(), try std.fmt.allocPrint(allocator, "service-{d}.seed", .{i})), .mode = if (service.mode == .observe) .observe else .lifecycle, .transactional = watches, .interval_ms = service.interval_ms, .request_timeout_ms = service.request_timeout_ms };
+            }
+            if (!record.station_activated) {
+                // Services have freshly allocated identities. Publish those via
+                // status while the policy owner grants their declared data access.
+                for (services) |service| StationServices.checkAccess(self.init, self.installation, service) catch |err| {
+                    if (err != error.AccessDenied and err != error.CatalogDenied and err != error.Forbidden) return err;
+                    app.checked_policy = now;
+                    app.awaiting_policy = @errorName(err);
+                    return;
+                };
             }
             app.services = try StationServices.Group.create(self.init, self.installation, self.executable, try std.fmt.allocPrint(allocator, "applications/{s}/station", .{app.label()}), services, true);
+            app.awaiting_policy = null;
+            app.checked_policy = null;
+            if (!record.station_activated) {
+                record.station_activated = true;
+                try self.save(allocator, record.*);
+            }
         }
     }
     if (record.replacement) |replacement| {
@@ -606,6 +639,7 @@ fn advance(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: *Re
         if (worker.phase == .failed) continue;
         if (worker.phase != .pending and !worker.process.alive()) {
             self.stopDependents(app, record.*, i);
+            if (app.services) |services| if (try services.blockedChild(record.pids[i].?) != null) return;
             if (worker.restarts == 3) {
                 worker.phase = .failed;
                 worker.error_name = "RestartBudgetExhausted";
@@ -666,7 +700,7 @@ fn stopDependents(self: *Self, app: *Runtime, record: Record, index: usize) void
     }
 }
 fn supervisedChild(record: Record, i: usize) bool {
-    for (record.declaration.station) |service| if (service.mode == .lifecycle and std.mem.eql(u8, service.watches[0].child.?, record.declaration.roles[i].name)) return true;
+    for (record.declaration.station) |service| if (service.mode == .lifecycle and std.mem.eql(u8, service.watches[0].child.worker, record.declaration.roles[i].name)) return true;
     return false;
 }
 fn activationReady(process: g.Process, principal: u64, generation: u64, supervised: bool) !bool {
@@ -691,6 +725,7 @@ fn startWorker(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record:
         if (supervisedChild(record, i)) return;
         return error.ProcessUnavailable;
     }
+    if (app.services) |services| if (try services.blockedChild(process.pid) != null) return;
     const generation = try std.math.add(u64, process.generation, 1);
     const config: A.Bootstrap = .{ .application = app.label(), .role = record.declaration.roles[i].name, .contract = record.declaration.roles[i].contract, .revision = selected.revision, .url = self.installation.wire.url, .realm = self.installation.config.realm, .principal = record.workers[i], .pid = record.pids[i].?, .generation = generation, .activation_directory = try self.path(allocator, app.label(), "activations"), .roles = try bindings(allocator, record, .roles), .resources = try bindings(allocator, record, .resources), .callers = try bindings(allocator, record, .callers), .services = try bindings(allocator, record, .services), .configuration = selected.configuration };
     try config.validate();

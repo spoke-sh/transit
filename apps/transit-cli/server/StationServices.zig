@@ -5,7 +5,6 @@ const q = @import("transit_query");
 const tx_station = @import("station_behavior");
 const p = q.protocol;
 const g = p.Growth;
-const Controller = q.station.Controller;
 const TxController = tx_station.ServiceController;
 const Files = @import("Files.zig");
 const Process = @import("Process.zig");
@@ -19,7 +18,6 @@ pub const Service = struct {
     principal: u64,
     seed_file: []const u8,
     mode: Role.Mode,
-    watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
     interval_ms: u32 = 100,
@@ -53,13 +51,6 @@ pub const Service = struct {
 
 pub const Manifest = struct { version: u8 = 1, definition: g.Definition, realm: u64, services: []const Service };
 
-pub fn txMode(mode: Role.Mode) !TxController.Mode {
-    return switch (try mode.controller()) {
-        .observe => .observe,
-        .lifecycle => .lifecycle,
-    };
-}
-
 pub fn validate(services: []const Service, limit: usize) !void {
     if (services.len > limit) return error.StationServiceCapacity;
     for (services, 0..) |service, i| {
@@ -78,34 +69,23 @@ pub fn validate(services: []const Service, limit: usize) !void {
         }
         if (service.query_queue) |binding| {
             try binding.validate();
-            if (service.watches.len != 0 or service.transactional.len != 0 or binding.connection.principal != service.principal or
+            if (service.transactional.len != 0 or binding.connection.principal != service.principal or
                 service.request_timeout_ms <= @min(service.interval_ms, 1000)) return error.InvalidController;
             continue;
         }
         if (Role.OutboxRegistration.from(service)) |binding| {
             try binding.validate();
-            if (service.watches.len != 0 or service.transactional.len != 0 or binding.actor().connection.principal != service.principal or
+            if (service.transactional.len != 0 or binding.actor().connection.principal != service.principal or
                 service.request_timeout_ms <= @min(service.interval_ms, 1000)) return error.InvalidController;
             continue;
         }
         if (service.http_exchange) |binding| {
             try binding.validate();
-            if (service.watches.len != 0 or service.transactional.len != 0 or binding.connection.principal != service.principal) return error.InvalidController;
+            if (service.transactional.len != 0 or binding.connection.principal != service.principal) return error.InvalidController;
             continue;
         }
-        if ((service.watches.len > 0) == (service.transactional.len > 0)) return error.InvalidController;
-        if (service.watches.len > 0) {
-            if (service.watches.len > 4) return error.InvalidController;
-            for (service.watches, 0..) |watch, j| {
-                if (watch.pid == 0 or watch.pid > p.max_counter or watch.resource == 0 or watch.resource > p.max_counter) return error.InvalidWatch;
-                if (watch.child) |child| if (child == 0 or child > p.max_counter) return error.InvalidWatch;
-                if (service.mode == .lifecycle and watch.child == null) return error.InvalidWatch;
-                if (service.mode == .lifecycle and watch.child != service.watches[0].child) return error.InvalidWatch;
-                for (service.watches[0..j]) |old| if (std.meta.eql(old, watch)) return error.InvalidWatch;
-            }
-        } else {
-            try TxController.validateWatches(service.principal, service.transactional[0].connection.scope.realm, try txMode(service.mode), service.transactional);
-        }
+        if (service.transactional.len == 0) return error.InvalidController;
+        try TxController.validateWatches(service.principal, service.transactional[0].connection.scope.realm, try service.mode.controller(), service.transactional);
     }
 }
 
@@ -120,7 +100,6 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
     if (manifest.version != 1 or manifest.definition != g.current_definition or manifest.realm != installation.config.realm) return error.InvalidStationManifest;
     try validate(manifest.services, installation.config.station.max_services);
     for (manifest.services) |service| {
-        if (installation.config.external.?.delivery == .actor_outboxes and service.watches.len != 0) return error.InvalidStationManifest;
         if (Role.OutboxRegistration.from(service)) |binding| if (binding.actor().connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.query_queue) |binding| if (binding.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.http_exchange) |binding| if (binding.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
@@ -142,7 +121,7 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
     return Group.create(init, installation, executable, "station", manifest.services, false);
 }
 
-fn checkAccess(init: std.process.Init, installation: *Installation, service: Service) !void {
+pub fn checkAccess(init: std.process.Init, installation: *Installation, service: Service) !void {
     if (service.http_exchange != null or Role.OutboxRegistration.from(service) != null or service.query_queue != null) {
         var arena: std.heap.ArenaAllocator = .init(init.gpa);
         defer arena.deinit();
@@ -161,36 +140,23 @@ fn checkAccess(init: std.process.Init, installation: *Installation, service: Ser
         }
         return;
     }
-    if (service.watches.len > 0) {
-        var controller: Controller = .{
-            .client = installation.wire,
-            .realm = installation.config.realm,
-            .principal = service.principal,
-            .key = try q.wire.readKey(init.gpa, init.io, service.seed_file),
-            .mode = try service.mode.controller(),
-            .watches = service.watches,
-        };
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&controller.key));
-        try controller.check();
-    } else {
-        var data_wire = q.wire.Client.init(init.gpa, init.io, installation.wire.url);
-        defer data_wire.deinit();
-        data_wire.timeout_ms = service.request_timeout_ms;
-        var controller = try TxController.init(
-            init.gpa,
-            installation.wire,
-            &data_wire,
-            installation.config.realm,
-            service.principal,
-            try q.wire.readKey(init.gpa, init.io, service.seed_file),
-            try txMode(service.mode),
-            service.transactional,
-            service.lease_ms,
-            1,
-        );
-        defer controller.deinit();
-        try controller.check();
-    }
+    var data_wire = q.wire.Client.init(init.gpa, init.io, installation.wire.url);
+    defer data_wire.deinit();
+    data_wire.timeout_ms = service.request_timeout_ms;
+    var controller = try TxController.init(
+        init.gpa,
+        installation.wire,
+        &data_wire,
+        installation.config.realm,
+        service.principal,
+        try q.wire.readKey(init.gpa, init.io, service.seed_file),
+        try service.mode.controller(),
+        service.transactional,
+        service.lease_ms,
+        1,
+    );
+    defer controller.deinit();
+    try controller.check();
 }
 
 pub const Group = struct {
@@ -223,7 +189,6 @@ pub const Group = struct {
                 .principal = service.principal,
                 .seed_file = service.seed_file,
                 .mode = service.mode,
-                .watches = service.watches,
                 .transactional = service.transactional,
                 .http_exchange = service.http_exchange,
                 .http_outbox = service.http_outbox,
@@ -269,7 +234,6 @@ pub const Group = struct {
             .principal = config.principal,
             .seed_file = config.seed_file,
             .mode = config.mode,
-            .watches = config.watches,
             .transactional = config.transactional,
             .http_exchange = config.http_exchange,
             .http_outbox = config.http_outbox,
@@ -315,6 +279,34 @@ pub const Group = struct {
         return .{ .ready = self.slots[index].ready, .completed_passes = self.slots[index].completed_passes };
     }
 
+    /// Local replacement must wait for the recorded retry to release the head,
+    /// including after a host restart when no in-memory worker remains.
+    pub fn blockedChild(self: *Group, pid: u64) !?TxController.BlockedFailure {
+        for (self.slots) |slot| {
+            if (slot.config.mode != .lifecycle or slot.config.transactional.len == 0) continue;
+            const watch = slot.config.transactional[0];
+            if (watch.child.?.pid != pid) continue;
+            var data_wire = q.wire.Client.init(self.init.gpa, self.init.io, self.installation.wire.url);
+            defer data_wire.deinit();
+            data_wire.timeout_ms = slot.config.request_timeout_ms;
+            var inspector = try TxController.init(
+                self.init.gpa,
+                self.installation.wire,
+                &data_wire,
+                slot.config.realm,
+                slot.config.principal,
+                try q.wire.readKey(self.init.gpa, self.init.io, slot.config.seed_file),
+                .lifecycle,
+                slot.config.transactional,
+                slot.config.lease_ms,
+                1,
+            );
+            defer inspector.deinit();
+            return inspector.inspectBlockedFailure(watch, pid);
+        }
+        return null;
+    }
+
     /// Only the local worker owner acknowledges a joined stop. Boot and native
     /// or transactional failure identity bind that evidence to this runner and retry.
     pub fn joinStops(self: *Group, context: anytype, join: anytype) !void {
@@ -326,35 +318,12 @@ pub const Group = struct {
                 if (err == error.FileNotFound) continue;
                 return err;
             };
-            const expected_pid = if (slot.config.watches.len > 0)
-                slot.config.watches[0].child.?
-            else
-                slot.config.transactional[0].child.?.pid;
+            const expected_pid = slot.config.transactional[0].child.?.pid;
             if (!std.mem.eql(u8, &request.boot, &slot.config.boot) or request.pid != expected_pid) continue;
             const process = (try self.installation.query(.{ .process = request.pid })).body.process.process;
             if (process.generation != request.generation) continue;
-            if (slot.config.watches.len > 0) {
-                if (process.failure != request.failure) continue;
-            } else if (process.failure != request.failure) {
-                var data_wire = q.wire.Client.init(self.init.gpa, self.init.io, self.installation.wire.url);
-                defer data_wire.deinit();
-                data_wire.timeout_ms = slot.config.request_timeout_ms;
-                var inspector = try TxController.init(
-                    self.init.gpa,
-                    self.installation.wire,
-                    &data_wire,
-                    slot.config.realm,
-                    slot.config.principal,
-                    try q.wire.readKey(self.init.gpa, self.init.io, slot.config.seed_file),
-                    .lifecycle,
-                    slot.config.transactional,
-                    slot.config.lease_ms,
-                    1,
-                );
-                defer inspector.deinit();
-                const blocked = (try inspector.inspectBlockedFailure(slot.config.transactional[0], request.pid)) orelse continue;
-                if (blocked.generation != request.generation or blocked.failure != request.failure) continue;
-            }
+            const blocked = (try self.blockedChild(request.pid)) orelse continue;
+            if (blocked.generation != request.generation or blocked.failure != request.failure) continue;
             try join(context, request.pid);
             _ = try Files.jsonIfChanged(self.init.io, allocator, try std.fs.path.join(allocator, &.{ directory, "stopped.json" }), request);
         }
@@ -362,7 +331,14 @@ pub const Group = struct {
 };
 
 test "Station service registration rejects duplicate sequencers and unscoped lifecycle intent" {
-    const service: Service = .{ .name = "observer", .principal = 101, .seed_file = "/private/seed", .mode = .observe, .watches = &.{.{ .pid = 3, .resource = 4 }} };
+    const scope: p.DataLifecycle.Scope = .{ .realm = 42, .resource = 2, .catalog = 3 };
+    const conn: tx_station.catalog.DirectTableProtocol.Connection = .{ .scope = scope, .branch = 1, .audience = 4, .principal = 101, .role = null };
+    const timers: p.StreamQueue.Partition = .{
+        .definition = g.current_definition,
+        .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 8 }, .revision = 1, .digest = @splat(1) },
+        .partition = 0,
+    };
+    const service: Service = .{ .name = "tx-observer", .principal = 101, .seed_file = "/private/seed", .mode = .observe, .transactional = &.{.{ .connection = conn, .timers = timers }} };
     try validate(&.{service}, 1);
     try std.testing.expectError(error.DuplicateStationService, validate(&.{ service, service }, 2));
     const manifest = try p.Json.valueAlloc(std.testing.allocator, service);
@@ -378,16 +354,7 @@ test "Station service registration rejects duplicate sequencers and unscoped lif
     try std.testing.expectError(error.InvalidWatch, validate(&.{lifecycle}, 1));
     try std.testing.expectError(error.StationServiceCapacity, validate(&.{service}, 0));
 
-    const scope: p.DataLifecycle.Scope = .{ .realm = 42, .resource = 2, .catalog = 3 };
-    const conn: tx_station.catalog.DirectTableProtocol.Connection = .{ .scope = scope, .branch = 1, .audience = 4, .principal = 101, .role = null };
-    const timers: p.StreamQueue.Partition = .{
-        .definition = g.current_definition,
-        .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 8 }, .revision = 1, .digest = @splat(1) },
-        .partition = 0,
-    };
-    const tx_service: Service = .{ .name = "tx-observer", .principal = 101, .seed_file = "/private/seed", .mode = .observe, .transactional = &.{.{ .connection = conn, .timers = timers }} };
-    try validate(&.{tx_service}, 1);
-    var both = tx_service;
-    both.watches = &.{.{ .pid = 3, .resource = 4 }};
-    try std.testing.expectError(error.InvalidController, validate(&.{both}, 1));
+    var missing = service;
+    missing.transactional = &.{};
+    try std.testing.expectError(error.InvalidController, validate(&.{missing}, 1));
 }

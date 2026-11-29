@@ -35,13 +35,14 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const args = try init.minimal.args.toSlice(allocator);
     const Commands = @import("Commands.zig");
     if (args.len == 3) {
-        if (std.mem.eql(u8, args[1], "--declare-resources")) return Commands.run(init, args[2], Declarations.Config, Declarations.install);
-        if (std.mem.eql(u8, args[1], "--enqueue")) return Commands.run(init, args[2], Commands.Enqueue, Commands.enqueue);
+        if (std.mem.eql(u8, args[1], "--provision-data")) return Commands.run(init, args[2], .command, Declarations.ResourcePlan, Declarations.provision);
+        if (std.mem.eql(u8, args[1], "--declare-resources")) return Commands.run(init, args[2], .command, Declarations.Config, Declarations.install);
+        if (std.mem.eql(u8, args[1], "--enqueue")) return Commands.run(init, args[2], .command, Commands.Enqueue, Commands.enqueue);
         const Query = @import("Query.zig");
-        if (std.mem.eql(u8, args[1], "--prepare-query")) return Commands.run(init, args[2], Query.Prepare, Query.prepare);
-        if (std.mem.eql(u8, args[1], "--submit-query")) return Commands.run(init, args[2], Query.Saved, Query.submit);
-        if (std.mem.eql(u8, args[1], "--query-result")) return Commands.run(init, args[2], Query.Saved, Query.result);
-        if (std.mem.eql(u8, args[1], "--inspect")) return Commands.run(init, args[2], Commands.Inspect, Commands.inspect);
+        if (std.mem.eql(u8, args[1], "--prepare-query")) return Commands.run(init, args[2], .command, Query.Prepare, Query.prepare);
+        if (std.mem.eql(u8, args[1], "--submit-query")) return Commands.run(init, args[2], .command, Query.Saved, Query.submit);
+        if (std.mem.eql(u8, args[1], "--query-result")) return Commands.run(init, args[2], .read, Query.Saved, Query.result);
+        if (std.mem.eql(u8, args[1], "--inspect")) return Commands.run(init, args[2], .read, Commands.Inspect, Commands.inspect);
     }
     const once = args.len == 3 and std.mem.eql(u8, args[1], "--once");
     const declare = args.len == 3 and std.mem.eql(u8, args[1], "--declare");
@@ -53,7 +54,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         const supplied = (try p.Json.parseFromSlice(wire.Application.Bootstrap, allocator, bytes)).value;
         try supplied.validate();
         if (!std.mem.eql(u8, supplied.contract, "station-ledger-v1")) return error.UnsupportedApplicationContract;
-        break :parsed Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .activation_directory = supplied.activation_directory, .declaration = (try p.Json.parseFromSlice(Configuration, allocator, supplied.configuration)).value };
+        break :parsed Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .activation_directory = supplied.activation_directory, .declaration = try (try p.Json.parseFromSlice(Declarations.Local, allocator, supplied.configuration)).value.resolve(allocator, supplied) };
     } else (try p.Json.parseFromSlice(Config, allocator, bytes)).value;
     if ((local or placed) == (config.seed_file != null) or (placed and config.generation != 0)) return error.InvalidBootstrap;
     const actor = try station.Runner.declare(allocator, config.declaration.actor);

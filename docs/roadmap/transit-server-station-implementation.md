@@ -63,7 +63,7 @@ available; deleting published history is a separate administrative action.
 
 The standalone [entry point](https://github.com/spoke-sh/transit/blob/caaf43a2b/apps/transit-station-controller/main.zig) is a
 configuration, clock and polling wrapper around
-[Controller](../../packages/zig/transit-station/src/Controller.zig).
+[Controller](https://github.com/spoke-sh/transit/blob/84d7d98db/packages/zig/transit-station/src/Controller.zig).
 
 | Owner | Responsibility at the planning baseline | Boundary to preserve |
 | --- | --- | --- |

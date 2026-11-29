@@ -108,7 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac`.
+`0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47`.
+This definition binds installed Station service watches to exact Queue and KV
+definitions and resolves their named child and supervisor from installation
+receipts. Saved native-resource scan watches require their original executable.
+
 
 The native Station host and its callers exchange this definition before working with
 a scoped behavior. The public C interface uses the signed catalog handle for each

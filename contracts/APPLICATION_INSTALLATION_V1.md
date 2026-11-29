@@ -78,26 +78,30 @@ native definition. Earlier declarations and retained records require their origi
 build; no missing persisted definition is defaulted to the current one.
 
 `station` contains at most eight uniquely named services. Each has `name`, `mode`
-(`observe` or `lifecycle`), `watches`, `interval_ms` (default 100) and
-`request_timeout_ms` (default 2000); both budgets are 1–60000 ms. One to four
-watches name distinct declared resources and optional declared child roles.
-Lifecycle services require the same child on every watch and an association from
-that child to each watched resource. Observers and lifecycle services receive
-distinct retained principals, respectively inspect/send (20) and inspect/admin
-(17); lifecycle principals are scoped to their child PID. Each resource receives
-an explicit inspect/read grant (3). Provisioning uses the existing exact native
-request/receipt journal, and never restores completed grants on restart.
+(`observe` or `lifecycle`), a catalog `audience`, one to four `watches`,
+`interval_ms` (default 100) and `request_timeout_ms` (default 2000). Both
+time budgets accept 1–60000 ms. A timer watch names an exact Queue partition.
+A child watch names the supervisor and child worker roles, the supervisor state
+KV definition and the child control KV definition. An observer also supplies
+the supervisor inbox Queue partition. All objects in that watch share its
+catalog scope and branch. A lifecycle service watches one installed child PID.
 
-Bootstrap `services` binds names to principals without credentials or rights.
-Service startup and signed access checks precede worker startup. Status `services`
-contains name, principal, mode, ready, completed_passes and optional error_name.
-Readiness requires current access and a fresh private runner observation; complete
-scan passes are not evidence of domain completion. The local process owner must
-join the exact failed worker before a lifecycle retry. The acknowledgement binds
-the runner boot and native PID/generation/failure, and cannot authorize a retry
-without Station's durable intent and current native grants. Unknown provider state
-still requires the existing confirmed-stop gate. Exhaustion never discards a head
-input or creates a replacement PID.
+The manager resolves role names after the native spawn receipts settle. Each
+service gets its own retained principal. Observers receive native inspection
+(16). Lifecycle services receive inspection and administration (17) scoped to
+the child PID. The database policy owner grants data access separately.
+Status exposes the allocated principals, read refusals and pending readiness
+during initial provisioning. Workers start after the service group passes its
+signed access and runner readiness checks. A subsequent access loss withdraws
+readiness and persists the application failure across restart.
+
+Bootstrap `services` binds names to principals. Status `services` contains
+name, principal, mode, ready, completed_passes and optional error_name. A
+local retry joins the old worker and its dependents. The acknowledgement binds
+the service boot, native PID and generation, and the failure recorded in the
+actor control KV. The lifecycle service rechecks the durable supervisor intent
+and its current grants before advancing the generation. Exhaustion retains
+the original Queue input and PID.
 
 ## Management authentication and recovery
 

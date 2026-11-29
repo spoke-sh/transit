@@ -73,7 +73,7 @@ class CapacityProxy:
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length) if length else b""
-                if owner.refuse:
+                if owner.refuse or (owner.before_direct and self.path == "/table/v1" and owner.before_direct(json.loads(body))):
                     owner.refusals += 1
                     payload = b'{"err":"HttpCapacity"}'
                     self.send_response(503)
@@ -90,8 +90,6 @@ class CapacityProxy:
                     owner.resume.wait(timeout=60)
                     self.close_connection = True
                     return
-                if owner.before_direct and self.path == "/table/v1":
-                    owner.before_direct(json.loads(body))
                 headers = {"Content-Type": "application/json"}
                 for key in ("x-transit-control", "x-transit-wait"):
                     if key in self.headers:
@@ -225,7 +223,6 @@ def exercise_server_services(caller, transit_bin, root, profile, url, restart):
                     principal=saved["obs_principal"],
                     seed_file=str(obs_seed),
                     mode="observe",
-                    watches=[],
                     transactional=[saved["obs_watch"]],
                     lease_ms=30000,
                     interval_ms=50,
@@ -241,7 +238,6 @@ def exercise_server_services(caller, transit_bin, root, profile, url, restart):
                 principal=saved["local_life_principal"],
                 seed_file=str(life_seed),
                 mode="lifecycle",
-                watches=[],
                 transactional=[saved["local_life_watch"]],
                 lease_ms=30000,
                 interval_ms=50,

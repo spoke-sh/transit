@@ -521,13 +521,27 @@ const Reader = struct {
             self.cached_table = null;
         }
     }
+    // Retry a refused point read at the original transaction and statement
+    // basis. No application callback or provisional write is repeated here.
+    fn pointRead(self: *@This(), action: Transaction.Read.Action) !Transaction.Read.Result {
+        const runner = self.runner;
+        const client = runner.tableClient();
+        var attempt: u2 = 0;
+        while (true) {
+            return self.transaction.read(client, &runner.output, action) catch |err| {
+                if (err == error.TransactionConflict) self.conflict_detected = true;
+                if (attempt == 3 or err != error.AuthorityUnavailable or
+                    (client.service.last_rejection != .HttpCapacity and client.service.last_rejection != .ControlCapacity)) return err;
+                try client.service.http.io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
+                attempt += 1;
+                continue;
+            };
+        }
+    }
     fn get(raw: *anyopaque, allocator: std.mem.Allocator, key: []const u8) !?[]const u8 {
         const self: *@This() = @ptrCast(@alignCast(raw));
         const runner = self.runner;
-        const read = (self.transaction.read(runner.tableClient(), &runner.output, .{ .kv = .{ .object = runner.actor.state.object, .key = key, .expected = runner.actor.state } }) catch |err| {
-            if (err == error.TransactionConflict) self.conflict_detected = true;
-            return err;
-        }).kv;
+        const read = (try self.pointRead(.{ .kv = .{ .object = runner.actor.state.object, .key = key, .expected = runner.actor.state } })).kv;
         if (read.workspace == null or !std.meta.eql(read.interpretation.interpretation, runner.actor.state)) return error.ActorIdentityConflict;
         return if (read.value) |value| try allocator.dupe(u8, try cellBytes(value)) else null;
     }
@@ -535,10 +549,7 @@ const Reader = struct {
         const self: *@This() = @ptrCast(@alignCast(raw));
         const runner = self.runner;
         const partition = runner.actor.document orelse return error.UndeclaredActorDocument;
-        const result = self.transaction.read(runner.tableClient(), &runner.output, .{ .document_head = .{ .partition = partition, .document = id } }) catch |err| {
-            if (err == error.TransactionConflict) self.conflict_detected = true;
-            return err;
-        };
+        const result = try self.pointRead(.{ .document_head = .{ .partition = partition, .document = id } });
         return result.document_head;
     }
     fn documentWrite(raw: *anyopaque, input: Turn.DocumentWrite) !void {
@@ -602,21 +613,15 @@ const Reader = struct {
         const current_basis = self.transaction.state.last_statement;
         if (self.cached_table == null or self.cached_table.?.statement_basis != current_basis) {
             self.deinit();
-            const opened = (self.transaction.read(runner.tableClient(), &runner.output, .{ .open_table = .{
+            const opened = (try self.pointRead(.{ .open_table = .{
                 .allocator = runner.memory.allocator(),
                 .table = .{ .namespace = runner.actor.namespace, .name = runner.actor.table_name, .expected = runner.actor.table },
-            } }) catch |err| {
-                if (err == error.TransactionConflict) self.conflict_detected = true;
-                return err;
-            }).opened;
+            } })).opened;
             self.cached_table = .{ .reader = opened, .statement_basis = current_basis };
         }
         const table_reader = &self.cached_table.?.reader;
         const schema = table_reader.native.reader.schema.schema;
-        const result = (self.transaction.read(runner.tableClient(), &runner.output, .{ .table = .{ .reader = table_reader, .command = .{ .key = keys } } }) catch |err| {
-            if (err == error.TransactionConflict) self.conflict_detected = true;
-            return err;
-        }).row orelse return null;
+        const result = (try self.pointRead(.{ .table = .{ .reader = table_reader, .command = .{ .key = keys } } })).row orelse return null;
         const scratch_buf = try runner.scratch.allocator().alloc(u8, runner.actor.limits.bytes);
         defer _ = runner.scratch.reset(.retain_capacity);
         const bytes = try result.row().encode(schema, scratch_buf);
