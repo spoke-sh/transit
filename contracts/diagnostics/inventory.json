@@ -5,12 +5,10 @@
       "errors": {
         "AuthorityUnavailable": 1,
         "Conflict": 1,
-        "DocumentNotFound": 1,
         "ExchangeNotFound": 1,
         "Forbidden": 2,
         "InvalidAuthorityResponse": 1,
-        "InvalidResourceRead": 1,
-        "QueryChanged": 12,
+        "QueryChanged": 11,
         "QuerySourceUnavailable": 1,
         "Rejected": 1,
         "UnsafePrincipal": 3
@@ -20,7 +18,6 @@
       "error_returns": {
         "atlas()": "<inferred>",
         "atlasOnce()": "<inferred>",
-        "document()": "<inferred>",
         "identity()": "<inferred>",
         "inspect()": "<inferred>",
         "metadata()": "<inferred>",
@@ -33,7 +30,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 33,
+        "try": 26,
         "catch": 4
       },
       "imports": [
@@ -118,7 +115,7 @@
         "InvalidGrpcCapture": 1,
         "InvalidLocalhostAlias": 2,
         "InvalidOrigin": 2,
-        "InvalidQuery": 57,
+        "InvalidQuery": 50,
         "InvalidQueryConfiguration": 8,
         "InvalidQueryOrdinal": 1,
         "InvalidReactiveConfiguration": 4,
@@ -191,7 +188,6 @@
         "number()": "<inferred>",
         "originHost()": "<inferred>",
         "parseAtlas()": "<inferred>",
-        "parseDocument()": "<inferred>",
         "parseMetadata()": "<inferred>",
         "parseParticipation()": "<inferred>",
         "parseQuery()": "<inferred>",
@@ -201,8 +197,8 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 61,
-        "catch": 61
+        "try": 58,
+        "catch": 57
       },
       "imports": [
         "Growing.zig",
@@ -3524,26 +3520,6 @@
         "std"
       ]
     },
-    "packages/zig/transit-board-api/src/Document.zig": {
-      "errors": {},
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "decimal()": "<inferred>",
-        "decode()": "<inferred>",
-        "project()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 7,
-        "catch": 1
-      },
-      "imports": [
-        "root.zig",
-        "std",
-        "transit_station_document"
-      ]
-    },
     "packages/zig/transit-board-api/src/Exchange.zig": {
       "errors": {
         "InvalidExchangeFailure": 1
@@ -3803,7 +3779,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 89,
+        "try": 85,
         "catch": 0
       },
       "imports": [
@@ -3882,11 +3858,10 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 3,
+        "try": 2,
         "catch": 2
       },
       "imports": [
-        "Document.zig",
         "Exchange.zig",
         "FailureResponse.zig",
         "Grpc.zig",
@@ -6193,9 +6168,14 @@
         "CatalogDefinitionChanged": 4,
         "CatalogNameNotFound": 1,
         "IncompatibleDefinition": 1,
+        "InvalidDocumentResponse": 1,
         "RelationalCallerChanged": 1
       },
       "outcomes": {
+        "DocumentObservation": [
+          "recovering",
+          "observed"
+        ],
         "Request.action": [
           "describe",
           "history",
@@ -6203,6 +6183,7 @@
           "namespaces",
           "tables",
           "resources",
+          "document_head",
           "document_collections",
           "document_operations",
           "table",
@@ -6211,6 +6192,7 @@
         ],
         "Response": [
           "catalog",
+          "document_head",
           "document_collections",
           "document_operations",
           "history",
@@ -6226,11 +6208,12 @@
         "DocumentCollection.from()": "<inferred>",
         "DocumentOperation.from()": "<inferred>",
         "apply()": "<inferred>",
+        "documentHead()": "<inferred>",
         "storage()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 34,
+        "try": 44,
         "catch": 0
       },
       "imports": [
