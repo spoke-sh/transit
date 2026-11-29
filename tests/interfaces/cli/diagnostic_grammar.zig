@@ -7,7 +7,7 @@ const f = q.fuze;
 const Case = struct {
     id: []const u8,
     sql: []const u8,
-    profile: enum { query, table_query, historical_selector, template, declaration, table_ddl, log_ddl, log_inspection, log_append, log_consume, log_claim, log_settlement, log_offset, kv_workload, mutation, application, relational, authorization, settings, transaction, managed, source } = .query,
+    profile: enum { query, table_query, historical_selector, template, declaration, table_ddl, view_ddl, log_ddl, log_inspection, log_append, log_consume, log_claim, log_settlement, log_offset, kv_workload, mutation, application, relational, authorization, settings, transaction, managed, source } = .query,
     value_type: f.Unified.Type = .int64,
     source: []const u8 = "items",
     basis: []const u8 = "CREATE TABLE items (id INT64 PRIMARY KEY, value INT64)",
@@ -115,6 +115,15 @@ fn compile(allocator: std.mem.Allocator, case: Case, binding: *f.Sql.Binding, lo
             defer value.deinit();
         },
         .query => _ = try f.Unified.Sql.planDiagnostic(allocator, case.sql, source, binding),
+        .view_ddl => {
+            const statement = (try f.ViewDdl.parse(allocator, case.sql)) orelse return error.UnsupportedStatement;
+            if (statement == .create) {
+                var basis = try f.TableDdl.compile(allocator, case.basis, null, null);
+                defer basis.deinit();
+                const schema = try basis.statement.create.bind(7);
+                _ = try statement.create.bind(allocator, schema, try schema.fingerprint());
+            }
+        },
         .table_query => {
             var basis = try f.TableDdl.compile(allocator, case.basis, null, null);
             defer basis.deinit();
@@ -205,7 +214,7 @@ pub fn main(init: std.process.Init) !void {
                         if (binding.location == null) binding.location = location;
                         break :blk f.SqlDiagnostic.logClaim(case.sql, err, binding);
                     },
-                    .table_ddl => f.SqlDiagnostic.tableDdl(case.sql, err, location),
+                    .table_ddl, .view_ddl => f.SqlDiagnostic.tableDdl(case.sql, err, location),
                     .relational, .table_query => f.SqlDiagnostic.tableSelect(case.sql, err, location),
                     .declaration => f.SqlDiagnostic.writeCompiler(case.sql, err, .declaration, binding),
                     else => f.SqlDiagnostic.bound(case.sql, err, false, binding),

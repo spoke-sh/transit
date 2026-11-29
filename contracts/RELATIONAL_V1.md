@@ -864,6 +864,12 @@ in native counter/replica order. Missing is admitted only by an optional
 field. Table columns remain required fields. Receivers check the descriptor,
 alternative bounds and variable-byte budget when restoring the record.
 
+Maintained results emit a delta when a projected cell changes. Two type-error
+cells carrying the same observed type compare equal for this purpose. Two
+conflicts compare equal when every alternative has the same counter, replica
+and payload in the same order. Restoring or copying the alternatives preserves
+this equality.
+
 A projection can retain an exceptional payload while filtering or sorting by
 another column. A comparison of the exceptional operand reports its native
 type or conflict error. State predicates inspect the tag. SQL literal
