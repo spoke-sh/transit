@@ -388,4 +388,4 @@ if __name__ == "__main__":
     os.environ["TEST_TRANSIT_OPERATIONS"] = str(Path(operations).resolve())
     local_services(server, worker)
     from runtime.station.station_lifetime import run as lifetime
-    lifetime(server, cli, worker)
+    lifetime(server, cli)
