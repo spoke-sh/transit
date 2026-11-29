@@ -454,7 +454,7 @@ fn applyRowStatementAt(self: *Self, request: Statement.Request, payload: []const
     };
     defer evaluation.scratch.deinit();
     evaluation.changes.update("transit.document.sql.changes.v1\x00");
-    var next = evaluate: {
+    const next = evaluate: {
         const outer_private = self.private_evaluation;
         const outer_position = self.statement_position;
         self.private_evaluation = true;
@@ -467,14 +467,42 @@ fn applyRowStatementAt(self: *Self, request: Statement.Request, payload: []const
         try evaluation.run();
         break :evaluate self.root;
     };
-    const result: Statement.Receipt = .{ .request = request, .accepted = position, .matched = evaluation.matched, .changed = evaluation.changed, .changes_digest = evaluation.changes.finalResult() };
+    const result: Statement.Receipt = .{ .state = .applied, .reason = .none, .request = request, .accepted = position, .matched = evaluation.matched, .changed = evaluation.changed, .changes_digest = evaluation.changes.finalResult() };
+    return self.publishRows(next, result, payload, guard);
+}
+
+/// Cancellation and deterministic refusal race successful publication at the
+/// same partition WAL. Replaying any of them returns the original decision.
+pub fn settleRows(self: *Self, request: Statement.Request, payload: []const u8, cancel: bool, guard: Guard) !Statement.Receipt {
+    try request.validate();
+    try self.requirePartition(request.basis.source.target);
+    if (request.plan.bytes != payload.len or !std.meta.eql(request.plan.sha256, Evidence.hash(payload))) return error.InvalidDocumentStatement;
+    if (try self.originalOutcome(request.operation, guard)) |existing| {
+        if (existing != .rows or !std.meta.eql(existing.rows.request, request)) return error.DocumentOperationConflict;
+        return existing.rows;
+    }
+    const reason: Statement.Reason = if (cancel) .none else reason: {
+        return self.applyRowStatement(request, payload, guard) catch |err| switch (err) {
+            error.DocumentPartitionConflict => break :reason .definition_changed,
+            error.TransactionConflict => break :reason .data_changed,
+            error.DuplicatePrimaryKey => break :reason .duplicate_key,
+            error.DocumentMutationLimitExceeded, error.DocumentStatementScanLimit => break :reason .work_limit,
+            error.TableCheckViolation => break :reason .check_violation,
+            else => return err,
+        };
+    };
+    return self.publishRows(self.root, .{ .request = request, .state = if (cancel) .cancelled else .rejected, .reason = reason, .accepted = try self.nextPosition(), .matched = 0, .changed = 0, .changes_digest = Evidence.hash("transit.document.sql.changes.v1\x00") }, payload, guard);
+}
+
+fn publishRows(self: *Self, candidate: Records.Root, result: Statement.Receipt, payload: []const u8, guard: Guard) !Statement.Receipt {
     try result.validate();
     _ = try self.stageBytes("document-payloads", payload);
     const evidence = try Evidence.stage(self.objects, .{ .rows = result });
     try self.store.begin(self.options.index_work_bytes);
     defer self.store.end();
-    next.next_lsn = position.next_lsn;
-    next.operations_root = try self.tree().put(next.operations_root, try operationKey(request.operation), try self.encodeValue(evidence));
+    var next = candidate;
+    next.next_lsn = result.accepted.next_lsn;
+    next.operations_root = try self.tree().put(next.operations_root, try operationKey(result.request.operation), try self.encodeValue(evidence));
     try self.publishRecord(.{ .definition = p.Growth.current_definition, .previous_commitment = self.commitment, .root = next, .action = .{ .rows = result }, .evidence = evidence }, .row_delta, guard);
     return result;
 }

@@ -35,7 +35,11 @@ pub const Request = struct {
         return result;
     }
 };
+pub const Reason = enum { none, definition_changed, data_changed, duplicate_key, invalid_rows, work_limit, check_violation };
+
 pub const Receipt = struct {
+    state: enum { applied, rejected, cancelled },
+    reason: Reason,
     request: Request,
     matched: u64,
     changed: u64,
@@ -45,6 +49,8 @@ pub const Receipt = struct {
     pub fn validate(self: Receipt) !void {
         try self.request.validate();
         try self.accepted.validate();
+        if ((self.state == .rejected) != (self.reason != .none) or
+            (self.state != .applied and (self.matched != 0 or self.changed != 0))) return error.InvalidDocumentStatement;
         const observed = self.request.basis.source.observed;
         if (std.mem.allEqual(u8, &self.changes_digest, 0) or self.accepted.partition != observed.partition or self.accepted.next_lsn <= observed.next_lsn or self.changed > self.matched or
             (self.request.kind != .update and self.matched != self.changed)) return error.InvalidDocumentStatement;

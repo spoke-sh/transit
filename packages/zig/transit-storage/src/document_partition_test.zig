@@ -1898,4 +1898,16 @@ test "Document SQL statements publish atomic counts and recover one lost WAL dec
     try t.expectEqual(@as(u64, 2), (try last.apply(&recovered, &policy)).changed);
     try t.expectEqualDeep(receipt, try original.apply(&recovered, &policy));
     try t.expectEqual(before + 5, wal.appends);
+    const stale = try recovered.settleRows(removal.request, removal.bytes, false, policy.guard());
+    try t.expectEqual(.rejected, stale.state);
+    try t.expectEqual(.data_changed, stale.reason);
+    const pending = try FrozenRows.freeze(a, schema, &recovered, "INSERT INTO notes VALUES (1, 5)", 36, policy.guard());
+    const cancelled = try recovered.settleRows(pending.request, pending.bytes, true, policy.guard());
+    try t.expectEqual(.cancelled, cancelled.state);
+    var reopened = try s.DocumentPartition.open(t.allocator, fault.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(1) });
+    defer reopened.deinit();
+    try t.expectEqualDeep(stale, try reopened.settleRows(removal.request, removal.bytes, true, policy.guard()));
+    try t.expectEqualDeep(cancelled, try reopened.settleRows(pending.request, pending.bytes, false, policy.guard()));
+    try t.expectEqualDeep(receipt, try reopened.settleRows(original.request, original.bytes, true, policy.guard()));
+    try t.expectEqual(before + 7, wal.appends);
 }

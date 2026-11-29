@@ -102,7 +102,7 @@ fn checkPath(path: []const []const u8) !void {
 }
 
 pub const Request = union(enum) {
-    apply: struct { work: Work, payload: ?w.Binary },
+    apply: struct { work: Work, payload: ?w.Binary, cancel_rows: bool = false },
     original: Work,
     head: doc.Target,
     guard: doc.Partition,
@@ -192,6 +192,7 @@ pub const Request = union(enum) {
             },
             .apply => |v| {
                 try v.work.validate();
+                if (v.cancel_rows and v.work != .rows) return error.InvalidDocumentStatement;
                 if ((v.payload != null) != (v.work.content() != null)) return error.InvalidDocumentMutation;
             },
             inline .causal_cursor, .causal_page, .sequence_cursor => |v| {
@@ -536,7 +537,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             }
             const receipt: Outcome = switch (v.work) {
                 .mutation => |m| .{ .mutation = if (m.lineage.profile == .causal_crdt) try owner.applyCausal(m, payload, current.guard) else try owner.applyOrdered(m, payload, current.guard) },
-                .rows => |v1| .{ .rows = try owner.applyRowStatement(v1, payload, current.guard) },
+                .rows => |v1| .{ .rows = try owner.settleRows(v1, payload, v.cancel_rows, current.guard) },
                 .deletion => |v1| .{ .deletion = try owner.delete(v1, current.guard) },
                 .checkpoint => |v1| .{ .checkpoint = try owner.publishCheckpoint(v1, payload, current.guard) },
                 .read => |v1| .{ .read = try owner.beginRead(v1, current.guard) },
