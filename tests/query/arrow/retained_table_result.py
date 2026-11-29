@@ -34,4 +34,5 @@ def verify(profile):
     assert ordinal == 41
     joined_schema, joined_batches = read_stream(Path(f'{profile}.joined.arrow').read_bytes())
     assert joined_schema.names == ['id']
-    assert [value for batch in joined_batches for value in batch.column(0).to_pylist()] == [9]
+    values = [arrow_cell(batch.column(0), row, types[0]) for batch in joined_batches for row in range(batch.num_rows)]
+    assert values == [cell_bytes(atom('signed', '9'), types[0])]
