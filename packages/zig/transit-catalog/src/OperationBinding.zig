@@ -184,6 +184,9 @@ pub fn document(allocator: std.mem.Allocator, objects: Objects.ObjectStore, work
         } else try expected.requireSame(found);
     }
 }
+pub fn claimDocumentRowsInTree(allocator: std.mem.Allocator, index: *c.storage.TreeStore, request: c.storage.DocumentRowStatement.Request) !void {
+    return claimStoredInTree(allocator, index, .{ .document_work = .{ .rows = request } });
+}
 pub fn claimDocumentStatement(allocator: std.mem.Allocator, objects: Objects.ObjectStore, request: c.DirectTransactionDocumentWork.Request) !void {
     return claimStored(allocator, objects, .{ .transaction_document_work = request });
 }

@@ -2228,6 +2228,7 @@ fn intentGuardWithRowState(self: *Self, allocator: std.mem.Allocator, reference:
             break :blk authorized.guard;
         },
         .namespace_change => |value| self.namespaceGuard(allocator, value.binding, policy),
+        .document_rows => |value| (try self.documentAuthorization(allocator, value.request.basis.source.target, .merge, policy)).guard,
         .document => |value| blk: {
             var intent = try c.DirectDocumentIntent.load(allocator, self.data_objects, value);
             defer intent.deinit();
@@ -2389,6 +2390,20 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
             }
         },
         .name_assertion, .kv_name_assertion, .document_name_assertion => |value| try c.OperationBinding.claimAssertionInTree(self.allocator, &self.store.index, value),
+        .document_rows => |value| {
+            const target = value.request.basis.source.target;
+            const authorized = try self.documentAuthorization(arena.allocator(), target, .merge, policy);
+            const stored = authorized.definition.stored;
+            if (stored.retired or !std.meta.eql(stored.declaration.interpretation, target.interpretation) or stored.declaration.configuration.representation != .sql_row or authorized.definition.properties.namespace != value.namespace) return error.CatalogDefinitionChanged;
+            var declared = try s.DocumentDeclaration.load(arena.allocator(), self.data_objects, stored);
+            defer declared.deinit();
+            const bytes = try c.DirectRecord.load(arena.allocator(), self.data_objects, value.record);
+            var bound = try c.fuze.TableDmlCodec.decode(arena.allocator(), declared.definition.schema, bytes);
+            defer bound.deinit();
+            if (std.meta.activeTag(bound.plan.action) != value.request.kind or !std.mem.eql(u8, authorized.definition.properties.name.slice(), bound.plan.name)) return error.InvalidDocumentStatement;
+            try check(current);
+            try c.OperationBinding.claimDocumentRowsInTree(self.allocator, &self.store.index, value.request);
+        },
         .document => |document| {
             var intent = try c.DirectDocumentIntent.load(arena.allocator(), self.data_objects, document);
             defer intent.deinit();
@@ -3550,6 +3565,16 @@ fn requireClientTerminal(self: *Self, reference: c.DirectIntent.Reference, polic
             },
         },
         .name_assertion, .kv_name_assertion, .document_name_assertion => |value| if (try self.assertName(value, .inspect, policy) == .not_observed) return error.ClientOperationPending,
+        .document_rows => |value| {
+            var scratch = std.heap.ArenaAllocator.init(self.allocator);
+            defer scratch.deinit();
+            const target = value.request.basis.source.target;
+            const current = try self.documentAuthorization(scratch.allocator(), target, .merge, policy);
+            var owner = try self.transactionDocumentView(current.definition, target.partition, current.guard);
+            defer owner.deinit();
+            const outcome = try owner.originalOutcome(value.request.operation, current.guard) orelse return error.ClientOperationPending;
+            try (c.DirectDocumentData.Work{ .rows = value.request }).requireOutcome(outcome);
+        },
         .document => |value| switch (try self.documentTreeOperation(value.binding, .inspect, policy)) {
             .not_observed => return error.ClientOperationPending,
             .operation => |operation| if (operation.pending()) return error.ClientOperationPending,

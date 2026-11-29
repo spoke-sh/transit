@@ -23,12 +23,32 @@ pub fn encode(allocator: std.mem.Allocator, plan: d.Plan, output: []u8) ![]const
     try nameCheck(plan.name);
     _ = try plan.fingerprint(allocator);
     var writer: std.Io.Writer = .fixed(output[0..@min(output.len, max_bytes)]);
+    try writePlan(plan, &writer);
+    return writer.buffered();
+}
+
+/// Own exactly the bound bytes retained for an original database command.
+pub fn encodeAlloc(allocator: std.mem.Allocator, plan: d.Plan) ![]u8 {
+    try nameCheck(plan.name);
+    _ = try plan.fingerprint(allocator);
+    var scratch: [256]u8 = undefined;
+    var count: std.Io.Writer.Discarding = .init(&scratch);
+    try writePlan(plan, &count.writer);
+    const length = count.fullCount();
+    if (length > max_bytes) return error.MutationBatchTooLarge;
+    const result = try allocator.alloc(u8, @intCast(length));
+    errdefer allocator.free(result);
+    var writer: std.Io.Writer = .fixed(result);
+    try writePlan(plan, &writer);
+    return result;
+}
+
+fn writePlan(plan: d.Plan, writer: *std.Io.Writer) !void {
     try writer.writeAll("FDM1");
     try writer.writeAll(&try plan.schema.fingerprint());
     try writer.writeByte(@intCast(plan.name.len));
     try writer.writeAll(plan.name);
-    try writePayload(plan, &writer);
-    return writer.buffered();
+    try writePayload(plan, writer);
 }
 /// Schema/name-free composition for an enclosing command that has already bound
 /// both to exact immutable metadata. This is not a standalone plan envelope.

@@ -202,7 +202,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     const check_document = request.action == .check_set and for (request.action.check_set) |item| {
         if (item == .current_document) break true;
     } else false;
-    if (check_document or request.action == .transaction or request.transaction != null) {
+    if (check_document or (request.action == .client_progress and request.action.client_progress == .update) or request.action == .transaction or request.transaction != null) {
         self.documentSecret(&document_secret);
         catalog.document_secret = &document_secret;
     }

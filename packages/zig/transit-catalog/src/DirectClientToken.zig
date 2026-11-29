@@ -171,6 +171,8 @@ pub const Binding = struct {
         if (!std.meta.eql(self.key.connection, self.intent.connection()) or
             std.mem.allEqual(u8, &self.fingerprint, 0)) return error.InvalidClientToken;
         if (self.intent == .external and !std.mem.eql(u8, &self.key.account, &self.intent.external.record.scope.account)) return error.InvalidClientToken;
+        if (self.intent == .document_rows and !std.meta.eql(self.key.account, self.intent.document_rows.record.scope.account)) return error.InvalidClientToken;
+        if (self.intent == .document and !std.meta.eql(self.key.account, self.intent.document.record.scope.account)) return error.InvalidClientToken;
         if (self.intent == .log and !std.mem.eql(u8, &self.key.account, &self.intent.log.record.scope.account)) return error.InvalidClientToken;
         if (self.intent == .workload and !std.mem.eql(u8, &self.key.account, &self.intent.workload.record.scope.account)) return error.InvalidClientToken;
     }

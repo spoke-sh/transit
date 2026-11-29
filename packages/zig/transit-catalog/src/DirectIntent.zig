@@ -41,6 +41,7 @@ pub const Reference = union(enum) {
     table: c.DirectTableIntent.Reference,
     kv: c.DirectKVIntent.Reference,
     document: c.DirectDocumentIntent.Reference,
+    document_rows: c.DirectDocumentRowIntent.Reference,
     log: c.DirectLogIntent.Reference,
     workload: c.DirectWorkloadIntent.Reference,
     name_assertion: c.NameAssertion.Binding,
@@ -70,6 +71,7 @@ pub const Reference = union(enum) {
             .table => |value| value.binding.identity,
             .kv => |value| value.binding.identity,
             .document => |value| value.binding.identity,
+            .document_rows => |value| value.request.operation,
             .log => |value| value.binding.identity,
             .workload => |value| value.identity(),
             .name_assertion, .kv_name_assertion, .document_name_assertion => |value| value.identity(),
@@ -80,6 +82,7 @@ pub const Reference = union(enum) {
         if (self == .table) return self.table.content.bytes;
         if (self == .kv) return self.kv.record.content.bytes;
         if (self == .document) return self.document.record.content.bytes;
+        if (self == .document_rows) return self.document_rows.record.content.bytes;
         if (self == .external) return self.external.record.content.bytes;
         if (self == .log) return self.log.record.content.bytes;
         if (self == .workload) return self.workload.record.content.bytes;
@@ -112,7 +115,7 @@ pub const Reference = union(enum) {
                 digest_value.update(try encode(self, &bytes));
                 break :blk digest_value.finalResult();
             },
-            .document => blk: {
+            .document, .document_rows => blk: {
                 var bytes: [max_bytes]u8 = undefined;
                 var digest_value = std.crypto.hash.sha2.Sha256.init(.{});
                 digest_value.update("transit.catalog.document.binding.v1\x00");
@@ -150,6 +153,7 @@ pub const Reference = union(enum) {
         if (self == .table) return self.table.admit(client);
         if (self == .kv) return self.kv.admit(client);
         if (self == .document) return self.document.admit(client);
+        if (self == .document_rows) return self.document_rows.operation(client, .execute);
         if (self == .log) return self.log.admit(client);
         if (self == .workload) return self.workload.operation(client, .execute);
         if (self == .namespace_change) {
@@ -170,6 +174,7 @@ pub const Reference = union(enum) {
             .table => |value| value.operation(client, command, steps),
             .kv => |value| value.operation(client, command, steps),
             .document => |value| value.operation(client, command, steps),
+            .document_rows => |value| value.operation(client, command),
             .log => |value| value.operation(client, command, steps),
             .workload => |value| value.operation(client, switch (command) {
                 .inspect => .inspect,
