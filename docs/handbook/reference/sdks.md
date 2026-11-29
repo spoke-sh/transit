@@ -139,6 +139,20 @@ Native/port codecs and native SQL use the same program contract. See
 and recovery. The C/C++ plan and explanation layouts require matching headers,
 SDK libraries and native artifacts under the current shared v1 definition.
 
+## Retained result requesters
+
+Python, Node, Ruby, Rust, Java, .NET, Erlang, Elixir, C and C++ can read a
+completed finite query or submit its original signed cancellation to the
+registered result service. Open the requester with the service URL, the Catalog
+connection and the credential for the original job. Restore its slot and
+source policy references, prepare the first read, and save the signed request.
+Another process using the same identity can send those bytes. Each verified
+cursor carries cumulative rows and the preceding batch digest. Use its terminal
+flag and verified total to determine completion, including when the final Arrow
+batch has zero rows. The IPC bytes and cursor survive client shutdown.
+[Retained execution](queries.md#private-retained-table-execution)
+· [Installed requester programs](https://github.com/spoke-sh/transit-sdks/tree/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/consumers)
+
 ## Relational callers
 
 [TypeScript `relational.Client`](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md)

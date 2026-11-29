@@ -179,6 +179,28 @@ Table, journal and outbox writes were absent after abort. A staged Document
 was absent after the throwing handler. [Runtime failure schedules](../../tests/runtime/station/behavior_abi.py)
 · [Installed applications](https://github.com/spoke-sh/transit-sdks/blob/a20bf1909c76d2c05468de901d4d694849909094/tests/sdk/station_examples.py)
 
+### Signed installed result and actor recovery
+
+At runtime `b62a349f0` and SDK `d69b7db8`, all ten installed language
+requesters signed and sent reads across process boundaries. For each of ten
+rotations they recovered 41 exact rows in six Arrow batches after worker loss,
+key rotation, name reuse and source pin release. A second job ended with an
+empty terminal batch after two data rows. Every caller checked repeated
+terminal counts and the original cancellation outcome. An independent PyArrow
+reader verified signed extremes, nulls and nested UTF-8 values.
+[Installed result schedule](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/retained_results.py)
+· [Arrow row oracle](../../tests/query/arrow/retained_table_result.py)
+
+The separate actor ring executed 70 signed turns across ten pairs, including a
+lost read response and a lost committed response on every pair. The replacement
+recovered the original transaction and the requester observed the full-width
+unsigned counter. Independent Table reads checked insert, nullable update and
+deletion. All 128 Rust failure schedules verified the joined worker lifetime
+and original blocked input. The coordinated migration still requires the
+remaining Station and maintained-query hosts and final paired qualification.
+[Installed actor ring](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/station_examples.py)
+· [Rust lifetime schedule](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/consumers/rust/rust_station_lifetime.py)
+
 ### Account-wide Table write routing checkpoint
 
 A foreground single-partition Table write now publishes its original token,

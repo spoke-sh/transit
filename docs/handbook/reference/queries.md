@@ -250,13 +250,20 @@ and source frontier. Rows expose the original typed key and value in binary key
 order. For Documents, select a declared SQL row collection or project one
 typed causal path or ordered node from an exact revision. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
-budgets. A row collection retains the original SQL schema. Reopening a result checks the requester's
-current read rights on the original source, including after pin release or
-name reuse. A retained result can span multiple Arrow batches. The
-terminal manifest binds the row count and ordered batch chain. Restart and
-eviction to the immutable object tier preserve the original rows. The public KV and Document adapters continue through the
-existing captured-query service. [Query host](../../../apps/transit-query-host/README.md#retained-table-worker)
+budgets. A row collection retains the original SQL schema.
+
+An installed requester opens the registered result endpoint with its own
+credential and Catalog connection. It signs a read using the original job slot,
+source authority and last verified cursor. The service checks current access to
+the original database, schema and data object before disclosing the next Arrow
+batch. These checks apply after source pin release, name reuse and worker
+replacement. A terminal cursor carries the cumulative row count, schema and
+source basis. Reading that cursor again verifies the total and returns empty
+bytes. A signed cancellation settles against the same job. Save its original
+bytes before submission so a replacement can resolve a lost reply.
+[Query host](../../../apps/transit-query-host/README.md#retained-table-worker)
 · [Direct query component](../../../packages/zig/transit-query-direct/README.md)
+· [SDK requesters](sdks.md#retained-result-requesters)
 
 ## Finite draft evaluation
 
