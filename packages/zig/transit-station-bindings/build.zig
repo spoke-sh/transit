@@ -22,6 +22,6 @@ pub fn build(b: *std.Build) void {
     library.installHeader(b.path("include/transit_station.h"), "transit_station.h");
     b.installArtifact(library);
     b.step("abi", "Build the shared Station implementation").dependOn(b.getInstallStep());
-    const contract = b.addExecutable(.{ .name = "transit-station-contract", .root_module = b.createModule(.{ .root_source_file = b.path("src/abi_contract.zig"), .target = b.graph.host, .optimize = optimize, .imports = &.{ .{ .name = "station_abi", .module = abi } } }) });
+    const contract = b.addExecutable(.{ .name = "transit-station-contract", .root_module = b.createModule(.{ .root_source_file = b.path("src/abi_contract.zig"), .target = b.graph.host, .optimize = optimize, .imports = &.{.{ .name = "station_abi", .module = abi }} }) });
     b.installArtifact(contract);
 }

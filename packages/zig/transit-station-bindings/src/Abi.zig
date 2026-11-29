@@ -35,7 +35,7 @@ pub fn outputEncoded(bytes: []const u8, out: *?*Buffer) !void {
 pub fn outputWithAllocator(alloc: std.mem.Allocator, value: anytype, out: *?*Buffer) !void {
     const buffer = try alloc.create(BufferImpl);
     errdefer alloc.destroy(buffer);
-    buffer.bytes = try std.json.Stringify.valueAlloc(alloc, value, .{});
+    buffer.bytes = try protocol.Json.valueAlloc(alloc, value);
     out.* = @ptrCast(buffer);
 }
 pub fn destroyBufferWithAllocator(alloc: std.mem.Allocator, pointer: ?*Buffer) void {
