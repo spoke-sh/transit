@@ -175,6 +175,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         arena.child_allocator.destroy(catalog);
     };
     const catalog = if (self.resident) |resident| blk: {
+        resident.catalog.options.routing = self.options.routing;
         resident.catalog.options.table_recovery = self.options.table_recovery;
         resident.catalog.options.table_recoveries = self.options.table_recoveries;
         resident.catalog.options.stream_recovery = self.options.stream_recovery;

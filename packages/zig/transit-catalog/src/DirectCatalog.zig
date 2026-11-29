@@ -21,6 +21,7 @@ const pages = s.TreeStore.pages;
 const Self = @This();
 const ProtectedTransactionOwner = struct { key: [32]u8, plan: c.DirectRecord.Reference };
 
+pub const Routing = @import("DirectTableRouting.zig");
 pub const Configuration = r.Configuration;
 pub const RecoveryState = Store.RecoveryState;
 pub const Request = r.Request;
@@ -28,6 +29,8 @@ pub const Intent = r.Intent;
 pub const Properties = r.Properties;
 pub const Options = struct {
     resident_pages: usize = 16,
+    /// All resident request owners share the current fenced routing coverage.
+    routing: ?*Routing.Coverage = null,
     index_work_bytes: usize = 64 * 1024 * 1024,
     /// Durable token capacity, independent of the bounded resident page cache.
     /// Exhaustion refuses new bindings; it never forgets accepted identities.
@@ -185,6 +188,8 @@ allocator: std.mem.Allocator,
 store: Store,
 data_log: s.TransitLog.Log,
 data_objects: s.TransitObjectStore.ObjectStore,
+local_routes: Routing.Coverage = .{},
+route_index: ?s.TreeStore = null,
 options: Options,
 /// Borrowed only during one signed read dispatch; never retained between calls.
 transaction_read: ?c.DirectTransactionRead.Context = null,
@@ -224,10 +229,12 @@ pub fn init(allocator: std.mem.Allocator, configuration: Configuration, control_
     return .{ .allocator = allocator, .store = try Store.init(allocator, configuration, control_log, control_objects, options.resident_pages), .data_log = data_log, .data_objects = data_objects, .options = options };
 }
 pub fn deinit(self: *Self) void {
+    if (self.route_index) |*index| index.deinit();
     self.store.deinit();
     self.* = undefined;
 }
 pub fn recover(self: *Self) !void {
+    self.local_routes = .{};
     self.verified_records = @splat(null);
     self.verified_dml_intents = @splat(null);
     self.verified_data_bindings = @splat(null);
@@ -516,7 +523,8 @@ pub const ClientRecoveryCursor = struct {
     active: ?struct { object: u64, link: s.TablePartitionRecord.ClientLink, last_object: bool } = null,
 };
 pub const ClientRecoveryStep = struct {
-    accepted: ?struct { original: s.TablePartitionRecord.ClientOriginal, binding: d.Binding, position: d.Position },
+    directory: ?s.TableClientRoutes.Root = null,
+    accepted: ?struct { original: s.TablePartitionRecord.ClientOriginal, binding: d.Binding, position: d.Position, content: d.Content },
     complete: bool,
 };
 pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id: u64, guard_value: P.Guard) !ClientRecoveryStep {
@@ -530,6 +538,7 @@ pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id:
         if (selection.object) |object| {
             var view = (try self.maintenanceOpen(self.allocator, object, guard_value)) orelse return error.InvalidDirectCatalogEntry;
             defer view.deinit();
+            result.directory = view.table.root.client_routes;
             if (view.table.root.client_head) |head| {
                 if (view.table.root.kind != .table) return error.InvalidTableClientOriginal;
                 if (head.operation_id > through_id) {
@@ -544,7 +553,7 @@ pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id:
         defer view.deinit();
         const evidence = try view.table.readClientLink(current.link);
         const decision = evidence.client.?;
-        result.accepted = .{ .original = decision.original, .binding = evidence.binding(), .position = evidence.position };
+        result.accepted = .{ .original = decision.original, .binding = evidence.binding(), .position = evidence.position, .content = current.link.evidence };
         if (decision.previous) |prior| {
             if (prior.operation_id > through_id) next.active.?.link = prior else next.active = null;
         } else next.active = null;
@@ -554,6 +563,16 @@ pub fn recoverClientStep(self: *Self, cursor: *ClientRecoveryCursor, through_id:
     result.complete = complete;
     cursor.* = next;
     return result;
+}
+
+pub fn routeTree(self: *Self) !pages.Tree(s.TreeStore) {
+    if (self.route_index == null) self.route_index = try s.TreeStore.init(self.allocator, self.data_objects, self.options.resident_pages);
+    return .{ .store = &self.route_index.? };
+}
+fn ensureRoutes(self: *Self, guard_value: P.Guard) !*Routing.Coverage {
+    const coverage = self.options.routing orelse &self.local_routes;
+    while (!try coverage.step(self, guard_value)) {}
+    return coverage;
 }
 
 fn validateEntry(self: *Self, value: r.Entry, key: pages.Key) !void {
@@ -2178,6 +2197,25 @@ pub fn requireClientLease(self: *Self, lease: c.DirectClientToken.Lease, policy:
     try check(current);
 }
 
+fn clientCharge(self: *Self, directory: ?s.TableClientRoutes.Root, binding: c.DirectClientToken.Binding) !c.DirectClientToken.Usage {
+    const routed_count = if (directory) |root| root.count else 0;
+    if (try std.math.add(u64, routed_count, self.store.root.client_token_count) >= self.options.client_token_quota) return error.ClientTokenCapacity;
+    var combined = (try self.store.clientUsage(self.store.root, binding.key)) orelse c.DirectClientToken.Usage.initial(binding.budget.limits);
+    if (directory) |root| {
+        const account = try c.DirectClientToken.usageKey(binding.key);
+        if (try s.TableClientRoutes.usage(try self.routeTree(), root, account.data[0..32].*)) |charge| {
+            if (!std.meta.eql(combined.limits, charge.limits)) return error.ClientBudgetConflict;
+            combined.bytes = try std.math.add(u64, combined.bytes, charge.bytes);
+            combined.operations = try std.math.add(u64, combined.operations, charge.operations);
+        }
+    }
+    return combined;
+}
+fn nextClientId(self: *Self, directory: ?s.TableClientRoutes.Root) !u64 {
+    const count = try std.math.add(u64, self.store.root.client_token_count, if (directory) |root| root.count else 0);
+    return std.math.add(u64, count, 2);
+}
+
 pub fn clientToken(self: *Self, request: c.DirectClientToken.Request, policy: Policy) !?c.DirectClientToken.Receipt {
     return self.clientTokenSelected(request, policy, false, .none);
 }
@@ -2190,6 +2228,15 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
     defer arena.deinit();
     const database = try self.guard(arena.allocator(), policy, null, null, .database);
     try check(database);
+    const routes = try self.ensureRoutes(database);
+    if (try Routing.find(self, routes.latest, key)) |state| {
+        const receipt = state.receipt;
+        const current = try self.intentGuard(arena.allocator(), receipt.binding.intent, policy);
+        try check(current);
+        if (request == .bind) try receipt.binding.retry(request.bind);
+        if (reservation != .none) return error.ClientTokenConflict;
+        return receipt;
+    }
     if (try self.store.clientToken(key)) |receipt| {
         if ((try self.store.clientTokenState(key)).?.capture != null and reservation != .capture) return error.SourceCaptureOperationRequired;
         if ((try self.store.clientTokenState(key)).?.source != null and reservation != .source) return error.DocumentSourceOperationRequired;
@@ -2211,10 +2258,9 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
     const admitted_guard = if (reservation == .capture) reservation.capture.guard else if (reservation == .source) reservation.source.guard else if (reference == .branch) try self.branchGuard(arena.allocator(), reference.branch, policy, true) else try self.intentGuard(arena.allocator(), reference, policy);
     const current = try executionGuard(arena.allocator(), policy, admitted_guard, if (reference == .transaction) reference.transaction.begin.execution else null, false);
     try check(current);
-    if (self.store.root.client_token_count >= self.options.client_token_quota) return error.ClientTokenCapacity;
-    const usage = (try self.store.clientUsage(self.store.root, key)) orelse c.DirectClientToken.Usage.initial(binding.budget.limits);
+    const usage = try self.clientCharge(routes.latest, binding);
     const coordination: ?u64 = if (reference == .transaction) self.store.root.next_partition else null;
-    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .operation_id = try std.math.add(u64, self.store.root.client_token_count, 2), .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
+    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .operation_id = try self.nextClientId(routes.latest), .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
     try receipt.validate();
     const reserved = try usage.transition(null, c.DirectClientToken.Progress.initial(receipt));
     if (reference == .transaction) try reserved.transactions.requireWithin(self.options.transaction_account_limits);
@@ -2322,6 +2368,7 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     next.client_token_count = try std.math.add(u64, next.client_token_count, 1);
+    next.routed_count = if (routes.latest) |root| root.count else 0;
     if (coordination != null) next.next_partition = try std.math.add(u64, next.next_partition, 1);
     var state = c.DirectClientToken.Progress.initial(receipt);
     if (reservation == .capture) state.capture = c.DirectSourceCapture.State.initial(reservation.capture.descriptor);
@@ -2350,9 +2397,12 @@ pub fn clientProgressWithWorkloads(self: *Self, request: c.DirectClientToken.Pro
     defer arena.deinit();
     const database = try self.guard(arena.allocator(), policy, null, null, .database);
     try check(database);
+    const routes = try self.ensureRoutes(database);
+    if (request == .commit_table) return .{ .state = try self.commitClientTable(arena.allocator(), request.commit_table, routes, policy) };
     if (request == .stage_original) return .{ .state = try self.stageOriginal(arena.allocator(), request.stage_original, policy) };
     if (request == .list) {
         var page = try self.store.clientPage(request.list);
+        if (routes.latest) |root| page = try Routing.page(self, root, request.list, page);
         for (&page.entries) |*slot| if (slot.*) |state| {
             // Typed private owners have their own guarded discovery. Preserve
             // the bounded scan cursor so unrelated account work stays discoverable.
@@ -2365,11 +2415,25 @@ pub fn clientProgressWithWorkloads(self: *Self, request: c.DirectClientToken.Pro
         try check(database);
         return .{ .page = page };
     }
+    const routed = switch (request) {
+        .inspect => |key| try Routing.find(self, routes.latest, key),
+        .operation => |value| try Routing.operation(self, routes.latest, value.scope, value.id),
+        inline .update, .advance, .retain_original, .attach_original, .close_original => |value| try Routing.find(self, routes.latest, value.key),
+        .commit_table, .stage_original, .list => unreachable,
+    };
+    if (routed) |settled| {
+        try check(try self.intentGuard(arena.allocator(), settled.receipt.binding.intent, policy));
+        if (request.mutation()) {
+            if (request != .update or request.update.pending or request.update.cancel or request.update.record != null or
+                !std.meta.eql(request.update.expected, settled.revision)) return error.ClientOperationConflict;
+        }
+        return .{ .state = settled };
+    }
     var state = (switch (request) {
         .inspect => |key| try self.store.clientTokenState(key),
         .operation => |value| try self.store.clientOperation(value.scope, value.id),
         inline .update, .advance, .retain_original, .attach_original, .close_original => |value| try self.store.clientTokenState(value.key),
-        .stage_original, .list => unreachable,
+        .commit_table, .stage_original, .list => unreachable,
     }) orelse {
         if (request.mutation()) return error.ClientOperationMissing;
         try check(database);
@@ -7891,7 +7955,35 @@ pub fn applyRows(self: *Self, request: s.TableDmlIntent.Request, policy: Policy)
     try request.validate();
     return self.rowOperation(request.binding, .commit, request, policy);
 }
+fn commitClientTable(self: *Self, allocator: std.mem.Allocator, binding: c.DirectClientToken.Binding, routes: *Routing.Coverage, policy: Policy) !c.DirectClientToken.Progress {
+    // Serialize the token across both owners. A retry always observes the
+    // originally selected operation, even if the new preparation names another Table.
+    const previous = (try Routing.find(self, routes.latest, binding.key)) orelse try self.store.clientTokenState(binding.key);
+    if (previous) |state| {
+        if (state.capture != null) return error.SourceCaptureOperationRequired;
+        if (state.source != null) return error.DocumentSourceOperationRequired;
+        try check(try self.intentGuard(allocator, state.receipt.binding.intent, policy));
+        try state.receipt.binding.retry(binding);
+        return state;
+    }
+    const usage = try self.clientCharge(routes.latest, binding);
+    if (!std.meta.eql(usage.limits, binding.budget.limits)) return error.ClientBudgetConflict;
+    if (usage.operations >= usage.limits.operations or binding.budget.bytes > usage.limits.bytes - usage.bytes) return error.ClientTokenCapacity;
+    const admission = try binding.tableAdmission(try self.nextClientId(routes.latest), routes.latest);
+    // An append error may follow acceptance. Close the absence check until the
+    // replacement has reverified the full physical inventory.
+    errdefer routes.* = .{};
+    var selected = routes.latest;
+    const outcome = try self.commitSavedRows(allocator, binding.intent.table, admission, &selected, policy);
+    if (outcome != .committed and outcome != .rejected) return error.InvalidTableClientOriginal;
+    routes.latest = selected;
+    routes.seen = selected.?.count;
+    return (try Routing.find(self, selected, binding.key)) orelse error.InvalidTableClientOriginal;
+}
 pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, policy: Policy) !P.OperationState {
+    return self.commitSavedRows(allocator, reference, null, null, policy);
+}
+fn commitSavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, admission: ?s.TablePartitionRecord.ClientAdmission, selected: ?*?s.TableClientRoutes.Root, policy: Policy) !P.OperationState {
     if (reference.binding.action != .insert and reference.binding.action != .update and reference.binding.action != .delete and reference.binding.action != .truncate) return error.UnsupportedTableAction;
     try self.requireInitialized();
     try self.original(policy, reference.binding);
@@ -7929,7 +8021,9 @@ pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.Di
     try self.claimDataBinding(request.binding);
     if (try view.table.operationState(request.binding, current) == .not_observed and try self.pendingWithView(target.object, &view, current)) return error.CatalogObjectBusy;
     view.table.lose_reply = self.lose_table_reply;
-    return view.table.commit(request, current);
+    const result = try view.table.commitOriginal(request, admission, current);
+    if (selected) |output| output.* = view.table.root.client_routes;
+    return result;
 }
 
 fn rowOperation(self: *Self, binding: d.Binding, action: enum { admit, commit, perform, status, cancel }, request: ?s.TableDmlIntent.Request, policy: Policy) !P.OperationState {

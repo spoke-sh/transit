@@ -14832,6 +14832,18 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "commit_table"
+              ],
+              "properties": {
+                "commit_table": {
+                  "$ref": "#/$defs/Request/$defs/T492"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
                 "stage_original"
               ],
               "properties": {

@@ -40,6 +40,7 @@ pub const Root = struct {
     receipts: ?pages.Reference = null,
     /// Most recently accepted account-routed token in this partition.
     client_head: ?ClientLink,
+    client_routes: ?@import("TableClientRoutes.zig").Root,
     pins: ?pages.Reference = null,
     /// Mandatory logical read boundary. Zero retains all accepted history.
     history_floor: u64,
@@ -63,7 +64,12 @@ pub const Root = struct {
     }
 
     pub fn validate(self: Root) !void {
-        if (self.client_head) |head| try head.validate();
+        if (self.client_head) |head| {
+            try head.validate();
+            const routes = self.client_routes orelse return error.InvalidTableClientOriginal;
+            try routes.validate();
+            if (routes.last_id != head.operation_id) return error.InvalidTableClientOriginal;
+        } else if (self.client_routes != null) return error.InvalidTableClientOriginal;
         try self.declared().validate();
         try self.archive.validate(self.next_lsn);
         try self.maintenance.validate(self);
@@ -115,6 +121,14 @@ pub const ClientOriginal = struct {
             else => return error.InvalidTableClientOriginal,
         }
     }
+};
+
+/// Private foreground inputs from the serialized directory owner. Secondary
+/// roots are published only by the same WAL decision as the immutable evidence.
+pub const ClientAdmission = struct {
+    original: ClientOriginal,
+    keys: @import("TableClientRoutes.zig").Keys,
+    prior: ?@import("TableClientRoutes.zig").Root,
 };
 
 pub const ClientLink = struct {

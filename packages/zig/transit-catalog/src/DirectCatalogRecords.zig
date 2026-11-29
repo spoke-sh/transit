@@ -170,6 +170,8 @@ pub const Root = struct {
     dependencies: ?pages.Reference,
     client_tokens: ?pages.Reference,
     client_token_count: u64,
+    /// Routed originals covered when the Catalog last admitted a new client.
+    routed_count: u64,
     client_operations: ?pages.Reference,
     client_pending: ?pages.Reference,
     client_accounts: ?pages.Reference,
@@ -188,7 +190,7 @@ pub const Root = struct {
     native_bindings: ?pages.Reference,
     pub fn empty(config: Configuration) !Root {
         try config.validate();
-        return .{ .configuration = config, .next_lsn = 0, .next_partition = config.partition + 1, .initialized = false, .schemas = null, .schema_names = null, .namespace_claims = null, .namespace_pending = null, .objects = null, .names = null, .operations = null, .pending = null, .native_allocations = null, .dependents = null, .dependencies = null, .client_tokens = null, .client_token_count = 0, .client_operations = null, .client_pending = null, .client_accounts = null, .branches = null, .branch_names = null, .branch_owners = null, .history_transactions = null, .descriptor_definitions = null, .source_writers = null, .source_operation_count = 0, .source_reserved_bytes = 0, .queue_transfer_sources = null, .queue_transfer_pending = null, .transaction_records = null, .native_bindings = null };
+        return .{ .configuration = config, .next_lsn = 0, .next_partition = config.partition + 1, .initialized = false, .schemas = null, .schema_names = null, .namespace_claims = null, .namespace_pending = null, .objects = null, .names = null, .operations = null, .pending = null, .native_allocations = null, .dependents = null, .dependencies = null, .client_tokens = null, .client_token_count = 0, .routed_count = 0, .client_operations = null, .client_pending = null, .client_accounts = null, .branches = null, .branch_names = null, .branch_owners = null, .history_transactions = null, .descriptor_definitions = null, .source_writers = null, .source_operation_count = 0, .source_reserved_bytes = 0, .queue_transfer_sources = null, .queue_transfer_pending = null, .transaction_records = null, .native_bindings = null };
     }
     pub fn validate(self: Root) !void {
         try self.configuration.validate();
