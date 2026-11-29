@@ -939,6 +939,10 @@ noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args
     } else if (std.mem.eql(u8, args[2], "stream-maintenance-check")) {
         try streamMaintenanceCheck(init, client, profile, args[3], output);
         return output.flush();
+    } else if (std.mem.eql(u8, args[2], "document-pin-refresh")) {
+        try SqlPins.documentRefresh(init, client, directory);
+    } else if (std.mem.eql(u8, args[2], "document-pin-reopen")) {
+        try SqlPins.documentReopen(init, client, directory);
     } else if (std.mem.eql(u8, args[2], "maintenance-prepare")) {
         profile.maintenance = try Maintenance.prepare(init, client, profile.role);
         try save(init, args[3], profile.*);

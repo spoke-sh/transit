@@ -109,7 +109,12 @@ wake: ?*g.RecoveryWork = null,
 pub const capacity = 64;
 const format: u32 = c.DirectRecord.read_cache_format;
 const Slot = struct { generation: u64, record: ?Record };
-const Entry = struct { record: Record, state: c.DirectClientToken.Progress, users: u32 };
+const Entry = struct {
+    record: Record,
+    state: c.DirectClientToken.Progress,
+    users: u32,
+    superseded: bool = false,
+};
 pub fn init(allocator: std.mem.Allocator, io: std.Io, parent: std.Io.Dir, gateway: Gateway, generation: u64) !Self {
     _ = parent;
     if (gateway.realm == 0 or generation == 0 or std.mem.allEqual(u8, &gateway.account, 0)) return error.InvalidSqlReadRecovery;
@@ -467,20 +472,28 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     errdefer self.requireCleanup();
+    var spare: ?usize = null;
     var replace: ?usize = null;
-    for (&self.entries, 0..) |*slot, i| if (slot.*) |*entry| {
+    for (&self.entries, 0..) |*slot, i| {
+        const entry = if (slot.*) |*occupied| occupied else {
+            if (spare == null) spare = i;
+            continue;
+        };
         const pin = entry.record.document orelse continue;
         if (!std.meta.eql(pin.connection, client.connection) or !std.meta.eql(pin.request.target, target)) continue;
         const retained = pin.receipt orelse return error.InvalidSqlReadRecovery;
         // Opening or closing another pin can advance the observed position
         // without changing the directory. Each result still names its original cut.
-        if (retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
+        if (!entry.superseded and retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
             entry.users = try std.math.add(u32, entry.users, 1);
             return entry.record;
         }
         if (entry.users == 0) replace = i;
-    };
-    const vacant = try self.vacate(client, replace);
+    }
+    // Each slot already owns its original acquisition and release on disk.
+    // Publish the new pin in a spare slot when possible. The cleanup worker
+    // can settle the older release once all readers of that cut have closed.
+    const vacant = try self.vacate(client, spare orelse replace);
     var random: [16]u8 = undefined;
     try self.io.randomSecure(&random);
     const operation = std.mem.readInt(u64, random[0..8], .little) % p.max_counter + 1;
@@ -498,6 +511,13 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
     try record.validate();
     const state = if (vacant.state) |previous| try self.write(client, previous, record) else try self.bindInitial(client, vacant.index, record);
     record.document.?.receipt = try pinDocument(client, request);
+    for (&self.entries) |*slot| if (slot.*) |*entry| {
+        const pin = entry.record.document orelse continue;
+        if (std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.target, target)) {
+            entry.superseded = true;
+            if (entry.users == 0) self.requireCleanup();
+        }
+    };
     self.entries[vacant.index] = .{ .record = record, .state = state, .users = 1 };
     return record;
 }
@@ -512,6 +532,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
+        if (entry.superseded and entry.users == 0) self.requireCleanup();
         if (entry.record.stream != null and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;
@@ -552,7 +573,16 @@ fn tickLocked(self: *Self, client: c.DirectTableClient) !bool {
     self.cleanup_slot = (index + 1) % capacity;
     if (index == 0) self.known_slots = null;
     errdefer self.known_slots = null;
-    if (self.entries[index] != null) return false;
+    if (self.entries[index]) |entry| {
+        if (!entry.superseded or entry.users != 0 or !std.meta.eql(entry.record.connection(), client.connection)) return false;
+        self.entries[index] = null;
+        errdefer self.requireCleanup();
+        // A lost release or slot-update reply can still be reconciled from
+        // the durable record, including after a change of gateway generation.
+        try releaseDocument(client, entry.record.document.?);
+        _ = try self.write(client, entry.state, null);
+        return true;
+    }
     if (self.known_slots == null or !std.meta.eql(self.known_slots.?.connection, client.connection)) {
         const account = (try self.key(client, 0)).account;
         var mask: u64 = 0;

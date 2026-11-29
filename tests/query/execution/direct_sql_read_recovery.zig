@@ -46,3 +46,71 @@ pub fn recover(init: std.process.Init, client: c.DirectTableClient, directory: s
     try t.expect(try newer.tick(client));
     try t.expectError(error.StaleGatewayCoordinator, replacement.inspect(client, 0));
 }
+
+fn documentRelease(client: c.DirectTableClient, pin: sql.ReadCache.DocumentPin, expected: bool) !void {
+    const original = try client.call(.{ .document_data = .{ .original = .{ .collection_read = pin.request } } });
+    defer original.deinit();
+    const receipt = original.value.result.document_data.receipt.?.collection_read;
+    var operation = pin.request.operation;
+    operation.operation = pin.release_operation;
+    const released = try client.call(.{ .document_data = .{ .original = .{ .collection_release = .{
+        .target = pin.request.target,
+        .operation = operation,
+        .read = receipt.handle(),
+    } } } });
+    defer released.deinit();
+    try t.expectEqual(expected, released.value.result.document_data.receipt != null);
+}
+
+pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir: std.Io.Dir) !void {
+    (try client.call(.initialize)).deinit();
+    var ddl = try c.DirectDocumentPreparedDdl.prepare(init.gpa, client, 1, "CREATE DOCUMENT refresh_test (id BIGINT PRIMARY KEY)", .transit, null);
+    defer ddl.deinit();
+    var work = try ddl.bind(init.gpa, client, 821000, 821001);
+    defer work.deinit();
+    const reference = try work.document.stage(client, gateway.account);
+    (try reference.admit(client)).deinit();
+    const created = try reference.operation(client, .execute, 64);
+    defer created.deinit();
+    const declared = created.value.result.document_tree_operation.operation.resulting.?.stored.declaration;
+    var pins = try sql.ReadCache.init(init.gpa, init.io, dir, gateway, 1);
+    defer pins.deinit();
+    const empty = try pins.acquireDocument(client, declared);
+    var insert = try c.DirectDocumentPreparedDml.prepare(init.gpa, client, 1, "INSERT INTO refresh_test VALUES (42)", .transit, null);
+    defer insert.deinit();
+    var rows = try insert.bind(init.gpa, client, 821002, &.{});
+    defer rows.deinit();
+    const write = try rows.stage(client, gateway.account);
+    const decision = try write.operation(client, .execute);
+    defer decision.deinit();
+    try t.expectEqual(@as(u64, 1), decision.value.result.document_data.receipt.?.rows.changed);
+
+    const fresh = try pins.acquireDocument(client, declared);
+    try t.expect(empty.document.?.receipt.?.cut.heads_digest == null);
+    try t.expect(fresh.document.?.receipt.?.cut.heads_digest != null);
+    try t.expect(!std.meta.eql(empty.owner(), fresh.owner()));
+    // Collection and release advance the WAL without changing the visible rows.
+    const warm = try pins.acquireDocument(client, declared);
+    try t.expectEqualDeep(fresh, warm);
+    try pins.close(client, warm);
+    for (0..sql.ReadCache.capacity) |_| try t.expect(!try pins.tick(client));
+    try documentRelease(client, empty.document.?, false);
+    try pins.close(client, empty);
+    try t.expect(try pins.tick(client));
+    try documentRelease(client, empty.document.?, true);
+    try t.expect(try pins.inspect(client, 0) == null);
+    try documentRelease(client, fresh.document.?, false);
+    // The enclosing process exits with the new pin still borrowed.
+}
+
+pub fn documentReopen(init: std.process.Init, client: c.DirectTableClient, dir: std.Io.Dir) !void {
+    var pins = try sql.ReadCache.init(init.gpa, init.io, dir, gateway, 2);
+    defer pins.deinit();
+    try t.expect(try pins.inspect(client, 0) == null);
+    const record = (try pins.inspect(client, 1)).?;
+    try t.expect(record.document.?.receipt == null);
+    try t.expect(!try pins.tick(client));
+    try t.expect(try pins.tick(client));
+    try t.expect(try pins.inspect(client, 1) == null);
+    try documentRelease(client, record.document.?, true);
+}

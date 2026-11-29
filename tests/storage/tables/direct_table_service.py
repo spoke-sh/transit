@@ -225,7 +225,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
         query_host, query_server = (str(Path(value).resolve()) for value in artifacts)
         artifacts = ()
         mode = "retained-input"
-    if mode not in ("retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("document-pin-refresh", "retained-input", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "station-transaction":
         assert len(artifacts) in (0, 1, 2, 4)
@@ -821,6 +821,13 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
             settings["table"] = {"catalog": json.loads(profile.read_text())["catalog"], "registrar": {"principal": 0, "seed_file": str(seed)}}
             config.write_text(json.dumps(settings))
             authority = start()
+            if mode == "document-pin-refresh":
+                subprocess.run([caller, url, "document-pin-refresh", str(profile)], check=True, timeout=180)
+                authority.kill()
+                authority.wait(timeout=15)
+                authority = start()
+                subprocess.run([caller, url, "document-pin-reopen", str(profile)], check=True, timeout=180)
+                return
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
                 def actor_restart(maintenance=False):
@@ -1717,6 +1724,7 @@ def main_with_callers(peers=None):
     # separate physical directory and clock policy. Focused modes stay focused.
     if len(sys.argv) == 3 or sys.argv[3] == "tables":
         run(sys.argv[1], sys.argv[2], "queues")
+        run(sys.argv[1], sys.argv[2], "document-pin-refresh")
 
 
 if __name__ == "__main__":
