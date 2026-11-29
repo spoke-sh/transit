@@ -41,6 +41,7 @@ pub fn prepare(allocator: std.mem.Allocator, client: c.DirectTableClient, namesp
             const config = metadata.declaration.stored.declaration.configuration;
             doc_policy = .{
                 .profile = config.profile,
+                .representation = config.representation,
                 .retention_max_age_ms = config.retention.max_age_ms,
                 .merge_window_revisions = config.retention.merge_window_revisions,
             };
@@ -140,6 +141,7 @@ pub fn bindPrepared(self: *const Self, allocator: std.mem.Allocator, client: c.D
                 .configuration = .{
                     .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 },
                     .profile = create.policy.profile,
+                    .representation = create.policy.representation,
                     .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary },
                     .retention = .{ .max_age_ms = create.policy.retention_max_age_ms, .merge_window_revisions = create.policy.merge_window_revisions },
                 },

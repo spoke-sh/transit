@@ -65,8 +65,10 @@ pub const Retention = struct {
     }
 };
 
+pub const Representation = enum { tree, sql_row };
+
 pub const Configuration = struct {
-    representation: enum { tree, sql_row } = .tree,
+    representation: Representation = .tree,
     partitioning: Partitioning,
     profile: Profile,
     shredding: Shredding,

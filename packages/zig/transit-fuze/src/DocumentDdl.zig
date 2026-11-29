@@ -13,6 +13,7 @@ pub const Profile = p.DocumentDeclaration.Profile;
 
 pub const Policy = struct {
     profile: Profile = .versioned,
+    representation: p.DocumentDeclaration.Representation = .sql_row,
     retention_max_age_ms: ?u64 = null,
     merge_window_revisions: ?u64 = null,
     pub fn validate(self: Policy) !void {
@@ -98,9 +99,10 @@ pub fn inspection(parser: Parser) !?Inspection {
     return .{ .schema_name = ref.qualifier, .name = ref.name, .describe = describe };
 }
 
-const OptionTag = enum { profile, retention, merge_window_revisions };
+const OptionTag = enum { profile, representation, retention, merge_window_revisions };
 const Options = PerfectHash.ComptimeMap(OptionTag, true, .{
     .{ "profile", .profile },
+    .{ "representation", .representation },
     .{ "retention", .retention },
     .{ "merge_window_revisions", .merge_window_revisions },
 });
@@ -131,7 +133,8 @@ pub fn compileDialect(allocator: std.mem.Allocator, text: []const u8, basis: ?Ba
                 try parser.requireWord("EXISTS");
             }
             const ref = try Reference.source(&parser, .proposed);
-            var table: TableDdl.Create = if (parser.token.tag == .left)
+            const explicit_columns = parser.token.tag == .left;
+            var table: TableDdl.Create = if (explicit_columns)
                 try TableDdl.columnDefinitions(&parser, ref.name, if_not_exists)
             else
                 .{
@@ -142,11 +145,15 @@ pub fn compileDialect(allocator: std.mem.Allocator, text: []const u8, basis: ?Ba
                 };
             table.schema_name = ref.qualifier;
             if (table.foreign_keys.len != 0) return error.UnsupportedTableConstraint;
-            _ = try table.bind(1);
             var policy: Policy = .{};
             if (try parser.takeWord("WITH")) {
                 policy = try bindOptions(null, try parseOptions(&parser));
             }
+            if (policy.representation == .tree) {
+                if (!explicit_columns) table.primary_key = &.{};
+                if (table.primary_key.len != 0) return error.InvalidDocumentDeclaration;
+            }
+            _ = try table.bind(1);
             break :blk .{ .create = .{ .table = table, .policy = policy } };
         },
         .alter => blk: {
@@ -234,6 +241,12 @@ fn bindOptions(basis: ?Policy, parsed: []const Option) !Policy {
                 if (basis) |existing| if (existing.profile != selected) return error.InvalidDocumentPolicyEvolution;
                 result.profile = selected;
             },
+            .representation => {
+                const text = try stringOption(value);
+                const selected: p.DocumentDeclaration.Representation = if (std.ascii.eqlIgnoreCase(text, "tree")) .tree else if (std.ascii.eqlIgnoreCase(text, "sql_row")) .sql_row else return error.InvalidDocumentOption;
+                if (basis) |existing| if (existing.representation != selected) return error.InvalidDocumentPolicyEvolution;
+                result.representation = selected;
+            },
             .merge_window_revisions => {
                 result.merge_window_revisions = switch (value.value) {
                     .null => null,
@@ -305,6 +318,20 @@ test "Document DDL compiles default and custom column schemas and policy options
     defer drop_plan.deinit();
     try t.expect(drop_plan.statement.drop.if_exists);
     try t.expect(drop_plan.statement.drop.object == null);
+}
+
+test "Document row and tree representations bind primary keys and remain immutable" {
+    const t = std.testing;
+    var rows = try compile(t.allocator, "CREATE DOCUMENT accounts", null, null);
+    defer rows.deinit();
+    try t.expectEqual(.sql_row, rows.statement.create.policy.representation);
+    try t.expectEqualSlices(Schema.ColumnId, &.{1}, (try rows.statement.create.bind(9)).primary_key);
+    var tree = try compile(t.allocator, "CREATE DOCUMENT notes WITH (representation='tree')", null, null);
+    defer tree.deinit();
+    const schema = try tree.statement.create.bind(9);
+    try t.expectEqual(@as(usize, 0), schema.primary_key.len);
+    try t.expectError(error.InvalidDocumentDeclaration, compile(t.allocator, "CREATE DOCUMENT notes (id BIGINT PRIMARY KEY) WITH (representation='tree')", null, null));
+    try t.expectError(error.InvalidDocumentPolicyEvolution, compile(t.allocator, "ALTER DOCUMENT notes SET (representation='sql_row')", .{ .schema = schema, .policy = tree.statement.create.policy }, null));
 }
 
 test "Document inspection preserves contextual Table names" {

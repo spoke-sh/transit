@@ -181,7 +181,7 @@ def run(cli, editor):
     try:
         fixture.start()
         fixture.ready()
-        completion = fixture.console("CREATE DOCUMENT field_notes (id INT64 NOT NULL) WITH (profile='causal_crdt', merge_window_revisions=4);\n")
+        completion = fixture.console("CREATE DOCUMENT field_notes (id INT64 NOT NULL) WITH (profile='causal_crdt', representation='tree', merge_window_revisions=4);\n")
         record = fixture.record()
         assert len(completion) == 1 and 'error' not in completion[0], completion
         account_dir = fixture.installation / 'sql/accounts' / fixture.console_config()['account']

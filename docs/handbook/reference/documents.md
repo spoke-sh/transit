@@ -23,6 +23,18 @@ A reader can continue after rename or retirement
 with the same pin and current native Document READ permission.
 [Direct Document data contract](../../../contracts/DIRECT_TABLE_V1.md#document-partition-data)
 
+SQL `CREATE DOCUMENT` selects the typed row representation by default. Omitting
+the column list declares `id TEXT PRIMARY KEY` and `doc TEXT NOT NULL`. Each
+row has a stable Document ID. A primary-key change keeps that ID, and deleting
+and reinserting the same key creates a new incarnation. The signed row read
+accepts either its Document ID or its full collation key and projects added
+columns under the selected definition. The read can use the live collection,
+a retained collection receipt or an active transaction cut.
+
+Use `WITH (representation='tree')` for logical changes such as offline
+map, list and text edits. This representation uses Document IDs and accepts
+schemas without SQL primary keys. The representation is fixed at creation.
+
 The direct-storage [`DocumentIndex` component](../../../packages/zig/transit-storage/docs/document-index.md)
 stages private candidates over `.tseg` records and paged indexes. It exposes no
 public Document admission, accepted revision lookup or collection lifecycle.
