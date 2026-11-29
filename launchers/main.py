@@ -104,12 +104,17 @@ def main():
                     raise RuntimeError("An update is pending; retry update before restarting services")
                 launcher.restart(args.argument)
             elif args.action == "inspect":
-                print(json.dumps(installation.inspect(), indent=2))
+                if args.request_id:
+                    if installation.example != "station":
+                        raise ValueError("Query result inspection requires a Station installation")
+                    observation = installation.query_result("send-" + args.request_id)
+                else:
+                    observation = installation.inspect()
+                print(json.dumps(observation, indent=2))
             elif args.action == "send":
-                body = installation.send_value(args.argument)
                 identity = "send-" + (args.request_id or secrets.token_hex(12))
                 print(f"Request ID: {identity.removeprefix('send-')}", file=sys.stderr, flush=True)
-                position = installation.command(identity, body)
+                position = installation.send(identity, args.argument)
                 print(json.dumps({"request_id": identity.removeprefix("send-"), "admitted_at": position}))
             elif args.action == "reset":
                 if args.missing_cluster:

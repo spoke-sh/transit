@@ -400,6 +400,9 @@ class Installation:
             raise ValueError("Unknown workload")
         self.validate_counter_update()
 
+    def send(self, identity, value):
+        return self.command(identity, self.send_value(value))
+
     def send_value(self, value):
         number = int(value)
         if not -(2**63) <= number < 2**63:

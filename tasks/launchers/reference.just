@@ -31,8 +31,8 @@ status:
 endpoints:
     python3 -B launchers/main.py reference endpoints
 
-inspect:
-    python3 -B launchers/main.py reference inspect
+inspect request_id="":
+    python3 -B launchers/main.py reference inspect --request-id {{quote(request_id)}}
 
 logs service="node":
     python3 -B launchers/main.py reference logs {{quote(service)}}

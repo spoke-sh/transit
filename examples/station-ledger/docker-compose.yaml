@@ -27,6 +27,7 @@ services:
       - {type: bind, source: '${TRANSIT_COMPOSE_STATE:?}/station-services', target: /station, read_only: true, bind: {create_host_path: false}}
     networks: [client]
     ports:
+      - {target: '${TRANSIT_COMPOSE_RESULT_PORT:?}', published: '${TRANSIT_COMPOSE_RESULT_PORT:?}', host_ip: 127.0.0.1}
       - {target: 8080, published: '${TRANSIT_COMPOSE_TRANSIT_PORT:?}', host_ip: 127.0.0.1}
 
   ledger:

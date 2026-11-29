@@ -60,6 +60,8 @@ class Compose:
                   "UID": str(os.getuid()), "GID": str(os.getgid()),
                   "TRANSIT_PORT": str(base + 1),
                   "BOARD_HOST": self.installation.board["host"], "BOARD_PORT": str(self.installation.board["port"])}
+        if self.installation.example == "station":
+            values["RESULT_PORT"] = str(base)
         selected = self.installation.artifacts.read("selected")
         for role in self.installation.artifacts.roles([]):
             prefix = role.upper().replace("-", "_")
@@ -82,6 +84,12 @@ class Compose:
         if self.installation.example == 'station':
             self.docker('up', '-d', '--no-deps', '--force-recreate', '--no-build', 'node')
             self.ready('node', self.installation.url + '/health')
+            manifest = self.path / 'station-services/services.json'
+            registered = manifest.exists()
+            self.installation.deploy_resources()
+            if not registered:
+                self.docker('up', '-d', '--no-deps', '--force-recreate', '--no-build', 'node')
+                self.ready('node', self.installation.url + '/health')
         self.installation.activate()
         self.docker("up", "-d", *[name for name in self.installation.service_names if name != "node"])
         if not detached:
@@ -221,6 +229,8 @@ class Compose:
             elif role == "node":
                 self.ready(role, self.installation.url + "/health")
                 self.installation.provision()
+                if self.installation.example == "station":
+                    self.installation.deploy_resources()
             else:
                 time.sleep(.5)
                 if not any(r["Service"] == role and r["State"] == "running" for r in self.services()):

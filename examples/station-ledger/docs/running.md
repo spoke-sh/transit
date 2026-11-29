@@ -41,81 +41,39 @@ configuration and current grants gate server readiness. Use node/server logs for
 service failures; Substrate runtime controllers still manage physical workers.
 | runtime-ledger/requester/coordinator | 4/8/9 | Reference only: each reconciles one PID's Substrate Actor and fresh activation |
 
-Root provisions through exact persisted requests. Board is principal 2,
-server-owned maintenance 23, and the automatic courier 22. Board receives explicit read/inspect
-rights on these example resources so it can display versioned Station metadata.
-Worker grants are execute/inspect/publish, scoped to their own PID; resource
-grants are separate. The observer does not have lifecycle authority, and the
-lifecycle controller does not have provider credentials.
+The launcher records each native provisioning command and declaration before
+relying on its outcome. Each worker has a distinct login role and an execution
+grant for its PID. The installer can select the declared resource owner roles.
+The node's registrar (1000) binds the objects to native authorization. The
+operator (1002) can append inputs, submit a retained query and inspect the
+result. The query worker (1003) owns the result store and reads the operator's
+sealed upload. Current SELECT rights on the original source govern result
+disclosure. The observer and lifecycle actuator have separate grants. [Runtime
+permissions](../../../docs/handbook/reference/security.md)
 
-The ledger and requester have stable LOGIN roles and explicitly select a shared
-NOLOGIN data role. Its database CONNECT, schema USAGE and Table
-SELECT/INSERT/UPDATE grants are provisioned once through saved native
-authorization changes. The ledger LOGIN role owns the catalog/schema and Table;
-root explicitly admits creation. The node uses a separate registrar principal (1000) to register
-stable objects. The registrar is not a workload credential. Local,
-Compose and reference activation rotate credentials while retaining these
-roles. Starting or replacing a worker does not restore revoked grants.
+Board's inspection principal is 2. Its separate read-only Catalog viewer
+(1004) can inspect process generations, read actor control entries and inspect
+the declared logs. The actor view identifies the original PID, actor digest,
+Table and KV definitions, Queue receipts, journal and completion count. The
+server runs with actor outbox delivery and registered observer, lifecycle and
+query services. [Board actor inspection](../../../docs/handbook/reference/board-api.md#station-actor-inspection)
 
-The printed `processes` mapping identifies actual durable PIDs and resource IDs;
-principal numbers are not PIDs. Durable resources, rows, audit entries and retained
-query results use paged storage, independently of resident cache size. Each native
-turn still admits four writes and four outputs, with 256-byte values. Wide
-framework records and Arrow results use bounded immutable publications. Direct
-Table rows and segments use the node's native local storage owner.
-A dispatch record has a 16 KiB per-record limit and lives in a native immutable
-block; it does not carry the Table rows through actor messages. Its finite queries
-allow 32 source pages, eight segments
-and 64 KiB of result bytes, with one active upload per requester.
-
-Root provisions the catalog policy and admits `prepare-table` before queuing
-the initial deltas. The ledger initializes its direct catalog under its owner
-role. Native installation readiness and Table publication are separate
-observations; the initial total appears after these accepted operations complete.
-Each delta retains its original input and correlation in a durable queue.
-A native dispatch commit precedes direct Table admission. Once the original
-Table receipt is confirmed, a separate native commit publishes the audit and
-reply together. A crash between these commits preserves the pending identity. An
-advisory cancellation cannot remove accepted application work or retract a reply.
-
-The ledger needs current read access to the requester's upload resource; the
-requester needs current read access to the ledger's query progress/result resource.
-Launchers grant these separately from ownership and configure the corresponding
-resource IDs. Root-origin query policy explicitly maps the configured peer to
-the requester principal and can revoke subsequent capture and disclosure.
-Both workers act as configured application services. A delta records the
-ledger's data-role proof; a query records the requester's proof, source binding
-and fixed query, exact data cut and retention grant before upload. Later turns
-keep that exact proof. Current grant
-revocation or credential rotation can deny unfinished work; the host preserves
-its durable input and staging for inspection instead of signing it again.
-History and results retain unlimited lifetime by default. Storage quotas do not
-authorize silent eviction or expiry; a blocked handler remains inspectable.
-
-## Messages and inspection
+## Send and inspect
 
 ```sh
 just launchers::local::send -2 delta-1
-just launchers::local::send query query-1
 just launchers::local::send lookup lookup-1
+just launchers::local::send query query-1
+just launchers::local::inspect query-1
 just launchers::local::inspect
-just launchers::local::logs ledger
-just launchers::local::logs node
 ```
 
-`send` delivers a Station cast to the requester. Integers become durable calls to
-the ledger; `query` asks for a finite Table snapshot; `lookup` resolves the scoped
-name and records that PID before sending a zero delta to it. Reuse the same
-request ID and content to retry admission. A receipt proves admission, not handler
-or query completion. Keep input within the example's supported syntax; malformed
-input deliberately exercises the bounded failed-handler path.
-
-In Board, follow the three PIDs, their **State** associations, and the associated
-resource entries. Lenses identify the GenServer descriptor, registry
-scope/binding, child policy, waiting records, and query uploads and source-owned result publications.
-Every interpretation links to its observed PID, resource, entry revision and cut.
-Application row values remain opaque. Kernel history/ownership views expose
-replacement generations independently of those framework declarations.
+Integers become durable calls through the requester's Queue. A registry lookup
+records the verified PID and routes a zero-delta call to that PID. A query
+saves its exact source grant and operation before submitting the SELECT. Reuse
+the same request ID and input to recover an admission. Inspect the query ID
+to read its balance, original job identity, source basis and terminal row
+count. Stopping an installation leaves accepted work available to a replacement.
 
 ## Recovery and incremental work
 
@@ -133,13 +91,13 @@ artifact update selects and replaces all roles using that executable. Committed
 rows, correlations, registry bindings and captured results remain in Transit.
 
 Reference mode runs one Actor and versioned worker pool per role. Helm installs
-the services, three runtime controllers and two framework controllers with
+the services, three runtime controllers and the observer, lifecycle actuator and query worker with
 separate Secrets. The shared bootstrap emits one public key and pins the
 controller-granted generation; private keys are never snapshot data. Worker loss
 recovers the same PID/Actor using a fresh worker pod/key. `restart ledger` confirms
 provider stop, recycles only that role's pool, then requests a fresh activation.
 Compatible `update ledger` records each PID's template change and preserves its
-resource associations. Saved update plans and exact commands resume partial work.
+catalog declarations. Saved update plans and exact commands resume partial work.
 
 Supervision records one retry for a failed ledger head; it never drops that head
 or spawns a replacement PID implicitly. Native/Compose placement remains a trusted

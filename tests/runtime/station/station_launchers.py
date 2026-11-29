@@ -8,16 +8,13 @@ import subprocess
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import uuid
 
 sys.path.insert(0, str(ROOT / "launchers"))
 from common import HTTP, run, write
-from native_client import ClientError
 from station_example import StationInstallation
 from interfaces.deployment.launchers import ports
-from runtime.station.station_ledger import audit_total
 
 
 def exercise(profile, name=None, base=None, existing=False):
@@ -34,97 +31,56 @@ def exercise(profile, name=None, base=None, existing=False):
         if result.returncode: raise RuntimeError(result.stdout[-2000:] + result.stderr[-3000:])
         return result.stdout
 
-    def entry(role, key):
-        page = installation.native_query({"read_entries": {
-            "resource": installation.records()[role]["resource"],
-            "keys": [key.hex()] + [None] * 7}})
-        value = page["body"]["read_entries"]["entries"][0]
-        return bytes.fromhex(value["value"]) if value else None
-
     def total():
-        resource = installation.records()['ledger']['resource']
-        snapshot = installation.native_query({'open_snapshot': {
-            'resource': resource, 'nonce': list(secrets.token_bytes(16))}})['body']['open_snapshot']
-        def captured(kind):
-            if 'resource' in kind:
-                assert kind['resource'] == resource
-                return {'body': {'resource': snapshot['resource']}}
-            page = installation.native_query({'snapshot_entries': {
-                'id': snapshot['id'], 'after': kind['entries']['after']}})['body']['snapshot_entries']
-            assert page['snapshot']['id'] == snapshot['id'] and page['snapshot']['resource'] == snapshot['resource']
-            return {'body': {'entries': {'page': page['page']}}}
-        try:
-            return audit_total(captured, resource)
-        finally:
-            installation.native_query({'close_snapshot': snapshot['id']})
+        return installation.ledger_observation()['balance']
+
+    def answer():
+        return installation.ledger_observation()['answer']
 
     def await_value(predicate, description, seconds=60):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            try:
-                if predicate(): return
-            except ClientError as error:
-                if error.status != 5 or error.detail != {'err': 'QueryExpired'}:
-                    raise
-                # Owner replacement invalidates volatile snapshots. Discard
-                # the entire incomplete audit and poll a new snapshot within
-                # the original budget; never combine pages from different cuts.
+            if predicate(): return
             time.sleep(.2)
         raise AssertionError(description)
 
-    def board(path):
+    def query_result():
+        try:
+            result = installation.query_result('send-proof-query')
+        except RuntimeError as error:
+            # The original Query may still be uploading/publishing its first page.
+            if not any(word in str(error) for word in ('NotFound', 'Conflict', 'IncompleteQueryResult', 'QueryNotFound')):
+                raise
+            return None
+        assert result['rows'] == 1 and result['balance'] == 10, result
+        return result
+
+    def board(path, body=None):
         for _ in range(60):
             try:
-                with HTTP.open(urllib.request.Request(installation.board_url + "/api/v1/" + path, headers=installation.board_headers), timeout=8) as response:
+                headers = dict(installation.board_headers)
+                if body is not None:
+                    headers.update(Origin=installation.origin, **{'Content-Type': 'application/json'})
+                request = urllib.request.Request(installation.board_url + "/api/v1/" + path, headers=headers,
+                                                 data=json.dumps(body).encode() if body is not None else None)
+                with HTTP.open(request, timeout=8) as response:
                     return json.load(response)
             except urllib.error.HTTPError as error:
-                if error.code == 409: raise CutExpired() from error
                 if error.code not in (409, 429, 503): raise
                 time.sleep(.2)
         raise AssertionError("Board observation did not settle")
 
-    class CutExpired(Exception):
-        pass
-
-    def framework(record):
-        path = f'resources/{record["resource"]}/entries'
-        for _ in range(30):
-            kinds = set()
-            try:
-                response = board(path)
-                while True:
-                    for lens in response["framework"]:
-                        if lens:
-                            assert lens["source"]["pid"] == record["pid"] and lens["source"]["resource"] == record["resource"]
-                            kinds.update(lens["declaration"])
-                    page = response["observation"]
-                    if page["next_key"] is None: return kinds
-                    response = board(path + "?" + urllib.parse.urlencode({
-                        "after_key": page["next_key"], "revision": page["resources"][0]["revision"], **page["cut"]}))
-            except CutExpired:
-                # Concurrent controller/output progress invalidates the whole
-                # snapshot. Never retry one old cursor or stitch different cuts.
-                time.sleep(.2)
-        raise AssertionError("No stable bounded framework observation")
-
-    def query_evidence(record):
-        path = f'resources/{record["resource"]}/records'
-        for _ in range(30):
-            kinds = set()
-            try:
-                response = board(path)
-                while True:
-                    for lens in response['queries']:
-                        if lens:
-                            assert lens['source']['pid'] == record['pid'] and lens['source']['resource'] == record['resource']
-                            kinds.update(lens['declaration'])
-                    after = response['page']['next']
-                    if after is None: return kinds
-                    response = board(path + '?' + urllib.parse.urlencode({
-                        'after': after, 'revision': response['resource']['revision']}))
-            except CutExpired:
-                time.sleep(.2)
-        raise AssertionError('No stable bounded query observation')
+    def actor(role):
+        declared = json.loads((installation.path / 'table/declared.json').read_text())['declarations'][role]['actor']
+        value = board('station/actor', dict(definition=declared['definition'], pid=str(declared['pid']),
+                                            control=dict(named=dict(namespace=1, name=role + '_control'))))
+        assert int(value['pid']) == declared['pid'] and value['progress']['initialized']
+        for name in ('control', 'state', 'table'):
+            assert int(value[name]['object']['object']) == declared[name]['object']['object']
+        for name in ('inbox', 'outbox', 'journal'):
+            cut = value[name] if name == 'journal' else value[name]['cut']
+            assert int(cut['target']['interpretation']['object']['object']) == declared[name]['interpretation']['object']['object']
+        return value
 
     try:
         if not existing:
@@ -133,13 +89,12 @@ def exercise(profile, name=None, base=None, existing=False):
         await_value(lambda: total() == 12, "Initial direct Table operations did not complete")
         records = installation.records()
         before = {role: installation.process(role) for role in installation.workloads}
-        lookup = json.loads(invoke("send", "lookup", "--request-id", "proof-lookup"))["admitted_at"]
-        resolved_key = b"\x00r" + lookup.to_bytes(8, "little") + b"\x00"
-        await_value(lambda: entry("requester", resolved_key) is not None, "Registry route did not resolve the ledger PID")
-        assert int.from_bytes(entry("requester", resolved_key)[24:32], "little") == records["ledger"]["pid"]
+        invoke("send", "lookup", "--request-id", "proof-lookup")
+        await_value(lambda: (installation.ledger_observation()['route'] or {}).get('destination') == records['ledger']['pid'],
+                    "Registry lookup did not commit its fixed-PID route")
         invoke("send", "-2", "--request-id", "proof-delta")
         invoke("send", "-2", "--request-id", "proof-delta")
-        await_value(lambda: total() == 10 and entry("requester", b"answer") == b"10", "Original delta/retry did not settle its audit and reply")
+        await_value(lambda: total() == 10 and answer() == "10", "Original delta/retry did not settle its audit and reply")
         if profile == "local":
             from runtime.delivery.courier_readiness import ReadinessOutage
             fault = ReadinessOutage(installation, launcher)
@@ -154,10 +109,10 @@ def exercise(profile, name=None, base=None, existing=False):
                     recovery = fault.recover(deadline)
                     # Server role replacement and subsequent reply completion
                     # have independent fixed deadlines.
-                    assert time.monotonic() < deadline, "Courier replacement exceeded its original deadline"
+                    assert time.monotonic() < deadline, "Query worker replacement exceeded its original deadline"
                     resumed = time.monotonic()
                     completion_deadline = resumed + 60
-                    await_value(lambda: entry("requester", b"last-query") is not None,
+                    await_value(query_result,
                                 "Arrow reply did not complete", seconds=max(0, completion_deadline-time.monotonic()))
                     reply_seconds = time.monotonic() - started_reply
                     assert time.monotonic() < completion_deadline, "Arrow reply exceeded its completion deadline"
@@ -171,14 +126,14 @@ def exercise(profile, name=None, base=None, existing=False):
                              "replacement_deadline_seconds": 60, "completion_deadline_seconds": 60,
                              "query_submitted": started_reply is not None,
                              "reply_seconds": reply_seconds, "passed_before_cleanup": passed,
-                             "recovery": fault.recovery, "fault": "server_owned_courier_killed",
+                             "recovery": fault.recovery, "fault": "server_owned_query_worker_killed",
                              "cleanup_restart_started": fault.cleanup_restart_started,
                              "cleanup_restart_completed": fault.cleanup_restart_completed}
                 write(ROOT / ".cache/m9/station-local-readiness.json", readiness)
-                print("Station courier readiness recovery: " + json.dumps(readiness), flush=True)
+                print("Station query worker readiness recovery: " + json.dumps(readiness), flush=True)
         else:
             invoke("send", "query", "--request-id", "proof-query")
-            await_value(lambda: entry("requester", b"last-query") is not None, "Arrow reply did not complete")
+            await_value(query_result, "Arrow reply did not complete")
         if profile == "reference":
             process = installation.process("ledger")
             worker = process["binding"]["activation"]["worker_incarnation"]
@@ -209,15 +164,14 @@ def exercise(profile, name=None, base=None, existing=False):
                 assert current["binding"]["incarnation"] == previous["binding"]["incarnation"]
         assert "no changes" in invoke("update", "ledger", "--no-build")
         invoke("send", "1", "--request-id", "proof-after-upgrade")
-        await_value(lambda: total() == 14 and entry("requester", b"answer") == b"14", "Upgraded workers did not preserve Tables/calls")
+        await_value(lambda: total() == 14 and answer() == "14", "Upgraded workers did not preserve Tables/calls")
         recovered = installation.process("ledger")
-        kinds = set()
-        for role, record in records.items():
-            kinds.update(framework(record))
-        assert {"behavior", "wait", "registry_scope", "registry_binding", "child"} <= kinds, kinds
-        assert "table" not in kinds, "Direct Table rows leaked into actor Table storage"
-        queries = query_evidence(records['ledger']) | query_evidence(records['requester'])
-        assert {'execution', 'request'} <= queries, queries
+        observed_actors = {role: actor(role) for role in records}
+        for role, state in observed_actors.items():
+            assert int(state['activation']['generation']) == upgraded[role]['generation']
+            assert int(state['progress']['completed']) > 0
+        original_result = query_result()
+        assert original_result is not None
         assert board(f'processes/{recovered["pid"]}')["observation"]["processes"][0]["generation"] == recovered["generation"]
         # A stopped installation starts with fresh ownership while retaining its
         # PIDs, associated resources, Table rows, registry and captured result.
@@ -225,16 +179,13 @@ def exercise(profile, name=None, base=None, existing=False):
         invoke("up", "--detach")
         assert installation.records() == records
         await_value(lambda: total() == 14, "Station state lost on stop/start")
-        assert entry("requester", b"last-query") is not None
+        assert query_result() == original_result
         supervision = None
         if profile == "reference":
             # Exercise the server-owned actuator through a real provider stop,
             # native retry and fresh activation, keeping the same poisoned head.
-            from runtime.station.station import frame
             previous = installation.process("ledger")
-            failed_input = installation.command("proof-supervised-failure", {"send": {
-                "pid": previous["pid"], "value": frame(b"invalid")}})
-            child_key = b"\x00c" + previous["pid"].to_bytes(8, "little") + b"\x00"
+            failed_input = installation.enqueue("proof-supervised-failure", "ledger", "invalid")
             deadline = time.monotonic() + 240
             previous_worker = previous["binding"]["activation"]["worker_incarnation"]
             retried = None
@@ -265,18 +216,19 @@ def exercise(profile, name=None, base=None, existing=False):
                     replaced_capacity = True
 
             def exhausted():
-                child = entry("coordinator", child_key)
-                return child is not None and child[13:15] == bytes([1, 4])
+                child = installation.ledger_observation()['child']
+                return child and child['attempts'] == 1 and child['phase'] == 'exhausted'
 
             await_value(exhausted, "Provider-bound retry did not exhaust its one attempt",
                         seconds=max(0, deadline-time.monotonic()))
             failed = installation.process("ledger")
             assert failed["pid"] == previous["pid"] and failed["generation"] > previous["generation"]
-            assert failed["failure"] == failed_input
-            # The repeated failed turn fences the fresh activation. Its retained
-            # incarnation proves activation occurred, without claiming it is
-            # still authorized to execute after that failure.
-            assert failed["binding"]["activation"] is None
+            blocked = actor("ledger")["progress"]
+            saved_input = json.loads(installation.request_path('proof-supervised-failure').read_text())
+            assert blocked["blocked"] and int(blocked["input"]["operation"]["operation"]) == saved_input["operation"]
+            assert int(blocked["input"]["ordinal"]) == 0
+            assert int(blocked["failure"]) == installation.ledger_observation()["child"]["failure"]
+            # The original input remains blocked at the replacement generation.
             incarnation = failed["binding"]["last_worker_incarnation"]
             assert incarnation is not None and incarnation != previous["binding"]["activation"]["worker_incarnation"]
             supervision = {"input": failed_input, "attempts": 1, "phase": "exhausted",
@@ -284,8 +236,8 @@ def exercise(profile, name=None, base=None, existing=False):
                            "before": previous, "after": failed}
         evidence = ROOT / ".cache/m9" / ("station-" + profile + "-evidence.json")
         write(evidence, {"profile": profile, "processes": records, "before": before,
-                         "recovered": recovered, "upgraded": upgraded, "framework_kinds": sorted(kinds),
-                         "query_kinds": sorted(queries), "total": 14, "supervision": supervision})
+                         "recovered": recovered, "upgraded": upgraded, "actors": observed_actors,
+                         "retained_query": original_result, "total": 14, "supervision": supervision})
         invoke("down")
         invoke("reset")
     except BaseException:

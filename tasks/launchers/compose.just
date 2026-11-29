@@ -33,8 +33,8 @@ endpoints:
     python3 -B launchers/main.py compose endpoints
 
 # Inspect the realm through Board's read-only API.
-inspect:
-    python3 -B launchers/main.py compose inspect
+inspect request_id="":
+    python3 -B launchers/main.py compose inspect --request-id {{quote(request_id)}}
 
 # Show recent logs for one service.
 logs service="node":
