@@ -71,11 +71,17 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     transport.observer = diagnostics;
     transport.timeout_ms = 30000;
     if (local) try wire.bootstrap.awaitGrowingOwnership(&transport, .{ .realm = config.realm, .principal = config.principal, .pid = config.pid, .generation = config.generation, .public_key = key.public_key.toBytes() }, key, 120000);
-    if (placed) config.generation = try wire.bootstrap.awaitActivation(&transport, config.realm, config.pid, config.principal, key);
+    var workload = actor.workload;
+    if (placed) {
+        const process = try wire.bootstrap.awaitActivationProcess(&transport, config.realm, config.pid, config.principal, key);
+        config.generation = process.generation;
+        workload = process.binding.?.workload;
+        if (process.code != actor.code) return error.StaleActivation;
+    }
     var connection = actor.connection;
     connection.principal = config.principal;
     const client: station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &transport, .service = &transport, .connection = connection, .key = key };
-    const activation: p.Transaction.Execution = .{ .realm = config.realm, .pid = config.pid, .principal = config.principal, .generation = config.generation, .code = actor.code, .workload = actor.workload, .input = null };
+    const activation: p.Transaction.Execution = .{ .realm = config.realm, .pid = config.pid, .principal = config.principal, .generation = config.generation, .code = actor.code, .workload = workload, .input = null };
     var runner = try station.Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
     if (!once) try runner.bootstrap();

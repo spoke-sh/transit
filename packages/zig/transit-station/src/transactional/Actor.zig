@@ -12,6 +12,20 @@ pub const max_mailboxes = 4;
 pub const max_targets = 5 + 1 + 1 + max_mailboxes;
 pub const Protocol = enum { raw_cast, envelope };
 
+pub const WorkloadPolicy = enum {
+    fixed,
+    /// The native provider binding selects the executable on each activation.
+    /// Every accepted transaction still records that activation's exact hash.
+    provider_activation,
+
+    pub fn allows(self: WorkloadPolicy, declared: ?[32]u8, execution: ?[32]u8) bool {
+        return switch (self) {
+            .fixed => std.meta.eql(declared, execution),
+            .provider_activation => declared == null and execution != null,
+        };
+    }
+};
+
 pub const Declaration = struct {
     definition: p.Growth.Definition,
     connection: c.DirectTableProtocol.Connection,
@@ -19,6 +33,7 @@ pub const Declaration = struct {
     pid: u64,
     code: u32,
     workload: ?[32]u8,
+    workload_policy: WorkloadPolicy = .fixed,
     behavior: [32]u8,
     control: d.Definition,
     state: d.Definition,
@@ -47,6 +62,7 @@ pub const Declaration = struct {
 
     pub fn validate(self: Declaration) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        if (self.workload_policy == .provider_activation and self.workload != null) return error.InvalidActorDeclaration;
         try self.connection.validate();
         try (p.Transaction.Execution{ .realm = self.connection.scope.realm, .pid = self.pid, .principal = self.connection.principal, .generation = 1, .code = self.code, .workload = self.workload, .input = null }).validate();
         if (std.mem.allEqual(u8, &self.behavior, 0) or self.namespace == 0 or self.lease_ms == 0 or self.predicate.len == 0 or self.mailboxes.len > max_mailboxes)
@@ -234,7 +250,7 @@ pub const Head = struct {
             if (work.execution_origin) |orig| try orig.validate();
             const execution = work.begin.execution orelse return error.ActorIdentityConflict;
             if (execution.realm != actor.connection.scope.realm or execution.pid != actor.pid or execution.code != actor.code or
-                !std.meta.eql(execution.workload, actor.workload) or
+                !actor.workload_policy.allows(actor.workload, execution.workload) or
                 !std.meta.eql(work.commit.scope, actor.connection.scope) or work.commit.principal != execution.principal or work.begin.selection != .explicit_objects)
                 return error.ActorIdentityConflict;
             var expected_buf: [max_targets]p.Transaction.Target = undefined;
@@ -328,4 +344,17 @@ pub fn token(connection: c.DirectTableProtocol.Connection, digest: [32]u8, turn:
     var bytes: [16]u8 = @splat(0);
     std.mem.writeInt(u64, bytes[8..16], turn, .big);
     return .{ .definition = p.Growth.current_definition, .connection = connection, .account = digest, .token = bytes };
+}
+
+test "fixed and provider-selected actors preserve the exact workload on accepted execution" {
+    const one: [32]u8 = @splat(1);
+    const two: [32]u8 = @splat(2);
+    try std.testing.expect(WorkloadPolicy.fixed.allows(null, null));
+    try std.testing.expect(!WorkloadPolicy.fixed.allows(null, one));
+    try std.testing.expect(WorkloadPolicy.fixed.allows(one, one));
+    try std.testing.expect(!WorkloadPolicy.fixed.allows(one, two));
+    try std.testing.expect(!WorkloadPolicy.provider_activation.allows(null, null));
+    try std.testing.expect(!WorkloadPolicy.provider_activation.allows(one, one));
+    try std.testing.expect(WorkloadPolicy.provider_activation.allows(null, one));
+    try std.testing.expect(WorkloadPolicy.provider_activation.allows(null, two));
 }

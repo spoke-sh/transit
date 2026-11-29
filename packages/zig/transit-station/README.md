@@ -27,7 +27,7 @@ the runner releases those local resources. A replacement reads the pending
 original and settles it under the existing recovery rules. The synchronous
 `advance` callback uses the same operations.
 
-An immutable declaration binds one native PID/code/workload, a control KV, one
+An immutable declaration binds one native PID and code, a workload policy, a control KV, one
 state KV, one Table, an inbox Queue, replay Stream and output Queue. A declaration
 may also name a direct Document partition. A callback can read a logical ID's
 head, stage a change or conditionally delete the head it read. Reads see earlier
@@ -39,7 +39,10 @@ Catalog dependencies. It creates no worker. A control KV row holds discoverable
 pending work; the row is progress, while native PID ownership and current grants
 remain execution authority. Each host request carries the current signed native
 execution prerequisite, so an old generation cannot publish delayed progress or
-claim work after takeover.
+claim work after takeover. A fixed policy pins the declared workload. With
+`provider_activation`, the native provider binding identifies the permitted
+workload for that generation. The saved turn keeps the exact hash under which
+it was accepted.
 
 A turn saves its original token, BEGIN, input claim and commit operation before
 dispatch. Control-row mutations derive their committed KV revision directly from

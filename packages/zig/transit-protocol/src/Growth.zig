@@ -7,7 +7,7 @@ pub const version = 1;
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
 /// Identifies the Station behavior ABI, host negotiation and transaction-backed public runner.
 pub const Definition = enum {
-    bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03,
+    @"2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac",
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
@@ -777,7 +777,7 @@ test "signed wire envelopes require definitions and preserve strict JSON shapes"
         const saved = try std.fmt.allocPrint(t.allocator, "{{\"signed\":{s}}}", .{missing});
         defer t.allocator.free(saved);
         try t.expectError(error.MissingField, std.json.parseFromSlice(struct { signed: T }, t.allocator, saved, .{}));
-        for ([_][]const u8{ "2e4a3b9bb0fef6545fe2c0983c0635bf2a9c140f6bad21dfbf510eb696aa79c0", "f49ff07b7ed5a8c3fcfb3909aa12296c45347459a70bcbd377d2d86646991650", "22ddc953c1268d7f6a785c40860c62c727050223f8916e052f626b434974cb10", "1c895c4cb11a82a1a7b3e514e90f8a5cced4be9bf79d772cefbeeaaa45c6d59e", "ae5e85b8e21d8cd9ca81753a18ab12d10d6d2470dd9149f070f6dc3782fb387c", "082c5ef4fcfe2d1daa385774f5843ecf933af68d68a91df4b7d1281faf55dca1", "d9c9be6cf8ac63f1003a2d98ab3076936e28cea6a7278e620fe8b869530fc4d4", "8e441078693f1373d69323bfeadd5cfe8c7024ec2015819bacfb2b04eaea3865", "82d06193f789b53ed2a0c6bf391f8870f4a0b7a5c954ecfb616e11f33de48efc", "28dd54cfe806369cb6a6d8ed5bb87fed380afb08c79af9812b5bebe2f123b573", "04cd820c132773e6cd69e1d4174f1dff012f8e0f286a82dc35512327a252c6d6", "5878ef33ff46fb5c71724e4c1dd87303c39988d6822c0c4ba58734bd6956c8f7", "4aa56d2f2fb9ca8bcb666dd6bf01634978ab88a94f05e215536d64c9724b763f", "0", "previous-v1-definition", "a28555784e076674c14c347f2302940983d53af7c9253813b7c5f37b1dccfbd6", "21c39637d8759314a25a34e71943f6b19ceae32bf0aa02650385b5c035a00288", "06091bff7096eeaceb3fc0d62bc0aa0d1bc184b20c3b275df74e8c93bf8b13e5" }) |foreign| {
+        for ([_][]const u8{ "2e4a3b9bb0fef6545fe2c0983c0635bf2a9c140f6bad21dfbf510eb696aa79c0", "f49ff07b7ed5a8c3fcfb3909aa12296c45347459a70bcbd377d2d86646991650", "22ddc953c1268d7f6a785c40860c62c727050223f8916e052f626b434974cb10", "1c895c4cb11a82a1a7b3e514e90f8a5cced4be9bf79d772cefbeeaaa45c6d59e", "ae5e85b8e21d8cd9ca81753a18ab12d10d6d2470dd9149f070f6dc3782fb387c", "082c5ef4fcfe2d1daa385774f5843ecf933af68d68a91df4b7d1281faf55dca1", "d9c9be6cf8ac63f1003a2d98ab3076936e28cea6a7278e620fe8b869530fc4d4", "8e441078693f1373d69323bfeadd5cfe8c7024ec2015819bacfb2b04eaea3865", "82d06193f789b53ed2a0c6bf391f8870f4a0b7a5c954ecfb616e11f33de48efc", "28dd54cfe806369cb6a6d8ed5bb87fed380afb08c79af9812b5bebe2f123b573", "04cd820c132773e6cd69e1d4174f1dff012f8e0f286a82dc35512327a252c6d6", "5878ef33ff46fb5c71724e4c1dd87303c39988d6822c0c4ba58734bd6956c8f7", "4aa56d2f2fb9ca8bcb666dd6bf01634978ab88a94f05e215536d64c9724b763f", "0", "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03", "previous-v1-definition", "a28555784e076674c14c347f2302940983d53af7c9253813b7c5f37b1dccfbd6", "21c39637d8759314a25a34e71943f6b19ceae32bf0aa02650385b5c035a00288", "06091bff7096eeaceb3fc0d62bc0aa0d1bc184b20c3b275df74e8c93bf8b13e5" }) |foreign| {
             try body.object.put(arena, "definition", .{ .string = foreign });
             try t.expectError(error.UnexpectedToken, std.json.parseFromValue(T, t.allocator, tree.value, .{}));
         }

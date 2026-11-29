@@ -92,6 +92,7 @@ class StationInstallation(Installation):
         original = dict(definition=DEFINITION, connection=self.data_connection('installer'),
                         seed_file=str(self.path / 'table/installer.key'), url=self.url, namespace=1,
                         first_operation=1000, first_object=1000, workers=authority['workers'],
+                        placement='provider_activation' if self.profile == 'reference' else 'fixed',
                         operator=1002, operator_role=authority['roles']['operator'], observer=10,
                         query_worker=dict(principal=1003, role=authority['roles']['query']))
         if cfg.exists() and json.loads(cfg.read_text()) != original:

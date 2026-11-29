@@ -28,8 +28,8 @@ Ordinary restarts open the same history and never initialize missing data.
 
 | Role | Principal | State and responsibility |
 | --- | --- | --- |
-| ledger | 1 | Typed total Table and immutable application KV audit; grants the requester finite query access |
-| requester | 6 | Durable calls, correlations, query uploads and source-owned result references |
+| ledger | 1 | Typed balance Table and audit Stream committed together with each delta |
+| requester | 6 | Durable calls, correlations, fixed registry resolutions and latest reply |
 | coordinator | 7 | Registry scope 1, `ledger` binding, and one supervised child |
 | station-observer | 10 | Reads waiting/child records and sends trusted timer/lifecycle observations |
 | station-lifecycle | 11 | Reads supervisor intent and applies separately scoped ledger lifecycle operations |

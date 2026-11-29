@@ -86,6 +86,15 @@ declaration and borrows the handle's signed data connection. Bootstrap publishes
 the declaration's durable dependencies. The control KV provides inspection of
 initialization, pending begin identity, completed turn count and blocked state.
 
+The declaration's `workload_policy` is `fixed` or `provider_activation`.
+A fixed declaration requires its exact workload, including an unplaced PID
+when the workload is null. A provider-selected declaration has a null declared
+workload and requires a placed activation. The bootstrap reads its generation
+and workload together from the authorized process observation. Every
+transaction records the actual executable hash and generation. A replacement
+can resolve a previous generation's original under the recovery rules. New
+execution is fenced against the current binding.
+
 An open call performs one acquisition or recovery step. A ready result includes
 the input bytes, origin, source record, correlation and scope. The scope
 contains a process-local random handle identity, immutable declaration digest,

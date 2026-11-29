@@ -30,7 +30,7 @@ def exercise(binary, caller, profile, url, restart):
     common = dict(url=url, seed_file=str(seed), connection=connection, definition=setup["definition"])
     roles = dict(zip(("ledger", "requester", "coordinator"), setup["pids"], strict=True))
     workers = {name: dict(pid=pid, principal=connection["principal"]) for name, pid in roles.items()}
-    config = dict(**common, namespace=1, first_object=840000, first_operation=841000,
+    config = dict(**common, namespace=1, first_object=840000, first_operation=841000, placement="fixed",
                   query_worker=dict(principal=connection["principal"], role=connection["role"]),
                   operator_role=connection["role"], observer=102, operator=connection["principal"], workers=workers)
     deployed = invoke("--declare-resources", "deployment", config)

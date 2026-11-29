@@ -37,11 +37,11 @@ class ExistingKey:
 
 def native(key, realm, principal, value, sequence=None):
     if sequence is None:
-        body = dict(version=1, definition='bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03', realm=realm, principal=principal, kind=value)
+        body = dict(version=1, definition='2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac', realm=realm, principal=principal, kind=value)
         return dict(query=body, signature=key.sign(hashlib.sha256(b'transit.query.v1\0' + compact(body)).digest()))
     if 'send' in value:
         value['send'].setdefault('role', None)
-    body = dict(version=1, definition='bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03', realm=realm, principal=principal, sequence=sequence, command=value)
+    body = dict(version=1, definition='2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac', realm=realm, principal=principal, sequence=sequence, command=value)
     return dict(request=body, signature=key.sign(hashlib.sha256(b'transit.request.v1\0' + compact(body)).digest()))
 
 

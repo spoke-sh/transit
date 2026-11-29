@@ -59,7 +59,7 @@ pub fn init(parent: std.mem.Allocator, client: c.DirectTableClient, actor: Actor
     connection.principal = client.connection.principal;
     connection.role = client.connection.role;
     if (!std.meta.eql(connection, client.connection) or activation.realm != connection.scope.realm or activation.principal != connection.principal or
-        activation.pid != actor.pid or activation.code != actor.code or !std.meta.eql(activation.workload, actor.workload) or activation.input != null or
+        activation.pid != actor.pid or activation.code != actor.code or !actor.workload_policy.allows(actor.workload, activation.workload) or activation.input != null or
         client.delegation != null or client.borrow != null or client.closure != null or client.transaction != null) return error.ActorIdentityConflict;
     const memory = try parent.create(c.fuze.MemoryBudget);
     errdefer parent.destroy(memory);

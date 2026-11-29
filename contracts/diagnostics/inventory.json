@@ -2318,7 +2318,7 @@
         "ExpectedConfig": 1,
         "FileNotFound": 1,
         "InvalidClock": 1,
-        "InvalidConfiguration": 3,
+        "InvalidConfiguration": 4,
         "InvalidController": 3,
         "QueryQueueUnresolved": 1,
         "TransactionConflict": 1
@@ -2383,7 +2383,7 @@
       "errors": {
         "DuplicateStationService": 2,
         "FileNotFound": 2,
-        "InvalidController": 9,
+        "InvalidController": 10,
         "InvalidStationManifest": 6,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
@@ -13961,13 +13961,14 @@
       "error_sets": {},
       "error_returns": {
         "awaitActivation()": "<inferred>",
+        "awaitActivationProcess()": "<inferred>",
         "awaitGrowingOwnership()": "<inferred>",
         "growingOwned()": "<inferred>",
         "growingOwnership()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 11,
+        "try": 12,
         "catch": 2
       },
       "imports": [
@@ -23529,7 +23530,7 @@
           "deadline"
         ],
         "Definition": [
-          "bbc1b2f4662aba1ad7be4b244789eac1b0ab652645f02ff2e67998ada54d0b03"
+          "@\"2734bd59920a285d658069264d1d2b5cf5c82a22a70641da8986dc50fc5d05ac\""
         ],
         "Effect.phase": [
           "pending",
@@ -46039,7 +46040,7 @@
       "errors": {
         "ActorIdentityConflict": 21,
         "IncompatibleDefinition": 2,
-        "InvalidActorDeclaration": 5,
+        "InvalidActorDeclaration": 6,
         "TurnCapacity": 1
       },
       "outcomes": {
@@ -46059,6 +46060,10 @@
         "Protocol": [
           "raw_cast",
           "envelope"
+        ],
+        "WorkloadPolicy": [
+          "fixed",
+          "provider_activation"
         ]
       },
       "error_sets": {},
@@ -46430,11 +46435,11 @@
     "packages/zig/transit-station/src/transactional/Runner.zig": {
       "errors": {
         "ActorDependencyUnresolved": 1,
-        "ActorIdentityConflict": 15,
-        "ActorInputUnavailable": 2,
+        "ActorIdentityConflict": 16,
+        "ActorInputUnavailable": 3,
         "ActorNotInitialized": 2,
         "ActorProgressConflict": 3,
-        "ActorProgressUnresolved": 10,
+        "ActorProgressUnresolved": 11,
         "ActorSavepointUnsupported": 1,
         "ActorScopeActive": 1,
         "ActorScopeClosed": 1,
@@ -46444,6 +46449,7 @@
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
+        "InvalidQueueWait": 1,
         "TransactionConflict": 6,
         "TurnCapacity": 2,
         "UndeclaredActorDocument": 2,
@@ -46500,6 +46506,7 @@
         "abortConflict()": "<inferred>",
         "acceptPoolInput()": "<inferred>",
         "advance()": "<inferred>",
+        "advanceWaiting()": "<inferred>",
         "applyKV()": "<inferred>",
         "applyQueue()": "<inferred>",
         "applyTx()": "<inferred>",
@@ -46508,6 +46515,7 @@
         "cellBytes()": "<inferred>",
         "claimTurn()": "<inferred>",
         "declare()": "<inferred>",
+        "dispatch()": "<inferred>",
         "failHandler()": "<inferred>",
         "failTurn()": "<inferred>",
         "finish()": "<inferred>",
@@ -46518,6 +46526,7 @@
         "load()": "<inferred>",
         "mailboxPredicate()": "<inferred>",
         "openTurn()": "<inferred>",
+        "openWaiting()": "<inferred>",
         "point()": "<inferred>",
         "prepareAppend()": "<inferred>",
         "preprocessTurn()": "<inferred>",
@@ -46533,7 +46542,7 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 155,
+        "try": 158,
         "catch": 14
       },
       "imports": [

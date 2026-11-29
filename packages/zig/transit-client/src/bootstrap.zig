@@ -118,6 +118,10 @@ test "growing registration pins expected ownership without adopting successors" 
 }
 
 pub fn awaitActivation(client: *wire.Client, realm: u64, pid: u64, principal: u64, key: wire.protocol.Ed25519.KeyPair) !u64 {
+    return (try awaitActivationProcess(client, realm, pid, principal, key)).generation;
+}
+
+pub fn awaitActivationProcess(client: *wire.Client, realm: u64, pid: u64, principal: u64, key: wire.protocol.Ed25519.KeyPair) !wire.protocol.Growth.Process {
     const io = client.http.io;
     // Bootstrap logs have a bounded provider transport. Expected authentication
     // denials must not push the sole public registration out of that window.
@@ -139,7 +143,7 @@ pub fn awaitActivation(client: *wire.Client, realm: u64, pid: u64, principal: u6
         if (view.process.owner == principal and view.process.binding != null and view.process.binding.?.activation != null) {
             // Pin exactly once. A later ownership change must fence this host,
             // never cause it to silently adopt another generation.
-            return view.process.generation;
+            return view.process;
         }
         try io.sleep(.fromMilliseconds(200), .awake);
     }
