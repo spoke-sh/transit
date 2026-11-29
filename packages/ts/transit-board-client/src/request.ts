@@ -8,6 +8,8 @@ export async function request<T>(
   options?: {
     signal?: AbortSignal;
     body?:
+      | import("./types").ActorRequest
+      | import("./types").CaptureRequest
       | UnifiedQueryRequest
       | import("./types").RelationalRequest
       | import("./types").CatalogRequest

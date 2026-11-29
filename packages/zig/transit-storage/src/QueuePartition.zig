@@ -54,6 +54,9 @@ pub fn recoveryState(self: *Self) !RecoveryState {
 pub fn observe(self: *Self, declared: Declaration.Stored, guard: Guard) !p.StreamQueue.Cut {
     return self.owner.observe(declared, guard);
 }
+pub fn inspectQueue(self: *Self, declared: Declaration.Stored, offset: ?u64, guard: Guard) !p.QueueRead.Inspection {
+    return self.owner.inspectQueue(declared, offset, guard);
+}
 pub fn observeTime(self: *Self, declared: Declaration.Stored, guard: Guard) !p.QueueRead.TimeObservation {
     return self.owner.observeTime(declared, guard);
 }

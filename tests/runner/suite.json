@@ -142,12 +142,14 @@
       "transit-board::browser",
       "transit-board::query-browser",
       "transit-board::http-browser",
+      "transit-board::capture-browser",
       "transit-board::grpc-browser",
       "test::reactive-browser",
       "test::reactive-views",
       "test::reactive-views-lifecycle",
       "transit-board::workbench-browser",
-      "transit-board::computations-browser"
+      "transit-board::computations-browser",
+      "transit-board::station-actor-browser"
     ],
     "interfaces-sql": [
       "test::sql-wire-tls",
@@ -945,12 +947,14 @@
           "transit-board::browser",
           "transit-board::query-browser",
           "transit-board::http-browser",
+          "transit-board::capture-browser",
           "transit-board::grpc-browser",
           "test::reactive-browser",
           "test::reactive-views",
           "test::reactive-views-lifecycle",
           "transit-board::workbench-browser",
-          "transit-board::computations-browser"
+          "transit-board::computations-browser",
+          "transit-board::station-actor-browser"
         ],
         "resources": [
           "native-build",

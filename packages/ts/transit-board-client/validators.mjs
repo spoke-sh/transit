@@ -31,6 +31,7 @@ const groups = [
   ["query-validators", ["UnifiedQueryRequest", "UnifiedQueryResponse"]],
   ["relational-validators", relational],
   ["catalog-validators", catalog],
+  ["actor-validators", ["ActorRequest", "ActorResponse", "CaptureRequest", "CaptureResponse"]],
   ["computation-validators", ["ComputationRequest", "ComputationResponse"]],
 ];
 if (

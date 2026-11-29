@@ -216,6 +216,25 @@ pub const Group = struct {
 
 /// Durable assignment and exclusive checkpoint for one object/partition/group.
 /// Its definition attributes the last accepted transition, not an implicit grant.
+/// One group's committed offset and partition tail observed under a single owner guard.
+pub const GroupInspection = struct {
+    cut: Cut,
+    id: u64,
+    progress: ?GroupProgress,
+    pub fn validate(self: GroupInspection, group_id: u64) !void {
+        try self.cut.validate();
+        if (group_id == 0 or self.id != group_id) return error.InvalidStreamResponse;
+        if (self.progress) |progress| {
+            try progress.validate();
+            if (!std.meta.eql(progress.target.interpretation.object, self.cut.target.interpretation.object) or
+                progress.target.interpretation.revision > self.cut.target.interpretation.revision or
+                (progress.target.interpretation.revision == self.cut.target.interpretation.revision and !std.meta.eql(progress.target, self.cut.target)) or
+                progress.target.partition != self.cut.target.partition or progress.group.id != group_id or
+                progress.next > self.cut.next) return error.InvalidStreamResponse;
+        }
+    }
+};
+
 pub const GroupProgress = struct {
     target: Partition,
     group: Group,

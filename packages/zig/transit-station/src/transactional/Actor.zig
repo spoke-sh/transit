@@ -297,6 +297,13 @@ pub fn key(pid: u64) [14]u8 {
     return result;
 }
 
+pub fn declarationKey(pid: u64) [19]u8 {
+    var result: [19]u8 = undefined;
+    result[0..11].* = "definition/".*;
+    std.mem.writeInt(u64, result[11..19], pid, .big);
+    return result;
+}
+
 /// Exact identities derive from an immutable actor and saved turn ordinal.
 /// This is preparation, never authority or permission to replay unknown work.
 pub fn operation(connection: c.DirectTableProtocol.Connection, digest: [32]u8, turn: u64, label: []const u8, ordinal: u64) d.Operation {

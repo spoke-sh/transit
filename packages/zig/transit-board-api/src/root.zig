@@ -139,6 +139,34 @@ pub const Capabilities = struct {
 };
 pub const Error = struct { err: enum { Forbidden, NotFound, InvalidQuery, QueryExpired, HistoryReclaimed, Unavailable, RateLimited, InvalidOrigin, UnsafePrincipal, StateResourceExpired, QueryDisabled, QueryBusy, UnsupportedQuery, QueryRequestTooLarge, IncompleteResult, InvalidQueryOrdinal, QueryConflict, ReadOnlyStatementRequired, ReadWorkspaceExpired, ReadWorkspaceCapacity }, diagnostic: ?protocol.Diagnostic = null };
 
+pub const CaptureInspection = @import("station_capture");
+const capture_values = CaptureInspection.catalog.DirectHostValues;
+pub const CaptureRequest = struct {
+    definition: p.Growth.Definition,
+    pid: []const u8,
+    state: @FieldType(ActorRequest, "control"),
+    capture_id: []const u8,
+    expected: ?capture_values.Value([32]u8) = null,
+};
+pub const CaptureResponse = struct {
+    observation: capture_values.Value(CaptureInspection.Inspection),
+    protocol_status: ?u32,
+
+    pub fn project(a: std.mem.Allocator, evidence: CaptureInspection.Inspection) !CaptureResponse {
+        const http = @import("transit_station_http");
+        const rpc = @import("transit_station_grpc");
+        const status = if (evidence.terminal) |terminal| switch (evidence.protocol) {
+            http.protocol_format => if (terminal.code >= 200 and terminal.code <= 599) terminal.code else return error.InvalidExchangeRecord,
+            rpc.protocol_format => try rpc.Capture.Completion.statusFromTerminalCode(terminal.code),
+            else => null,
+        } else null;
+        return .{ .observation = try capture_values.foreign(CaptureInspection.Inspection, a, evidence), .protocol_status = status };
+    }
+};
+
+pub const ActorInspection = @import("station_behavior").Inspection;
+pub const ActorRequest = ActorInspection.Request;
+pub const ActorResponse = ActorInspection.Response;
 pub const ComputationRequest = @import("transit_query").direct.ManagedInspection.Request;
 pub const ComputationResponse = @import("transit_query").direct.ManagedInspection.Response;
 pub const CatalogRequest = @import("transit_query").catalog.DirectCatalogRead.Request;

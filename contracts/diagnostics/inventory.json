@@ -42,28 +42,41 @@
     },
     "apps/transit-board/Workbench.zig": {
       "errors": {
+        "CatalogDenied": 1,
+        "IncompatibleDefinition": 1,
+        "MissingExchange": 2,
         "QueryDisabled": 2
       },
-      "outcomes": {},
+      "outcomes": {
+        "Inspection": [
+          "actor",
+          "capture",
+          "computation"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "catalog()": "<inferred>",
-        "computation()": "<inferred>"
+        "inspect()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 4,
+        "try": 10,
         "catch": 0
       },
       "imports": [
         "std",
+        "transit_board_api",
         "transit_query",
         "transit_sql_client"
       ]
     },
     "apps/transit-board/main.zig": {
       "errors": {
-        "AccessDenied": 1,
+        "AccessDenied": 2,
+        "ActorIdentityConflict": 1,
+        "ActorNotInitialized": 1,
+        "ActorProgressUnresolved": 1,
         "ApplicationAlreadyApplied": 1,
         "ApplicationDigestMismatch": 1,
         "ApplicationNotPublished": 1,
@@ -75,6 +88,7 @@
         "AuthenticationFailed": 2,
         "Cancelled": 1,
         "CatalogDefinitionChanged": 1,
+        "CatalogDenied": 1,
         "CatalogIdentityConflict": 1,
         "CatalogNameNotFound": 1,
         "CatalogObservationChanged": 1,
@@ -87,6 +101,7 @@
         "ExchangeNotFound": 1,
         "ExchangeUnavailable": 1,
         "ExpectedBoardConfig": 1,
+        "Forbidden": 1,
         "GrpcInspectionCapacity": 1,
         "GrpcReplayGap": 1,
         "HttpDeadline": 1,
@@ -95,6 +110,7 @@
         "IncompatibleDefinition": 2,
         "IncompatibleSqlDefinition": 2,
         "IncompleteResult": 1,
+        "InvalidActorDeclaration": 1,
         "InvalidApplicationConfiguration": 2,
         "InvalidApplicationOperation": 1,
         "InvalidApplicationOperators": 2,
@@ -111,9 +127,12 @@
         "InvalidConfig": 1,
         "InvalidDataflowRevision": 1,
         "InvalidDocumentCursor": 1,
+        "InvalidExchangeAttempt": 1,
         "InvalidExchangeCoverage": 1,
+        "InvalidExchangeRecord": 1,
         "InvalidGrpcCapture": 1,
         "InvalidLocalhostAlias": 2,
+        "InvalidLogGroup": 1,
         "InvalidOrigin": 2,
         "InvalidQuery": 50,
         "InvalidQueryConfiguration": 8,
@@ -129,6 +148,11 @@
         "InvalidWorkbookIdentity": 1,
         "InvalidWorkbookSize": 1,
         "InvalidWorkbookTargets": 1,
+        "LogHistoryUnavailable": 1,
+        "LogOffsetBeyondCut": 1,
+        "LogPartitionConflict": 1,
+        "MissingExchange": 1,
+        "MissingExchangeEffect": 1,
         "NotFound": 1,
         "QueryAccessDenied": 1,
         "QueryBusy": 1,
@@ -137,6 +161,7 @@
         "QueryReadConflict": 1,
         "QueryRequestTooLarge": 1,
         "QuerySourceUnavailable": 1,
+        "QueueOffsetOutOfRange": 1,
         "ReadIdentityConflict": 1,
         "ReadOnlyStatementRequired": 1,
         "ReadSourceChanged": 1,
@@ -167,11 +192,11 @@
         "RelationalRuntime.create()": "<inferred>",
         "Server.applicationRequest()": "<inferred>",
         "Server.builtinInterface()": "<inferred>",
-        "Server.computationRequest()": "<inferred>",
         "Server.failure()": "<inferred>",
         "Server.failureDiagnostic()": "<inferred>",
         "Server.growingRequest()": "<inferred>",
         "Server.handle()": "anyerror",
+        "Server.inspectionRequest()": "<inferred>",
         "Server.interfaceRequest()": "<inferred>",
         "Server.json()": "<inferred>",
         "Server.queryFailure()": "<inferred>",
@@ -3781,7 +3806,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 85,
+        "try": 87,
         "catch": 0
       },
       "imports": [
@@ -3791,6 +3816,7 @@
     },
     "packages/zig/transit-board-api/src/root.zig": {
       "errors": {
+        "InvalidExchangeRecord": 1,
         "InvalidObservation": 8
       },
       "outcomes": {
@@ -3854,13 +3880,14 @@
         ]
       },
       "error_returns": {
+        "CaptureResponse.project()": "<inferred>",
         "project()": "error { InvalidObservation }",
         "projectRecords()": "<inferred>",
         "projectState()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 2,
+        "try": 4,
         "catch": 2
       },
       "imports": [
@@ -3872,11 +3899,15 @@
         "Json.zig",
         "Query.zig",
         "Storage.zig",
+        "station_behavior",
+        "station_capture",
         "std",
         "transit_protocol",
         "transit_query",
         "transit_sql_client",
-        "transit_station"
+        "transit_station",
+        "transit_station_grpc",
+        "transit_station_http"
       ]
     },
     "packages/zig/transit-catalog/src/AccessAndIdentity.zig": {
@@ -8538,6 +8569,7 @@
         ],
         "Request": [
           "observe",
+          "inspect",
           "current_time",
           "mutate",
           "operation",
@@ -8549,6 +8581,7 @@
         "Result": [
           "recovering",
           "cut",
+          "inspection",
           "current_time",
           "effect_admission",
           "operation",
@@ -8568,7 +8601,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 57,
         "catch": 3
       },
       "imports": [
@@ -8588,6 +8621,7 @@
       "outcomes": {
         "Action": [
           "observe",
+          "inspect",
           "current_time",
           "mutate",
           "operation",
@@ -8598,6 +8632,7 @@
         "Result": [
           "recovering",
           "cut",
+          "inspection",
           "current_time",
           "effect_admission",
           "operation",
@@ -8651,7 +8686,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 26,
+        "try": 28,
         "catch": 1
       },
       "imports": [
@@ -9530,6 +9565,7 @@
         ],
         "Request": [
           "observe",
+          "inspect_group",
           "mutate",
           "operation",
           "cancel",
@@ -9543,6 +9579,7 @@
         "Result": [
           "recovering",
           "cut",
+          "group_inspection",
           "operation",
           "group",
           "cursor",
@@ -9565,7 +9602,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 74,
+        "try": 75,
         "catch": 2
       },
       "imports": [
@@ -9583,6 +9620,7 @@
       "outcomes": {
         "Action": [
           "observe",
+          "inspect_group",
           "mutate",
           "operation",
           "group",
@@ -9595,6 +9633,7 @@
         "Result": [
           "recovering",
           "cut",
+          "group_inspection",
           "operation",
           "group",
           "cursor",
@@ -9649,7 +9688,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 29,
+        "try": 31,
         "catch": 2
       },
       "imports": [
@@ -16352,7 +16391,8 @@
     "packages/zig/transit-exchange/src/TransactionalCapture.zig": {
       "errors": {
         "ActorProgressUnresolved": 3,
-        "CatalogDenied": 2,
+        "CatalogDenied": 5,
+        "Conflict": 1,
         "ExchangeDependencyReleased": 2,
         "ExchangeMemberConflict": 8,
         "ExchangeMemberPending": 1,
@@ -16361,12 +16401,12 @@
         "ExchangeUnavailable": 1,
         "ExpiredReconciliation": 1,
         "IncompatibleDefinition": 1,
-        "InvalidExchangeAttempt": 14,
+        "InvalidExchangeAttempt": 16,
         "InvalidExchangeCursor": 2,
         "InvalidExchangePhase": 11,
-        "InvalidExchangeRecord": 26,
+        "InvalidExchangeRecord": 30,
         "InvalidExchangeStream": 1,
-        "MissingExchange": 7,
+        "MissingExchange": 8,
         "MissingExchangeEffect": 1,
         "MissingExchangeMember": 3,
         "MissingExchangeStream": 1,
@@ -16424,9 +16464,11 @@
         "freezeRequest()": "<inferred>",
         "hold()": "<inferred>",
         "inspect()": "<inferred>",
+        "inspectOutcome()": "<inferred>",
         "load()": "<inferred>",
         "member()": "<inferred>",
         "native()": "<inferred>",
+        "nativeObservation()": "<inferred>",
         "notifyCaller()": "<inferred>",
         "observed()": "<inferred>",
         "open()": "<inferred>",
@@ -16449,7 +16491,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 214,
+        "try": 225,
         "catch": 0
       },
       "imports": [
@@ -24037,6 +24079,7 @@
         "InvalidQueueCursor": 1,
         "InvalidQueueObservation": 11,
         "InvalidQueueReadRelease": 2,
+        "InvalidQueueResponse": 3,
         "LogTimeUnavailable": 1,
         "QueueClaimConflict": 1,
         "QueueReadReleaseConflict": 1
@@ -24067,6 +24110,7 @@
         "Blocked.validate()": "<inferred>",
         "Cursor.requireReceipt()": "<inferred>",
         "Cursor.validate()": "<inferred>",
+        "Inspection.validate()": "<inferred>",
         "LeaseObservation.requireBasis()": "<inferred>",
         "LeaseObservation.validate()": "<inferred>",
         "Release.validate()": "<inferred>",
@@ -24077,8 +24121,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
-        "catch": 0
+        "try": 23,
+        "catch": 1
       },
       "imports": [
         "root.zig",
@@ -24482,6 +24526,7 @@
         "InvalidQueueSettlement": 2,
         "InvalidQueueSettlementReceipt": 1,
         "InvalidSourceCapture": 1,
+        "InvalidStreamResponse": 2,
         "LogAppendConflict": 1,
         "LogGroupAssignmentConflict": 2,
         "LogGroupFenced": 1,
@@ -24541,6 +24586,7 @@
         "GroupAssignment.validate()": "<inferred>",
         "GroupAssignmentReceipt.requireAssignment()": "<inferred>",
         "GroupAssignmentReceipt.validate()": "<inferred>",
+        "GroupInspection.validate()": "<inferred>",
         "GroupProgress.advance()": "<inferred>",
         "GroupProgress.validate()": "<inferred>",
         "Lease.requireLive()": "<inferred>",
@@ -24567,7 +24613,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 77,
+        "try": 79,
         "catch": 2
       },
       "imports": [
@@ -43263,7 +43309,7 @@
     "packages/zig/transit-station-grpc/src/Capture.zig": {
       "errors": {
         "GrpcCaptureClosed": 2,
-        "InvalidGrpcCapture": 9
+        "InvalidGrpcCapture": 10
       },
       "outcomes": {
         "Completion.half_closed": [
@@ -43286,6 +43332,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Completion.statusFromTerminalCode()": "<inferred>",
         "Completion.terminalCode()": "<inferred>",
         "Completion.validate()": "<inferred>",
         "HalfClose.validate()": "<inferred>",
@@ -45579,6 +45626,7 @@
         "transactional/Effect.zig",
         "transactional/EffectDirectory.zig",
         "transactional/Envelope.zig",
+        "transactional/Inspection.zig",
         "transactional/Observer.zig",
         "transactional/Pool.zig",
         "transactional/Registry.zig",
@@ -45792,6 +45840,43 @@
         "root"
       ]
     },
+    "packages/zig/transit-station/src/transactional/Inspection.zig": {
+      "errors": {
+        "ActorIdentityConflict": 4,
+        "ActorNotInitialized": 4,
+        "ActorProgressUnresolved": 2,
+        "CatalogDenied": 5,
+        "IncompatibleDefinition": 1,
+        "InvalidActorDeclaration": 2,
+        "InvalidLogGroup": 1,
+        "TurnCapacity": 1
+      },
+      "outcomes": {
+        "Request.control": [
+          "exact",
+          "named"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "inspect()": "<inferred>",
+        "journal()": "<inferred>",
+        "processGuard()": "<inferred>",
+        "queue()": "<inferred>",
+        "selector()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 28,
+        "catch": 0
+      },
+      "imports": [
+        "Actor.zig",
+        "ControlKV.zig",
+        "std",
+        "transit_catalog"
+      ]
+    },
     "packages/zig/transit-station/src/transactional/Observer.zig": {
       "errors": {
         "AuthorityUnavailable": 2,
@@ -45950,7 +46035,7 @@
     "packages/zig/transit-station/src/transactional/Runner.zig": {
       "errors": {
         "ActorDependencyUnresolved": 1,
-        "ActorIdentityConflict": 14,
+        "ActorIdentityConflict": 15,
         "ActorInputUnavailable": 2,
         "ActorNotInitialized": 2,
         "ActorProgressConflict": 3,
@@ -46053,11 +46138,12 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 153,
+        "try": 155,
         "catch": 14
       },
       "imports": [
         "Actor.zig",
+        "ControlKV.zig",
         "Envelope.zig",
         "Faults.zig",
         "Timer.zig",
@@ -48275,13 +48361,14 @@
         "LogTransactionSourceNotPinned": 4,
         "LogTransactionSourceReleased": 2,
         "OutstandingTailBorrows": 1,
-        "PrivateLogWorkspace": 8,
+        "PrivateLogWorkspace": 10,
         "QueueCheckpointBacklog": 2,
         "QueueClaimMissing": 3,
         "QueueDestinationSchemaMismatch": 1,
         "QueueItemMissing": 8,
         "QueueLeaseExpired": 2,
         "QueueNotEligible": 1,
+        "QueueOffsetOutOfRange": 1,
         "QueuePredicateBudgetExceeded": 2,
         "QueueReadBudgetExceeded": 1,
         "QueueReadReleased": 3,
@@ -48372,6 +48459,8 @@
         "Owner().<return>.flushWithinBudget()": "<inferred>",
         "Owner().<return>.group()": "<inferred>",
         "Owner().<return>.historyFrame()": "<inferred>",
+        "Owner().<return>.inspectGroup()": "<inferred>",
+        "Owner().<return>.inspectQueue()": "<inferred>",
         "Owner().<return>.inspectTransactionSource()": "<inferred>",
         "Owner().<return>.leaseObservation()": "<inferred>",
         "Owner().<return>.loadDeclaration()": "<inferred>",
@@ -48456,7 +48545,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 950,
+        "try": 964,
         "catch": 27
       },
       "imports": [
@@ -49300,6 +49389,7 @@
         "expireOne()": "<inferred>",
         "expireTerminalHistory()": "<inferred>",
         "flush()": "<inferred>",
+        "inspectQueue()": "<inferred>",
         "inspectTransactionSource()": "<inferred>",
         "loadDeclaration()": "<inferred>",
         "observe()": "<inferred>",

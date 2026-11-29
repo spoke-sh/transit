@@ -43,6 +43,48 @@ acquires no retention pin and starts no publication, control or recovery work.
 The [managed computation contract](../../../contracts/DATAFLOW_V1.md#independent-reader-metadata-inspection)
 owns authorization, provenance and native work bounds.
 
+## Station actor inspection
+
+`POST /api/v1/station/actor` reads the actor at a PID and a declared control
+KV. Supply the current contract definition, a decimal PID and either the exact
+KV interpretation or its namespace and name. An optional actor digest binds the
+request to one declaration. The configured workbench principal needs process
+inspection, database connection, schema usage, control KV inspection and read,
+and inspection of each selected Queue and Stream.
+
+The response identifies the declaration, its data objects, the native activation
+generation and position, the control row revision, pending turn phase and input,
+and the retained and next offsets for inbox, journal and outbox. Each log has its
+own observation position. The Queue roots report scheduled items, active leases,
+blocked items and terminal items at that position. Supply an optional decimal
+`inbox_offset` or `outbox_offset` to inspect a retained item's disposition,
+attempt count, lease epoch, recorded deadline and dead-letter destination.
+A recorded lease can expire before inspection. Supply `journal_group` to observe
+that group's generation and committed next offset with the journal cut. Its lag
+is the distance to the observed tail. An unassigned group has no progress.
+Board clears a prior result when the selection changes or a fresh authorized
+observation fails.
+
+### Exchange outcomes
+
+`POST /api/v1/station/capture` reads an Exchange by its process PID, capture
+ID and declared state KV. The KV selector accepts the exact interpretation or
+its namespace and name. An optional expected digest selects a specific capture
+declaration. Use decimal strings for the PID and capture ID.
+
+The response includes the captured request and transcript coverage, first
+failure reason and prefix, caller hold, terminal status and disposition. When
+the owner has attached the original Queue source, the response also gives its
+native effect and attempt identity, phase, reconciliation deadline and
+observation position. The capture head revision and native position identify
+independent observations. An observed disposition requires the original native
+result commitment to match the capture. The configured reader needs read
+access to the declared state KV and member Stream, and inspection of the
+process. Board rechecks the reader's policy revision before disclosure.
+
+Open the process's Station tab and enter the capture state KV and capture ID
+under **Exchange capture**.
+
 ## Catalog and logical statement results
 
 `POST /api/v1/catalog` exposes read-only public catalog operations: description,
