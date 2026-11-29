@@ -6988,12 +6988,18 @@
         "CatalogDenied": 2,
         "DocumentOperationConflict": 2,
         "DocumentPathCapacity": 2,
+        "DocumentReadConflict": 4,
+        "DocumentReadMissing": 1,
         "DocumentSingleRevisionRequired": 1,
+        "InvalidDocumentAuthority": 1,
         "InvalidDocumentCursor": 7,
         "InvalidDocumentMutation": 2,
+        "InvalidDocumentRead": 2,
         "InvalidDocumentReplicaState": 1,
-        "InvalidDocumentResponse": 60,
+        "InvalidDocumentResponse": 64,
+        "InvalidDocumentRow": 1,
         "InvalidDocumentStatement": 1,
+        "TableDelegationDenied": 1,
         "UnsupportedTransactionRead": 1
       },
       "outcomes": {
@@ -7001,9 +7007,15 @@
           "ready",
           "recovering"
         ],
+        "ReadReceipt": [
+          "revision",
+          "collection"
+        ],
         "Request": [
           "apply",
           "original",
+          "retained_source",
+          "read_eligibility",
           "head",
           "guard",
           "row",
@@ -7028,6 +7040,8 @@
         "Result": [
           "recovering",
           "receipt",
+          "retained_source",
+          "read_eligibility",
           "head",
           "guard",
           "row",
@@ -7052,6 +7066,12 @@
           "checkpoint",
           "mutation"
         ],
+        "Result.read_eligibility": [
+          "original",
+          "waiting",
+          "eligible",
+          "unavailable"
+        ],
         "Work": [
           "mutation",
           "rows",
@@ -7065,8 +7085,11 @@
       },
       "error_sets": {},
       "error_returns": {
+        "ReadReceipt.validate()": "<inferred>",
         "Request.validate()": "<inferred>",
+        "Result.requireDelegatedCut()": "<inferred>",
         "Result.validate()": "<inferred>",
+        "RetainedSource.decodeRows()": "<inferred>",
         "Work.requireOutcome()": "<inferred>",
         "Work.validate()": "<inferred>",
         "checkPath()": "<inferred>",
@@ -7077,7 +7100,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 123,
+        "try": 147,
         "catch": 1
       },
       "imports": [
@@ -7204,7 +7227,7 @@
         "DocumentMutationLimitExceeded": 1,
         "DocumentReadConflict": 1,
         "DocumentRecoveryRequired": 1,
-        "InvalidDocumentRead": 2,
+        "InvalidDocumentRead": 3,
         "InvalidDocumentResponse": 1,
         "InvalidDocumentRow": 2,
         "QueryPageBudget": 1
@@ -7218,12 +7241,13 @@
         "mutation()": "<inferred>",
         "nextBorrowed()": "<inferred>",
         "open()": "<inferred>",
+        "openSchema()": "<inferred>",
         "revision()": "<inferred>",
         "validateCurrent()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 28,
+        "try": 29,
         "catch": 0
       },
       "imports": [
@@ -8728,7 +8752,8 @@
       "outcomes": {
         "readGuard().kind": [
           "table",
-          "kv"
+          "kv",
+          "document"
         ]
       },
       "error_sets": {},
@@ -8779,10 +8804,15 @@
     "packages/zig/transit-catalog/src/DirectReadDelegation.zig": {
       "errors": {
         "IncompatibleDefinition": 2,
-        "InvalidTableDelegation": 19,
-        "TableDelegationDenied": 22
+        "InvalidTableDelegation": 25,
+        "TableDelegationDenied": 35
       },
-      "outcomes": {},
+      "outcomes": {
+        "DocumentGrant.kind": [
+          "revision",
+          "collection"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Binding.context()": "<inferred>",
@@ -8794,6 +8824,10 @@
         "Closure.encode()": "<inferred>",
         "Closure.prepare()": "<inferred>",
         "Closure.proof()": "<inferred>",
+        "DocumentGrant.allow()": "<inferred>",
+        "DocumentGrant.init()": "<inferred>",
+        "DocumentGrant.requireReceipt()": "<inferred>",
+        "DocumentGrant.requireWork()": "<inferred>",
         "allow()": "<inferred>",
         "decode()": "<inferred>",
         "encode()": "<inferred>",
@@ -8806,7 +8840,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 118,
+        "try": 145,
         "catch": 0
       },
       "imports": [
@@ -10481,7 +10515,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 264,
+        "try": 265,
         "catch": 12
       },
       "imports": [
@@ -25896,6 +25930,41 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/DirectDocumentRetention.zig": {
+      "errors": {
+        "DocumentRecoveryRequired": 1,
+        "DocumentSingleRevisionRequired": 1,
+        "IncompleteSource": 2,
+        "InvalidDocumentProjection": 3,
+        "InvalidDocumentResponse": 1,
+        "InvalidQueryRequest": 2
+      },
+      "outcomes": {
+        "Acquisition": [
+          "revision",
+          "collection"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Acquisition.require()": "<inferred>",
+        "Retained.fingerprint()": "<inferred>",
+        "Selection.validate()": "<inferred>",
+        "acquire()": "<inferred>",
+        "call()": "<inferred>",
+        "close()": "<inferred>",
+        "pin()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 13,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/DirectDocumentSelect.zig": {
       "errors": {
         "CatalogDefinitionChanged": 1,
@@ -26141,6 +26210,7 @@
         "openRetained()": "<inferred>",
         "openRetainedSource()": "<inferred>",
         "prepareRow()": "<inferred>",
+        "pullBatch()": "<inferred>",
         "qualify()": "<inferred>",
         "schema()": "<inferred>",
         "start()": "<inferred>",
@@ -26563,6 +26633,41 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/RetainedDocumentQuery.zig": {
+      "errors": {
+        "FailedQuery": 2,
+        "InvalidDocumentProjection": 3,
+        "InvalidQueryBudget": 1,
+        "QueryDenied": 1,
+        "QueryPageBudget": 1,
+        "QueryResultBudget": 1,
+        "SourceChanged": 1
+      },
+      "outcomes": {
+        "Scan.data": [
+          "rows",
+          "projection"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Scan.check()": "<inferred>",
+        "Scan.nextBorrowed()": "<inferred>",
+        "Scan.validateCurrent()": "<inferred>",
+        "nextBatch()": "<inferred>",
+        "open()": "<inferred>",
+        "schema()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 18,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/RetainedSelectUpload.zig": {
       "errors": {
         "IncompleteQueryUpload": 2,
@@ -26602,7 +26707,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 43,
+        "try": 45,
         "catch": 1
       },
       "imports": [
@@ -26614,7 +26719,8 @@
       "errors": {
         "IncompatibleDefinition": 1,
         "IncompleteSource": 2,
-        "InvalidQueryRecord": 4,
+        "InvalidQueryRecord": 6,
+        "InvalidQueryRequest": 2,
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 1,
@@ -26629,6 +26735,10 @@
           "pinned",
           "closing",
           "closed"
+        ],
+        "Source": [
+          "relational",
+          "document"
         ]
       },
       "error_sets": {},
@@ -26637,8 +26747,12 @@
         "Receipt.keepActive()": "<inferred>",
         "Slot.key()": "<inferred>",
         "Slot.purpose()": "<inferred>",
+        "Source.fingerprint()": "<inferred>",
+        "Source.guard()": "<inferred>",
         "State.validate()": "<inferred>",
         "acquire()": "<inferred>",
+        "acquireSource()": "<inferred>",
+        "activeSource()": "<inferred>",
         "admission()": "<inferred>",
         "authorizeCleanup()": "<inferred>",
         "beginClose()": "<inferred>",
@@ -26649,6 +26763,7 @@
         "pinned()": "<inferred>",
         "prepare()": "<inferred>",
         "prepareClose()": "<inferred>",
+        "prepareSource()": "<inferred>",
         "receipt()": "<inferred>",
         "require()": "<inferred>",
         "requireAdmission()": "<inferred>",
@@ -26658,7 +26773,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 60,
+        "try": 69,
         "catch": 0
       },
       "imports": [
@@ -26769,7 +26884,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 67,
+        "try": 63,
         "catch": 4
       },
       "imports": [
@@ -26780,14 +26895,19 @@
     "packages/zig/transit-query-direct/src/RetainedTableSelect.zig": {
       "errors": {
         "InvalidQueryBudget": 1,
-        "InvalidQueryRequest": 2,
+        "InvalidQueryRequest": 3,
         "QueryBatchPending": 1,
         "QueryBatchUnavailable": 1,
         "QueryDenied": 1,
-        "QueryIdentityMismatch": 2,
+        "QueryIdentityMismatch": 3,
         "SourceChanged": 2
       },
-      "outcomes": {},
+      "outcomes": {
+        "query": [
+          "relational",
+          "document"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Descriptor.commitment()": "<inferred>",
@@ -26796,11 +26916,12 @@
         "Request.requireSource()": "<inferred>",
         "disclose()": "<inferred>",
         "fill()": "<inferred>",
-        "open()": "<inferred>"
+        "open()": "<inferred>",
+        "schema()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 27,
         "catch": 0
       },
       "imports": [
@@ -26883,6 +27004,7 @@
         "ApplicationTransaction.zig",
         "ComputePool.zig",
         "DirectDocumentProjection.zig",
+        "DirectDocumentRetention.zig",
         "DirectDocumentSelect.zig",
         "DirectRelationalCompilation.zig",
         "DirectRelationalQuery.zig",
@@ -26897,6 +27019,7 @@
         "ManagedTable.zig",
         "RelationalBridge.zig",
         "RelationalSpill.zig",
+        "RetainedDocumentQuery.zig",
         "RetainedSelectUpload.zig",
         "RetainedTableInput.zig",
         "RetainedTableJob.zig",
@@ -46933,7 +47056,7 @@
         "DocumentDeclarationMissing": 1,
         "DocumentDeclarationTooLarge": 2,
         "IncompatibleDefinition": 1,
-        "InvalidDocumentDeclaration": 9,
+        "InvalidDocumentDeclaration": 10,
         "InvalidDocumentKeyColumn": 1,
         "UnknownColumn": 1,
         "UnsupportedDocumentPrimaryKey": 1,
@@ -46947,6 +47070,7 @@
         "Definition.validate()": "<inferred>",
         "Owned.stored()": "<inferred>",
         "Stored.validate()": "<inferred>",
+        "decodeOwned()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
         "prepare()": "<inferred>",
@@ -46957,7 +47081,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 55,
+        "try": 56,
         "catch": 1
       },
       "imports": [
@@ -47262,31 +47386,31 @@
         "DocumentCheckpointConflict": 1,
         "DocumentCheckpointRequired": 1,
         "DocumentConflictLimitExceeded": 2,
-        "DocumentDeleted": 2,
+        "DocumentDeleted": 3,
         "DocumentDeletionConflict": 3,
         "DocumentDepthLimitExceeded": 1,
         "DocumentEpochFenced": 4,
         "DocumentEvaluationBudget": 5,
-        "DocumentHistoryUnavailable": 9,
+        "DocumentHistoryUnavailable": 10,
         "DocumentInitializationMissing": 1,
         "DocumentLogicalEvaluationRequired": 3,
         "DocumentLogicalLayoutMismatch": 9,
         "DocumentMutationLimitExceeded": 8,
-        "DocumentNotFound": 3,
+        "DocumentNotFound": 4,
         "DocumentOperationConflict": 18,
         "DocumentPartMissing": 1,
-        "DocumentPartitionConflict": 8,
+        "DocumentPartitionConflict": 10,
         "DocumentPathCapacity": 3,
         "DocumentPositionExhausted": 1,
         "DocumentProfilePartConflict": 1,
-        "DocumentReadConflict": 13,
-        "DocumentReadLimitExceeded": 21,
-        "DocumentReadMissing": 3,
-        "DocumentReadReleased": 1,
+        "DocumentReadConflict": 18,
+        "DocumentReadLimitExceeded": 22,
+        "DocumentReadMissing": 4,
+        "DocumentReadReleased": 2,
         "DocumentRecoveryMissing": 1,
         "DocumentRecoveryRequired": 2,
         "DocumentReplicaConflict": 3,
-        "DocumentRevisionBeyondCut": 2,
+        "DocumentRevisionBeyondCut": 3,
         "DocumentRevisionConflict": 5,
         "DocumentRevisionExhausted": 1,
         "DocumentSequenceMissing": 3,
@@ -47363,6 +47487,11 @@
           "collection",
           "transaction"
         ],
+        "ReadEligibility": [
+          "waiting",
+          "eligible",
+          "unavailable"
+        ],
         "RevisionEntry.kind": [
           "mutation",
           "checkpoint"
@@ -47403,7 +47532,9 @@
         "authorize()": "<inferred>",
         "beginCandidate()": "<inferred>",
         "beginCollectionRead()": "<inferred>",
+        "beginCollectionReadAt()": "<inferred>",
         "beginRead()": "<inferred>",
+        "beginReadAt()": "<inferred>",
         "causalCursor()": "<inferred>",
         "checkpointRecovery()": "<inferred>",
         "checkpointRevisionKey()": "<inferred>",
@@ -47452,6 +47583,7 @@
         "readCausalPageInner()": "<inferred>",
         "readCollectionPage()": "<inferred>",
         "readCursor()": "<inferred>",
+        "readEligibility()": "<inferred>",
         "readNextRevision()": "<inferred>",
         "readOrderedPage()": "<inferred>",
         "readOrderedPageInner()": "<inferred>",
@@ -47492,8 +47624,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 776,
-        "catch": 11
+        "try": 782,
+        "catch": 13
       },
       "imports": [
         "DirectBinary.zig",
