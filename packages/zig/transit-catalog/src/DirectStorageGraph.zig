@@ -450,6 +450,24 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .document_operation, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_segment, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
         else => {},
     }
+    return switch (work.*) {
+        .catalog_history => stepCatalogHistory(allocator, index, log, work, workspace),
+        .historical, .historical_directory, .historical_walk, .branch => stepHistorical(allocator, index, work, workspace),
+        .transaction => stepTransaction(allocator, index, log, work, workspace),
+        .queue_transfer_plan, .capture_plan, .capture_manifest, .capture_source, .document_source => stepCapture(allocator, index, work, workspace),
+        .transaction_walk, .transaction_savepoints, .transaction_controls, .transaction_intent, .transaction_document_intent, .document_transaction_actions, .document_preparation, .transaction_log_intent => stepTransactionWorkspace(allocator, index, log, work, workspace),
+        .private_index, .transaction_journal, .transaction_directory, .table_preparation, .transaction_record_directories, .transaction_records => stepTransactionDirectory(allocator, index, log, work, workspace),
+        .catalog_root, .catalog_walk, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .descriptor_sources, .foreign_input, .log_operation, .document_operation => stepCatalog(allocator, index, work, workspace),
+        .log_declaration, .queue_destination, .log_partitions, .document_partitions, .log_initialization => stepLogDeclaration(allocator, index, log, work, workspace),
+        .log_history, .log_root => stepLogHistory(allocator, index, log, work, workspace),
+        .queue_schedule, .queue_timer_index, .queue_timer_run, .queue_selection, .queue_sidecar => stepQueue(allocator, index, work, workspace),
+        .log_index, .log_compaction, .log_preparation, .log_actions, .log_transaction_source, .log_read, .log_archive_range, .log_segment, .log_wal => stepLogData(allocator, index, log, work, workspace),
+        .document_declaration, .document_initialization, .document_history, .document_root, .document_index, .document_read, .document_transaction_source, .document_collection, .document_wal => stepDocument(allocator, index, log, work, workspace),
+        .table_history, .table_root, .table_walk, .declaration, .evidence, .intent, .snapshot_copy, .snapshot, .wal, .segment => stepTable(allocator, index, log, work, workspace),
+    };
+}
+
+noinline fn stepCatalogHistory(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
     var key_buffer: [96]u8 = undefined;
     switch (work.*) {
         .catalog_history => |*walk| {
@@ -554,6 +572,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             }
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepHistorical(allocator: std.mem.Allocator, index: *s.TreeStore, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .historical => |*value| {
             const intent = value.progress.receipt.binding.intent.history;
             const state = try c.DirectHistory.State.load(allocator, index.store, value.progress);
@@ -630,6 +656,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             // additional root protects the branch's own paged source directory.
             try workspace.enqueue(.{ .catalog_walk = try .init(value.root, .{ .reference = directory.root.entries.?, .kind = .pages_only }) });
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepTransaction(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .transaction => |*value| {
             const progress = value.progress;
             const begin = progress.receipt.binding.intent.transaction.begin;
@@ -706,6 +740,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             value.slot += 1;
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepCapture(allocator: std.mem.Allocator, index: *s.TreeStore, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .queue_transfer_plan => |progress| {
             const plan = try c.DirectQueueTransferPlan.fromReceipt(allocator, index.store, progress.receipt);
             var source = try s.LogDeclaration.resolve(allocator, index.store, plan.transfer.target().interpretation);
@@ -778,6 +820,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             }
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepTransactionWorkspace(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .transaction_walk => |*value| {
             const edge = try value.walk.next(allocator, index) orelse return true;
             switch (edge) {
@@ -896,6 +946,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 try markContent(workspace, try s.LogTransactionActions.payloadKey(content, &key_buffer), content);
             }
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepTransactionDirectory(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .private_index => |*value| {
             const page = try index.load(value.reference);
             if (value.height) |height| if (page.height != height) return error.InvalidTableStorageGraph;
@@ -1006,6 +1064,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             }
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepCatalog(allocator: std.mem.Allocator, index: *s.TreeStore, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .catalog_root => |*value| {
             const root = value.root;
             const directories = [_]?s.TreeStore.pages.Reference{ root.schemas, root.schema_names, root.namespace_claims, root.namespace_pending, root.objects, root.names, root.operations, root.pending, root.native_allocations, root.dependents, root.dependencies, root.client_tokens, root.client_operations, root.client_pending, root.client_accounts, root.branches, root.branch_names, root.branch_owners, root.history_transactions, root.descriptor_definitions, root.queue_transfer_sources, root.queue_transfer_pending, root.source_writers, root.transaction_records, root.native_bindings };
@@ -1126,6 +1192,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 try workspace.enqueue(@unionInit(Work, if (is_tree) "document_partitions" else "log_partitions", .{ .definition = definition, .initialized = if (value.operation.binding.action == .create) value.operation.initialized else definition.count() }));
             }
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepLogDeclaration(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .log_declaration => |stored| {
             var declaration = try s.LogDeclaration.load(allocator, index.store, stored);
             defer declaration.deinit();
@@ -1162,6 +1236,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 try workspace.enqueue(.{ .log_history = try .init(.{ .root = decoded.root, .commitment = s.LogEvidence.hash(latest.frames[0].payload) }) });
             }
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepLogHistory(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .log_history => |*walk| {
             const context = try LogContext.fromRoot(walk.cut.root, walk.cut.root.archive);
             switch (try walk.next(allocator, index, log)) {
@@ -1223,6 +1305,13 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             value.slot += 1;
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepQueue(allocator: std.mem.Allocator, index: *s.TreeStore, work: *Work, workspace: anytype) !bool {
+    switch (work.*) {
         .queue_schedule => |*value| {
             try value.context.validate();
             try value.root.validate();
@@ -1365,6 +1454,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             value.slot += 1;
             return false;
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepLogData(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .log_index => |*value| {
             const page = try index.load(value.reference);
             if (value.height) |height| if (page.height != height) return error.InvalidLogStorageGraph;
@@ -1551,6 +1648,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 try markContent(workspace, try s.TableArchive.objectKey(content.sha256, &key_buffer), content);
             }
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepDocument(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .document_declaration => |stored| {
             var declaration = try s.DocumentDeclaration.load(allocator, index.store, stored);
             defer declaration.deinit();
@@ -1686,6 +1791,14 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 try markContent(workspace, try s.TableArchive.objectKey(content.sha256, &key_buffer), content);
             }
         },
+        else => unreachable,
+    }
+    return true;
+}
+
+noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
+    var key_buffer: [96]u8 = undefined;
+    switch (work.*) {
         .table_history => |*walk| {
             const context = try Context.fromRoot(walk.cut.root);
             const archive = walk.cut.root.archive;
@@ -1837,6 +1950,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
             if (!std.mem.eql(u8, &digest.finalResult(), &content.sha256)) return error.InvalidTableStorageGraph;
             try markContent(workspace, key, content);
         },
+        else => unreachable,
     }
     return true;
 }
