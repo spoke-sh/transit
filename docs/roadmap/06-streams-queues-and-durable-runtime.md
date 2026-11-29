@@ -32,10 +32,11 @@ a finite [gRPC worker](../../contracts/STATION_GRPC_V1.md#transactional-exchange
 E5 can recover an explicitly bound retained Table SELECT or KV-prefix SELECT
 through the [query host](../../apps/transit-query-host/README.md#retained-table-worker).
 Server registrations activate HTTP and RPC outboxes and retained query Queues.
-The protected SOURCE handoff has a local publication owner and still needs
-installed activation. F coordinates public Station, SDK and Board migration
-with M7's Document consumers. The signed direct Document caller and common
-transaction participant are available for that migration. Consumer SDKs and
+The registered SOURCE importer reopens its accepted input and capture pin after
+local owner replacement. Board inspects direct Document heads through the signed
+catalog reader. F continues the public Station, example and installed SDK
+migration. The direct Document caller, retained reads and common transaction
+participant are available to those consumers. Consumer SDKs and
 their installed proofs live in `spoke-sh/transit-sdks`.
 Foreground single-Table DML and `TRUNCATE TABLE` use the routed Table commit.
 G's latency measurements and H's qualification of a final runtime/SDK pair
