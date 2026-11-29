@@ -71,7 +71,11 @@ def main():
     self_test()
     manifest = json.loads(MANIFEST.read_text())
     assert manifest['version'] == 1 and manifest['scope']
-    cases = manifest['cases']
+    definition = json.loads((ROOT / 'contracts/transit-v1.schema.json').read_text())['x-transit']['definition']
+    # Both compilers receive the same instantiated SQL. Foreign-definition
+    # controls have literal bytes and stay fixed across contract replacements.
+    cases = [dict(case, sql=case['sql'].replace('{current_definition}', definition))
+             for case in manifest['cases']]
     assert len({case['id'] for case in cases}) == len(cases)
     for profile, owner in manifest['profiles'].items():
         assert (ROOT / owner['source']).is_file() and owner['contract'] and owner['behavior']
