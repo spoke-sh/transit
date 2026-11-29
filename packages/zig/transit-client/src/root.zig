@@ -446,7 +446,12 @@ pub const Client = struct {
         return self.call(protocol.Growth.BlockRead.Response, "/v1/blocks", try protocol.Growth.signQuery(selector, key));
     }
     pub fn query(self: *Client, selector: protocol.Growth.Query, key: protocol.Ed25519.KeyPair) !protocol.Growth.Response {
-        return self.call(protocol.Growth.Response, "/v1/query", try protocol.Growth.signQuery(selector, key));
+        return self.querySigned(try protocol.Growth.signQuery(selector, key));
+    }
+    /// Forward the original caller's signed read. The authority checks its
+    /// signature and current rights on every invocation, including repeats.
+    pub fn querySigned(self: *Client, signed: protocol.Growth.SignedQuery) !protocol.Growth.Response {
+        return self.call(protocol.Growth.Response, "/v1/query", signed);
     }
     /// No automatic creation retry: after uncertainty, retain the declaration
     /// and issue a separately signed verify request for that same payload.

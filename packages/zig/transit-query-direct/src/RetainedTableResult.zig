@@ -24,14 +24,14 @@ const Head = struct {
     chain: [32]u8,
     phase: Phase,
 };
-const Page = struct {
+pub const Page = struct {
     index: u64,
     first: u64,
     rows: u8,
     terminal: bool,
     previous: [32]u8,
     bytes: Content,
-    fn digest(self: Page, slot: Input.Slot, basis: [32]u8, schema: [32]u8) ![32]u8 {
+    pub fn digest(self: Page, slot: Input.Slot, basis: [32]u8, schema: [32]u8) ![32]u8 {
         return p.Json.hashBounded("transit.query.retained-result.page.v1", .{ slot, basis, schema, self }, 8192);
     }
 };
@@ -185,28 +185,30 @@ pub const Writer = struct {
     }
 };
 
-fn caller(input: Input, viewer: c.DirectTableClient, grant: c.DirectReadDelegation) !c.client.AuthorizationClient {
-    if (viewer.delegation != null or viewer.borrow != null or viewer.closure != null or !std.meta.eql(viewer.connection, grant.binding.connection)) return error.QueryDenied;
-    return .{ .transport = input.worker.authority, .realm = viewer.connection.scope.realm, .principal = viewer.connection.principal, .role = viewer.connection.role, .key = viewer.key };
-}
+pub const Access = @import("RetainedResultAccess.zig");
 
 /// An authenticated requester can close its job while a page is being prepared.
 /// The original database connection right fences this control, independently
 /// of the Table SELECT right required to publish another page.
 pub fn cancel(input: Input, viewer: c.DirectTableClient, arena: *std.heap.ArenaAllocator) !Phase {
+    const description = try viewer.call(.describe);
+    defer description.deinit();
+    return cancelSigned(input, try Access.cancel(viewer, input.slot, description.value.result.description.authority.database), arena);
+}
+
+pub fn cancelSigned(input: Input, access: Access, arena: *std.heap.ArenaAllocator) !Phase {
+    try access.check(input.worker.authority, input.slot, .cancel);
     const closing = try input.prepareClose(arena);
-    const client = try caller(input, viewer, closing.grant);
-    const context = try p.Json.hashBounded("transit.query.retained-result.cancel.v1", input.slot, 8192);
     const description = try input.worker.call(.describe);
     defer description.deinit();
-    const database = description.value.result.description.authority.database;
-    var guard: p.Authorization.Guard = .{ .subject = try client.proof(viewer.connection.audience, context), .requirements = @splat(null) };
-    guard.requirements[0] = .{ .object = c.TableAuthority.reference(database), .privileges = c.TableAuthority.connect };
-    _ = try client.check(guard);
+    try access.require(closing.grant.binding.connection, try Access.cancelGuard(access.guard.subject, description.value.result.description.authority.database));
     const row = try load(input, arena, null);
     const basis = if (closing.retained) |source| try source.fingerprint(closing.grant) else zero;
     var head = (try headOf(input, row, arena.allocator())) orelse start(input, basis, zero, 0);
-    if (head.phase != .running) return head.phase;
+    if (head.phase != .running) {
+        try access.check(input.worker.authority, input.slot, .cancel);
+        return head.phase;
+    }
     if (closing.phase == .closed) return error.QueryClosed;
     head.phase = .cancelled;
     const head_key = try key(input.slot, null);
@@ -214,14 +216,15 @@ pub fn cancel(input: Input, viewer: c.DirectTableClient, arena: *std.heap.ArenaA
     var changes: [2]Change = undefined;
     changes[0] = put;
     if (closing.change) |change| changes[1] = change;
-    KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes[0..if (closing.change != null) @as(usize, 2) else 1], guard) catch |err| {
+    KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes[0..if (closing.change != null) @as(usize, 2) else 1], access.guard) catch |err| {
         if (!mayNeedOriginal(err)) return err;
         const observed = load(input, arena, null) catch return err;
         const actual = (try headOf(input, observed, arena.allocator())) orelse return err;
         if (actual.phase == .running) return err;
-        _ = try client.check(guard);
+        try access.check(input.worker.authority, input.slot, .cancel);
         return actual.phase;
     };
+    try access.check(input.worker.authority, input.slot, .cancel);
     return .cancelled;
 }
 
@@ -229,12 +232,9 @@ pub const Reader = struct {
     input: Input,
     scratch: std.heap.ArenaAllocator,
     workspace: []u8,
-    index: u64 = 0,
-    rows: u64 = 0,
-    previous: [32]u8 = zero,
-    done: bool = false,
+    cursor: Access.Cursor = .{},
 
-    pub const Batch = struct { arrow: []const u8, rows: u8, total: ?u64 };
+    pub const Batch = struct { arrow: []const u8, rows: u8, total: ?u64, basis: [32]u8, schema: [32]u8 };
 
     pub fn init(input: Input) !Reader {
         const allocator = input.worker.allocator;
@@ -248,41 +248,56 @@ pub const Reader = struct {
         const arena = &self.scratch;
         const input = self.input;
         const original = try input.receipt(arena);
-        const client = try caller(input, viewer, original.grant);
-        const context = try p.Json.hashBounded("transit.query.retained-result.read.v1", .{ input.slot, self.index, self.rows, self.previous }, 8192);
-        const guard = try original.retained.guard(original.grant, try client.proof(viewer.connection.audience, context));
-        _ = try client.check(guard);
+        const source = original.retained;
+        const access = switch (source) {
+            .relational => |r| try Access.read(viewer, input.slot, self.cursor, r.authority, if (original.grant.binding.kv_prefix == null) .table else .kv),
+            .document => |r| try Access.read(viewer, input.slot, self.cursor, r.authority, .document),
+        };
+        return self.nextSigned(access, output);
+    }
+
+    pub fn nextSigned(self: *Reader, access: Access, output: std.mem.Allocator) !Batch {
+        const input = self.input;
+        const action: Access.Action = .{ .read = self.cursor };
+        try access.check(input.worker.authority, input.slot, action);
+        _ = self.scratch.reset(.retain_capacity);
+        const arena = &self.scratch;
+        const original = try input.receipt(arena);
+        try access.require(original.grant.binding.connection, try original.retained.guard(original.grant, access.guard.subject));
         const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
         if (head.phase == .cancelled) return error.QueryCancelled;
         if (head.phase != .complete) return error.IncompleteQueryResult;
         if (!std.mem.eql(u8, &head.basis, &try original.retained.fingerprint(original.grant))) return error.SourceChanged;
-        if (self.done) {
-            if (self.index != head.pages or self.rows != head.rows or !std.mem.eql(u8, &self.previous, &head.chain)) return error.IncompleteQueryResult;
-            _ = try client.check(guard);
-            return .{ .arrow = &.{}, .rows = 0, .total = head.rows };
+        const source: Access.Source = .{ .basis = head.basis, .schema = head.schema };
+        if (self.cursor.source) |expected| if (!std.meta.eql(expected, source)) return error.QueryIdentityMismatch;
+        if (self.cursor.done) {
+            if (self.cursor.index != head.pages or self.cursor.rows != head.rows or !std.mem.eql(u8, &self.cursor.previous, &head.chain)) return error.IncompleteQueryResult;
+            try access.check(input.worker.authority, input.slot, action);
+            return .{ .arrow = &.{}, .rows = 0, .total = head.rows, .basis = head.basis, .schema = head.schema };
         }
-        const row = try load(input, arena, self.index);
+        const row = try load(input, arena, self.cursor.index);
         const bytes = row.bytes orelse return error.IncompleteQueryResult;
         if (bytes.len > max_record) return error.InvalidQueryRecord;
         const record = (try p.Json.parseFromSliceOwned(Record, arena.allocator(), bytes)).value;
         const page = record.page;
         const arrow = try record.payload.decode(arena.allocator(), f.LogicalArrow.segment_bytes);
-        if (self.index >= head.pages or self.index != page.index or self.rows != page.first or !std.mem.eql(u8, &self.previous, &page.previous) or
+        if (self.cursor.index >= head.pages or self.cursor.index != page.index or self.cursor.rows != page.first or !std.mem.eql(u8, &self.cursor.previous, &page.previous) or
             !std.meta.eql(c.storage.LogBatch.content(arrow), page.bytes) or page.rows > f.LogicalArrow.max_rows or (!page.terminal and page.rows == 0) or
             page.terminal != (page.index + 1 == head.pages)) return error.IncompleteQueryResult;
         const schema = try f.LogicalInspect.segment(arena.allocator(), arrow, page.rows, self.workspace);
         if (!std.mem.eql(u8, &schema, &head.schema)) return error.QueryIdentityMismatch;
-        const next_rows = try std.math.add(u64, self.rows, page.rows);
+        const next_rows = try std.math.add(u64, self.cursor.rows, page.rows);
         const digest = try page.digest(input.slot, head.basis, schema);
         if (next_rows > head.rows or (page.terminal and (next_rows != head.rows or !std.mem.eql(u8, &digest, &head.chain)))) return error.IncompleteQueryResult;
         const result = try output.dupe(u8, arrow);
         errdefer output.free(result);
-        _ = try client.check(guard);
-        self.index += 1;
-        self.previous = digest;
-        self.rows = next_rows;
-        self.done = page.terminal;
-        return .{ .arrow = result, .rows = page.rows, .total = if (self.done) self.rows else null };
+        try access.check(input.worker.authority, input.slot, action);
+        self.cursor.source = source;
+        self.cursor.index += 1;
+        self.cursor.previous = digest;
+        self.cursor.rows = next_rows;
+        self.cursor.done = page.terminal;
+        return .{ .arrow = result, .rows = page.rows, .total = if (self.cursor.done) self.cursor.rows else null, .basis = head.basis, .schema = head.schema };
     }
 
     pub fn deinit(self: *Reader) void {

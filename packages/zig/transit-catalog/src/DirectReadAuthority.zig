@@ -18,7 +18,8 @@ pub fn validate(self: Self) !void {
 pub fn guard(self: Self, subject: a.Subject) !a.Guard {
     return self.readGuard(subject, .table);
 }
-pub fn readGuard(self: Self, subject: a.Subject, kind: enum { table, kv, document }) !a.Guard {
+pub const Kind = enum { table, kv, document };
+pub fn readGuard(self: Self, subject: a.Subject, kind: Kind) !a.Guard {
     try self.validate();
     var result: a.Guard = .{ .subject = subject, .requirements = @splat(null) };
     result.requirements[0] = .{ .object = c.TableAuthority.reference(self.database), .privileges = c.TableAuthority.connect };
