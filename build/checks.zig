@@ -2166,11 +2166,17 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/station-ledger/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
+        .imports = &.{ .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "transit_query_direct", .module = b.dependency("transit_query_direct", .{ .target = target, .optimize = optimize }).module("transit_query_direct") } },
     }) });
     const install_ledger = b.addInstallArtifact(station_ledger, .{});
     b.step("example-station-ledger", "Install the Station ledger example").dependOn(&install_ledger.step);
     examples_step.dependOn(&install_ledger.step);
+    const declared_ledger = b.addSystemCommand(&.{ "python3", "-B" });
+    declared_ledger.addFileArg(b.path("tests/runner/launch.py"));
+    declared_ledger.addFileArg(b.path("tests/runtime/station/declared_ledger.py"));
+    for ([_]*std.Build.Step.Compile{ authority_fixture, direct_table_client, station_ledger }) |artifact| declared_ledger.addArtifactArg(artifact);
+    declared_ledger.has_side_effects = true;
+    declared_ledger.stdio = .inherit;
     const station_test = b.addSystemCommand(&.{ "python3", "-B" });
     station_test.addFileArg(b.path("tests/runner/launch.py"));
     station_test.addFileArg(b.path("tests/runtime/station/station.py"));
@@ -2181,7 +2187,9 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     station_test.addArtifactArg(fault_server);
     station_test.has_side_effects = true;
     station_test.stdio = .inherit;
-    b.step("test-station", "Prove recoverable Station callers against durable authority").dependOn(&station_test.step);
+    const station_checks = b.step("test-station", "Prove recoverable Station callers against durable authority");
+    station_checks.dependOn(&station_test.step);
+    station_checks.dependOn(&declared_ledger.step);
     const upgrade_tests = b.addSystemCommand(&.{ "python3", "-B" });
     upgrade_tests.addFileArg(b.path("tests/runner/launch.py"));
     upgrade_tests.addFileArg(b.path("tests/runtime/deployment/runtime_upgrade.py"));

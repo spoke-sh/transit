@@ -165,6 +165,12 @@ class Reference:
         values = {"disable_env_expansion": True, "vars": {"KUBECTL": shlex.join(argv),
                   "TRANSIT_PORT": self.installation.load()["base_port"] + 1,
                   "BOARD_HOST": self.installation.board["host"], "BOARD_PORT": self.installation.board["port"]}}
+        if self.installation.example == "station":
+            port = self.installation.load()["base_port"]
+            values["processes"] = {"result-forward": {
+                "command": f'exec {{{{.KUBECTL}}}} port-forward deployment/transit {port}:{port} 2>&1',
+                "availability": {"restart": "always", "backoff_seconds": 1},
+                "log_location": "result-forward.log"}}
         write(self.path / "process-compose.vars.json", values)
         self.forwarder.pc("up", "-f", ROOT / "deploy/reference/process-compose.yaml", "-f", self.path / "process-compose.vars.json", "--disable-dotenv", "-D", manager=True, capture=True)
 
@@ -174,7 +180,9 @@ class Reference:
             if roles is not None and role not in roles:
                 continue
             if role == "node" and (self.path / "station-services/services.json").exists():
-                data.update({name: "station-services/" + name + ".seed" for name in ("station-observer", "station-lifecycle")})
+                data.update({name: "station-services/" + name + ".seed" for name in ("station-observer", "station-lifecycle", "station-query")})
+            if role == "board" and (self.path / "board/catalog.key").exists():
+                data["catalog"] = "board/catalog.key"
             # Structured stdin prevents credentials entering argv or Helm history.
             self.kube("apply", "-f", "-", input=json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": role + "-credentials"},
                 "stringData": {key: (self.path / relative).read_text().strip() for key, relative in data.items()}}))

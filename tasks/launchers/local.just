@@ -33,8 +33,8 @@ endpoints:
     python3 -B launchers/main.py local endpoints
 
 # Inspect the realm through Board's read-only API.
-inspect:
-    python3 -B launchers/main.py local inspect
+inspect request_id="":
+    python3 -B launchers/main.py local inspect --request-id {{quote(request_id)}}
 
 # Show recent service logs (or manager for native lifecycle/probe evidence).
 logs service="node":

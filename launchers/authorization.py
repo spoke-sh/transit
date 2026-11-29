@@ -84,6 +84,82 @@ def station(changes, realm, workers, registrar):
     return dict(authorization=dict(role=data, data=binding), catalog=catalog)
 
 
+def declared_station(changes, realm, pids, resource, principals, service_keys):
+    """Keep declaration ownership, operator input and worker execution distinct."""
+    ledger = pids['ledger']
+    roles = {}
+    for name, (principal, key) in service_keys.items():
+        pid = pids.get(name)
+        role = changes.apply(name + '-login', {'create_role': {
+            'name': f'station/{ledger}/{name}'.encode().hex(), 'login': True}})
+        roles[name] = role
+        changes.apply(name + '-credential', {'bind_credential': dict(
+            principal=principal, role=role, public_key=key, pid=ledger if name == 'lifecycle' else pid)})
+        if pid is not None:
+            changes.apply(name + '-process', {'grant': dict(object={'kind': 'process', 'id': pid},
+                grantee=role, privileges=88)})
+    catalog = register_catalog(changes.apply, changes.definition, realm=realm, resource=resource,
+                               owner=roles['installer'], registrar=service_keys['registrar'][0],
+                               audience=ledger, database_name='ledger')
+    profile = catalog['authority']
+    for name, role in roles.items():
+        if name == 'registrar':
+            continue
+        for label, obj, privileges in (('database', profile['database'], 1),
+                                      ('namespace', profile['initial_schema_authority'], 3 if name == 'installer' else 1)):
+            changes.apply(name + '-' + label, {'grant': dict(object={'kind': 'domain', 'id': obj},
+                          grantee=role, privileges=privileges)})
+    for worker, pid in pids.items():
+        changes.apply('viewer-' + worker, {'grant': dict(object={'kind': 'process', 'id': pid},
+                      grantee=roles['viewer'], privileges=16)})
+    # The registrar records control KV ownership in the worker role. Only the
+    # install credential needs to select those owners when admitting their DDL.
+    for worker in (*pids, "query", "operator"):
+        changes.apply('install-owner-' + worker, {'membership': dict(member=roles['installer'],
+                      role=roles[worker], inherit=False, set=True)})
+    changes.apply('observer-inspect', {'grant': dict(object={'kind': 'realm', 'id': 0},
+                  grantee=roles['observer'], privileges=16)})
+    changes.apply('lifecycle-child', {'grant': dict(object={'kind': 'process', 'id': ledger},
+                  grantee=roles['lifecycle'], privileges=17)})
+    return dict(roles=roles, catalog=catalog,
+                workers={name: dict(pid=pid, principal=principals[name], role=roles[name]) for name, pid in pids.items()})
+
+
+def grant_station_resources(changes, installed, roles):
+    resources = installed['resources']
+
+    def grant(subject, name, target, privileges):
+        changes.apply('direct-' + subject + '-' + name, {'grant': dict(
+            object={'kind': 'domain', 'id': target['authorization']},
+            grantee=roles[subject], privileges=privileges)})
+
+    for worker, objects in resources.items():
+        for name, rights in [('state', 7), ('table', 7), ('inbox', 31), ('outbox', 7), ('journal', 5)]:
+            grant(worker, name, objects[name], rights)
+        grant('operator', worker + '-input', objects['inbox'], 5)
+        grant('viewer', worker + '-control', objects['control'], 3)
+        for name in ('inbox', 'outbox', 'journal'):
+            grant('viewer', worker + '-' + name, objects[name], 1)
+    for sender, destination in [('requester', 'ledger'), ('requester', 'coordinator'),
+                                ('ledger', 'requester'), ('coordinator', 'requester')]:
+        grant(sender, destination + '-delivery', resources[destination]['inbox'], 5)
+    for role in ('requester', 'coordinator'):
+        grant(role, 'timers', installed['timers'], 5)
+    query = installed['query']
+    grant('query', 'query-queue', query['queue'], 27)
+    grant('query', 'query-upload', query['upload'], 3)
+    grant('operator', 'query-queue', query['queue'], 5)
+    grant('observer', 'timers', installed['timers'], 27)
+    for role in ('observer', 'lifecycle'):
+        grant(role, 'supervisor-state', resources['coordinator']['state'], 3)
+        grant(role, 'child-control', resources['ledger']['control'], 7 if role == 'lifecycle' else 3)
+    grant('observer', 'supervisor-inbox', resources['coordinator']['inbox'], 5)
+    grant('observer', 'requester-inbox', resources['requester']['inbox'], 5)
+    grant('operator', 'ledger-table', resources['ledger']['table'], 1)
+    grant('operator', 'supervisor-state', resources['coordinator']['state'], 3)
+    grant('operator', 'requester-state', resources['requester']['state'], 3)
+
+
 def register_catalog(apply, definition, *, realm, resource, owner, registrar, audience, database_name):
     """Register the direct data domains and bind their initial database and schema."""
     domains = [apply('domain-' + name, {'register_domain': dict(registrar=registrar, actions=mask, lifetime_resource=resource)})

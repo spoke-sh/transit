@@ -243,7 +243,10 @@ class Local:
                 # Native bootstrap publishes the original catalog declaration.
                 # Activate that declared host before starting application roles.
                 record = json.loads((self.path / 'server-data/installation/installation.json').read_text())
-                if record.get('external_table') is None or record.get('station_manifest') is None:
+                if record.get('external_table') is None:
+                    self.restart('node')
+                self.installation.deploy_resources()
+                if record.get('station_manifest') is None:
                     self.restart('node')
             return
         elif name in self.installation.workloads:

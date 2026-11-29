@@ -1,0 +1,111 @@
+//! Signed operator operations for the declared account. Persist the queue
+//! operation and destination before calling enqueue again after a lost reply.
+const std = @import("std");
+const station = @import("transit_station");
+const c = station.catalog;
+const p = station.protocol;
+const wire = c.client;
+const App = @import("AccountBehavior.zig");
+
+pub fn run(init: std.process.Init, path: []const u8, comptime Config: type, comptime perform: anytype) !void {
+    var arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer arena.deinit();
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, path, arena.allocator(), .limited(wire.max_body));
+    const config = (try p.Json.parseFromSlice(Config, arena.allocator(), bytes)).value;
+    if (config.definition != p.Growth.current_definition) return error.IncompatibleContract;
+    var key = try wire.readKey(init.gpa, init.io, config.seed_file);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    var transport = wire.Client.init(init.gpa, init.io, config.url);
+    defer transport.deinit();
+    transport.timeout_ms = 30000;
+    const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &transport, .service = &transport, .connection = config.connection, .key = key };
+    if (Config == @import("Declarations.zig").Config) (try client.call(.initialize)).deinit();
+    const result = try perform(&arena, client, config);
+    var buffer: [8192]u8 = undefined;
+    var output = std.Io.File.stdout().writer(init.io, &buffer);
+    var encoded: std.json.Stringify = .{ .writer = &output.interface };
+    try p.Json.write(result, &encoded);
+    try output.interface.writeByte('\n');
+    try output.interface.flush();
+}
+
+pub const Enqueue = struct {
+    definition: p.Growth.Definition,
+    url: []const u8,
+    seed_file: []const u8,
+    connection: c.DirectTableProtocol.Connection,
+    destination: App.Mailbox,
+    operation: u64,
+    payload: []const u8,
+};
+
+pub fn enqueue(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, config: Enqueue) !p.StreamQueue.AppendReceipt {
+    const destination = config.destination;
+    try c.Model.nativeId(destination.pid);
+    try destination.inbox.validate();
+    const operation: p.DataLifecycle.Operation = .{ .scope = config.connection.scope, .principal = config.connection.principal, .operation = config.operation };
+    try operation.validate();
+    const envelope: station.Envelope = .{ .kind = .cast, .payload = config.payload };
+    const bytes = try envelope.encodeAlloc(arena.allocator());
+    const cells = [_]c.fuze.Types.Values.Cell{ .{ .value = .{ .atom = .{ .signed = destination.pid } } }, .{ .value = .{ .atom = .{ .bytes = bytes } } } };
+    const buffer = try arena.allocator().alloc(u8, c.storage.LogBatch.header_bytes + c.storage.LogBatch.row_header_bytes + c.fuze.TableRow.max_bytes);
+    const payload = try c.storage.LogBatch.encode(station.Runner.logSchema(destination.inbox.interpretation.object.object), operation, .queue, &.{.{ .cells = &cells }}, buffer);
+    const append: p.StreamQueue.Append = .{ .target = destination.inbox, .operation = operation, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
+    const result = try c.DirectQueueClient.apply(arena, client, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
+    if (result != .operation or result.operation == null or result.operation.? != .enqueue) return error.LedgerEnqueueUnresolved;
+    const receipt = result.operation.?.enqueue;
+    try receipt.requireAppend(append);
+    return receipt;
+}
+
+pub const Inspect = struct {
+    definition: p.Growth.Definition,
+    url: []const u8,
+    seed_file: []const u8,
+    connection: c.DirectTableProtocol.Connection,
+    namespace: u64,
+    table: p.DataLifecycle.Definition,
+    requester_state: p.DataLifecycle.Definition,
+    coordinator_state: p.DataLifecycle.Definition,
+    ledger_pid: u64,
+};
+
+const Observation = struct {
+    table: p.DataLifecycle.Definition,
+    position: p.DataLifecycle.Position,
+    balance: ?i64,
+    answer: ?[]const u8,
+    route: ?station.Registry.Binding,
+    child: ?station.Supervisor.Child,
+};
+
+pub fn inspect(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, config: Inspect) !Observation {
+    const a = arena.allocator();
+    const lookup = try client.call(.{ .lookup = .{ .namespace = config.namespace, .name = "ledger" } });
+    defer lookup.deinit();
+    const table = lookup.value.result.lookup orelse return error.LedgerDefinitionChanged;
+    if (!std.meta.eql(table.interpretation.interpretation, config.table)) return error.LedgerDefinitionChanged;
+    var schema = try c.CatalogDefinition.decodeSchema(a, table.schema);
+    defer schema.deinit();
+    var buffer: [c.fuze.Collation.max_sort_key_bytes]u8 = undefined;
+    const key = try c.DirectTransactionReader.encodeKey(schema.schema, &.{.{ .value = .{ .atom = .{ .signed = 1 } } }}, &buffer);
+    const response = try client.call(.{ .read_current = .{ .namespace = config.namespace, .interpretation = config.table, .expected = table.position, .selection = .{ .key = try c.DirectTableProtocol.Binary.encode(a, key) } } });
+    defer response.deinit();
+    const balance = if (response.value.result.current_read.selection.key) |row| value: {
+        var decoded = try c.fuze.TableRow.decode(a, schema.schema, try row.decode(a, c.fuze.TableRow.max_bytes));
+        defer decoded.deinit();
+        break :value try App.amount(decoded.row().cells);
+    } else null;
+    const KV = c.DirectKVClient;
+    const answer = try KV.readBinaryRow(arena, client, config.requester_state, "answer");
+    const route = try KV.readBinaryRow(arena, client, config.requester_state, "last-route");
+    const child = try KV.readBinaryRow(arena, client, config.coordinator_state, &station.Supervisor.key(config.ledger_pid));
+    return .{
+        .table = config.table,
+        .position = table.position,
+        .balance = balance,
+        .answer = answer.bytes,
+        .route = if (route.bytes) |bytes| try station.Registry.Binding.decode(bytes) else null,
+        .child = if (child.bytes) |bytes| try station.Supervisor.Child.decode(bytes) else null,
+    };
+}

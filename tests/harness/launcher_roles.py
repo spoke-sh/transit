@@ -11,11 +11,15 @@ from runner.paths import ROOT
 from harness.processes import children, command
 
 
-def courier_pid(launcher):
+def server_role_pid(launcher, config_suffix):
     manager = next(row['pid'] for row in launcher.services() if row['name'] == 'node')
-    roles = [pid for pid in children(manager) if '/courier.json' in command(pid)]
+    roles = [pid for pid in children(manager) if config_suffix in command(pid)]
     assert len(roles) == 1, (manager, roles)
     return roles[0]
+
+
+def courier_pid(launcher):
+    return server_role_pid(launcher, '/courier.json')
 
 
 def courier_signal(installation, launcher, signum):

@@ -1,110 +1,101 @@
-//! Finite query composition for this application. Freeze actual catalog metadata
-//! before uploading; every bounded continuation reconstructs the same bundle.
+//! The caller saves the exact delegated Table cut before submitting the SELECT.
+//! Replacement uses the same upload, Queue operation and signed result cursor.
 const std = @import("std");
-const q = @import("transit_query");
-const s = q.station;
+const q = @import("transit_query_direct");
+const c = q.catalog;
 const p = q.protocol;
-const Ledger = @import("Ledger.zig");
-const Authorization = @import("Authorization.zig");
-const Data = @import("Data.zig");
-pub const limits: q.Bundle.Limits = .{ .pages = 32, .segments = 8, .result_bytes = 65536 };
-pub const continuation = p.Value.init("ledger.query") catch unreachable;
-const prefix = "\x00ledger.query/";
-fn bundleKey(input: u64) p.Value {
-    var bytes: [24]u8 = undefined;
-    bytes[0..16].* = "\x00ledger.query-a/".*;
-    std.mem.writeInt(u64, bytes[16..24], input, .big);
-    return p.Value.init(&bytes) catch unreachable;
+const d = p.DataLifecycle;
+const Queue = q.RetainedTableQueue;
+const Access = q.RetainedTableResult.Access;
+const statement: q.RetainedTableSelect.Request = .{
+    .name = "ledger",
+    .sql = "SELECT * FROM ledger WHERE id = 1",
+    .limits = .{ .requests = 64, .rows = 2, .result_bytes = 65536 },
+};
+pub const Prepare = struct {
+    definition: p.Growth.Definition,
+    url: []const u8,
+    seed_file: []const u8,
+    connection: c.DirectTableProtocol.Connection,
+    endpoint: []const u8,
+    namespace: u64,
+    table: d.Definition,
+    registration: Queue,
+    operation: u64,
+};
+pub const Saved = struct {
+    definition: p.Growth.Definition,
+    url: []const u8,
+    seed_file: []const u8,
+    connection: c.DirectTableProtocol.Connection,
+    endpoint: []const u8,
+    registration: Queue,
+    request: Queue.Request,
+    enqueue: d.Operation,
+    authority: c.DirectReadAuthority,
+};
+
+pub fn prepare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Prepare) !Saved {
+    try cfg.registration.validate();
+    if (cfg.operation == 0 or cfg.operation > p.max_counter - 2) return error.InvalidLedgerBinding;
+    const lookup = try client.call(.{ .lookup = .{ .namespace = cfg.namespace, .name = statement.name } });
+    defer lookup.deinit();
+    const table = lookup.value.result.lookup orelse return error.LedgerDefinitionChanged;
+    if (!std.meta.eql(table.interpretation.interpretation, cfg.table)) return error.LedgerDefinitionChanged;
+    const job: d.Operation = .{ .scope = cfg.connection.scope, .principal = cfg.connection.principal, .operation = cfg.operation };
+    const slot: q.RetainedTableInput.Slot = .{ .definition = cfg.definition, .store = cfg.registration.store, .upload = cfg.registration.upload, .job = job, .source = 0, .request = try statement.commitment(arena.allocator()) };
+    var pin_owner = job;
+    pin_owner.operation += 1;
+    const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = cfg.definition, .connection = client.connection, .executor = cfg.registration.connection.principal, .interpretation = cfg.table, .expected = table.position, .selection = .current, .owner = pin_owner, .retention = .snapshot, .purpose = try slot.purpose() });
+    const description = try client.call(.describe);
+    defer description.deinit();
+    const policy = description.value.result.description.authority;
+    var append = job;
+    append.operation += 2;
+    return .{ .definition = cfg.definition, .connection = cfg.connection, .url = cfg.url, .seed_file = cfg.seed_file, .endpoint = cfg.endpoint, .registration = cfg.registration, .request = .{ .slot = slot, .admission = grant }, .enqueue = append, .authority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = table.authorization } };
 }
-fn keyFor(input: u64) p.Value {
-    var bytes: [prefix.len + 8]u8 = undefined;
-    @memcpy(bytes[0..prefix.len], prefix);
-    std.mem.writeInt(u64, bytes[prefix.len..], input, .big);
-    return p.Value.init(&bytes) catch unreachable;
+
+pub fn submit(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Saved) !p.StreamQueue.AppendReceipt {
+    const slot = cfg.request.slot;
+    if (!std.meta.eql(slot.request, try statement.commitment(arena.allocator()))) return error.QueryIdentityMismatch;
+    const upload: q.RetainedSelectUpload = .{ .client = client, .store = cfg.registration.upload, .slot = slot };
+    _ = try upload.begin(arena, try statement.descriptor());
+    _ = try upload.append(arena, 0, statement.sql);
+    _ = try upload.seal(arena);
+    return cfg.registration.enqueue(arena, client, cfg.enqueue, cfg.request);
 }
-fn first(turn: *s.Turn) !?p.Growth.Entry {
-    var committed = turn.committed();
-    const page = try committed.page(try p.Value.init(prefix));
-    const entry = page.entries[0] orelse return null;
-    if (!std.mem.startsWith(u8, entry.key.slice(), prefix)) return null;
-    if (entry.key.len != prefix.len + 8) return error.InvalidLedgerQuery;
-    return entry;
-}
-fn wake(turn: *s.Turn) !void {
-    try turn.cast(turn.delivery.pid, continuation);
-}
-pub fn enqueue(allocator: std.mem.Allocator, turn: *s.Turn, resource: u64, owner: u64, authority: Authorization, binding: Data.Binding) !void {
-    if (try q.UnifiedUpload.active(turn) != null or try first(turn) != null) {
-        try turn.put(try p.Value.init("answer"), try p.Value.init("query.v1.busy"));
-        return;
+
+const Observation = struct { job: d.Operation, basis: [32]u8, rows: u64, balance: ?i64 };
+
+pub fn result(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Saved) !Observation {
+    const a = arena.allocator();
+    const slot = cfg.request.slot;
+    var endpoint = c.client.Client.init(client.allocator, client.authority.http.io, cfg.endpoint);
+    defer endpoint.deinit();
+    endpoint.timeout_ms = 30000;
+    const workspace = try a.alloc(u8, q.fuze.LogicalArrow.working_bytes);
+    var cursor: Access.Cursor = .{};
+    var balance: ?i64 = null;
+    // At most one primary-key row and its (possibly empty) terminal page.
+    for (0..2) |_| {
+        const request: q.RetainedResultService.Request = .{ .slot = slot, .access = try Access.read(client, slot, cursor, cfg.authority, .table), .action = .{ .read = cursor } };
+        const response = try request.send(&endpoint);
+        defer response.deinit();
+        const page = response.value.outcome.page;
+        const bytes = try page.decode(a, workspace, slot, cursor);
+        var schema = try q.fuze.LogicalInspect.infer(a, bytes, workspace);
+        defer schema.deinit();
+        var batch = try q.fuze.LogicalInspect.decode(a, schema.descriptor.type, bytes, page.rows, workspace);
+        defer batch.deinit();
+        for (batch.rows) |row| {
+            if (balance != null) return error.InvalidLedgerValue;
+            balance = try @import("AccountBehavior.zig").amount(row.cells);
+        }
+        if (page.total) |total| {
+            if (total != @intFromBool(balance != null)) return error.IncompleteQueryResult;
+            return .{ .job = slot.job, .basis = page.basis, .rows = total, .balance = balance };
+        }
+        cursor = page.cursor;
     }
-    const client = try binding.client(allocator, authority.client);
-    var metadata = try Data.definition(client, binding, Ledger.schemaAt(binding));
-    defer metadata.deinit();
-    var source = try q.TableSource.from(allocator, client.connection, metadata.value);
-    defer source.deinit();
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    const description = try q.Bundle.fromSql(arena.allocator(), .{ .resource = resource, .source = .{ .table = source.source } }, "ledger", "SELECT id, amount FROM ledger", limits);
-    const input = turn.delivery.input.position;
-    const bundle = try description.authorizeCapture(authority.client, client, owner, resource, turn.delivery.pid, turn.view.resource, .{ .executor = binding.executor, .operation = input, .expected = metadata.value.position });
-    var bytes: [q.Bundle.max_bytes]u8 = undefined;
-    // The original grant, cut and signature are saved together. Continuations
-    // cannot refresh them after rotation, revocation or concurrent Table writes.
-    try turn.writeBlock(bundleKey(input), try bundle.encode(&bytes));
-    try turn.write(keyFor(input), p.Value.integer(@intCast(input)));
-    try wake(turn);
-}
-pub fn drive(allocator: std.mem.Allocator, turn: *s.Turn, owner: u64, observer: ?u64) !void {
-    if (try s.Frame.source(turn.delivery.input) != turn.delivery.pid) return error.AccessDenied;
-    const pending = (try first(turn)) orelse return;
-    const namespace = std.mem.readInt(u64, pending.key.slice()[prefix.len..][0..8], .big);
-    if (namespace == 0 or namespace > p.max_counter) return error.InvalidLedgerQuery;
-    if (try pending.value.asInteger() != namespace) return error.InvalidLedgerQuery;
-    var bytes: [q.Bundle.max_bytes]u8 = undefined;
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    const bundle = try q.Bundle.decode(arena.allocator(), (try turn.readBlock(bundleKey(namespace), &bytes)) orelse return error.InvalidLedgerQuery);
-    if (bundle.source.source != .table or bundle.source.source.table.scope.realm != turn.delivery.realm) return error.InvalidLedgerQuery;
-    _ = try bundle.subject(owner, turn.delivery.pid, turn.view.resource);
-    const reference = try bundle.reference(turn.view.resource, namespace);
-    const status = (try q.UnifiedUpload.status(turn, namespace)) orelse {
-        try q.UnifiedUpload.begin(turn, reference);
-        return wake(turn);
-    };
-    if (!std.meta.eql(status.reference, reference)) return error.InvalidLedgerQuery;
-    switch (status.phase) {
-        .uploading => {
-            const publication = reference.publication();
-            const descriptor = try publication.inspect(turn, reference.record);
-            if (descriptor.written == reference.spec.chunks()) {
-                try q.UnifiedUpload.seal(turn, namespace);
-            } else {
-                const encoded = try bundle.encode(&bytes);
-                const offset = descriptor.written * s.Publication.chunk_bytes;
-                _ = try publication.append(turn, reference.record, descriptor.written, encoded[offset .. offset + try reference.spec.size(descriptor.written)]);
-            }
-            try wake(turn);
-        },
-        .sealed => {
-            _ = try q.UnifiedUpload.submitWithObserver(turn, namespace, owner, observer);
-            try turn.write(pending.key, null);
-        },
-        else => return error.InvalidLedgerQuery,
-    }
-}
-/// The ordinary Waiting preprocessing has already authenticated the source and
-/// correlation. The shared upload owns outcome decoding; the app saves its ID.
-pub fn reply(turn: *s.Turn, frame: s.Frame, owner: u64) !bool {
-    const index = (try turn.read(q.UnifiedRecords.key('i', frame.correlation, 0))) orelse return false;
-    const namespace = try q.UnifiedRecords.readIdentity(index);
-    try q.UnifiedUpload.reply(turn, frame, owner);
-    const status = (try q.UnifiedUpload.status(turn, namespace)) orelse return error.InvalidLedgerQuery;
-    if (status.phase == .complete) {
-        try turn.put(try p.Value.init("last-query"), p.Value.integer(@intCast(namespace)));
-    } else if (status.failure) |failure| {
-        var bytes: [128]u8 = undefined;
-        try turn.put(try p.Value.init("answer"), try p.Value.init(try std.fmt.bufPrint(&bytes, "station.query.error.{s}", .{if (failure.denied()) "QueryDenied" else @tagName(failure.code)})));
-    } else try turn.put(try p.Value.init("answer"), try p.Value.init("query.v1.cancelled"));
-    return true;
+    return error.IncompleteQueryResult;
 }

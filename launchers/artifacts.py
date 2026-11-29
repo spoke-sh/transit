@@ -78,6 +78,8 @@ class Artifacts:
         helper_names = []
         if "tools/transit-client-host" not in candidates or any(r in roles for r in ("node", "counter", "controller")):
             helper_names.append("transit-client-host")
+        if self.installation.example == "station" and ("tools/example-station-ledger" not in candidates or "example-station-ledger" in names):
+            helper_names.append("example-station-ledger")
         target = None
         architecture = None
         if self.installation.profile != "local":
