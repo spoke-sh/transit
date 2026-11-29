@@ -116,6 +116,16 @@
       "source": "packages/zig/transit-fuze/src/KVWorkloadSql.zig",
       "contract": "contracts/sql/README.md",
       "behavior": "Pure typed KV PUT/GET/DELETE preparation and literal binding against an explicit INT64 value specification; no catalog lookup, authorization or durable admission."
+    },
+    "document_ddl": {
+      "source": "packages/zig/transit-fuze/src/DocumentDdl.zig",
+      "contract": "contracts/DOCUMENT_V1.md",
+      "behavior": "Compile Document collection creation, schema and policy changes and retirement against an explicit row schema."
+    },
+    "document_inspection": {
+      "source": "packages/zig/transit-fuze/src/DocumentDdl.zig",
+      "contract": "contracts/DOCUMENT_V1.md",
+      "behavior": "Parse an inspection of a named Document collection without disclosing catalog contents."
     }
   },
   "cases": [
@@ -9944,6 +9954,271 @@
         "accepted": false,
         "code": "sql.invalid_stream_slice_bounds",
         "category": "binding"
+      }
+    },
+    {
+      "id": "document-create-one",
+      "sql": "CREATE DOCUMENT IF NOT EXISTS public.items (id INT64 PRIMARY KEY) WITH (profile='versioned')",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-create-two",
+      "sql": "CREATE DOCUMENT items (id INT64 PRIMARY KEY,value TEXT) WITH (profile='versioned',representation='sql_row')",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-create-three",
+      "sql": "CREATE DOCUMENT items (id INT64 PRIMARY KEY,value TEXT,x INT64) WITH (profile='versioned',representation='sql_row',retention='unlimited')",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-add",
+      "sql": "ALTER DOCUMENT items ADD value2 TEXT",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-add-column",
+      "sql": "ALTER DOCUMENT items ADD COLUMN value2 INTEGER DEFAULT 0",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop-field",
+      "sql": "ALTER DOCUMENT items DROP value",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop-column-restrict",
+      "sql": "ALTER DOCUMENT items DROP COLUMN value RESTRICT",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-rename-field",
+      "sql": "ALTER DOCUMENT items RENAME value TO other",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-rename-column",
+      "sql": "ALTER DOCUMENT items RENAME COLUMN value TO other",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-rename",
+      "sql": "ALTER DOCUMENT items RENAME TO other",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-set-default",
+      "sql": "ALTER DOCUMENT items ALTER value SET DEFAULT 5",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop-default",
+      "sql": "ALTER DOCUMENT items ALTER COLUMN value DROP DEFAULT",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-set-not-null",
+      "sql": "ALTER DOCUMENT items ALTER value SET NOT NULL",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop-not-null",
+      "sql": "ALTER DOCUMENT items ALTER COLUMN value DROP NOT NULL",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-alter-type",
+      "sql": "ALTER DOCUMENT items ALTER value TYPE INT128",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-set-data-type",
+      "sql": "ALTER DOCUMENT items ALTER COLUMN value SET DATA TYPE INT128",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop",
+      "sql": "DROP DOCUMENT items",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-drop-if-exists",
+      "sql": "DROP DOCUMENT IF EXISTS items RESTRICT",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-rename-collection",
+      "sql": "ALTER DOCUMENT items RENAME TO saved",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-alter-policy",
+      "sql": "ALTER DOCUMENT items SET (retention='unlimited')",
+      "profile": "document_ddl",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-list",
+      "sql": "SHOW DOCUMENTS",
+      "profile": "settings",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-keyword-name",
+      "sql": "SELECT documents FROM items",
+      "profile": "table_query",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      },
+      "basis": "CREATE TABLE items (id INT64 PRIMARY KEY, documents INT64)"
+    },
+    {
+      "id": "document-show-collection",
+      "sql": "SHOW DOCUMENT public.items",
+      "profile": "document_inspection",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "document-describe-collection",
+      "sql": "DESCRIBE DOCUMENT items",
+      "profile": "document_inspection",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
       }
     }
   ]

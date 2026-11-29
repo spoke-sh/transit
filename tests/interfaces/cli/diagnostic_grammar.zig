@@ -7,7 +7,7 @@ const f = q.fuze;
 const Case = struct {
     id: []const u8,
     sql: []const u8,
-    profile: enum { query, table_query, historical_selector, template, declaration, table_ddl, view_ddl, log_ddl, log_inspection, log_append, log_consume, log_claim, log_settlement, log_offset, kv_workload, mutation, application, relational, authorization, settings, transaction, managed, source } = .query,
+    profile: enum { query, table_query, historical_selector, template, declaration, table_ddl, document_ddl, document_inspection, view_ddl, log_ddl, log_inspection, log_append, log_consume, log_claim, log_settlement, log_offset, kv_workload, mutation, application, relational, authorization, settings, transaction, managed, source } = .query,
     value_type: f.Unified.Type = .int64,
     source: []const u8 = "items",
     basis: []const u8 = "CREATE TABLE items (id INT64 PRIMARY KEY, value INT64)",
@@ -99,6 +99,10 @@ fn compile(allocator: std.mem.Allocator, case: Case, binding: *f.Sql.Binding, lo
             var value = try f.LogDdl.compile(allocator, case.sql, .transit, location);
             defer value.deinit();
         },
+        .document_inspection => {
+            const parser = try f.SqlTyped.init(allocator, case.sql, location);
+            _ = (try f.DocumentDdl.inspection(parser)) orelse return error.UnsupportedStatement;
+        },
         .log_inspection => {
             const parser = try f.SqlTyped.init(allocator, case.sql, location);
             _ = (try f.LogDdl.inspection(parser)) orelse return error.UnsupportedStatement;
@@ -158,11 +162,14 @@ fn compile(allocator: std.mem.Allocator, case: Case, binding: *f.Sql.Binding, lo
                 return err;
             };
         },
-        .table_ddl, .mutation => {
+        .table_ddl, .document_ddl, .mutation => {
             var basis = try f.TableDdl.compile(allocator, case.basis, null, null);
             defer basis.deinit();
             const schema = try basis.statement.create.bind(7);
-            if (case.profile == .table_ddl) {
+            if (case.profile == .document_ddl) {
+                var value = try f.DocumentDdl.compile(allocator, case.sql, .{ .schema = schema }, location);
+                defer value.deinit();
+            } else if (case.profile == .table_ddl) {
                 var value = try f.TableDdl.compile(allocator, case.sql, schema, location);
                 defer value.deinit();
             } else {
@@ -214,7 +221,7 @@ pub fn main(init: std.process.Init) !void {
                         if (binding.location == null) binding.location = location;
                         break :blk f.SqlDiagnostic.logClaim(case.sql, err, binding);
                     },
-                    .table_ddl, .view_ddl => f.SqlDiagnostic.tableDdl(case.sql, err, location),
+                    .table_ddl, .document_ddl, .view_ddl => f.SqlDiagnostic.tableDdl(case.sql, err, location),
                     .relational, .table_query => f.SqlDiagnostic.tableSelect(case.sql, err, location),
                     .declaration => f.SqlDiagnostic.writeCompiler(case.sql, err, .declaration, binding),
                     else => f.SqlDiagnostic.bound(case.sql, err, false, binding),
