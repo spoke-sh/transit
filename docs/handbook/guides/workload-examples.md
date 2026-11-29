@@ -219,23 +219,28 @@ this small example is not a historical simulation engine.
 
 Two operators edit the title and Unicode body of a shared note while one is
 disconnected. The [Document example](../../../examples/station-document/README.md)
-submits their changes in reverse order, observes conflicts, resolves them
-explicitly and recovers after writer/store loss. It also demonstrates stale
-replica resynchronization after opted-in compaction.
+submits the saved changes, observes both titles and resolves the conflict. After
+losing an acknowledgement and reconnecting to the restarted server, the editor
+recovers its original receipt once the operator restores its grant.
 
-The inspector binds both field reads to one accepted revision:
+The reader pages through the title alternatives using its saved revision pin.
 
 <!-- source-excerpt: examples/station-document/main.zig -->
 ```zig
-const description = try client.describe(identity);
-const title = (try client.readPath(description.reference, &.{try doc.Model.Name.init("title")})).value;
-const body = (try client.readPath(description.reference, &.{try doc.Model.Name.init("body")})).value;
+const receipt = try self.pin(query.pin);
+var cursor = (try self.read(.{ .causal_cursor = .{ .receipt = receipt, .path = query.path } })).causal_cursor;
+while (!cursor.complete) {
+    const page = (try self.read(.{ .causal_page = .{ .receipt = receipt, .path = query.path, .cursor = cursor } })).causal_page orelse return error.DocumentPageMissing;
+    try self.print(page);
+    cursor = page.cursor;
+    _ = self.output.reset(.retain_capacity);
+}
 ```
 
-The [complete inspector](../../../examples/station-document/main.zig) reads text
-through bounded sequence pages and reports revision, merge epoch, retained floor
-and title alternatives. Its 512-byte/128-page display budget fails explicitly
-when exceeded. It does not silently choose a conflicting title or truncate text.
+The [editor](../../../examples/station-document/main.zig) uses the same pin to
+read the merged text. After a checkpoint closes the old merge epoch, the delayed
+editor reads its replica progress and the reader can still inspect the change
+through its retained pin.
 
 The [Document example guide](../../../examples/station-document/README.md) owns the
 complete fixture and its run commands. The same pattern can support shared
