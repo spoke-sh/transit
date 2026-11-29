@@ -68,11 +68,10 @@ pub fn next(self: *Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableC
     const a = arena.allocator();
     const buffered = try self.capture.buffer(arena, reader, self.cursor);
     var next_cursor = self.cursor;
-    var next_validator = self.validator;
     const part = buffered.data;
     const result: Result = switch (part) {
         .member => |member| member: {
-            const kind: Kind = switch (next_validator) {
+            const kind: Kind = switch (self.validator) {
                 .http => |*validator| http_part: {
                     const kind = std.enums.fromInt(http.Kind, member.evidence.kind) orelse return error.InvalidHttpCapture;
                     try validator.push(kind, member.bytes);
@@ -88,7 +87,7 @@ pub fn next(self: *Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableC
         },
         .end => |end| .{ .complete = .{
             .coverage = try host.foreign(Capture.Coverage, a, end.coverage),
-            .terminal = switch (next_validator) {
+            .terminal = switch (self.validator) {
                 .http => |*validator| .{ .http = try host.foreign(http.Completion, a, try validator.finish()) },
                 .grpc => |*validator| .{ .grpc = try host.foreign(rpc.Capture.Completion, a, try validator.finish()) },
             },
@@ -96,7 +95,6 @@ pub fn next(self: *Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableC
     };
     _ = try buffered.disclose(self.capture, arena, reader, &next_cursor);
     self.cursor = next_cursor;
-    self.validator = next_validator;
     self.finished = result == .complete;
     return result;
 }
