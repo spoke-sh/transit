@@ -89,21 +89,21 @@ passes each reading to the SQL owner as a typed parameter.
 
 <!-- source-excerpt: examples/station-sdk/rust/src/lib.rs -->
 ```rust
-    match QueryCodec.decode(turn.body())? {
-        QueryMessage::Delete { key } => turn.table(
-            &format!("DELETE FROM {table} WHERE id = $1"),
-            &[Some(parameter(key))],
-        ),
-        QueryMessage::Insert { key, value } => turn.table(
-            &format!("INSERT INTO {table} (id, value) VALUES ($1, $2)"),
-            &[Some(parameter(key)), value.map(parameter)],
-        ),
-        QueryMessage::Update { key, value } => turn.table(
-            &format!("UPDATE {table} SET value = $2 WHERE id = $1"),
-            &[Some(parameter(key)), value.map(parameter)],
-        ),
-        _ => Err(unexpected()),
-    }
+match QueryCodec.decode(turn.body())? {
+    QueryMessage::Delete { key } => turn.table(
+        &format!("DELETE FROM {table} WHERE id = $1"),
+        &[Some(parameter(key))],
+    ),
+    QueryMessage::Insert { key, value } => turn.table(
+        &format!("INSERT INTO {table} (id, value) VALUES ($1, $2)"),
+        &[Some(parameter(key)), value.map(parameter)],
+    ),
+    QueryMessage::Update { key, value } => turn.table(
+        &format!("UPDATE {table} SET value = $2 WHERE id = $1"),
+        &[Some(parameter(key)), value.map(parameter)],
+    ),
+    _ => Err(unexpected()),
+}
 ```
 
 The Table write commits with the Queue input. A replacement host restores the
@@ -124,27 +124,25 @@ and correlation before publishing the observed value.
 
 <!-- source-excerpt: examples/station-sdk/typescript/src/counter.ts -->
 ```typescript
-    if (kind === "cast" && message.kind === "start") {
-      if ((await turn.get(requestKey)) !== undefined) throw new HandlerError("Already started");
-      const id = await turn.call(
-        this.#counter.inbox,
-        this.#counter.pid,
-        counterCodec.encode({ kind: "read" }),
-      );
-      await turn.put(requestKey, u64Codec.encode(id));
-    } else if (
-      kind === "reply" &&
-      message.kind === "total" &&
-      origin?.kind === "actor" &&
-      origin.pid === this.#counter.pid
-    ) {
-      const saved = await turn.get(requestKey);
-      if (saved === undefined || u64Codec.decode(saved) !== correlation)
-        throw new HandlerError("Unexpected counter correlation");
-      await turn.put(observedKey, u64Codec.encode(message.value));
-    } else throw new HandlerError("Unexpected requester message");
-  }
-}
+if (kind === "cast" && message.kind === "start") {
+  if ((await turn.get(requestKey)) !== undefined) throw new HandlerError("Already started");
+  const id = await turn.call(
+    this.#counter.inbox,
+    this.#counter.pid,
+    counterCodec.encode({ kind: "read" }),
+  );
+  await turn.put(requestKey, u64Codec.encode(id));
+} else if (
+  kind === "reply" &&
+  message.kind === "total" &&
+  origin?.kind === "actor" &&
+  origin.pid === this.#counter.pid
+) {
+  const saved = await turn.get(requestKey);
+  if (saved === undefined || u64Codec.decode(saved) !== correlation)
+    throw new HandlerError("Unexpected counter correlation");
+  await turn.put(observedKey, u64Codec.encode(message.value));
+} else throw new HandlerError("Unexpected requester message");
 ```
 
 The [TypeScript example guide](https://github.com/spoke-sh/transit-sdks/blob/2a910481c2f778aefbb74f7f9cd5c5d19b4c103b/examples/station-sdk/typescript/README.md) describes the two
