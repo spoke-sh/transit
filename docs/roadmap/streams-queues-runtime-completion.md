@@ -140,6 +140,25 @@ coordinated final SDK qualification remain open.
 · [Signed data and lifecycle](../../contracts/DIRECT_TABLE_V1.md)
 · [Caller recovery](../../packages/zig/transit-data-client/README.md)
 
+### Signed Station capture callers and inspection
+
+At runtime `36925f89d` and SDK `2a910481`, the installed Python and Node
+callers prepared an original unary RPC through the signed catalog. Both
+repeated each member ordinal, froze the request in the originating Queue turn
+and settled the caller notification. The peer checked a binary metadata value
+and resolved credential. After removing the peer and credential, a separately
+authorized reader verified the response bytes and terminal chain. Each schedule
+observed one external call. The signed HTTP caller and the Board Chromium
+capture inspection also passed at this runtime revision. The Board proof
+checked the observed native attempt, protocol status, foreign digest rejection
+and denial after grant revocation.
+
+The installed direct-catalog gates for Python and Node also ran the four actor
+replacement schedules on this pair. These results cover those callers and
+schedules. F still requires the remaining SDK and example migrations, legacy
+authority removal and the launcher matrix. H requires qualification on the
+final paired revisions.
+
 ### Account-wide Table write routing checkpoint
 
 A foreground single-partition Table write now publishes its original token,
