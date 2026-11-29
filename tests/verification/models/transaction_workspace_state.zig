@@ -33,9 +33,9 @@ const profile: a.Profile = .{ .database_domain = 1, .schema_domain = 2, .table_d
 const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
 
 const Access = struct {
-    calls: usize = 0,
     allowed: bool = true,
-    epoch_change_at: usize = std.math.maxInt(usize),
+    epoch_change_on_object: ?p.Authorization.ObjectRef = null,
+    epoch: u64 = 1,
     const Context = struct { access: *Access, requested: p.Authorization.Guard };
 
     fn erased(context: *anyopaque) *Access {
@@ -50,9 +50,18 @@ const Access = struct {
     }
     fn acquire(context: *anyopaque) !P.Guard.Fence {
         const value: *Context = @ptrCast(@alignCast(context));
-        value.access.calls += 1;
         if (!value.access.allowed) return error.CatalogDenied;
-        return .{ .writer_epoch = 1, .policy_epoch = if (value.access.calls >= value.access.epoch_change_at) 2 else 1 };
+        if (value.access.epoch_change_on_object) |object| {
+            for (value.requested.requirements) |slot| {
+                const requirement = slot orelse break;
+                if (requirement.object.eql(object)) {
+                    value.access.epoch += 1;
+                    value.access.epoch_change_on_object = null;
+                    break;
+                }
+            }
+        }
+        return .{ .writer_epoch = 1, .policy_epoch = value.access.epoch };
     }
     fn release(_: *anyopaque) void {}
     fn registered(_: *anyopaque, kind: a.Kind, id: u64) !?p.Authorization.Object {
@@ -355,13 +364,16 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
                 advance_epoch_on_cut = true;
             },
             .AcquireCut => {
-                if (advance_epoch_on_cut) access.epoch_change_at = access.calls + 5;
+                // Advance when the second selected Table is authorized. Token
+                // recovery and unrelated guard checks precede the actual cut.
+                if (advance_epoch_on_cut) access.epoch_change_on_object = a.reference(111);
                 if (catalog.acquireTransaction(binding1.?.key, access.policy())) |_| {
                     cut_acquired = true;
                 } else |err| {
                     last_error = try expectedError(err);
                 }
-                access.epoch_change_at = std.math.maxInt(usize);
+                access.epoch_change_on_object = null;
+                advance_epoch_on_cut = false;
             },
             .AdmitStmt1 => {
                 const saved = access.allowed;
