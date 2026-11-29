@@ -156,7 +156,7 @@ pub const CaptureResponse = struct {
         const http = @import("transit_station_http");
         const rpc = @import("transit_station_grpc");
         const status = if (evidence.terminal) |terminal| switch (evidence.protocol) {
-            http.protocol_format => if (terminal.code >= 200 and terminal.code <= 599) terminal.code else return error.InvalidExchangeRecord,
+            http.protocol_format => if (terminal.code >= 200 and terminal.code <= 599) terminal.code else return error.InvalidHttpCapture,
             rpc.protocol_format => try rpc.Capture.Completion.statusFromTerminalCode(terminal.code),
             else => null,
         } else null;

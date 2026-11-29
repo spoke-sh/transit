@@ -3816,7 +3816,7 @@
     },
     "packages/zig/transit-board-api/src/root.zig": {
       "errors": {
-        "InvalidExchangeRecord": 1,
+        "InvalidHttpCapture": 1,
         "InvalidObservation": 8
       },
       "outcomes": {
