@@ -28,7 +28,7 @@ pub fn handle(value: c.DirectClientToken.Key, identity: x.Identity) !x.Handle {
     try result.validate();
     return result;
 }
-pub fn command(call: Call) g.results.Command {
+pub fn command(call: Call) !g.results.Command {
     return switch (call.work) {
         .begin => .begin,
         .statement => |work| if (work.kv_command) |kv_cmd| switch (kv_cmd) {
@@ -40,6 +40,7 @@ pub fn command(call: Call) g.results.Command {
             .delete => .delete,
             else => unreachable,
         },
+        .document_statement => error.UnsupportedTransactionStatement,
         .log_statement => |work| switch (work.request.work) {
             .append => |append| if (append.kind == .stream) .produce else .enqueue,
             .stream_offset => .commit_offset,
@@ -167,7 +168,7 @@ pub fn project(caller: c.DirectTableClient, state: c.DirectClientToken.Progress,
     const call = state.receipt.binding.intent.transaction_call;
     var output: g.session_protocol.Operation = .{
         .identity = .{ .account = state.receipt.binding.key.account, .id = state.id(), .kind = .transaction },
-        .command = command(call),
+        .command = try command(call),
         .token = state.receipt.binding.key.token,
         .phase = .ready,
         .cancellation_requested = state.cancel,
@@ -180,7 +181,7 @@ pub fn project(caller: c.DirectTableClient, state: c.DirectClientToken.Progress,
     const identity: x.Identity = switch (call.work) {
         .begin => |work| .{ .begin = work.operation, .branch = call.connection.branch },
         .statement => |work| work.request.statement.transaction,
-        .log_statement => |work| work.request.statement.transaction,
+        inline .log_statement, .document_statement => |work| work.request.statement.transaction,
         .savepoint => |work| work.request.transaction,
         .settle => |work| if (value == .settled) value.settled.begin.identity else (try (Native{ .catalog = caller }).inspect(work.key)).begin.identity,
     };
@@ -207,6 +208,7 @@ pub fn project(caller: c.DirectTableClient, state: c.DirectClientToken.Progress,
                 output.outcome = .rejected;
             },
         },
+        .document_statement => return error.UnsupportedTransactionStatement,
         .log_statement => |outcome| switch (outcome) {
             .provisional => |row| {
                 attribution.evidence = .{ .statement = .{ .identity = row.statement, .refusal = null } };

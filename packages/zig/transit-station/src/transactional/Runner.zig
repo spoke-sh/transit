@@ -451,7 +451,7 @@ const Reader = struct {
                     return error.ActorStatementRefused;
                 },
             },
-            .log => |value| switch (value.outcome) {
+            inline .log, .document => |value| switch (value.outcome) {
                 .provisional => {},
                 .rejected => |rejected| {
                     if (rejected.reason == .conflict) {
@@ -535,7 +535,7 @@ const Journal = struct {
 };
 fn isOptimisticConflict(rejected: c.DirectTransactionRequest.BatchRejection) bool {
     return switch (rejected.reason) {
-        .log => |reason| reason == .conflict,
+        inline .log, .document => |reason| reason == .conflict,
         .state => |reason| reason == .data_changed,
     };
 }

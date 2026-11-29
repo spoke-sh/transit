@@ -1100,7 +1100,7 @@ fn advance(self: Self, client: c.DirectTableClient, value: M.Declaration, work: 
             const completion = try Native.execute(client, transaction.key, work.execution.statement.?);
             work.execution.completion = completion;
             const reason: ?@FieldType(Failure, "reason") = switch (completion) {
-                .state => |result| if (result.outcome == .provisional) null else .execution,
+                inline .state, .document => |result| if (result.outcome == .provisional) null else .execution,
                 .log => |result| if (result.outcome == .provisional) null else switch (result.outcome.rejected.reason) {
                     .lease_expired => .lease_expired,
                     .lease_fenced => .lease_fenced,
