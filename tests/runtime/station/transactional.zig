@@ -540,6 +540,16 @@ fn examplePath(init: std.process.Init, profile: []const u8, suffix: []const u8) 
     return std.fmt.allocPrint(init.arena.allocator(), "{s}.example-{s}", .{ profile, suffix });
 }
 
+fn setupLedger(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
+    var pids: [3]u64 = undefined;
+    for (&pids) |*pid| {
+        pid.* = try admin.submit(.{ .spawn = .{} });
+        _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid.* }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) } });
+        _ = try admin.submit(.{ .own = .{ .pid = pid.*, .expected_generation = 0, .worker = client.connection.principal } });
+    }
+    try save(init, try examplePath(init, profile, "ledger-deployment"), .{ .definition = p.Growth.current_definition, .connection = client.connection, .pids = pids });
+}
+
 fn setupExamples(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8) !void {
     (try client.call(.initialize)).deinit();
     var output: std.heap.ArenaAllocator = .init(init.gpa);
@@ -2924,6 +2934,7 @@ fn captureReplayAccess(init: std.process.Init, client: c.DirectTableClient, admi
 }
 
 pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, command: []const u8) !void {
+    if (std.mem.eql(u8, command, "ledger-setup")) return setupLedger(init, client, admin, role, profile);
     if (std.mem.eql(u8, command, "examples-setup")) return setupExamples(init, client, admin, role, profile);
     if (std.mem.eql(u8, command, "examples-observe")) return observeExamples(init, client, profile);
     if (std.mem.eql(u8, command, "calls")) return exerciseCalls(init, client, admin, role);

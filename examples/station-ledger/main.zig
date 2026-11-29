@@ -1,12 +1,12 @@
-//! Reference Station caller. Credentials and provider placement stay outside
-//! handlers; all state and messages use the public Transit protocol.
+//! Run one declared Station behavior under its current signed activation.
 const std = @import("std");
-const query = @import("transit_query");
-const station = query.station;
-const handler = @import("handler.zig");
-const Authorization = @import("Authorization.zig");
-const wire = station.client;
+const station = @import("transit_station");
+const wire = station.catalog.client;
+const p = station.protocol;
 const telemetry = wire.observability.telemetry;
+const Application = @import("AccountBehavior.zig");
+const Declarations = @import("Declarations.zig");
+const Configuration = Declarations.Configuration;
 const Config = struct {
     url: []const u8,
     realm: u64,
@@ -15,15 +15,7 @@ const Config = struct {
     generation: u64 = 0,
     seed_file: ?[]const u8 = null,
     activation_directory: ?[]const u8 = null,
-    association: []const u8 = "data",
-    role: @FieldType(handler.Application, "role") = .ledger,
-    destination: ?u64 = null,
-    observer: ?u64 = null,
-    registry: ?u64 = null,
-    source_resource: ?u64 = null,
-    peer_resource: ?u64 = null,
-    peer_principal: ?u64 = null,
-    authorization: ?Authorization.Configuration = null,
+    declaration: Configuration,
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -37,92 +29,69 @@ pub fn main(init: std.process.Init) !void {
         return err;
     };
 }
+
 fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const once = args.len == 3 and std.mem.eql(u8, args[1], "--once");
-    const local = args.len == 3 and std.mem.eql(u8, args[1], "--transit-bootstrap-v1");
-    const bootstrap = local or (args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json"));
-    if (args.len != 2 and !once and !bootstrap) return error.ExpectedConfiguration;
     const allocator = init.arena.allocator();
-    const bytes = if (bootstrap and !local) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[if (once or local) 2 else 1], allocator, .limited(wire.max_body));
-    var config = if (local) value: {
-        const A = wire.Application;
-        const supplied = (try wire.protocol.Json.parseFromSlice(A.Bootstrap, allocator, bytes)).value;
+    const args = try init.minimal.args.toSlice(allocator);
+    const Commands = @import("Commands.zig");
+    if (args.len == 3) {
+        if (std.mem.eql(u8, args[1], "--declare-resources")) return Commands.run(init, args[2], Declarations.Config, Declarations.install);
+        if (std.mem.eql(u8, args[1], "--enqueue")) return Commands.run(init, args[2], Commands.Enqueue, Commands.enqueue);
+        if (std.mem.eql(u8, args[1], "--inspect")) return Commands.run(init, args[2], Commands.Inspect, Commands.inspect);
+    }
+    const once = args.len == 3 and std.mem.eql(u8, args[1], "--once");
+    const declare = args.len == 3 and std.mem.eql(u8, args[1], "--declare");
+    const local = args.len == 3 and std.mem.eql(u8, args[1], "--transit-bootstrap-v1");
+    const placed = args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
+    if (args.len != 2 and !once and !declare and !local and !placed) return error.ExpectedConfiguration;
+    const bytes = if (placed) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[args.len - 1], allocator, .limited(wire.max_body));
+    var config = if (local) parsed: {
+        const supplied = (try p.Json.parseFromSlice(wire.Application.Bootstrap, allocator, bytes)).value;
         try supplied.validate();
         if (!std.mem.eql(u8, supplied.contract, "station-ledger-v1")) return error.UnsupportedApplicationContract;
-        const domain = (try wire.protocol.Json.parseFromSlice(struct { role: @FieldType(Config, "role"), destination: []const u8, observer: []const u8 }, allocator, supplied.configuration)).value;
-        // The local coordinator profile needs native state only. Ledger/requester
-        // Table authority is provisioned by the external example's declaration.
-        if (domain.role != .coordinator) return error.UnsupportedApplicationRole;
-        break :value Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .activation_directory = supplied.activation_directory, .role = domain.role, .destination = try A.binding(supplied.roles, domain.destination), .observer = try A.binding(supplied.services, domain.observer) };
-    } else (try wire.protocol.Json.parseFromSlice(Config, allocator, bytes)).value;
-    if (bootstrap and (config.seed_file != null or (!local and config.generation != 0))) return error.InvalidBootstrap;
-    if (!bootstrap and config.seed_file == null) return error.MissingSeedFile;
+        break :parsed Config{ .url = supplied.url, .realm = supplied.realm, .principal = supplied.principal, .pid = supplied.pid, .generation = supplied.generation, .declaration = (try p.Json.parseFromSlice(Configuration, allocator, supplied.configuration)).value };
+    } else (try p.Json.parseFromSlice(Config, allocator, bytes)).value;
+    if ((local or placed) == (config.seed_file != null) or (placed and config.generation != 0)) return error.InvalidBootstrap;
+    const actor = try station.Runner.declare(allocator, config.declaration.actor);
+    if (actor.pid != config.pid or actor.connection.scope.realm != config.realm) return error.InvalidLedgerBinding;
+    var application = try Application.init(config.declaration.application, actor);
     var key = if (config.seed_file) |path| try wire.readKey(init.gpa, init.io, path) else key: {
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);
         try init.io.randomSecure(&seed);
-        break :key try wire.protocol.Ed25519.KeyPair.generateDeterministic(seed);
+        break :key try p.Ed25519.KeyPair.generateDeterministic(seed);
     };
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-    var client = wire.Client.init(init.gpa, init.io, config.url);
-    defer client.deinit();
-    client.observer = diagnostics;
-    if (local) try wire.bootstrap.awaitGrowingOwnership(&client, .{ .realm = config.realm, .principal = config.principal, .pid = config.pid, .generation = config.generation, .public_key = key.public_key.toBytes() }, key, 120000) else if (bootstrap) config.generation = try wire.bootstrap.awaitActivation(&client, config.realm, config.pid, config.principal, key);
-    var behavior = try station.GenServer.init(.{
-        .client = &client,
-        .realm = config.realm,
-        .principal = config.principal,
-        .pid = config.pid,
-        .generation = config.generation,
-        .key = key,
-    }, config.association);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&behavior.session.key));
+    var transport = wire.Client.init(init.gpa, init.io, config.url);
+    defer transport.deinit();
+    transport.observer = diagnostics;
+    transport.timeout_ms = 30000;
+    if (local) try wire.bootstrap.awaitGrowingOwnership(&transport, .{ .realm = config.realm, .principal = config.principal, .pid = config.pid, .generation = config.generation, .public_key = key.public_key.toBytes() }, key, 120000);
+    if (placed) config.generation = try wire.bootstrap.awaitActivation(&transport, config.realm, config.pid, config.principal, key);
+    var connection = actor.connection;
+    connection.principal = config.principal;
+    const client: station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &transport, .service = &transport, .connection = connection, .key = key };
+    const activation: p.Transaction.Execution = .{ .realm = config.realm, .pid = config.pid, .principal = config.principal, .generation = config.generation, .code = actor.code, .workload = actor.workload, .input = null };
+    var runner = try station.Runner.init(init.gpa, client, actor, activation);
+    defer runner.deinit();
+    if (!once) try runner.bootstrap();
+    if (declare) return;
+    if (!(try runner.inspect()).initialized) return error.ActorNotInitialized;
     if (config.activation_directory) |directory| {
-        _ = try behavior.session.receive();
         const marker = try std.fmt.allocPrint(allocator, "{s}/{d}-{d}-{d}.activation", .{ directory, config.realm, config.pid, config.generation });
         const file = try std.Io.Dir.cwd().createFile(init.io, marker, .{ .exclusive = true });
         file.close(init.io);
     }
-
-    const resources: wire.ResourceReader = .{ .wire = &client, .realm = config.realm, .principal = config.principal, .key = key };
-    var application: handler.Application = .{ .allocator = init.gpa, .resources = resources, .role = config.role, .destination = config.destination, .observer = config.observer, .registry = config.registry, .source_resource = config.source_resource, .peer_resource = config.peer_resource, .peer_principal = config.peer_principal };
-    if (config.authorization) |authorization| {
-        if (authorization.role == 0 or authorization.role > wire.protocol.max_counter) return error.InvalidApplicationAuthorization;
-        try authorization.data.validate();
-        if (authorization.data.scope.realm != config.realm or
-            (config.role == .ledger and authorization.data.executor != config.principal)) return error.InvalidLedgerDataBinding;
-        application.authority = .{ .data = authorization.data, .client = .{ .transport = &client, .realm = config.realm, .principal = config.principal, .role = authorization.role, .key = key } };
-    } else if (config.role != .coordinator) return error.MissingApplicationAuthorization;
-    defer if (application.authority) |*authority| std.crypto.secureZero(u8, std.mem.asBytes(&authority.client.key));
-    const enabled = config.role == .ledger and config.destination != null;
-    const adapter: []u8 = if (enabled) try init.gpa.alloc(u8, query.UnifiedBehavior.adapter_bytes) else &.{};
-    defer if (enabled) init.gpa.free(adapter);
-    const workspace: []u8 = if (enabled) try init.gpa.alloc(u8, query.fuze.Unified.Arrow.working_bytes) else &.{};
-    defer if (enabled) init.gpa.free(workspace);
-    const cancellation = query.fuze.execution.Cancellation.init(false);
-    if (enabled) application.capture = .{ .adapter = adapter, .workspace = workspace, .cancellation = &cancellation };
     while (true) {
-        const proposed_deadline: u64 = @intCast(std.Io.Clock.real.now(init.io).toMilliseconds() + 30_000);
-        const result = behavior.step(application.behavior(), proposed_deadline) catch |err| switch (err) {
-            error.InvalidLedgerDataBinding, error.LedgerDataBindingChanged, error.MissingLedgerDataBinding, error.IncompatibleDefinition, error.AccessDenied, error.StaleActivation, error.ProcessExpired, error.ProcessTerminated, error.BlockedProcess, error.MissingStateAssociation, error.RequiredStateAssociation, error.InvalidStateAssociation, error.MissingStateResource => return err,
-            else => {
-                if (client.contended(err)) {
-                    if (behavior.pending == null and behavior.ready != null) try behavior.discard();
-                } else if (behavior.pending == null and (err == error.Rejected or err == error.Conflict)) {
-                    if (client.last_rejection != .StaleStateResource and client.last_rejection != .QueryExpired and client.last_rejection != .StateViewExpired) return err;
-                    if (client.last_rejection == .StateViewExpired) behavior.view_id = null;
-                    if (behavior.ready != null) try behavior.discard();
-                } else if (wire.Client.unavailable(err) and behavior.pending == null and behavior.ready != null) try behavior.discard();
-                diagnostics.event(.{ .name = "station.retry", .level = .warn, .outcome = .failed, .error_type = @errorName(err) });
-                try init.io.sleep(.fromMilliseconds(100), .awake);
-                continue;
-            },
+        const result = runner.advanceWaiting(application.handler(), 250) catch |err| {
+            if (err != error.AuthorityUnavailable and !wire.Client.unavailable(err) and !transport.contended(err)) return err;
+            try init.io.sleep(.fromMilliseconds(100), .awake);
+            continue;
         };
         switch (result) {
-            .idle => if (once) return error.NoPendingInput else try init.io.sleep(.fromMilliseconds(50), .awake),
-            .progress => {},
-            .blocked => return behavior.handler_error orelse error.BlockedProcess,
+            .idle => if (once) return error.NoPendingInput,
+            .recovering => {},
+            .blocked => return error.BlockedProcess,
             .committed => {
                 diagnostics.event(.{ .name = "station.turn", .level = .info, .outcome = .ok });
                 if (once) return;
