@@ -2121,7 +2121,10 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             expected: Capture.Disposition,
             fn run(raw: *anyopaque, turn: *s.Turn) !void {
                 const me: *@This() = @ptrCast(@alignCast(raw));
-                const observed = try me.cap.completeCaller(turn);
+                const observed = me.cap.completeCaller(turn) catch |err| {
+                    std.debug.print("HTTP caller {d} completion failed: {s}\n", .{ me.cap.pid, @errorName(err) });
+                    return err;
+                };
                 try t.expectEqual(me.expected, observed.disposition);
                 try turn.put("http-result", @tagName(observed.disposition));
             }
