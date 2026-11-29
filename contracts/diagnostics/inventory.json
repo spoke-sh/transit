@@ -6156,12 +6156,16 @@
           "namespaces",
           "tables",
           "resources",
+          "document_collections",
+          "document_operations",
           "table",
           "storage",
           "dependencies"
         ],
         "Response": [
           "catalog",
+          "document_collections",
+          "document_operations",
           "history",
           "definitions",
           "resources",
@@ -6172,12 +6176,14 @@
       },
       "error_sets": {},
       "error_returns": {
+        "DocumentCollection.from()": "<inferred>",
+        "DocumentOperation.from()": "<inferred>",
         "apply()": "<inferred>",
         "storage()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 24,
+        "try": 34,
         "catch": 0
       },
       "imports": [
