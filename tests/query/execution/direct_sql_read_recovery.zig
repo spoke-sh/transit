@@ -28,7 +28,7 @@ pub fn recover(init: std.process.Init, client: c.DirectTableClient, directory: s
     // including an unknown acquisition reply. It never invents a new snapshot.
     try t.expect(try replacement.tick(client));
     try t.expect(try replacement.inspect(client, 0) == null);
-    const response = try client.call(.{ .pin_status = .{ .object = original.table.interpretation.interpretation.object, .owner = original.owner() } });
+    const response = try client.call(.{ .pin_status = .{ .object = original.table.?.interpretation.interpretation.object, .owner = original.owner() } });
     defer response.deinit();
     try t.expect(response.value.result.pin_state.released);
     const first = try acquire(&replacement, client);
