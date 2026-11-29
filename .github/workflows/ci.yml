@@ -171,7 +171,7 @@ jobs:
   sdks:
     needs: plan
     if: needs.plan.outputs.sdks == 'true'
-    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@5b9be74eb605bdbbf80fbca6b871ba7ce5bff485
+    uses: spoke-sh/transit-sdks/.github/workflows/ci.yml@e111852a3cdac4cd40be0d54d723b135c8e76bf1
     with:
       sdk_revision: ${{ needs.plan.outputs.sdk_revision }}
       transit_revision: ${{ github.sha }}
