@@ -29,13 +29,17 @@ can recover one admitted effect after peer receipt without sending again. E4 add
 a finite [gRPC worker](../../contracts/STATION_GRPC_V1.md#transactional-exchange-worker),
 [Flight replay](../../packages/zig/transit-station-flight/README.md) and a
 [protected SOURCE handoff](../../contracts/SOURCE_V1.md#private-transactional-http-handoff).
-E5 can run and recover an explicitly bound retained Table SELECT through the
-[query host](../../apps/transit-query-host/README.md#retained-table-worker).
-Direct KV capture and automatic server activation remain open in E5 and E6. The public Station,
-ABI, SDK and Board cutover (F) joins M7's direct Document and consumer gates.
-Consumer SDKs and their installed proofs now live in `spoke-sh/transit-sdks`.
-Single-WAL Table commit, `TRUNCATE` and latency work (G) can proceed
-independently. H qualifies a frozen runtime/SDK pair against all R0–R10 exits.
+E5 can recover an explicitly bound retained Table SELECT or KV-prefix SELECT
+through the [query host](../../apps/transit-query-host/README.md#retained-table-worker).
+Server registrations activate HTTP and RPC outboxes and retained query Queues.
+The protected SOURCE handoff has a local publication owner and still needs
+installed activation. F coordinates public Station, SDK and Board migration
+with M7's Document consumers. The signed direct Document caller and common
+transaction participant are available for that migration. Consumer SDKs and
+their installed proofs live in `spoke-sh/transit-sdks`.
+Foreground single-Table DML and `TRUNCATE TABLE` use the routed Table commit.
+G's latency measurements and H's qualification of a final runtime/SDK pair
+remain open. [Direct Document and Table checkpoints](streams-queues-runtime-completion.md#direct-document-and-table-write-checkpoints)
 
 The [private Station implementation plan, 2026-11-11](station-transaction-implementation.md)
 records **Batch 5: one private transactional Station behavior**. The native
