@@ -364,10 +364,10 @@ class Installation:
         resource = json.loads((self.path / "state-resource.json").read_text())
         self.command("worker-state-" + identity, {"grant_resource": {"resource": resource, "subject": 1, "permissions": 7}})
 
-    def native_query(self, kind):
+    def native_query(self, kind, *, principal=0, seed=None):
         client = Client(self.client_host, self.url)
-        frozen = client.prepare(self.path / "operator/root.key",
-                                {"realm": self.load()["realm"], "principal": 0, "kind": kind}, query=True)
+        frozen = client.prepare(seed if seed is not None else self.path / "operator/root.key",
+                                {"realm": self.load()["realm"], "principal": principal, "kind": kind}, query=True)
         deadline = time.monotonic() + 20
         while True:
             try:

@@ -5,7 +5,6 @@ import secrets
 import subprocess
 
 from common import Installation, ROOT, DEFINITION, lock, run, write, wait_for
-from native_client import Client
 from authorization import Changes, declared_station, grant_station_resources
 
 
@@ -156,9 +155,9 @@ class StationInstallation(Installation):
                 else:
                     seed = self.path / role / 'seed.key'
                     if not seed.exists(): seed = self.path / role / 'initial.key'
-                    identity = Client(self.client_host, self.url).query(seed, dict(
-                        realm=self.load()['realm'], principal=record['principal'],
-                        kind={'authorization': {'role': None, 'kind': {'identity': {}}}}))['body']['authorization']['body']['identity']
+                    identity = self.native_query(
+                        {'authorization': {'role': None, 'kind': {'identity': {}}}},
+                        principal=record['principal'], seed=seed)['body']['authorization']['body']['identity']
                     token = secrets.token_hex(12)
                     write(self.path / role / 'next.key', secrets.token_hex(32))
                     pending = dict(token=token, generation=process['generation'], action={'rotate_credential': dict(

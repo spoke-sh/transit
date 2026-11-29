@@ -84,9 +84,16 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const activation: p.Transaction.Execution = .{ .realm = config.realm, .pid = config.pid, .principal = config.principal, .generation = config.generation, .code = actor.code, .workload = workload, .input = null };
     var runner = try station.Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
-    if (!once) try runner.bootstrap();
+    const start = std.Io.Clock.awake.now(init.io);
+    while (true) {
+        ready(&runner, !once, declare) catch |err| {
+            if (!retryable(&transport, err) or start.durationTo(std.Io.Clock.awake.now(init.io)).toMilliseconds() >= 120000) return err;
+            try init.io.sleep(.fromMilliseconds(100), .awake);
+            continue;
+        };
+        break;
+    }
     if (declare) return;
-    if (!(try runner.inspect()).initialized) return error.ActorNotInitialized;
     if (config.activation_directory) |directory| {
         const marker = try std.fmt.allocPrint(allocator, "{s}/{d}-{d}-{d}.activation", .{ directory, config.realm, config.pid, config.generation });
         const file = try std.Io.Dir.cwd().createFile(init.io, marker, .{ .exclusive = true });
@@ -94,7 +101,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     }
     while (true) {
         const result = runner.advanceWaiting(application.handler(), 250) catch |err| {
-            if (err != error.AuthorityUnavailable and !wire.Client.unavailable(err) and !transport.contended(err)) return err;
+            if (!retryable(&transport, err)) return err;
             try init.io.sleep(.fromMilliseconds(100), .awake);
             continue;
         };
@@ -108,4 +115,13 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
             },
         }
     }
+}
+
+fn ready(runner: *station.Runner, bootstrap: bool, declare: bool) !void {
+    if (bootstrap) try runner.bootstrap();
+    if (!declare and !(try runner.inspect()).initialized) return error.ActorNotInitialized;
+}
+
+fn retryable(transport: *wire.Client, err: anyerror) bool {
+    return (wire.Client.unavailable(err) and err != error.AuthorityTransportDenied) or transport.contended(err);
 }
