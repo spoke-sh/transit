@@ -6740,13 +6740,14 @@
         "DocumentPathCapacity": 2,
         "InvalidDocumentCursor": 3,
         "InvalidDocumentMutation": 2,
-        "InvalidDocumentResponse": 28
+        "InvalidDocumentResponse": 30
       },
       "outcomes": {
         "Request": [
           "apply",
           "original",
           "head",
+          "checkpoint_preview",
           "cursor",
           "revision",
           "causal_cursor",
@@ -6761,6 +6762,7 @@
           "recovering",
           "receipt",
           "head",
+          "checkpoint_preview",
           "cursor",
           "revision",
           "causal_cursor",
@@ -6793,7 +6795,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 72,
+        "try": 80,
         "catch": 0
       },
       "imports": [
@@ -46190,6 +46192,7 @@
     "packages/zig/transit-storage/src/DocumentPartition.zig": {
       "errors": {
         "DocumentAppendUncertain": 2,
+        "DocumentCheckpointConflict": 1,
         "DocumentCheckpointRequired": 1,
         "DocumentConflictLimitExceeded": 1,
         "DocumentDeleted": 1,
@@ -46197,13 +46200,13 @@
         "DocumentDepthLimitExceeded": 1,
         "DocumentEpochFenced": 4,
         "DocumentEvaluationBudget": 4,
-        "DocumentHistoryUnavailable": 10,
+        "DocumentHistoryUnavailable": 7,
         "DocumentInitializationMissing": 1,
         "DocumentLogicalCheckpointUnsupported": 1,
         "DocumentLogicalEvaluationRequired": 3,
         "DocumentLogicalLayoutMismatch": 5,
         "DocumentMutationLimitExceeded": 3,
-        "DocumentNotFound": 1,
+        "DocumentNotFound": 2,
         "DocumentOperationConflict": 10,
         "DocumentPartMissing": 1,
         "DocumentPartitionConflict": 6,
@@ -46218,11 +46221,12 @@
         "DocumentReplicaConflict": 3,
         "DocumentRevisionBeyondCut": 2,
         "DocumentRevisionConflict": 1,
+        "DocumentRevisionExhausted": 1,
         "DocumentSingleRevisionRequired": 3,
         "DocumentStateObjectMissing": 1,
         "IncompatibleDefinition": 2,
         "InvalidDocumentArchive": 2,
-        "InvalidDocumentCheckpoint": 2,
+        "InvalidDocumentCheckpoint": 3,
         "InvalidDocumentCollection": 2,
         "InvalidDocumentCursor": 10,
         "InvalidDocumentLineage": 6,
@@ -46233,7 +46237,7 @@
         "InvalidDocumentRecoveryBudget": 1,
         "InvalidDocumentStateObject": 4,
         "InvalidLogicalOperation": 1,
-        "InvalidLogicalState": 6,
+        "InvalidLogicalState": 7,
         "InvalidOrderedState": 1,
         "InvalidWalEpoch": 1,
         "PermissionDenied": 2,
@@ -46288,6 +46292,7 @@
         "inspectOrderedNode()": "<inferred>",
         "inspectOrderedNodeInner()": "<inferred>",
         "loadBytes()": "<inferred>",
+        "logicalCheckpoint()": "<inferred>",
         "lookupHead()": "<inferred>",
         "nextPosition()": "<inferred>",
         "observeHead()": "<inferred>",
@@ -46296,6 +46301,8 @@
         "orderedCursor()": "<inferred>",
         "originalOutcome()": "<inferred>",
         "pathHash()": "<inferred>",
+        "pinnedRevision()": "<inferred>",
+        "previewCheckpoint()": "<inferred>",
         "publishCheckpoint()": "<inferred>",
         "publishRecord()": "<inferred>",
         "readCausalPage()": "<inferred>",
@@ -46326,8 +46333,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 433,
-        "catch": 8
+        "try": 439,
+        "catch": 9
       },
       "imports": [
         "DocumentCollection.zig",

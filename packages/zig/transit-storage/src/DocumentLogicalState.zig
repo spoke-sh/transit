@@ -22,7 +22,7 @@ pub const State = struct {
         if (self.layout == .ordered and (self.nodes == 0 or self.nodes > (std.math.maxInt(u64) - 7) / 2)) return error.InvalidLogicalState;
         try self.target.validate();
         try self.index.validate();
-        if (self.epoch == 0 or self.index.identity.document != self.target.partition.interpretation.object.object or self.index.identity.epoch != self.epoch or self.index.identity.type_revision != self.target.partition.interpretation.revision) return error.InvalidLogicalState;
+        if (self.epoch == 0 or self.index.identity.document != self.target.partition.interpretation.object.object or self.index.identity.epoch > self.epoch or self.index.identity.type_revision > self.target.partition.interpretation.revision) return error.InvalidLogicalState;
     }
 };
 pub fn encode(state: State, output: *[max_bytes]u8) ![]const u8 {
