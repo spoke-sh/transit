@@ -110,6 +110,7 @@ pub const Request = union(enum) {
     resynchronize: struct { target: doc.Target, replica: [16]u8 },
     accepted_change: doc.Read.Receipt,
     transaction_view: s.DocumentTransaction.Read,
+    transaction_observation: doc.Partition,
     checkpoint_preview: struct { target: doc.Target, expected: doc.Cut },
     cursor: doc.Read.Receipt,
     revision: doc.Read.Cursor,
@@ -128,7 +129,7 @@ pub const Request = union(enum) {
         return switch (self) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
-            .guard => |v| v,
+            inline .guard, .transaction_observation => |v| v,
             .head => |v| v.partition,
             .row => |v| v.target,
             .resynchronize => |v| v.target.partition,
@@ -151,7 +152,7 @@ pub const Request = union(enum) {
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
             .row => |v| if (v.source) |receipt| receipt.request.operation else null,
-            .head, .guard, .resynchronize, .transaction_view, .checkpoint_preview => null,
+            .head, .guard, .resynchronize, .transaction_view, .transaction_observation, .checkpoint_preview => null,
         };
     }
     pub fn control(self: Request) bool {
@@ -239,6 +240,7 @@ pub const Result = union(enum) {
     resynchronize: P.Resynchronization,
     accepted_change: union(enum) { checkpoint: doc.Cut, mutation: struct { receipt: doc.MutationReceipt, payload: w.Binary } },
     transaction_view: s.DocumentTransaction.ReadResult,
+    transaction_observation: p.Transaction.DocumentReadView,
     checkpoint_preview: w.Binary,
     cursor: doc.Read.Cursor,
     revision: ?struct { revision: u64, state: w.Binary, cursor: doc.Read.Cursor },
@@ -289,6 +291,11 @@ pub const Result = union(enum) {
                         if (!std.meta.eql(found.receipt.mutation.payload, s.LogBatch.content(bytes))) return error.InvalidDocumentResponse;
                     },
                 }
+            },
+            .transaction_observation => |target| {
+                if (self != .transaction_observation) return error.InvalidDocumentResponse;
+                try self.transaction_observation.validate();
+                try target.requireSame(self.transaction_observation.source.source.target);
             },
             .transaction_view => |v| {
                 if (self != .transaction_view) return error.InvalidDocumentResponse;
@@ -513,7 +520,7 @@ pub fn openPartition(catalog: *c.DirectCatalog, target: p.DocumentOperation.Part
 
 pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
     try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
-    if (request == .transaction_view) return error.UnsupportedTransactionRead;
+    if (request == .transaction_view or request == .transaction_observation) return error.UnsupportedTransactionRead;
     const target = request.target();
     const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
     const owner = switch (try openPartition(catalog, target, current, slot, secret)) {
@@ -547,7 +554,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             };
             break :blk .{ .receipt = receipt };
         },
-        .transaction_view => unreachable,
+        .transaction_view, .transaction_observation => unreachable,
         .guard => .{ .guard = try owner.transactionGuard(current.guard) },
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
         .row => |v| .{ .row = try owner.readRow(output, v, policy.subject.principal(), current.guard) },

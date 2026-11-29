@@ -15,7 +15,7 @@ pub const Context = struct {
         try self.validate();
         switch (action) {
             .lookup, .kv_lookup, .log_lookup, .document_lookup, .document_tree_lookup, .check, .read_authority, .pin, .pin_status, .snapshot, .read_key, .scan, .column_scan, .filter_scan, .key_range, .release => {},
-            .document_data => |request| if (request != .head and request != .guard and request != .row and request != .transaction_view) return error.UnsupportedTransactionRead,
+            .document_data => |request| if (request != .head and request != .guard and request != .row and request != .transaction_view and request != .transaction_observation) return error.UnsupportedTransactionRead,
             .check_set => |values| for (values) |value| switch (value) {
                 .current_state, .current_document, .current_connector => return error.UnsupportedTransactionRead,
                 else => {},
@@ -65,6 +65,9 @@ pub fn apply(output: std.mem.Allocator, catalog: *c.DirectCatalog, policy: c.Dir
         std.debug.assert(memory.used == 0);
     }
     if (action == .document_data) {
+        if (action.document_data == .transaction_observation) return .{ .document_data = .{
+            .transaction_observation = try catalog.documentReadView(head, action.document_data.transaction_observation, policy),
+        } };
         const request: c.storage.DocumentTransaction.Read = switch (action.document_data) {
             .guard => |target| .{ .guard = target },
             .head => |target| .{ .head = target },

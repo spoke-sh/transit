@@ -5737,6 +5737,30 @@ pub fn transactionReadHead(self: *Self, context: c.DirectTransactionRead.Context
     return head;
 }
 
+pub fn documentReadView(self: *Self, head: TransactionWorkspace.Head, target: p.DocumentOperation.Partition, policy: Policy) !p.Transaction.DocumentReadView {
+    const begin = head.acquired.cut.begin;
+    var guards = std.heap.ArenaAllocator.init(self.allocator);
+    defer guards.deinit();
+    const authorized = try self.documentAuthorization(guards.allocator(), target, .read, policy);
+    const source = try self.selectedDocumentSource(head, target);
+    var owner = try self.transactionDocumentView(authorized.definition, target.partition, authorized.guard);
+    defer owner.deinit();
+    const frozen = try owner.inspectTransactionPin(source.pin, authorized.guard);
+    if (!std.meta.eql(frozen.identity, begin.identity) or !std.meta.eql(frozen.guard, source.guard.document)) return error.InvalidTransactionCut;
+    const actions = if (head.logs) |directory| blk: {
+        var private = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+        defer private.deinit();
+        try private.restore(directory);
+        const item = try private.get(source.guard.target()) orelse break :blk null;
+        if (item.participant != .document) return error.InvalidTransactionWorkspace;
+        break :blk item.participant.document.actions;
+    } else null;
+    try check(authorized.guard);
+    const view: p.Transaction.DocumentReadView = .{ .cut = head.acquired.cut, .revision = head.revision, .last_statement = head.last_statement, .source = source.guard.document, .pin = source.pin, .actions = actions };
+    try view.validate();
+    return view;
+}
+
 pub fn readTransactionDocument(self: *Self, output: std.mem.Allocator, head: TransactionWorkspace.Head, request: s.DocumentTransaction.Read, policy: Policy) !s.DocumentTransaction.ReadResult {
     const target = request.partition();
     const begin = head.acquired.cut.begin;

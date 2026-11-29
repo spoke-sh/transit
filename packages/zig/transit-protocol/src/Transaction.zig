@@ -345,6 +345,28 @@ pub const DocumentGuard = struct {
     }
 };
 
+/// Exact membership and staged actions used by a private Document scan.
+pub const DocumentReadView = struct {
+    cut: Cut,
+    revision: d.Position,
+    last_statement: u64,
+    source: DocumentGuard,
+    pin: Pin,
+    actions: ?Directory,
+
+    pub fn validate(self: DocumentReadView) !void {
+        try self.cut.validate();
+        try self.revision.validate();
+        try self.source.validate();
+        try self.pin.content.validate();
+        try self.cut.begin.identity.requireObject(self.source.source.target.interpretation.object);
+        if (!std.meta.eql(self.pin.owner, self.cut.begin.identity.begin) or self.revision.partition != self.cut.acquired.partition or
+            self.revision.next_lsn < self.cut.acquired.next_lsn or self.last_statement > self.cut.begin.limits.statements)
+            return error.InvalidTransactionRead;
+        if (self.actions) |directory| try directory.validate();
+    }
+};
+
 pub const Guard = union(enum) {
     state: struct { kind: StateKind, basis: StateGuard },
     log: LogGuard,
