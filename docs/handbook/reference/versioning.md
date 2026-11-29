@@ -108,9 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`2c69b62e9e3320c0c4febb3c75554e38848bd65a9594ce2c6c96801fa824018a`.
+`5631533aefeb36b7e8641d98220002a8fdafe50e53c41dc6a80d9d0e373600a1`.
 
-This revision binds three-way merges to their retained inputs and preserves
+This revision binds the Document row representation, durable key index,
+retained collection schema and direct application revision guards. It binds
+three-way merges to their retained inputs and preserves
 checkpoint, replica and mutation identity when reading an earlier revision.
 It also binds causal list and text edits, the immutable sequence index,
 and signed nested continuations to the accepted Document revision. It covers
