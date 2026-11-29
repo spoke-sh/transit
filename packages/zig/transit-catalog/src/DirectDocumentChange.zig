@@ -12,6 +12,8 @@ const Allocator = std.mem.Allocator;
 pub const Scalar = union(enum) {
     null_value,
     map,
+    list,
+    text,
     boolean: bool,
     signed: []const u8,
     unsigned: []const u8,
@@ -21,7 +23,7 @@ pub const Scalar = union(enum) {
 
     fn native(self: Scalar, a: Allocator, limit: u32) !M.Value {
         return switch (self) {
-            inline .null_value, .map => |_, tag| .{ .kind = @field(M.Kind, @tagName(tag)) },
+            inline .null_value, .map, .list, .text => |_, tag| .{ .kind = @field(M.Kind, @tagName(tag)) },
             .boolean => |v| .{ .kind = .boolean, .bytes = if (v) &.{1} else &.{0} },
             .string => |v| .{ .kind = .string, .bytes = v },
             .binary => |v| .{ .kind = .binary, .bytes = try v.decode(a, limit) },
@@ -43,6 +45,7 @@ pub const Scalar = union(enum) {
 const MapEdit = struct {
     object: host.Value(M.Dot),
     field: []const u8,
+    sequence: ?host.Value(M.SequenceEdit) = null,
     observed: []const host.Value(M.Dot),
     value: ?Scalar,
 };
@@ -96,7 +99,7 @@ pub fn compile(a: Allocator, input: Input) !Native {
                 if (value.observed.len > std.math.maxInt(u16) or value.observed.len > input.byte_limit / 26) return error.InvalidLogicalOperation;
                 const observed = try a.alloc(u8, value.observed.len * 26);
                 for (value.observed, 0..) |dot, i| observed[i * 26 ..][0..26].* = (try host.native(M.Dot, a, dot)).bytes();
-                edit.* = .{ .object = try host.native(M.Dot, a, value.object), .field = value.field, .observed = observed, .value = if (value.value) |scalar| try scalar.native(a, input.byte_limit) else null };
+                edit.* = .{ .object = try host.native(M.Dot, a, value.object), .field = value.field, .sequence = try host.native(?M.SequenceEdit, a, value.sequence), .observed = observed, .value = if (value.value) |scalar| try scalar.native(a, input.byte_limit) else null };
             }
             break :causal try M.encode(.{ .definition = p.Growth.definition_bytes, .document = document, .epoch = epoch, .replica = replica, .sequence = sequence, .preceding_sequence = sequence - 1, .operations = operations }, edits, buffer);
         },

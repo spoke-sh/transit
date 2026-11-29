@@ -39,17 +39,44 @@ const Ranks = struct {
                 return false;
             },
             'A' => {
-                if (key.len != 27 or value.len != 65) return error.InvalidLogicalState;
+                if (key.len != 27 or value.len != 66) return error.InvalidLogicalState;
                 try self.translate(key.data[1..27]);
                 try self.translate(value.data[0..26]);
+                const Register = @import("transit_document").CausalTree(Index).Register;
+                const register = std.enums.fromInt(Register, value.data[65]) orelse return error.InvalidLogicalState;
+                if (register == .element) try self.translate(value.data[26..52]);
+            },
+            'E' => {
+                if (key.len != 59 or value.len != 8) return error.InvalidLogicalState;
+                try self.translate(key.data[1..27]);
+                try self.translate(key.data[27..53]);
+            },
+            's' => {
+                if (key.len != 27 or value.len != 94) return error.InvalidLogicalState;
+                try self.translate(key.data[1..27]);
+                try self.translate(value.data[0..26]);
+                try self.translate(value.data[26..52]);
+            },
+            'c' => {
+                if (key.len != 91 or value.len != 26) return error.InvalidLogicalState;
+                try self.translate(key.data[1..27]);
+                try self.translate(key.data[27..53]);
+                try self.translate(value.data[0..26]);
+                // Keep the birth priority of old siblings. New-epoch inserts
+                // have their own priority even when a replica restarts at one.
+            },
+            'b', 'x' => {
+                if (key.len != 31 or value.len == 0) return error.InvalidLogicalState;
+                try self.translate(key.data[1..27]);
             },
             'F' => {
                 if (key.len != 59 or value.len != 8) return error.InvalidLogicalState;
                 try self.translate(key.data[1..27]);
             },
             'N', 'R' => {
-                if (key.len != 64 or key.data[1] != 'F') return error.InvalidLogicalState;
+                if (key.len != 64 or (key.data[1] != 'F' and (key.data[0] != 'R' or key.data[1] != 'E'))) return error.InvalidLogicalState;
                 try self.translate(key.data[2..28]);
+                if (key.data[1] == 'E') try self.translate(key.data[28..54]);
                 if (key.data[0] == 'R') {
                     if (value.len != 26) return error.InvalidLogicalState;
                     try self.translate(value.data[0..26]);

@@ -152,7 +152,7 @@ for the first revision; it does not apply the change twice. Original-operation
 replay retains its own accepted WAL position. Reopen reads the same immutable
 `.tseg` roots, and the retained graph marks their directory and segment dependencies.
 The existing opaque `applyMutation` seam cannot overwrite these logical roots.
-Logical checkpoints currently refuse rather than accepting caller-computed state.
+The owner rebuilds checkpoints from the accepted root and verifies the submitted bytes before publication.
 
 For bounded path reads, first call `beginRead` with one exact revision, then
 `causalCursor(receipt, path, guard)` and `readCausalPage(cursor, path, guard)`.
@@ -163,11 +163,14 @@ terminal call, distinguishes complete coverage from a budget refusal. Missing,
 null, type-error and conflict results stay distinct. Releasing the pin invalidates
 all continuations. Current authority is checked again after buffering.
 
-This is a library/storage integration. Installed Document lifecycle, native client
-and Station behavior still use their existing contract. It does not establish
-versioned merge, causal list/text editing, adaptive shredding,
-collection scans or mixed Document transactions.
-
+For a list or text assignment, call `sequenceCursor(receipt, path, selected, guard)`
+with the zero-based assignment ordinal. Fetch `readSequencePage` until the
+signed terminal page and verified EOF. Text pages contain complete UTF-8
+scalars. List pages carry the element and assignment dots, alternative count,
+logical kind and byte coverage. A progress page advances through tree edges or
+deleted content. `childSequenceCursor` accepts the parent cursor and the exact
+assignment it disclosed, allowing descent into nested lists and text. The same
+pin, current grant and work bounds apply to every step.
 
 ## Ordered versioned trees
 

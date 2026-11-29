@@ -345,7 +345,7 @@ pub fn applyCausal(self: *Self, mutation: doc.Mutation, payload: []const u8, gua
         if (!std.meta.eql(expected, mutation)) return error.DocumentReplicaConflict;
         return self.acceptCausalAlias(mutation, outcome.mutation, guard);
     }
-    var logical_tree: LogicalTree = .{ .index = try self.logical_store.begin(base, self.options.index_work_bytes), .summary = summary, .limits = .{ .depth = limits.path_depth, .conflicts = limits.unresolved_conflicts, .steps = limits.read_steps } };
+    var logical_tree: LogicalTree = .{ .epoch = header.epoch, .index = try self.logical_store.begin(base, self.options.index_work_bytes), .summary = summary, .limits = .{ .depth = limits.path_depth, .conflicts = limits.unresolved_conflicts, .steps = limits.read_steps } };
     defer self.logical_store.abort();
     decoder = try LogicalChange.Decoder.init(payload);
     var ordinal: u16 = 0;
@@ -1026,19 +1026,22 @@ pub fn pathHash(path: []const []const u8) ![32]u8 {
     hasher.final(&digest);
     return digest;
 }
-fn signCausal(self: *Self, value: CausalCursor) !CausalCursor {
+fn signPage(self: *Self, value: anytype, comptime domain: []const u8) !@TypeOf(value) {
     var out = value;
     out.authentication = @splat(0);
-    var buffer: [2048]u8 = undefined;
+    var buffer: [4096]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buffer);
     var encoder: std.json.Stringify = .{ .writer = &writer };
     try p.Json.write(out, &encoder);
     var mac = std.crypto.auth.hmac.sha2.HmacSha256.init(&self.options.read_secret);
-    mac.update("transit.document.causal.page.v1\x00");
+    mac.update(domain ++ "\x00");
     mac.update(&p.Growth.definition_bytes);
     mac.update(writer.buffered());
     mac.final(&out.authentication);
     return out;
+}
+fn signCausal(self: *Self, value: CausalCursor) !CausalCursor {
+    return self.signPage(value, "transit.document.causal.page.v1");
 }
 pub fn causalCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, guard: Guard) !CausalCursor {
     _ = try self.readCursor(receipt, guard);
@@ -1110,6 +1113,164 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
     page.cursor = try self.signCausal(page.cursor);
     try authorize(guard);
     return page;
+}
+
+const Sequence = @import("transit_document").CausalSequence;
+pub const SequenceCursor = struct {
+    read: doc.Read.Handle,
+    revision: u64,
+    path: [32]u8,
+    selected: u32,
+    object: LogicalChange.Dot,
+    kind: Sequence.Kind,
+    traversal: Sequence.Cursor = .{},
+    element: ?LogicalChange.Dot = null,
+    alternative: u32 = 0,
+    offset: u32 = 0,
+    steps: u32,
+    bytes: u32 = 0,
+    complete: bool = false,
+    authentication: [32]u8 = @splat(0),
+};
+pub const SequenceElement = struct {
+    element: LogicalChange.Dot,
+    assignment: LogicalChange.Dot,
+    alternative: u32,
+    count: u32,
+    kind: LogicalChange.Kind,
+    total_bytes: u32,
+    offset: u32,
+    data: LogicalIndex.Value,
+};
+pub const SequencePage = struct {
+    part: union(enum) { progress, complete, text: LogicalIndex.Value, element: SequenceElement },
+    cursor: SequenceCursor,
+};
+
+fn pinnedCausalTree(self: *Self, source: Read.Source, revision: u64, steps: u32) !LogicalTree {
+    try self.requirePartition(source.cut.target.partition);
+    if (source.request.from_revision != revision or source.through_revision != revision or steps > source.request.max_steps) return error.DocumentReadConflict;
+    const item = try self.pinnedRevision(source.cut, revision);
+    const state = try Logical.load(self.scratch.allocator(), self.objects, item.state);
+    try source.cut.target.requireHistorical(state.target);
+    if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
+    return .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = source.limits.path_depth, .conflicts = source.limits.unresolved_conflicts, .steps = source.request.max_steps - steps } };
+}
+pub fn sequenceCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, selected: u32, guard: Guard) !SequenceCursor {
+    _ = try self.readCursor(receipt, guard);
+    defer _ = self.scratch.reset(.retain_capacity);
+    const source = try Read.load(self.scratch.allocator(), self.objects, receipt.source);
+    try requireCausalPath(path, source.limits);
+    var logical_tree = try self.pinnedCausalTree(source, receipt.through_revision, 0);
+    const view = try logical_tree.lookup(&self.logical_store, path);
+    if (view.slot == null or view.depth != path.len or selected >= view.count) return error.DocumentSequenceMissing;
+    const assignment = try logical_tree.assignmentAt(&self.logical_store, view.slot.?, selected);
+    const kind: Sequence.Kind = switch (assignment.value.kind) {
+        .text => .text,
+        .list => .list,
+        else => return error.DocumentTypeError,
+    };
+    const result = try self.signPage(SequenceCursor{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try pathHash(path), .selected = selected, .object = assignment.dot, .kind = kind, .steps = logical_tree.work }, "transit.document.sequence.page.v1");
+    try authorize(guard);
+    return result;
+}
+pub fn sequencePath(parent: SequenceCursor, assignment: LogicalChange.Dot) [32]u8 {
+    var digest = std.crypto.hash.sha2.Sha256.init(.{});
+    digest.update("transit.document.sequence.child.v1");
+    digest.update(&parent.path);
+    digest.update(&parent.object.bytes());
+    digest.update(&assignment.bytes());
+    return digest.finalResult();
+}
+/// Descend only through a sequence assignment disclosed by this signed parent
+/// step. A caller cannot substitute a detached or unrelated object identity.
+pub fn childSequenceCursor(self: *Self, parent: SequenceCursor, assignment: LogicalChange.Dot, guard: Guard) !SequenceCursor {
+    if (parent.kind != .list or parent.complete or parent.offset != 0) return error.InvalidDocumentCursor;
+    const page = try self.readSequencePage(parent, guard) orelse return error.InvalidDocumentCursor;
+    if (page.part != .element) return error.DocumentSequenceMissing;
+    const item = page.part.element;
+    if (!item.assignment.eql(assignment) or item.total_bytes != 0) return error.DocumentSequenceMissing;
+    const kind: Sequence.Kind = switch (item.kind) {
+        .text => .text,
+        .list => .list,
+        else => return error.DocumentTypeError,
+    };
+    const result = try self.signPage(SequenceCursor{ .read = parent.read, .revision = parent.revision, .path = sequencePath(parent, assignment), .selected = item.alternative, .object = assignment, .kind = kind, .steps = page.cursor.steps, .bytes = page.cursor.bytes }, "transit.document.sequence.page.v1");
+    try authorize(guard);
+    return result;
+}
+pub fn readSequencePage(self: *Self, previous: SequenceCursor, guard: Guard) !?SequencePage {
+    return self.sequencePageInner(previous, guard) catch |err| switch (err) {
+        error.DocumentEvaluationBudget => error.DocumentReadLimitExceeded,
+        else => err,
+    };
+}
+fn sequencePageInner(self: *Self, previous: SequenceCursor, guard: Guard) !?SequencePage {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try authorize(guard);
+    try self.requireReady();
+    const signed = try self.signPage(previous, "transit.document.sequence.page.v1");
+    if (!std.crypto.timing_safe.eql([32]u8, previous.authentication, signed.authentication)) return error.InvalidDocumentCursor;
+    const pin = try self.requireLivePin(previous.read);
+    const source = try Read.load(self.scratch.allocator(), self.objects, pin.source);
+    if (previous.bytes > source.request.max_bytes) return error.InvalidDocumentCursor;
+    var logical_tree = try self.pinnedCausalTree(source, previous.revision, previous.steps);
+    if (previous.complete) {
+        try authorize(guard);
+        return null;
+    }
+    var cursor = previous;
+    const remaining = source.request.max_bytes - cursor.bytes;
+    const store = &self.logical_store;
+    var part: @FieldType(SequencePage, "part") = .progress;
+    if (cursor.element == null) {
+        switch (try logical_tree.readSequence(store, cursor.object, &cursor.traversal, remaining)) {
+            .progress => {},
+            .complete => {
+                cursor.complete = true;
+                part = .complete;
+            },
+            .text => |value| {
+                if (cursor.kind != .text or value.len == 0) return error.InvalidLogicalState;
+                part = .{ .text = value };
+                cursor.bytes += value.len;
+            },
+            .element => |element| {
+                if (cursor.kind != .list) return error.InvalidLogicalState;
+                cursor.element = element;
+            },
+        }
+    }
+    if (cursor.element) |element| {
+        const slot = try LogicalTree.elementKey(cursor.object, element);
+        const field = try logical_tree.elementField(store, cursor.object, element);
+        if (cursor.alternative >= field.count) return error.InvalidDocumentCursor;
+        const assigned = try logical_tree.assignmentAt(store, slot, cursor.alternative);
+        const width = @import("transit_document").CausalTreeChunkBytes;
+        if (cursor.offset > assigned.value.bytes or cursor.offset % width != 0) return error.InvalidDocumentCursor;
+        var data: LogicalIndex.Value = .{};
+        if (assigned.value.bytes > cursor.offset) {
+            const count = @min(width, assigned.value.bytes - cursor.offset);
+            if (count > remaining) return error.DocumentReadLimitExceeded;
+            data = try logical_tree.valueChunk(store, assigned.dot, cursor.offset / width);
+            if (data.len != count) return error.InvalidLogicalState;
+        }
+        part = .{ .element = .{ .element = element, .assignment = assigned.dot, .alternative = cursor.alternative, .count = field.count, .kind = assigned.value.kind, .offset = cursor.offset, .total_bytes = assigned.value.bytes, .data = data } };
+        cursor.offset += data.len;
+        cursor.bytes += data.len;
+        if (cursor.offset == assigned.value.bytes) {
+            cursor.offset = 0;
+            cursor.alternative += 1;
+            if (cursor.alternative == field.count) {
+                cursor.alternative = 0;
+                cursor.element = null;
+            }
+        }
+    }
+    cursor.steps += logical_tree.work;
+    const result: SequencePage = .{ .part = part, .cursor = try self.signPage(cursor, "transit.document.sequence.page.v1") };
+    try authorize(guard);
+    return result;
 }
 
 pub const OrderedSelection = struct {

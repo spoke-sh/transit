@@ -77,6 +77,16 @@ fn checkRead(receipt: doc.Read.Receipt, cursor: anytype) !void {
         cursor.revision != receipt.through_revision or cursor.steps > receipt.request.max_steps or cursor.bytes > receipt.request.max_bytes or
         std.mem.allEqual(u8, &cursor.authentication, 0)) return error.InvalidDocumentCursor;
 }
+fn checkSequence(cursor: P.SequenceCursor) !void {
+    try cursor.object.validate(false);
+    try cursor.traversal.span.validate(true);
+    if (cursor.traversal.after) |dot| try dot.validate(false);
+    if (cursor.element) |dot| {
+        try dot.validate(false);
+        if (cursor.kind != .list or cursor.complete) return error.InvalidDocumentCursor;
+    } else if (cursor.offset != 0 or cursor.alternative != 0) return error.InvalidDocumentCursor;
+    if (cursor.complete != cursor.traversal.complete or cursor.steps == 0 or std.mem.allEqual(u8, &cursor.path, 0)) return error.InvalidDocumentCursor;
+}
 fn checkPath(path: []const []const u8) !void {
     if (path.len == 0 or path.len > std.math.maxInt(u16)) return error.DocumentPathCapacity;
     var total: usize = 0;
@@ -96,6 +106,9 @@ pub const Request = union(enum) {
     revision: doc.Read.Cursor,
     causal_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8 },
     causal_page: struct { receipt: doc.Read.Receipt, path: []const []const u8, cursor: P.CausalCursor },
+    sequence_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8, selected: u32 },
+    sequence_child: struct { receipt: doc.Read.Receipt, cursor: P.SequenceCursor, assignment: @FieldType(P.SequenceCursor, "object") },
+    sequence_page: struct { receipt: doc.Read.Receipt, cursor: P.SequenceCursor },
     ordered_cursor: struct { receipt: doc.Read.Receipt, selection: P.OrderedSelection },
     ordered_page: struct { receipt: doc.Read.Receipt, cursor: P.OrderedCursor },
     ordered_node: struct { receipt: doc.Read.Receipt, ordinal: u64 },
@@ -113,7 +126,7 @@ pub const Request = union(enum) {
             .revision => |v| v.coverage.cut.target.partition,
             .collection_cursor => |v| v.request.target,
             .collection_page => |v| v.receipt.request.target,
-            inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.target.partition,
+            inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.target.partition,
         };
     }
     pub fn identity(self: Request) ?d.Operation {
@@ -123,7 +136,7 @@ pub const Request = union(enum) {
             inline .cursor, .collection_cursor => |v| v.request.operation,
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
-            inline .causal_cursor, .causal_page, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
+            inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
             .head, .transaction_view, .checkpoint_preview => null,
         };
     }
@@ -159,13 +172,21 @@ pub const Request = union(enum) {
                 try v.work.validate();
                 if ((v.payload != null) != (v.work.content() != null)) return error.InvalidDocumentMutation;
             },
-            inline .causal_cursor, .causal_page => |v| {
+            inline .causal_cursor, .causal_page, .sequence_cursor => |v| {
                 try v.receipt.validate();
                 try checkPath(v.path);
                 if (@hasField(@TypeOf(v), "cursor")) {
                     try checkRead(v.receipt, v.cursor);
                     if (!std.meta.eql(try P.pathHash(v.path), v.cursor.path)) return error.InvalidDocumentCursor;
                 }
+            },
+            inline .sequence_page, .sequence_child => |v, tag| {
+                if (comptime tag == .sequence_child) {
+                    try v.assignment.validate(false);
+                    if (v.cursor.kind != .list or v.cursor.complete or v.cursor.offset != 0) return error.InvalidDocumentCursor;
+                }
+                try checkRead(v.receipt, v.cursor);
+                try checkSequence(v.cursor);
             },
             .ordered_cursor => |v| {
                 try v.receipt.validate();
@@ -196,6 +217,8 @@ pub const Result = union(enum) {
     revision: ?struct { revision: u64, state: w.Binary, cursor: doc.Read.Cursor },
     causal_cursor: P.CausalCursor,
     causal_page: ?P.CausalPage,
+    sequence_cursor: P.SequenceCursor,
+    sequence_page: ?P.SequencePage,
     ordered_cursor: P.OrderedCursor,
     ordered_page: ?P.OrderedPage,
     ordered_node: P.OrderedNodeInspection,
@@ -256,6 +279,66 @@ pub const Result = union(enum) {
                 const got = self.causal_cursor;
                 try checkRead(v.receipt, got);
                 if (!std.meta.eql(try P.pathHash(v.path), got.path) or got.complete or got.assignment != 0 or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
+            },
+            .sequence_cursor => |v| {
+                if (self != .sequence_cursor) return error.InvalidDocumentResponse;
+                const got = self.sequence_cursor;
+                try checkRead(v.receipt, got);
+                try checkSequence(got);
+                if (!std.meta.eql(try P.pathHash(v.path), got.path) or got.selected != v.selected or
+                    !std.meta.eql(got.traversal, @as(@FieldType(P.SequenceCursor, "traversal"), .{})) or
+                    got.element != null or got.complete or got.bytes != 0) return error.InvalidDocumentResponse;
+            },
+            .sequence_child => |v| {
+                if (self != .sequence_cursor) return error.InvalidDocumentResponse;
+                const got = self.sequence_cursor;
+                try checkRead(v.receipt, got);
+                try checkSequence(got);
+                if (!std.meta.eql(P.sequencePath(v.cursor, v.assignment), got.path) or !got.object.eql(v.assignment) or got.selected != v.cursor.alternative or
+                    !std.meta.eql(got.traversal, @as(@FieldType(P.SequenceCursor, "traversal"), .{})) or
+                    got.element != null or got.complete or got.steps <= v.cursor.steps or got.bytes != v.cursor.bytes) return error.InvalidDocumentResponse;
+            },
+            .sequence_page => |v| {
+                if (self != .sequence_page) return error.InvalidDocumentResponse;
+                const page = self.sequence_page orelse {
+                    if (!v.cursor.complete) return error.InvalidDocumentResponse;
+                    return;
+                };
+                const before = v.cursor;
+                const after = page.cursor;
+                try checkRead(v.receipt, after);
+                try checkSequence(after);
+                if (before.complete or after.steps <= before.steps or after.bytes < before.bytes or
+                    !std.meta.eql(before.path, after.path) or before.selected != after.selected or
+                    !before.object.eql(after.object) or before.kind != after.kind or (page.part == .complete) != after.complete) return error.InvalidDocumentResponse;
+                const added = after.bytes - before.bytes;
+                switch (page.part) {
+                    .progress, .complete => if (added != 0 or after.element != null or before.element != null or
+                        std.meta.eql(before.traversal, after.traversal)) return error.InvalidDocumentResponse,
+                    .text => |data| {
+                        try data.validate(false);
+                        if (before.kind != .text or added != data.len or data.len == 0 or !std.unicode.utf8ValidateSlice(data.slice()) or
+                            !std.mem.allEqual(u8, data.data[data.len..], 0) or std.meta.eql(before.traversal, after.traversal)) return error.InvalidDocumentResponse;
+                    },
+                    .element => |e| {
+                        try e.element.validate(false);
+                        try e.assignment.validate(false);
+                        try e.data.validate(false);
+                        if (before.kind != .list or e.alternative != before.alternative or e.alternative >= e.count or
+                            e.offset != before.offset or e.offset > e.total_bytes or e.data.len > e.total_bytes - e.offset or
+                            added != e.data.len or !std.mem.allEqual(u8, e.data.data[e.data.len..], 0)) return error.InvalidDocumentResponse;
+                        if (before.element) |id| {
+                            if (!id.eql(e.element) or !std.meta.eql(before.traversal, after.traversal)) return error.InvalidDocumentResponse;
+                        } else if (std.meta.eql(before.traversal, after.traversal)) return error.InvalidDocumentResponse;
+                        if (!after.traversal.span.eql(e.element)) return error.InvalidDocumentResponse;
+                        const end = e.offset + e.data.len;
+                        const finished = end == e.total_bytes;
+                        const next = e.alternative + @intFromBool(finished);
+                        if ((!finished and e.data.len == 0) or after.offset != (if (finished) @as(u32, 0) else end) or
+                            after.alternative != (if (next == e.count) @as(u32, 0) else next) or
+                            !std.meta.eql(after.element, if (next == e.count) null else @as(@TypeOf(after.element), e.element))) return error.InvalidDocumentResponse;
+                    },
+                }
             },
             .ordered_cursor => |v| {
                 if (self != .ordered_cursor) return error.InvalidDocumentResponse;
@@ -415,6 +498,9 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         },
         .causal_cursor => |v| .{ .causal_cursor = try owner.causalCursor(v.receipt, v.path, current.guard) },
         .causal_page => |v| .{ .causal_page = try owner.readCausalPage(v.cursor, v.path, current.guard) },
+        .sequence_cursor => |v| .{ .sequence_cursor = try owner.sequenceCursor(v.receipt, v.path, v.selected, current.guard) },
+        .sequence_child => |v| .{ .sequence_cursor = try owner.childSequenceCursor(v.cursor, v.assignment, current.guard) },
+        .sequence_page => |v| .{ .sequence_page = try owner.readSequencePage(v.cursor, current.guard) },
         .ordered_cursor => |v| .{ .ordered_cursor = try owner.orderedCursor(v.receipt, v.selection, current.guard) },
         .ordered_page => |v| .{ .ordered_page = try owner.readOrderedPage(v.cursor, current.guard) },
         .ordered_node => |v| .{ .ordered_node = try owner.inspectOrderedNode(v.receipt, v.ordinal, current.guard) },

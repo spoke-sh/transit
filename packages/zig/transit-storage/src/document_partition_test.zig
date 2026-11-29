@@ -789,6 +789,107 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectError(error.DocumentReadReleased, owner.readCausalPage(cursor, path, policy.guard()));
 }
 
+test "document list and text pages preserve anchors conflicts UTF-8 and signed pins through checkpoint recovery" {
+    const logical = @import("transit_document").LogicalChange;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var owned = try s.DocumentDeclaration.prepare(t.allocator, sampleDefinition());
+    defer owned.deinit();
+    const declared = try s.DocumentDeclaration.stage(objects.objectStore(), &owned);
+    var policy: Policy = .{};
+    const init_req: s.DocumentInitialization.Request = .{ .definition = p.Growth.current_definition, .declared = declared, .operation = operation(1), .ordinal = 0, .partition = 111 };
+    _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard());
+    var owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
+    defer owner.deinit();
+    const header: logical.Header = .{ .definition = p.Growth.definition_bytes, .document = @splat(0x81), .replica = @splat(0x91), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 10 };
+    const a = header.dot(0);
+    const b = header.dot(1);
+    const first_span = header.dot(2);
+    const first_item = header.dot(3);
+    const prefix: [239]u8 = @splat('a');
+    const value = prefix ++ "猫z".*;
+    const ops = [_]logical.Operation{
+        .{ .field = "text", .value = .{ .kind = .text } },
+        .{ .field = "list", .value = .{ .kind = .list } },
+        .{ .object = a, .sequence = .{ .insert = .{} }, .value = .{ .kind = .string, .bytes = &value } },
+        .{ .object = b, .sequence = .{ .insert = .{} }, .value = .{ .kind = .string, .bytes = "deleted" } },
+        .{ .object = b, .sequence = .{ .insert = .{ .span = first_item, .offset = 1 } }, .value = .{ .kind = .string, .bytes = "first" } },
+        .{ .object = b, .sequence = .{ .erase = .{ .span = first_item, .start = 0, .end = 1 } }, .value = null },
+        .{ .object = b, .sequence = .{ .set = header.dot(4) }, .value = .{ .kind = .string, .bytes = "second" } },
+        .{ .object = a, .sequence = .{ .erase = .{ .span = first_span, .start = 0, .end = 239 } }, .value = null },
+        .{ .object = a, .sequence = .{ .insert = .{ .span = first_span, .offset = 239 } }, .value = .{ .kind = .string, .bytes = "é" } },
+        .{ .object = b, .sequence = .{ .insert = .{} }, .value = .{ .kind = .null_value } },
+    };
+    var buffer: [4096]u8 = undefined;
+    const bytes = try logical.encode(header, &ops, &buffer);
+    const target: doc.Target = .{ .partition = init_req.target(), .document = header.document };
+    const mutation: doc.Mutation = .{ .target = target, .operation = operation(2), .lineage = .{ .profile = .causal_crdt, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .replica = .{ .id = header.replica, .epoch = 1, .sequence = 1, .preceding_sequence = 0 }, .raw_span = null }, .operations = header.operations, .payload = .{ .bytes = bytes.len, .sha256 = hashBytes(bytes) } };
+    const accepted = try owner.applyCausal(mutation, bytes, policy.guard());
+    try t.expectEqual(1, accepted.unresolved_conflicts);
+    const read = try owner.beginRead(.{ .target = target, .operation = operation(3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    const initial = try owner.sequenceCursor(read, &.{"text"}, 0, policy.guard());
+    var tampered = initial;
+    tampered.object = b;
+    try t.expectError(error.InvalidDocumentCursor, owner.readSequencePage(tampered, policy.guard()));
+    try t.expectError(error.DocumentSequenceMissing, owner.sequenceCursor(read, &.{"list"}, 1, policy.guard()));
+    const cut = read.cut;
+    var checkpoint_buffer: [s.DocumentLogicalState.max_bytes]u8 = undefined;
+    const baseline = try owner.previewCheckpoint(target, cut, &checkpoint_buffer, policy.guard());
+    _ = try owner.publishCheckpoint(.{ .target = target, .operation = operation(4), .previous_epoch = 1, .next_epoch = 2, .retained_from = 1, .checkpoint_revision = 1, .checkpoint = .{ .bytes = baseline.len, .sha256 = hashBytes(baseline) } }, baseline, policy.guard());
+    owner.deinit();
+    owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
+    const after = try owner.beginRead(.{ .target = target, .operation = operation(5), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    for ([_]doc.Read.Receipt{ read, after }, 0..) |pinned, i| {
+        var cursor = try owner.sequenceCursor(pinned, &.{"text"}, 0, policy.guard());
+        if (i == 0) try t.expectEqualDeep(initial, cursor) else try t.expect(std.mem.allEqual(u8, &cursor.object.replica, 0));
+        var text_bytes: [32]u8 = undefined;
+        var length: usize = 0;
+        while (try owner.readSequencePage(cursor, policy.guard())) |page| {
+            try t.expect(page.cursor.steps > cursor.steps);
+            switch (page.part) {
+                .text => |chunk| {
+                    try t.expect(std.unicode.utf8ValidateSlice(chunk.slice()));
+                    @memcpy(text_bytes[length..][0..chunk.len], chunk.slice());
+                    length += chunk.len;
+                },
+                .complete, .progress => {},
+                else => return error.UnexpectedPage,
+            }
+            cursor = page.cursor;
+        }
+        try t.expectEqualStrings("é猫z", text_bytes[0..length]);
+        policy.deny_at = policy.calls + 2;
+        try t.expectError(error.PermissionDenied, owner.readSequencePage(cursor, policy.guard()));
+        policy.deny_at = std.math.maxInt(usize);
+        var items = try owner.sequenceCursor(pinned, &.{"list"}, 0, policy.guard());
+        var found: usize = 0;
+        while (try owner.readSequencePage(items, policy.guard())) |page| {
+            if (page.part == .element) {
+                const e = page.part.element;
+                if (i == 1) try t.expect(std.mem.allEqual(u8, &e.assignment.replica, 0));
+                switch (found) {
+                    0 => try t.expectEqual(.null_value, e.kind),
+                    1, 2 => {
+                        try t.expectEqual(2, e.count);
+                        try t.expectEqual(found - 1, e.alternative);
+                        try t.expectEqualStrings(if (found == 1) "first" else "second", e.data.slice());
+                    },
+                    else => return error.UnexpectedPage,
+                }
+                found += 1;
+            }
+            items = page.cursor;
+        }
+        try t.expectEqual(3, found);
+    }
+    _ = try owner.releaseRead(.{ .target = target, .operation = operation(6), .read = read.handle() }, policy.guard());
+    try t.expectError(error.DocumentReadReleased, owner.readSequencePage(initial, policy.guard()));
+}
+
 fn orderedMutation(target: doc.Target, id: u64, revision: u64, bytes: []const u8) doc.Mutation {
     return .{ .target = target, .operation = operation(id), .lineage = .{ .profile = .versioned, .merge_epoch = 1, .base_revision = revision, .parent_revision = null, .replica = null, .raw_span = null }, .operations = 1, .payload = .{ .bytes = bytes.len, .sha256 = hashBytes(bytes) } };
 }
