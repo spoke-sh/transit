@@ -297,7 +297,7 @@ test "transaction decision log recovers lost freeze and commit replies from disk
     }
 }
 
-test "transaction Document vocabulary cannot freeze or accept an unsupported participant" {
+test "transaction Document partitions require their own guarded preparations" {
     var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
     defer objects.deinit();
     var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
@@ -310,9 +310,29 @@ test "transaction Document vocabulary cannot freeze or accept an unsupported par
     var owner = try J.init(t.allocator, wal.log(), objects.objectStore(), 4, .{ .begin = f.begin(directory), .attempt = f.attempt(directory) });
     try owner.recover();
     var access: Access = .{};
-    try t.expectError(error.UnsupportedTransactionParticipant, owner.freeze(access.guard()));
-    try t.expectEqual(@as(u64, 0), try wal.log().tail(4));
-    try t.expectEqual(x.Observation.not_observed, try owner.observe(access.guard()));
+    try owner.freeze(access.guard());
+    var prepared = try D.init(t.allocator, objects.objectStore(), f.identity, .preparations, 2, 1, 1024 * 1024);
+    defer prepared.deinit();
+    for (0..2) |i| {
+        const part = f.documentParticipant(@intCast(i));
+        try prepared.put(.{ .prepared = .{
+            .attempt = f.attempt(directory),
+            .target = part.target(),
+            .predecessor = part.participant.guard(),
+            .position = .{ .partition = part.participant.document.guard.source.observed.partition, .next_lsn = 6 },
+            .successor = f.content,
+        } });
+    }
+    const original = try prepared.seal();
+    access.missing = true;
+    try t.expectError(error.ParticipantUnavailable, owner.commit(original, access.verification(), access.guard()));
+    try t.expectEqual(@as(u64, 1), try wal.log().tail(4));
+    access.missing = false;
+    const decision = try owner.commit(original, access.verification(), access.guard());
+    try t.expect(decision.outcome == .committed);
+    try t.expectEqual(2, access.verified);
+    try owner.recover();
+    try t.expectEqualDeep(decision, (try owner.observe(access.guard())).decided);
     try t.expect(!access.locked);
 }
 
