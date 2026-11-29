@@ -75,7 +75,7 @@ pub const Receipt = struct {
 
     pub fn validate(self: Receipt) !void {
         try self.request.validate();
-        try self.request.target.requireSame(self.cut.target);
+        try self.request.target.requireHistorical(self.cut.target);
         try self.cut.requireRevision(self.request.from_revision);
         try self.cut.requireRevision(self.through_revision);
         try self.source.validate();

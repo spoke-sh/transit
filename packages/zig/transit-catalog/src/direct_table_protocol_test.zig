@@ -368,6 +368,20 @@ test "direct Stream wait binds its scheduling duration while preserving the cons
     try t.expectError(error.InvalidStreamWait, action.validate(request.connection.principal, request.connection.scope));
 }
 
+test "independent saved Document work and signed original select exact source and actor" {
+    const Fixture = struct { request: w.Request, public_key: [32]u8, saved: []const u8 };
+    const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-document-original-v1.json"));
+    defer parsed.deinit();
+    try parsed.value.request.validate(t.allocator);
+    try parsed.value.request.proof.verify(parsed.value.public_key);
+    const original = try c.DirectDocumentClient.Saved.load(t.allocator, parsed.value.saved);
+    defer original.deinit();
+    try t.expectEqualDeep(original.value.work, parsed.value.request.action.document_data.original);
+    var other = parsed.value.request;
+    other.action.document_data.original.collection_read.target.partition += 1;
+    try t.expectError(error.InvalidAuthorizationCredential, other.validate(t.allocator));
+}
+
 test "signed Document tree declaration binds the name, original operation and physical kind" {
     const Fixture = struct { request: w.Request, public_key: [32]u8, intent_digest: [32]u8 };
     const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-document-tree-v1.json"));

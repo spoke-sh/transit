@@ -419,6 +419,7 @@ pub const Action = union(enum) {
     filter_scan: FilterScan,
     key_range: struct { snapshot: Snapshot, interval: KeyInterval, after: ?KeyCursor, limits: P.ReadLimits },
     release: Snapshot,
+    document_data: c.DirectDocumentData.Request,
     stream: c.DirectStream.Request,
     capture_read: c.DirectSourceRead.Request,
     queue: c.DirectQueue.Request,
@@ -482,7 +483,7 @@ pub const Request = struct {
     /// parsed action and current rights before using reserved admission.
     pub fn transport(self: *const Request) struct { operation: []const u8, mutation: bool, control: ?[]const u8, wait: ?c.client.WaitHint } {
         const mutation = switch (self.action) {
-            .stream => |value| value.mutation(),
+            inline .document_data, .stream => |value| value.mutation(),
             .capture_read => |value| value.mutation(),
             .queue => |value| value.mutation(),
             .branch => |value| value.mutation(),
@@ -504,7 +505,7 @@ pub const Request = struct {
             inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
             else => false,
         };
-        const control = (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .document_tree_operation and self.action.document_tree_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .resource_operation and (self.action.resource_operation.command == .inspect or self.action.resource_operation.command == .cancel)) or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
+        const control = (self.action == .document_data and self.action.document_data.control()) or (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .document_tree_operation and self.action.document_tree_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .resource_operation and (self.action.resource_operation.command == .inspect or self.action.resource_operation.command == .cancel)) or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
         return .{ .operation = @tagName(self.action), .mutation = mutation and self.transaction == null, .control = if (control) "table" else null, .wait = if (self.action == .stream and self.action.stream == .wait) .{ .after = 0, .milliseconds = self.action.stream.wait.milliseconds } else if (self.action == .queue and self.action.queue == .wait) .{ .after = 0, .milliseconds = self.action.queue.wait.milliseconds } else null };
     }
     pub fn validate(self: *const Request, allocator: std.mem.Allocator) !void {
@@ -556,7 +557,7 @@ pub const Request = struct {
                 try c.Model.nativeId(value.namespace);
                 if (@hasField(@TypeOf(value), "name")) _ = try c.TableAuthority.Name.init(value.name);
             },
-            inline .stream, .queue => |value| {
+            inline .document_data, .stream, .queue => |value| {
                 try connection.object(value.target().interpretation.object);
                 try value.validate(connection.principal, connection.scope);
             },
@@ -992,6 +993,7 @@ pub const Result = union(enum) {
     filtered_page: FilteredPage,
     key_range: KeyRangePage,
     released,
+    document_data: c.DirectDocumentData.Result,
     stream: c.DirectStream.Result,
     capture_read: c.DirectSourceRead.Result,
     queue: c.DirectQueue.Result,

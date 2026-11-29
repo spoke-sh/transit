@@ -227,6 +227,12 @@ with tempfile.TemporaryDirectory(prefix="transit-direct-contract-") as directory
         envelope = {**request_input, "action": action}
         selected_claim = {**claim, "context": list(hashlib.sha256(b"transit.table.direct.request.v1\0" + canonical(envelope)).digest())}
         return {**envelope, "proof": {"claim": selected_claim, "signature": key.sign(hashlib.sha256(b"transit.authorization.subject.v1\0" + canonical(selected_claim)).digest())}}
+    document_cut = {"definition": definition, "interpretation": source_definition, "partition": 1}
+    document_read = {"collection_read": {"target": document_cut, "operation": log_binding["identity"],
+                                         "max_steps": 64, "max_bytes": 16384, "page_heads": 2, "page_bytes": 2048}}
+    document_original = {"definition": definition, "connection": request_input["connection"], "work": document_read, "payload": None}
+    document_data_fixture = {"request": signed_kv({"document_data": {"original": document_read}}),
+                             "saved": canonical(document_original).decode(), "public_key": public_key}
     kv_declaration_request = signed_kv({"kv_declaration": {"declaration": kv_declaration, "command": "admit", "steps": 1}})
     kv_changes = [{"remove": {"base64": base64.b64encode(b"\0key").decode()}}]
     kv_mutation_digest = hashlib.sha256(b"transit.kv.mutation.v1\0" + canonical(kv_changes)).digest()
@@ -662,6 +668,8 @@ persist(root / "packages/zig/transit-catalog/src/fixtures/direct-queue-wait-v1.j
         (json.dumps(queue_wait_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-stream-wait-v1.json",
         (json.dumps(wait_fixture, ensure_ascii=False, indent=2) + "\n").encode())
+persist(root / "packages/zig/transit-catalog/src/fixtures/direct-document-original-v1.json",
+        (json.dumps(document_data_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-document-tree-v1.json",
         (json.dumps(tree_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-log-v1.json",

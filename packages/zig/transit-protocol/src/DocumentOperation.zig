@@ -33,6 +33,16 @@ pub const Partition = struct {
         if (!std.meta.eql(self, other)) return error.DocumentPartitionConflict;
     }
 
+    /// Test immutable head or state evidence read from this partition's accepted
+    /// tree. A historical revision retains its original definition and digest.
+    pub fn requireHistorical(self: Partition, accepted: Partition) !void {
+        try self.validate();
+        try accepted.validate();
+        if (!std.meta.eql(self.interpretation.object, accepted.interpretation.object) or
+            self.partition != accepted.partition or accepted.interpretation.revision > self.interpretation.revision or
+            (accepted.interpretation.revision == self.interpretation.revision and !std.meta.eql(accepted.interpretation, self.interpretation))) return error.DocumentPartitionConflict;
+    }
+
     pub fn requireOperation(self: Partition, operation: d.Operation) !void {
         try self.validate();
         try operation.validate();
@@ -60,6 +70,13 @@ pub const Target = struct {
     pub fn requireOperation(self: Target, operation: d.Operation) !void {
         try self.validate();
         try self.partition.requireOperation(operation);
+    }
+
+    pub fn requireHistorical(self: Target, accepted: Target) !void {
+        try self.validate();
+        try accepted.validate();
+        if (!self.sameDocument(accepted)) return error.DocumentTargetConflict;
+        try self.partition.requireHistorical(accepted.partition);
     }
 
     pub fn sameDocument(self: Target, other: Target) bool {
