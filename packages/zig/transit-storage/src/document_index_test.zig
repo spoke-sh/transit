@@ -249,3 +249,51 @@ test "Document tseg cached reads allocate nothing and cold reads reject corrupti
     }
     return error.MissingSegmentFixture;
 }
+
+test "ordered raw part windows bind every byte before the private index can seal" {
+    const Ordered = @import("DocumentOrderedTree.zig");
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "parts");
+    defer objects.deinit();
+    var store = try Store.init(t.allocator, objects.objectStore(), identity, .{ .resident_pages = 1 });
+    defer store.deinit();
+
+    var body: [822]u8 = undefined;
+    for (&body, 0..) |*byte, i| byte.* = @truncate(i);
+    const bytes: []const u8 = &body;
+    const expected: Ordered.Part = .{ .bytes = bytes.len, .digest = d.LogicalChange.hash(bytes) };
+    var frames: [2]d.OrderedChange.Frame = undefined;
+    var budget: Ordered.Budget = .{ .remaining = 1000 };
+    var builder = try Ordered.Builder.init(&store, index_budget, &frames, &budget);
+    defer store.abort();
+    try builder.beginPart(3, expected);
+    try builder.appendPart(bytes[0..1]);
+    try t.expectError(error.InvalidOrderedPart, builder.finishPart());
+    try t.expectError(error.InvalidOrderedPart, builder.finish());
+    try t.expectError(error.InvalidOrderedPart, builder.beginPart(4, expected));
+    try t.expectError(error.InvalidOrderedPart, builder.appendPart(bytes));
+    try builder.appendPart(bytes[1..478]);
+    try builder.appendPart(bytes[478..]);
+    try builder.finishPart();
+    try builder.addPart(.{ .id = 3, .bytes = bytes, .digest = expected.digest });
+    try t.expectEqual(1, builder.parts);
+    try t.expectError(error.DocumentPartIdentityConflict, builder.beginPart(3, .{ .bytes = 1, .digest = expected.digest }));
+    try builder.add(.{ .depth = 0, .kind = .binary, .span = .{ .part = 3, .start = 0, .end = bytes.len } }, 0);
+    const sealed = try builder.finish();
+    try t.expectEqualDeep(expected, try Ordered.part(sealed, &store, 3, &budget));
+    var offset: usize = 0;
+    while (offset < bytes.len) {
+        const record = try Ordered.get(sealed, &store, 'R', 3, offset / Ordered.chunk_bytes, &budget);
+        const length = @min(Ordered.chunk_bytes, bytes.len - offset);
+        try t.expectEqualSlices(u8, bytes[offset..][0..length], record.slice());
+        offset += length;
+    }
+    var invalid = try Ordered.Builder.init(&store, index_budget, &frames, &budget);
+    try invalid.beginPart(3, expected);
+    try invalid.appendPart(bytes[0 .. bytes.len - 1]);
+    try invalid.appendPart("z");
+    try t.expectError(error.InvalidOrderedPart, invalid.finishPart());
+    try t.expectError(error.InvalidOrderedPart, invalid.finish());
+    try t.expect(try invalid.index.get(&store, try Ordered.key('P', 3, 0)) == null);
+}

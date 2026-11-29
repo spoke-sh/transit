@@ -157,6 +157,17 @@ pub const Builder = struct {
     topology: [chunk_bytes]u8 = @splat(0),
     topology_bits: u64 = 0,
     depth: u32 = 0,
+    part_upload: ?PartUpload = null,
+
+    const PartUpload = struct {
+        id: u64,
+        expected: Part,
+        existing: bool,
+        written: u64 = 0,
+        digest: std.crypto.hash.sha2.Sha256 = .init(.{}),
+        tail: [chunk_bytes]u8 = undefined,
+    };
+
     pub fn init(store: *Index.Store, index_bytes: usize, frames: []change.Frame, budget: *Budget) !Builder {
         return .{ .store = store, .index = try store.begin(.{}, index_bytes), .index_bytes = index_bytes, .staged_start = store.tree.staged_bytes, .budget = budget, .validator = .{ .frames = frames } };
     }
@@ -199,16 +210,53 @@ pub const Builder = struct {
             after = entry.key;
         }
     }
-    pub fn addPart(self: *Builder, value: change.Part) !void {
+    /// A caller may supply arbitrary windows. Only the incomplete index value
+    /// and the SHA-256 state are resident across calls. The private tree cannot
+    /// be finished until the exact original part commitment has been checked.
+    pub fn beginPart(self: *Builder, id: u64, expected: Part) !void {
+        if (id == 0 or self.part_upload != null) return error.InvalidOrderedPart;
         try self.budget.charge();
-        if (try self.index.get(self.store, try key('P', value.id, 0))) |existing| {
-            const part_info = try Part.decode(existing);
-            if (part_info.bytes != value.bytes.len or !std.mem.eql(u8, &part_info.digest, &value.digest)) return error.DocumentPartIdentityConflict;
-            return;
+        const found = try self.index.get(self.store, try key('P', id, 0));
+        if (found) |value| {
+            if (!std.meta.eql(expected, try Part.decode(value))) return error.DocumentPartIdentityConflict;
         }
-        try self.put('P', value.id, 0, try (Part{ .bytes = value.bytes.len, .digest = value.digest }).encode());
-        try self.bytes('R', value.id, value.bytes);
-        self.parts += 1;
+        self.part_upload = .{ .id = id, .expected = expected, .existing = found != null };
+    }
+
+    pub fn appendPart(self: *Builder, window: []const u8) !void {
+        const upload = if (self.part_upload) |*active| active else return error.InvalidOrderedPart;
+        if (window.len > upload.expected.bytes - upload.written) return error.InvalidOrderedPart;
+        var rest = window;
+        while (rest.len != 0) {
+            const offset: usize = @intCast(upload.written % chunk_bytes);
+            const length = @min(chunk_bytes - offset, rest.len);
+            const next = rest[0..length];
+            upload.digest.update(next);
+            if (!upload.existing) {
+                @memcpy(upload.tail[offset..][0..length], next);
+                if (offset + length == chunk_bytes) try self.put('R', upload.id, upload.written / chunk_bytes, try Index.Value.init(&upload.tail));
+            }
+            upload.written += length;
+            rest = rest[length..];
+        }
+    }
+
+    pub fn finishPart(self: *Builder) !void {
+        const upload = if (self.part_upload) |*active| active else return error.InvalidOrderedPart;
+        if (upload.written != upload.expected.bytes or !std.mem.eql(u8, &upload.digest.peek(), &upload.expected.digest)) return error.InvalidOrderedPart;
+        if (!upload.existing) {
+            const tail: usize = @intCast(upload.written % chunk_bytes);
+            if (tail != 0) try self.put('R', upload.id, upload.written / chunk_bytes, try Index.Value.init(upload.tail[0..tail]));
+            try self.put('P', upload.id, 0, try upload.expected.encode());
+            self.parts += 1;
+        }
+        self.part_upload = null;
+    }
+
+    pub fn addPart(self: *Builder, value: change.Part) !void {
+        try self.beginPart(value.id, .{ .bytes = value.bytes.len, .digest = value.digest });
+        try self.appendPart(value.bytes);
+        try self.finishPart();
     }
     fn bit(self: *Builder, open: bool) !void {
         const within: usize = @intCast(self.topology_bits % (chunk_bytes * 8));
@@ -251,6 +299,7 @@ pub const Builder = struct {
         self.count += 1;
     }
     pub fn finish(self: *Builder) !Index {
+        if (self.part_upload != null) return error.InvalidOrderedPart;
         try self.validator.finish();
         while (true) {
             try self.bit(false);
