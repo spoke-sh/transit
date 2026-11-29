@@ -138,18 +138,18 @@ query-browser:
 
 # Inspect real HTTP captures, scoped metadata pages and revoked continuations.
 http-test:
-    zig build test-http-worker -Dhttp-board=true
+    zig build test-board-transactional-http -Doptimize=ReleaseSafe
 
 # Exercise the embedded exchange inspector and clearing after read revocation.
 http-browser:
-    zig build test-http-worker -Dhttp-board-browser=true
+    zig build test-board-transactional-http -Doptimize=ReleaseSafe -Dstation-capture-browser=true
 
-# Inspect all four RPC shapes and current authorization over real captured data.
+# Inspect a sealed RPC transcript under the independently granted Board identity.
 grpc-test:
-    zig build test-grpc-worker -Dgrpc-board=true
+    zig build test-transactional-rpc -Doptimize=ReleaseSafe -Dstation-capture-board=true
 
 grpc-browser:
-    zig build test-grpc-worker -Dgrpc-board-browser=true
+    zig build test-transactional-rpc -Doptimize=ReleaseSafe -Dstation-capture-browser=true
 
 # Accepted Document metadata with source cuts, current grants and retained gaps.
 document-test:

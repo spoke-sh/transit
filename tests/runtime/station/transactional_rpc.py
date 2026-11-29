@@ -106,7 +106,7 @@ def installed_replay(library, host, file, url, expected, status):
             client.close()
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False):
     if consumer and (outbox or interrupt or bindings):
         raise ValueError("An installed caller requires its own uninterrupted Exchange")
     base = Path(f"{profile}.station-rpc")
@@ -216,27 +216,9 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
         installed_replay(*bindings, file, url, rx, status.value[0])
         public_capture(*bindings, file, url, complete=True)
     if board:
-        from interfaces.board.station_actor import viewer
-        phase("viewer")
-        binding = json.loads(file("binding").read_text())["actor"]
-        selected = json.loads(file("inspection").read_text())
-        with viewer(board, profile.parent, url, binding) as (origin, fetch):
-            route = "/api/v1/station/capture"
-            response = fetch(route, selected)
-            observed = response["observation"]
-            assert observed["capture_id"] == selected["capture_id"] and observed["declaration"] == selected["expected"]
-            assert observed["phase"] == "complete" and observed["disposition"] == "observed"
-            assert observed["native"]["phase"] == "observed" and int(observed["native"]["position"]) > 0
-            assert response["protocol_status"] == status.value[0] and observed["terminal"]["code"] == status.value[0] + 1
-            assert int(observed["coverage"]["bytes"]) > 0
-            fetch(route, dict(selected, expected="00" * 32), 409)
-            import os
-            subprocess.run(["vp", "exec", "--filter", "@transit/board-web", "playwright", "test", "station-capture.spec.ts"],
-                           cwd=ROOT, env=dict(os.environ, BOARD_TEST_URL=origin, BOARD_CAPTURE_PID=selected["pid"],
-                                              BOARD_CAPTURE_ID=selected["capture_id"], BOARD_CAPTURE_DIGEST=selected["expected"]),
-                           check=True, timeout=150)
-            phase("ungrant")
-            fetch(route, selected, 403)
+        from interfaces.board.station_capture import inspect
+        inspect(board, profile, url, file, phase, state_name="actor_state_rpc", status=status.value[0],
+                terminal_code=status.value[0]+1, browser=browser)
     assert seen == [tx]
     print(f"Transactional RPC {shape} ({status.name}): one authenticated call, exact messages and trailers, offline retained replay passed.", flush=True)
 
@@ -307,10 +289,10 @@ if __name__ == "__main__":
     node, caller, worker, transit, library, host = sys.argv[1:7]
     if sys.argv[7:]:
         flag, board = sys.argv[7:]
-        assert flag == "--board"
+        assert flag in ("--board","--browser")
         method, shape, handler = next(case for case in METHODS if case[1] == "unary")
         run(node, caller, "station-transaction", station_case=lambda *args:
-            qualify(worker, method, shape, handler, *args, bindings=(library, host), board=board))
+            qualify(worker, method, shape, handler, *args, bindings=(library, host), board=board, browser=flag == "--browser"))
         sys.exit(0)
     for method, shape, handler in METHODS:
         run(node, caller, "station-transaction",

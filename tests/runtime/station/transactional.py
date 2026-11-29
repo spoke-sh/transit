@@ -353,7 +353,7 @@ def exercise_outbox(caller, transit, base, profile, url, restart, requests, expe
                 claim_release_reply_lost=True, peer_requests=1, owner_sigkill_restarts=5, passed=True)
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False):
     expected_request = bytes([255]) * 1024
     response_body = bytes((n * 7 + 11) % 256 for n in range(8193))
     received = threading.Event()
@@ -467,6 +467,10 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             phase("httpverifypublic")
         else:
             phase("httpverify")
+        if board:
+            from interfaces.board.station_capture import inspect
+            inspect(board, profile, url, file, phase, state_name="actor_state_http_success",
+                    status=200, terminal_code=200, browser=browser)
         assert requests == expected_requests
     finally:
         finish.set()

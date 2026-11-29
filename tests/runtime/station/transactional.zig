@@ -2237,7 +2237,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expectError(error.InvalidGrpcCapture, RpcWorker.Replay.open(&arena, capture, client, .captured));
         return;
     }
-    if (std.mem.eql(u8, phase, "rpcverify") or std.mem.eql(u8, phase, "httpverify")) {
+    if (std.mem.eql(u8, phase, "rpcverify") or std.mem.eql(u8, phase, "httpverify") or std.mem.eql(u8, phase, "httpverifypublic")) {
         const reference: Capture.Directory.Reference = .{ .state = capture.state, .id = capture.id, .declaration = try capture.digest() };
         const observed = try Capture.inspectOutcome(&arena, client, capture.pid, reference.state, reference.id, reference.declaration);
         try t.expectEqual(capture.id, observed.capture_id);
@@ -2551,7 +2551,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         return setup(init, client, admin, role, path, case);
     }
     var saved = try load(init, path);
-    if ((case == .small or case == .rpc) and (std.mem.eql(u8, phase, "viewer") or std.mem.eql(u8, phase, "ungrant"))) {
+    const capture_viewer = case == .rpc or case == .http_success;
+    if ((case == .small or capture_viewer) and (std.mem.eql(u8, phase, "viewer") or std.mem.eql(u8, phase, "ungrant"))) {
         const a = init.arena.allocator();
         const role_file = try std.fmt.allocPrint(a, "{s}.viewer-role", .{path});
         if (std.mem.eql(u8, phase, "ungrant")) {
@@ -2563,13 +2564,13 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         const viewer_role = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("station-actor-viewer"), .login = true } })).?;
         try grantDataObject(admin, prof.catalog.authority.database, viewer_role, c.TableAuthority.connect);
         try grantDataObject(admin, prof.catalog.authority.initial_schema_authority, viewer_role, c.TableAuthority.usage);
-        const state = if (case == .rpc) saved.actor.state else saved.actor.control;
+        const state = if (capture_viewer) saved.actor.state else saved.actor.control;
         const control = (try KV.apply(init.arena, client, .{ .observe = state.object })).definition;
         try grantDataObject(admin, control.authorization, viewer_role, c.KVAuthority.inspect | c.KVAuthority.read);
-        const logs: []const []const u8 = if (case == .rpc) &.{"actor_members_rpc"} else &.{ "actor_inbox_small", "actor_journal_small", "actor_outbox_small" };
+        const logs: []const []const u8 = if (capture_viewer) &.{try std.fmt.allocPrint(a, "actor_members_{s}", .{@tagName(case)})} else &.{ "actor_inbox_small", "actor_journal_small", "actor_outbox_small" };
         for (logs) |name| {
             const log = (try c.DirectLogClient.apply(init.arena, client, .{ .lookup = .{ .namespace = 1, .name = name } })).lookup.?;
-            try grantDataObject(admin, log.declaration.properties.authorization, viewer_role, if (case == .rpc) c.LogAuthority.inspect | c.LogAuthority.read else c.LogAuthority.inspect);
+            try grantDataObject(admin, log.declaration.properties.authorization, viewer_role, if (capture_viewer) c.LogAuthority.inspect | c.LogAuthority.read else c.LogAuthority.inspect);
         }
         _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = saved.actor.pid }, .grantee = viewer_role, .privileges = p.permission(.inspect) } });
         const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(48));

@@ -1619,10 +1619,25 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transactional_rpc.addArtifactArg(transit_cli);
     transactional_rpc.addArtifactArg(station_bindings.artifact("transit_station"));
     transactional_rpc.addArtifactArg(station_host);
-    if (b.option(bool, "station-capture-browser", "Inspect a recovered transactional Exchange in Chromium") orelse false) {
-        transactional_rpc.addArg("--board");
+    const capture_browser = b.option(bool, "station-capture-browser", "Inspect recovered transactional Exchanges in Chromium") orelse false;
+    if (capture_browser or (b.option(bool, "station-capture-board", "Inspect transactional Exchange metadata through Board") orelse false)) {
+        transactional_rpc.addArg(if (capture_browser) "--browser" else "--board");
         transactional_rpc.addArtifactArg(board);
     }
+    const http_capture_view = b.addSystemCommand(&.{ "python3", "-B" });
+    http_capture_view.addFileArg(b.path("tests/runner/launch.py"));
+    http_capture_view.addFileArg(b.path("tests/interfaces/board/station_capture.py"));
+    http_capture_view.addArtifactArg(authority_fixture);
+    http_capture_view.addArtifactArg(direct_table_client);
+    http_capture_view.addArtifactArg(http_worker);
+    http_capture_view.addArtifactArg(transit_cli);
+    http_capture_view.addArtifactArg(station_bindings.artifact("transit_station"));
+    http_capture_view.addArtifactArg(station_host);
+    http_capture_view.addArtifactArg(board);
+    if (capture_browser) http_capture_view.addArg("--browser");
+    http_capture_view.has_side_effects = true;
+    http_capture_view.stdio = .inherit;
+    b.step("test-board-transactional-http", "Inspect the signed HTTP Exchange after replacing its worker and owner").dependOn(&http_capture_view.step);
     transactional_rpc.has_side_effects = true;
     transactional_rpc.stdio = .inherit;
     b.step("test-transactional-rpc", "Prove finite transactional RPC shapes and network-free replay").dependOn(&transactional_rpc.step);
