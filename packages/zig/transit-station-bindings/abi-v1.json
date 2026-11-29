@@ -15838,7 +15838,6 @@
           "type": "string",
           "enum": [
             "inspect",
-            "admit",
             "execute",
             "cancel"
           ]
@@ -76370,7 +76369,6 @@
           "type": "string",
           "enum": [
             "inspect",
-            "admit",
             "execute",
             "cancel"
           ]

@@ -15,7 +15,7 @@ def open_document_pin(client, definition, connection, schema, family, offset):
     def call(action):
         return client.call(dict(documents=action))['documents']
     name = 'documents_' + family
-    schema = {**schema, 'object': str((1 << 64) - 100 - offset)}
+    schema = {**schema, 'object': str((1 << 64) - 100 - offset), 'primary_key': []}
     operation = str((1 << 64) - 2000 - offset)
     configuration = dict(partitioning=dict(count=1, key_column=schema['columns'][0]['id'], hash='sha256_64'),
                          profile='versioned', shredding=dict(frequent_path_threshold=8, max_shredded_columns=4,
