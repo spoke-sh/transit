@@ -137,7 +137,7 @@ These codec checks do not establish installed workload SQL execution.
 [performance runner](../../performance/console/console_latency.py). Executed results
 and limitations remain in qualification history.
 
-The native session schedule also loses one successful `commit_saved` reply at
+The native session schedule also loses one successful `client_progress.commit_table` reply at
 the authority proxy. INSERT settlement must still observe the original
 identity, terminal outcome and exact counts; typed reads and restart/token retry retain
 that same row and operation. This tests uncertain-owner reply recovery without changing physical sync semantics.

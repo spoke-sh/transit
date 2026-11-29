@@ -218,8 +218,10 @@ class Faults:
                     if lose_copy:
                         owner.lose_copy_reply_once = False
                         owner.copy_reply_losses += 1
-                    lose_commit = owner.fail_commit_once and 'commit_saved' in table and status == 200
+                    lose_commit = owner.fail_commit_once and 'commit_table' in table.get('client_progress', {}) and status == 200
                     if lose_commit:
+                        decision = json.loads(body)['result']['client_progress']['table_commit']
+                        assert not decision['progress']['pending'] and 'committed' in decision['outcome']
                         owner.fail_commit_once = False
                         owner.commit_reply_losses += 1
                     lose_transaction = False
