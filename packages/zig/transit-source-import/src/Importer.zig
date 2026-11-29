@@ -83,6 +83,10 @@ pub fn WithOrigin(comptime Origin: type, comptime Saved: type, comptime Reader: 
         }
         fn resetPass(self: *Self) void {
             self.replay = null;
+            // A completed or abandoned pass cannot return any more parts. Its
+            // high-water buffer must not crowd the later journal transition
+            // out of the same bounded importer allocation.
+            _ = self.part_scratch.reset(.free_all);
             if (self.verifier) |*value| value.deinit();
             self.verifier = null;
             @memset(&self.raw, 0);
@@ -103,7 +107,7 @@ pub fn WithOrigin(comptime Origin: type, comptime Saved: type, comptime Reader: 
             return self.origin.guard(allocator, required, self.saved);
         }
         fn destination(self: *Self) root.data.CaptureOwner {
-            return .{ .catalog = self.journal.catalog, .policy = self.journal.policy, .authority = .{ .context = self, .admission = &self.active, .verify_original = verifyOriginal, .make_guard = guard } };
+            return .{ .catalog = self.journal.catalog, .policy = self.journal.policy, .scope = self.journal.scope, .authority = .{ .context = self, .admission = &self.active, .verify_original = verifyOriginal, .make_guard = guard } };
         }
         pub fn inspect(self: *Self) !?Journal.Observation {
             _ = self.scratch.reset(.retain_capacity);

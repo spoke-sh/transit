@@ -32,7 +32,14 @@ pub const Config = struct {
     sql_control: ?@import("transit_sql_host").Deployment.Config = null,
 };
 
+pub const Extension = struct {
+    context: *anyopaque,
+    run: *const fn (*anyopaque, *Runtime) anyerror!void,
+};
 pub fn run(init: std.process.Init, bytes: []const u8, mode: anytype, diagnostics: *telemetry.Runtime) !void {
+    return runWith(init, bytes, mode, diagnostics, null);
+}
+pub fn runWith(init: std.process.Init, bytes: []const u8, mode: anytype, diagnostics: *telemetry.Runtime, extension: ?Extension) !void {
     const parsed = try std.json.parseFromSlice(Config, init.gpa, bytes, .{});
     defer parsed.deinit();
     const config = parsed.value;
@@ -57,7 +64,7 @@ pub fn run(init: std.process.Init, bytes: []const u8, mode: anytype, diagnostics
         runOwner(init, config, .{
             .initialize = mode.initialize and reopens == 0,
             .bootstrap = mode.bootstrap and reopens == 0,
-        }, diagnostics) catch |err| {
+        }, diagnostics, extension) catch |err| {
             if (err != error.LocalWalReopenRequired) return err;
             if (reopens == 3) return error.LocalWalReopenBudget;
             reopens += 1;
@@ -168,7 +175,7 @@ pub const Runtime = struct {
     }
 };
 
-fn runOwner(init: std.process.Init, config: Config, mode: anytype, diagnostics: *telemetry.Runtime) !void {
+fn runOwner(init: std.process.Init, config: Config, mode: anytype, diagnostics: *telemetry.Runtime, extension: ?Extension) !void {
     const runtime = try Runtime.open(init, config, mode, diagnostics);
     defer runtime.close();
     if (mode.initialize) return;
@@ -184,17 +191,20 @@ fn runOwner(init: std.process.Init, config: Config, mode: anytype, diagnostics: 
         var maintenance_engine = engine.*;
         maintenance_engine.journal = &maintenance_journal;
         maintenance_engine.page_store = &maintenance_pages;
-        return runServices(init, runtime, config, &maintenance_engine, diagnostics);
+        return runServices(init, runtime, config, &maintenance_engine, diagnostics, extension);
     }
-    return runServices(init, runtime, config, null, diagnostics);
+    return runServices(init, runtime, config, null, diagnostics, extension);
 }
 
-fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintenance_engine: ?*Engine, diagnostics: *telemetry.Runtime) !void {
+fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintenance_engine: ?*Engine, diagnostics: *telemetry.Runtime, hosted: ?Extension) !void {
     const engine = &local.engine;
     const lanes = local.lanes;
     var table_maintenance: ?TableMaintenance = if (lanes[0].table) |host| .{ .host = host, .allocator = init.gpa } else null;
     defer if (table_maintenance) |*work| work.deinit();
     const Task = struct {
+        fn runExtension(extension: Extension, runtime: *Runtime) anyerror!void {
+            return extension.run(extension.context, runtime);
+        }
         fn maintain(process: std.process.Init, owned: *Engine, settings: Maintenance.Config, runtime: *telemetry.Runtime, extension: ?Maintenance.Extension(Self)) anyerror!void {
             return Maintenance.run(Self, process, owned, settings, runtime, extension);
         }
@@ -224,12 +234,13 @@ fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintena
             }
         }
     };
-    const Result = union(enum) { server: anyerror!void, maintenance: anyerror!void, recovery: anyerror!void, tier: anyerror!void };
-    var results: [4]Result = undefined;
+    const Result = union(enum) { server: anyerror!void, maintenance: anyerror!void, recovery: anyerror!void, tier: anyerror!void, component: anyerror!void };
+    var results: [5]Result = undefined;
     var select: std.Io.Select(Result) = .init(init.io, &results);
     // Cancellation joins the HTTP listener and all request lanes, maintenance
     // and the observer before runOwner releases any pages or physical storage.
     defer select.cancelDiscard();
+    if (hosted) |component| try select.concurrent(.component, Task.runExtension, .{ component, local });
     if (maintenance_engine) |owned| {
         var maintenance = config.maintenance.?;
         maintenance.storage = config.storage.maintenance;
@@ -239,11 +250,12 @@ fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintena
     if (engine.journal.backend.objects.tier != null) try select.concurrent(.tier, Task.tier, .{ init.io, engine.journal.backend, diagnostics });
     try select.concurrent(.server, Task.serve, .{ init, local.context.?, config, diagnostics });
     try select.concurrent(.recovery, Task.watch, .{ init.io, engine.journal.backend, diagnostics });
-    return switch (try select.await()) {
-        .server => |result| result,
-        .maintenance => |result| result,
-        .recovery => |result| result,
-        .tier => |result| result,
+    while (true) switch (try select.await()) {
+        .component => |result| result catch |err| {
+            if (err == error.LocalWalReopenRequired) return err;
+            diagnostics.event(.{ .name = "storage.component.stopped", .level = .warn, .error_type = @errorName(err) });
+        },
+        inline else => |result| return result,
     };
 }
 

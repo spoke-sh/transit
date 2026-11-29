@@ -64,8 +64,12 @@ pub fn For(comptime Saved: type) type {
         pub const Observation = struct { progress: c.DirectClientToken.Progress, state: State };
         catalog: *c.DirectCatalog,
         policy: c.DirectCatalog.Policy,
+        scope: ?root.data.CaptureOwner.Scope = null,
 
         pub fn reserve(self: Self, allocator: std.mem.Allocator, saved: Saved) !Observation {
+            return root.data.CaptureOwner.Scope.call(self.scope, reserveLocked, .{ self, allocator, saved });
+        }
+        fn reserveLocked(self: Self, allocator: std.mem.Allocator, saved: Saved) !Observation {
             const payload = try saved.encode(allocator);
             const binary = try c.DirectTableProtocol.Binary.encode(allocator, payload);
             const original = try c.DirectOwnedRecord.encode(allocator, saved.key, Saved.format, binary);
@@ -80,6 +84,9 @@ pub fn For(comptime Saved: type) type {
             return try self.decode(allocator, saved, progress);
         }
         pub fn inspect(self: Self, allocator: std.mem.Allocator, saved: Saved) !?Observation {
+            return root.data.CaptureOwner.Scope.call(self.scope, inspectLocked, .{ self, allocator, saved });
+        }
+        fn inspectLocked(self: Self, allocator: std.mem.Allocator, saved: Saved) !?Observation {
             const progress = (try self.catalog.clientProgress(.{ .inspect = saved.key }, self.policy)).state orelse return null;
             if (progress.original != null and progress.original.?.phase != .retained) return error.OwnedRecordPending;
             return try self.decode(allocator, saved, progress);
@@ -110,6 +117,9 @@ pub fn For(comptime Saved: type) type {
             return .{ .progress = progress, .state = state };
         }
         pub fn advance(self: Self, allocator: std.mem.Allocator, saved: Saved, observed: Observation, next: State) !Observation {
+            return root.data.CaptureOwner.Scope.call(self.scope, advanceLocked, .{ self, allocator, saved, observed, next });
+        }
+        fn advanceLocked(self: Self, allocator: std.mem.Allocator, saved: Saved, observed: Observation, next: State) !Observation {
             try next.validate(saved);
             try State.transition(observed.state, next);
             const bytes = try p.Json.valueAllocBounded(allocator, next, 16 * 1024);
@@ -126,6 +136,9 @@ pub fn For(comptime Saved: type) type {
         /// Reuse the Catalog's bounded pending directory. The application can route each
         /// immutable format to its owner; no process-local list owns unfinished work.
         pub fn list(self: Self, allocator: std.mem.Allocator, selection: c.DirectClientToken.Selection) !c.DirectClientToken.Page {
+            return root.data.CaptureOwner.Scope.call(self.scope, listLocked, .{ self, allocator, selection });
+        }
+        fn listLocked(self: Self, allocator: std.mem.Allocator, selection: c.DirectClientToken.Selection) !c.DirectClientToken.Page {
             var page = (try self.catalog.clientProgress(.{ .list = selection }, self.policy)).page;
             for (&page.entries) |*slot| if (slot.*) |progress| {
                 if (progress.original == null or progress.receipt.binding.intent != .external) {

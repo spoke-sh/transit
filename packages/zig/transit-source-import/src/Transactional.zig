@@ -48,6 +48,34 @@ pub const Reference = struct {
 };
 
 pub const Saved = root.Input(Reference);
+/// Installation-selected verifier, exact input and signed identities. Key files
+/// supply credentials only; every read and publication still verifies live grants.
+pub const Registration = struct {
+    definition: p.Growth.Definition,
+    input: Saved,
+    endpoint: [32]u8,
+    writer: c.DirectTableProtocol.Connection,
+    writer_seed_file: []const u8,
+    reader_seed_file: []const u8,
+
+    pub const max_bytes = Saved.max_bytes + 16 * 1024;
+    pub fn validate(self: Registration, realm: u64) !void {
+        if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.input.validate();
+        try self.writer.validate();
+        const connection = self.input.key.connection;
+        if (realm != connection.scope.realm or !std.meta.eql(connection.scope, self.writer.scope) or
+            connection.branch != self.writer.branch or connection.audience != self.writer.audience or
+            self.writer.principal != self.input.source.executor or connection.principal != self.input.origin.holder.principal or
+            std.mem.allEqual(u8, &self.endpoint, 0)) return error.InvalidSourceHandoff;
+        for ([_][]const u8{ self.writer_seed_file, self.reader_seed_file }) |path| {
+            if (!std.fs.path.isAbsolute(path) or path.len > 4096 or std.mem.indexOfScalar(u8, path, 0) != null) return error.InvalidSourceHandoff;
+        }
+    }
+    pub fn digest(self: Registration) ![32]u8 {
+        return p.Json.hashBounded("transit.source.registered-handoff.v1", self, max_bytes);
+    }
+};
 pub const Journal = root.JournalFor(Saved);
 pub const Importer = root.ImportWithOrigin(Origin, Saved, Reader);
 
@@ -138,7 +166,7 @@ const Reader = struct {
     };
     pub fn bind(origin: *Origin, saved: Saved, journal: Journal) !void {
         try origin.requireBinding(saved);
-        if (origin.destination.catalog != journal.catalog or origin.destination.policy.context != journal.policy.context or
+        if (!std.meta.eql(origin.destination.scope, journal.scope) or origin.destination.catalog != journal.catalog or origin.destination.policy.context != journal.policy.context or
             !std.meta.eql(origin.destination.policy.subject, journal.policy.subject)) return error.SourceOriginalUnverified;
     }
     pub fn preparePublication(origin: *Origin, saved: Saved) !void {
