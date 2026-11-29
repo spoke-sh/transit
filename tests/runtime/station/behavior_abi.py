@@ -42,6 +42,7 @@ def qualify(library, host, caller, profile, url, restart):
             assert call({'inspect': {}})['state']['completed'] == '0'
             event = call(dict(open='block_input'))['ready']
             scope = event['scope']
+            assert event['claim_turn'] == scope['turn']
             stale = dict(scope, generation=str(int(scope['generation']) + 1))
             refusal(call, dict(finish=stale), 5)
             other_handle = bytes(octet ^ 1 for octet in bytes.fromhex(scope['handle'])).hex()
@@ -72,6 +73,11 @@ def qualify(library, host, caller, profile, url, restart):
                     if result != 'recovering': break
                     result = call(dict(open='block_input'))['result']
                 assert result == 'committed' and call({'inspect': {}})['state']['completed'] == '1'
+                if case == 'large':
+                    release = dict(release_input=event['claim_turn'])
+                    closed = call(release)['released']
+                    assert closed['release']['claim']['claim']['target'] == actor['inbox']
+                    assert call(release)['released'] == closed
         finally:
             client.close()
         restart()

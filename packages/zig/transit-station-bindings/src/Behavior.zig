@@ -45,9 +45,11 @@ pub const Action = union(enum) {
     finish: Scope,
     fail: Scope,
     retry_blocked,
+    release_input: []const u8,
 };
 const Event = struct {
     scope: Scope,
+    claim_turn: []const u8,
     source: host.Value(c.protocol.StreamQueue.RecordIdentity),
     kind: station.Envelope.Kind,
     correlation: []const u8,
@@ -66,6 +68,7 @@ pub const Result = union(enum) {
         pending: ?c.DirectTableValues.Operation,
     },
     result: Runner.Result,
+    released: host.Value(c.protocol.QueueRead.ReleaseReceipt),
     ready: Event,
     value: ?Binary,
     row: ?[]const Cell,
@@ -99,6 +102,7 @@ pub fn apply(self: *Self, a: Allocator, action: Action) !Result {
         .bind => return error.BehaviorAlreadyBound,
         .bootstrap => try self.runner.bootstrap(),
         .retry_blocked => try self.runner.retryBlocked(),
+        .release_input => |turn| return .{ .released = try host.foreign(c.protocol.QueueRead.ReleaseReceipt, a, try self.runner.releaseInputRead(try c.TableValues.unsigned(turn))) },
         .inspect => {
             const head = try self.runner.inspect();
             return .{ .state = .{
@@ -117,6 +121,7 @@ pub fn apply(self: *Self, a: Allocator, action: Action) !Result {
                 const body = try self.runner.turnBody(scope);
                 return .{ .ready = .{
                     .scope = try host.foreign(Runner.Scope, a, scope),
+                    .claim_turn = try c.TableValues.decimal(a, try self.runner.claimTurn(scope)),
                     .source = try host.foreign(c.protocol.StreamQueue.RecordIdentity, a, body.source),
                     .kind = if (body.context.envelope) |env| env.kind else .cast,
                     .correlation = try c.TableValues.decimal(a, if (body.context.envelope) |env| env.correlation else 0),

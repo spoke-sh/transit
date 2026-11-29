@@ -138,7 +138,7 @@ Queue lease expiry cannot clear a block; `retryBlocked` is an explicit authorize
 choice after settlement. Permanent native retirement continues to fence all new
 work. Recovery cancellation closes a missing original claim, while accepted claim
 payload retention and lease settlement retain their separate owner semantics;
-call `Runner.releaseClaimRead(turn, claim)` to persist and dispatch explicit
+call `Runner.releaseInputRead(claim_turn)` to resolve the original claim and dispatch explicit
 Queue claim payload-read closure after a settled turn's post-turn inspection ends.
 
 One runner has one active actor, a 64 MiB allocator ceiling, reusable scratch and

@@ -94,7 +94,12 @@ finish or fail. The native runner bounds turn work using the declaration.
 Concurrent access to a handle returns busy. A different or closed scope
 rejects. While the scope is open, inspection and a second open reject so that
 the handler's buffers and reader stay valid. Raw casts carry their source
-record and a null envelope origin.
+record and a null envelope origin. The ready result also carries the original
+claim turn. Held inputs reuse that ordinal across transaction conflicts.
+After settlement, `release_input` takes the claim turn, looks up the original
+Queue selection under the binding, and returns the accepted read-release
+receipt. Repeat the same release after an uncertain reply. A pending or held
+input still required by the actor cannot be released.
 
 KV keys and values, input and output bodies use canonical padded base64.
 Table reads return fields from the actual retained schema and typed cells.

@@ -311,7 +311,7 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
     if (receipt) |found| if (found == .claim) {
         if (saved.case == .large) {
             const release: p.QueueRead.Release = .{ .operation = Actor.operation(saved.actor.connection, digest, turn, "claim-release", 0), .claim = found.claim };
-            const released = (try Queue.apply(&output, client, .{ .operation = .{ .release = release } })).operation.?;
+            const released = (try Queue.apply(&output, client, .{ .operation = .{ .release = release } })).operation orelse return error.MissingClaimReadRelease;
             try t.expect(released == .release);
             try released.release.requireRelease(release);
             try t.expectError(error.Conflict, Queue.apply(&output, client, .{ .page = .{ .cursor = .{ .receipt = found.claim, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 8192 } } }));
@@ -2383,7 +2383,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 const claim: p.StreamQueue.Claim = .{ .target = saved.actor.inbox, .operation = Actor.operation(saved.actor.connection, digest, 1, "claim", 0), .maximum = 1, .lease_ms = saved.actor.lease_ms, .predicate = saved.actor.predicate };
                 const found = (try Queue.apply(&verify_output, selected, .{ .operation = .{ .claim = claim } })).operation.?.claim;
                 const first_release = try runner.releaseClaimRead(1, found);
-                try t.expectEqualDeep(first_release, try runner.releaseClaimRead(1, found));
+                try t.expectEqualDeep(first_release, try runner.releaseInputRead(1));
             }
         }
         try t.expectEqual(@as(usize, 1), body.calls);

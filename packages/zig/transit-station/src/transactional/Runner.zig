@@ -257,13 +257,7 @@ pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
     var target_buf: [Actor.max_targets]p.Transaction.Target = undefined;
     const targets = try self.output.allocator().dupe(p.Transaction.Target, self.actor.targetsInto(&target_buf));
     var execution = self.activation;
-    execution.input = if (loaded.head.held_input != null) null else .{
-        .target = self.actor.inbox,
-        .operation = self.op(turn, "claim", 0),
-        .maximum = 1,
-        .lease_ms = self.actor.lease_ms,
-        .predicate = self.actor.predicate,
-    };
+    execution.input = if (loaded.head.held_input != null) null else self.inputClaim(turn);
     loaded.head.next_turn = try std.math.add(u64, turn, 1);
     loaded.head.pending = .{
         .begin = .{ .key = Actor.token(self.client.connection, self.digest, turn), .fingerprint = try p.Json.hashBounded("transit.station.private.turn.v1\x00", .{ .actor = self.digest, .turn = turn, .execution = execution }, 32 * 1024), .operation = self.op(turn, "begin", 0), .namespace = self.actor.namespace, .mode = .serializable, .selection = .{ .explicit_objects = targets }, .limits = self.actor.transaction, .deadline = null, .execution = execution, .budget = .{ .bytes = 1024 * 1024 } },
@@ -389,6 +383,13 @@ fn requireScope(self: *Self, scope: Scope) !*Active {
 /// The body and everything borrowed from it expire on settlement or deinit.
 pub fn turnBody(self: *Self, scope: Scope) !*Turn {
     return &(try self.requireScope(scope)).body;
+}
+
+/// The claim may have been acquired on an earlier turn if a transaction
+/// conflict kept its input for another attempt.
+pub fn claimTurn(self: *Self, scope: Scope) !u64 {
+    const active = try self.requireScope(scope);
+    return if (active.loaded.head.held_input) |held| held.claim_turn else scope.turn;
 }
 
 pub fn failTurn(self: *Self, scope: Scope) !Result {
@@ -765,6 +766,28 @@ fn finish(self: *Self, loaded: *Loaded, status: c.DirectTransactionControl.Statu
     try self.point(.cleared);
     return if (loaded.head.blocked) .blocked else .idle;
 }
+fn inputClaim(self: *Self, turn: u64) p.StreamQueue.Claim {
+    return .{
+        .target = self.actor.inbox,
+        .operation = self.op(turn, "claim", 0),
+        .maximum = 1,
+        .lease_ms = self.actor.lease_ms,
+        .predicate = self.actor.predicate,
+    };
+}
+
+/// Look up the exact accepted selection from the original claim turn. A caller
+/// need only persist the binding and claim turn to repeat an uncertain release.
+pub fn releaseInputRead(self: *Self, turn: u64) !p.QueueRead.ReleaseReceipt {
+    try self.reset();
+    if (turn == 0) return error.InvalidQueueReadRelease;
+    const expected = self.inputClaim(turn);
+    const found = (try self.applyQueue(&self.output, .{ .operation = .{ .claim = expected } })).operation orelse return error.ActorInputUnavailable;
+    if (found != .claim) return error.ActorIdentityConflict;
+    // ClaimReceipt and its compiled selector own all fields across reset.
+    return self.releaseClaimRead(turn, found.claim);
+}
+
 /// Explicitly close a settled turn's inbox claim payload-read dependency after
 /// any post-turn payload inspection has finished. Persists the release identity
 /// before Queue dispatch so uncertain replies resume without inventing an ID.
@@ -778,7 +801,9 @@ pub fn releaseClaimRead(self: *Self, turn: u64, claim: p.StreamQueue.ClaimReceip
         .claim = claim,
     };
     try release.validate();
-    if (!std.meta.eql(claim.claim.target, self.actor.inbox)) return error.ActorIdentityConflict;
+    if (!std.meta.eql(claim.claim, self.inputClaim(turn))) return error.ActorIdentityConflict;
+    if (loaded.head.held_input) |held| if (held.claim_turn == turn) return error.ActorProgressUnresolved;
+    if (loaded.head.blocked_input) |blocked| if (blocked.claim_turn == turn) return error.ActorProgressUnresolved;
     if (loaded.head.claim_release) |saved| {
         if (!std.meta.eql(saved, release)) return error.ActorProgressConflict;
     } else {
