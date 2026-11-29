@@ -38,6 +38,22 @@ the gate report SHA-256 was
 [Gate workload](../../../tests/performance/console/budgets.json)
 · [Completion criteria](../../roadmap/streams-queues-runtime-completion.md#g-finish-single-wal-table-commit-composition-truncate-and-latency)
 
+The same console gate passed on `678fc7906e199680a2ce36832026ef5d7112b9cd`
+with the signed retained-result service. Five fresh installations produced the
+following per-installation medians. The largest individual observations include
+every successful sample in the transcripts.
+
+| Table statement | Samples per installation | Console timer p50 by installation (ms) | Largest individual sample (ms) |
+| --- | ---: | --- | ---: |
+| Single-row INSERT | 15 | 18, 18, 17, 17, 18 | 62 |
+| First SELECT after INSERT | 15 | 31, 31, 31, 30, 32 | 105 |
+| Warm one-row SELECT | 30 | 11, 11, 11, 11, 11 | 88 |
+
+The machine report and five raw statement transcripts are in the
+[hosted artifact](https://github.com/spoke-sh/transit/actions/runs/46306930744/artifacts/15328058839).
+The artifact SHA-256 is
+`e18ccacebe29a9c2411a4ca175d6a5d5596e7016f4cf94e12268edb17f2c104f`.
+
 ## Batched transactional Station comparison and 12-profile Stream/Queue baseline — 2026-11-18
 
 At clean committed source `8dc5df3e1d88f527add7e02755658dacb909665b`

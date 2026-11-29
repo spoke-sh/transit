@@ -211,8 +211,9 @@ checks the retained Table inventory, including renamed and retired owners, in
 bounded steps before arbitrating another token. The disk fixture recovers
 interleaved Catalog and Table decisions, including a lost successful reply.
 Both Catalog-first and Table-first submissions also execute through the signed
-service. The matched SQL latency targets and final revision qualification remain
-open. [Direct Table contract](../../contracts/DIRECT_TABLE_V1.md) ·
+service. The [hosted console checkpoints](../history/qualification/performance.md#direct-table-token-and-wal-checkpoint--2026-11-29)
+met both SQL latency targets on their measured revisions. Final paired
+qualification remains open. [Direct Table contract](../../contracts/DIRECT_TABLE_V1.md) ·
 [Finite routing models](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
 
 ## First implementation unit — transactional Exchange capture
