@@ -5896,7 +5896,7 @@
     "packages/zig/transit-catalog/src/DirectCatalogDocuments.zig": {
       "errors": {
         "CatalogIdentityConflict": 2,
-        "IncompatibleDefinition": 2
+        "IncompatibleDefinition": 3
       },
       "outcomes": {
         "Action": [
@@ -5908,7 +5908,8 @@
           "list",
           "pending",
           "data",
-          "source"
+          "source",
+          "prepare_source"
         ],
         "Prepare.action": [
           "create",
@@ -5924,7 +5925,8 @@
           "list",
           "pending",
           "data",
-          "source"
+          "source",
+          "prepared_source"
         ]
       },
       "error_sets": {},
@@ -5934,11 +5936,12 @@
         "Page().<return>.from()": "<inferred>",
         "Saved.load()": "<inferred>",
         "apply()": "<inferred>",
-        "prepare()": "<inferred>"
+        "prepare()": "<inferred>",
+        "prepareSource()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 55,
+        "try": 69,
         "catch": 0
       },
       "imports": [
