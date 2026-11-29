@@ -1661,6 +1661,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     retained_table_host.addArtifactArg(direct_table_client);
     retained_table_host.addArg("retained-host");
     retained_table_host.addArtifactArg(query_host);
+    retained_table_host.addArtifactArg(transit_cli);
     retained_table_host.has_side_effects = true;
     retained_table_host.stdio = .inherit;
     b.step("test-retained-table-input", "Recover the original upload, Table cut and Arrow result through the installed query host").dependOn(&retained_table_host.step);

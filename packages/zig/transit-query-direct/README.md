@@ -38,6 +38,16 @@ rights around each read, and verifies page order, schema, counts and content.
 This works after original pin release and requester credential rotation.
 The worker owns a private results KV and the requester owns the upload KV.
 
+A `RetainedTableQueue` registration binds one Queue partition, a worker-owned
+binary KV, a requester upload KV, a worker connection, a lease duration and a
+result page size. Its Queue schema has one non-null BINARY column named
+`request`. After sealing an upload, call `enqueue` with the original job slot,
+signed read delegation and a stable append operation. The registered worker
+claims one row at a time, reopens the original job and releases its pin after a
+terminal result. Its KV cursor records the exact acknowledgement and claim
+before Queue settlement and advances only after release. The resulting Arrow
+pages use the same requester disclosure checks as explicitly activated jobs.
+
 The [public captured job](../transit-query/docs/captured-retention.md) owns
 its submission, result authorization and lifecycle.
 

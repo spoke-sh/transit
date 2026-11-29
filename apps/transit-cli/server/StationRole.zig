@@ -16,11 +16,12 @@ pub const Mode = enum {
     http_exchange,
     http_outbox,
     rpc_outbox,
+    query_queue,
     pub fn controller(self: @This()) !Controller.Mode {
         return switch (self) {
             .observe => .observe,
             .lifecycle => .lifecycle,
-            .http_exchange, .http_outbox, .rpc_outbox => error.InvalidController,
+            .http_exchange, .http_outbox, .rpc_outbox, .query_queue => error.InvalidController,
         };
     }
 };
@@ -47,6 +48,39 @@ pub const OutboxRegistration = union(enum) {
     }
 };
 
+pub const QueueWorker = union(enum) {
+    outbox: struct { selection: Http.Capture.Outbox, binding: OutboxRegistration },
+    query: q.direct.RetainedTableQueue,
+
+    pub fn from(allocator: std.mem.Allocator, config: anytype) !?QueueWorker {
+        if (config.query_queue) |binding| {
+            try binding.validate();
+            return .{ .query = binding };
+        }
+        const registration = OutboxRegistration.from(config) orelse return null;
+        try registration.validate();
+        return .{ .outbox = .{ .selection = try Http.Capture.Outbox.init(allocator, registration.actor()), .binding = registration } };
+    }
+    pub fn connection(self: QueueWorker) tx_station.catalog.DirectTableProtocol.Connection {
+        return switch (self) {
+            .query => |v| v.connection,
+            .outbox => |v| v.binding.actor().connection,
+        };
+    }
+    pub fn check(self: QueueWorker, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient) !void {
+        switch (self) {
+            .query => |v| try v.check(arena, client),
+            .outbox => |v| try v.selection.check(arena, client),
+        }
+    }
+    fn step(self: QueueWorker, init: std.process.Init, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient, wait_ms: u32) !bool {
+        return switch (self) {
+            .query => |v| (try v.step(arena, client, wait_ms)) == .completed,
+            .outbox => |v| outboxStep(init, arena, v.selection, client, v.binding, wait_ms),
+        };
+    }
+};
+
 pub const Config = struct {
     url: []const u8,
     realm: u64,
@@ -56,6 +90,7 @@ pub const Config = struct {
     http_exchange: ?Http.Binding = null,
     http_outbox: ?Http.OutboxBinding = null,
     rpc_outbox: ?Rpc.OutboxBinding = null,
+    query_queue: ?q.direct.RetainedTableQueue = null,
     watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
@@ -106,7 +141,8 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if (config.interval_ms == 0 or config.interval_ms > 60000 or config.request_timeout_ms == 0 or config.request_timeout_ms > 60000 or
         config.lease_ms == 0 or (config.mode == .http_exchange) != (config.http_exchange != null) or
         (config.mode == .http_outbox) != (config.http_outbox != null) or
-        (config.mode == .rpc_outbox) != (config.rpc_outbox != null))
+        (config.mode == .rpc_outbox) != (config.rpc_outbox != null) or
+        (config.mode == .query_queue) != (config.query_queue != null))
         return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
@@ -119,16 +155,16 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     data_client.observer = diagnostics;
     data_client.timeout_ms = config.request_timeout_ms;
 
-    const registered = OutboxRegistration.from(config);
+    const registered = try QueueWorker.from(init.gpa, config);
     if (registered != null and config.request_timeout_ms <= @min(config.interval_ms, 1000)) return error.InvalidConfiguration;
     if (config.http_exchange != null or registered != null) {
-        const connection = if (config.http_exchange) |binding| binding.connection else registered.?.actor().connection;
+        const connection = if (config.http_exchange) |binding| binding.connection else registered.?.connection();
         if (config.watches.len != 0 or config.transactional.len != 0 or config.local_stop != null or
             connection.principal != config.principal or connection.scope.realm != config.realm) return error.InvalidController;
         var key = try q.wire.readKey(init.gpa, init.io, config.seed_file);
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
         const data: tx_station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = &client, .service = &data_client, .connection = connection, .key = key };
-        if (registered) |outbox| return runOutbox(init, config, outbox, data);
+        if (registered) |worker| return runQueue(init, config, worker, data);
         return runHttp(init, config, config.http_exchange.?, data);
     }
     if ((config.watches.len > 0) == (config.transactional.len > 0)) return error.InvalidController;
@@ -219,15 +255,13 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
 
 // One attempt can remain blocked at its peer while a separate, read-only
 // client verifies the actor, Queue and control KV for the supervisor.
-const OutboxProgress = struct {
+const QueueProgress = struct {
     completed: std.atomic.Value(u64) = .init(0),
     retry_error: std.atomic.Value(u16) = .init(0),
 };
 
-fn runOutbox(init: std.process.Init, config: Config, registration: OutboxRegistration, client: tx_station.catalog.DirectTableClient) !void {
-    try registration.validate();
-    const outbox = try Http.Capture.Outbox.init(init.gpa, registration.actor());
-    var progress: OutboxProgress = .{};
+fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client: tx_station.catalog.DirectTableClient) !void {
+    var progress: QueueProgress = .{};
     var status: Status = .{ .boot = config.boot, .ready = false, .completed_passes = 0 };
     try Files.json(init.io, init.gpa, config.status_file, status);
     var failure: ?anyerror = null;
@@ -254,7 +288,7 @@ fn runOutbox(init: std.process.Init, config: Config, registration: OutboxRegistr
     reader.service = &service;
     var scratch: std.heap.ArenaAllocator = .init(init.gpa);
     defer scratch.deinit();
-    outbox.check(&scratch, reader) catch |err| {
+    worker.check(&scratch, reader) catch |err| {
         failure = err;
         return err;
     };
@@ -262,8 +296,8 @@ fn runOutbox(init: std.process.Init, config: Config, registration: OutboxRegistr
     var events: [2]Task = undefined;
     var tasks: std.Io.Select(Task) = .init(init.io, &events);
     defer tasks.cancelDiscard();
-    try tasks.concurrent(.control, outboxControl, .{ init, config, outbox, reader, &progress, &scratch, &status });
-    try tasks.concurrent(.work, outboxWork, .{ init, config, outbox, registration, client, &progress });
+    try tasks.concurrent(.control, queueControl, .{ init, config, worker, reader, &progress, &scratch, &status });
+    try tasks.concurrent(.work, queueWork, .{ init, config, worker, client, &progress });
     switch (try tasks.await()) {
         inline else => |result| result catch |err| {
             failure = err;
@@ -272,7 +306,7 @@ fn runOutbox(init: std.process.Init, config: Config, registration: OutboxRegistr
     }
 }
 
-fn outboxControl(init: std.process.Init, config: Config, outbox: Http.Capture.Outbox, client: tx_station.catalog.DirectTableClient, progress: *OutboxProgress, scratch: *std.heap.ArenaAllocator, status: *Status) !void {
+fn queueControl(init: std.process.Init, config: Config, worker: QueueWorker, client: tx_station.catalog.DirectTableClient, progress: *QueueProgress, scratch: *std.heap.ArenaAllocator, status: *Status) !void {
     while (true) {
         // The first check ran before either task started.
         const failure = progress.retry_error.load(.acquire);
@@ -283,20 +317,20 @@ fn outboxControl(init: std.process.Init, config: Config, outbox: Http.Capture.Ou
         try Files.json(init.io, init.gpa, config.status_file, status.*);
         try init.io.sleep(.fromMilliseconds(1000), .awake);
         _ = scratch.reset(.retain_capacity);
-        try outbox.check(scratch, client);
+        try worker.check(scratch, client);
     }
 }
 
-fn outboxWork(init: std.process.Init, config: Config, outbox: Http.Capture.Outbox, registration: OutboxRegistration, client: tx_station.catalog.DirectTableClient, progress: *OutboxProgress) !void {
+fn queueWork(init: std.process.Init, config: Config, worker: QueueWorker, client: tx_station.catalog.DirectTableClient, progress: *QueueProgress) !void {
     var scratch: std.heap.ArenaAllocator = .init(init.gpa);
     defer scratch.deinit();
     const wait_ms = @min(config.interval_ms, 1000);
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const progressed = outboxStep(init, &scratch, outbox, client, registration, wait_ms) catch |err| {
+        const progressed = worker.step(init, &scratch, client, wait_ms) catch |err| {
             // Recover the durable round before submitting an original again.
             if ((!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) and
-                err != error.ActorProgressUnresolved and err != error.TransactionConflict) return err;
+                err != error.ActorProgressUnresolved and err != error.QueryQueueUnresolved and err != error.TransactionConflict) return err;
             progress.retry_error.store(@intFromError(err), .release);
             try init.io.sleep(.fromMilliseconds(wait_ms), .awake);
             continue;

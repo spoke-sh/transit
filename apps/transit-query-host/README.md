@@ -151,6 +151,9 @@ the stored pages against the same source cut before it advances the prefix.
 A completed job can settle or confirm original closure without reading the
 upload again. If a credential rotation prevents closure, record a fresh
 closure authorization for the original grant and repeat the worker. An
-incomplete run leaves its durable state available for recovery. Public
+incomplete run leaves its durable state available for recovery. The installed
+server can also discover these jobs through a registered Queue. The worker
+resumes the original result and pin closure after replacement.
+[Server service configuration](../transit-cli/docs/server.md#station-services) Public
 captured query submissions continue to use the unified service.
 [Direct query storage and caller APIs](../../packages/zig/transit-query-direct/README.md)

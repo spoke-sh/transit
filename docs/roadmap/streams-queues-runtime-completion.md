@@ -82,9 +82,11 @@ subsequent change of delivery profile. The peer can hold its response while
 the worker publishes fresh, authorized readiness with zero completed passes.
 The finite gRPC and Flight worker also discovers its original admitted request
 through the actor’s Queue. Its replacement resolves an interrupted delivery
-and replays the retained result with the peer offline. SOURCE and query job
-activation, fairness across actors and saturation of database admission remain
-E6 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
+and replays the retained result with the peer offline. A registered query Queue
+now discovers finite retained SELECTs. The installed worker recovers the original
+ACK and claim release across two lost replies and authority restarts. A further
+replacement returns to an idle wait. SOURCE activation, fairness across actors
+and saturation of database admission remain E6 exit requirements. [Service registration](../../apps/transit-cli/docs/server.md#station-services)
 · [Installed replacement fixture](../../tests/runtime/station/transactional.py)
 · [External server fixture](../../tests/runtime/station/server_outbox.py)
 

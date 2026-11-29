@@ -23,6 +23,8 @@ const t = std.testing;
 fn op(client: c.DirectTableClient, id: u64) d.Operation {
     return .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = id };
 }
+const QueryQueue = q.direct.RetainedTableQueue;
+const Queued = struct { registration: QueryQueue, value: QueryQueue.Request };
 const Saved = struct { slot: Input.Slot, grant: c.DirectReadDelegation, upload: d.Definition };
 
 pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8, comptime createTable: anytype) !void {
@@ -252,15 +254,25 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         var fresh = client;
         fresh.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(59));
         var job = input;
-        job.slot.job.operation += 80;
+        const queued = std.mem.startsWith(u8, stage, "host-queue-");
+        const suffix: u64 = if (queued) 180 else 80;
+        job.slot.job.operation += suffix;
         upload.slot = job.slot;
         upload.client = fresh;
-        if (std.mem.eql(u8, stage, "host-setup")) {
+        const queued_path = try std.fmt.allocPrint(allocator, "{s}.query-queue", .{profile});
+        if (std.mem.eql(u8, stage, "host-queue-enqueue")) {
+            const bytes = try dir.readFileAlloc(init.io, queued_path, allocator, .limited(32768));
+            const original = (try p.Json.parseFromSliceOwned(Queued, allocator, bytes)).value;
+            const append = try original.registration.enqueue(&arena, fresh, op(fresh, 91990), original.value);
+            try t.expectEqualDeep(append, try original.registration.enqueue(&arena, fresh, op(fresh, 91990), original.value));
+            return;
+        }
+        if (std.mem.eql(u8, stage, "host-setup") or std.mem.eql(u8, stage, "host-queue-setup")) {
             const found = try fresh.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
             defer found.deinit();
             const source = found.value.result.lookup.?;
             var binding = saved.grant.binding;
-            binding.owner.operation += 80;
+            binding.owner.operation += suffix;
             binding.interpretation = source.interpretation.interpretation;
             binding.expected = source.position;
             binding.purpose = try job.slot.purpose();
@@ -268,11 +280,18 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             _ = try upload.begin(&arena, try request.descriptor());
             for (0..3) |i| _ = try upload.append(&arena, @intCast(i), request.sql[i * Upload.page_bytes .. @min((i + 1) * Upload.page_bytes, request.sql.len)]);
             _ = try upload.seal(&arena);
+            if (queued) {
+                const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot);
+                const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = .{ .slot = job.slot, .admission = grant } });
+                try dir.writeFile(init.io, .{ .sub_path = queued_path, .data = original });
+                try t.expect(try job.inspect(&arena) == null);
+                return;
+            }
             const config: q.direct.RetainedTableJob.Binding = .{ .connection = worker.connection, .slot = job.slot, .page_rows = 1 };
             const original = try p.Json.valueAlloc(allocator, .{ .definition = p.Growth.current_definition, .binding = config, .admission = grant });
             try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.host", .{profile}), .data = original });
             try t.expect(try job.inspect(&arena) == null);
-        } else if (std.mem.eql(u8, stage, "host-verify")) {
+        } else if (std.mem.eql(u8, stage, "host-verify") or std.mem.eql(u8, stage, "host-queue-verify")) {
             try t.expectEqual(.closed, (try job.inspect(&arena)).?);
             try t.expectEqual(.complete, (try Result.phase(job, &arena)).?);
             var reader = try Result.Reader.init(job);
@@ -438,4 +457,22 @@ fn declare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, role: u
     _ = try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .admit, .steps = 1 } });
     try t.expect((try KV.apply(arena, client, .{ .declaration = .{ .declaration = declaration, .command = .execute, .steps = 64 } })).declaration.operation == .committed);
     return (try KV.apply(arena, client, .{ .observe = declaration.binding.target })).definition;
+}
+
+fn declareQueryQueue(arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, slot: Input.Slot) !QueryQueue {
+    const object = 91705;
+    const intent: c.DirectLog.Intent = .{ .kind = .queue, .namespace = 1, .name = try .init("retained_selects"), .action = .{ .create = .{
+        .owner = role,
+        .schema = QueryQueue.schema(object),
+        .configuration = .{ .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 }, .retention = .{ .max_age_ms = null }, .policy = .{ .queue = .{ .ordering = .unordered, .key_column = null, .lease_ms = 300000, .maximum_lease_ms = 300000, .maximum_attempts = 5, .backoff = .{ .initial_ms = 10, .maximum_ms = 1000, .multiplier = 2 }, .dead_letter = null } } },
+        .limits = .{ .append_rows = 8, .append_bytes = 65536, .claim_rows = 1, .read_rows = 8, .read_bytes = 65536, .active_leases = 8, .waiters = 8, .timer_steps = 8 },
+    } } };
+    const declaration: c.DirectLog.Request = .{ .intent = intent, .binding = .{ .definition = p.Growth.current_definition, .identity = op(publisher, 91989), .target = .{ .scope = publisher.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(arena.allocator()) } };
+    _ = try c.DirectLogClient.apply(arena, publisher, .{ .admit = declaration });
+    const completed = (try c.DirectLogClient.apply(arena, publisher, .{ .operation = .{ .binding = declaration.binding, .command = .execute, .steps = 16 } })).operation.operation;
+    try t.expectEqual(.complete, completed.phase);
+    const resource = completed.resulting.?;
+    const worker_role = (try admin.client.query(.{ .realm = worker.connection.scope.realm, .principal = worker.connection.principal, .kind = .{ .authorization = .{ .kind = .identity } } }, worker.key)).body.authorization.body.identity.login_role;
+    _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(resource.properties.authorization), .grantee = worker_role, .privileges = c.LogAuthority.inspect | c.LogAuthority.read | c.LogAuthority.acquire | c.LogAuthority.settle } });
+    return .{ .connection = worker.connection, .queue = .{ .definition = p.Growth.current_definition, .interpretation = resource.stored.declaration.interpretation, .partition = 0 }, .store = slot.store, .upload = slot.upload.?, .lease_ms = 300000, .page_rows = 1 };
 }

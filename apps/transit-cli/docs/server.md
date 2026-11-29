@@ -762,6 +762,16 @@ Set its request timeout above its Queue wait, which is the smaller of the
 service interval and 1,000 ms.
 [Recovery and current limits](../../transit-station-http-worker/README.md#actor-outbox-activation)
 
+A private `query_queue` service runs finite retained Table or KV-prefix SELECTs.
+Supply the service’s worker connection, declared Queue partition, worker control
+KV (`store`), requester upload KV (`upload`), `lease_ms` and `page_rows` (1–8)
+in the `query_queue` binding. Give the worker Queue inspect, acquire, read and
+settle rights, write access to its control KV and read access to uploads.
+Each submitted job carries its requester’s signed source grant. The worker
+checks readiness on an independent connection while it waits or writes result
+pages. A restarted service resumes its recorded claim and settlement.
+[Retained query caller](../../../packages/zig/transit-query-direct/README.md)
+
 To run only transactional delivery in a provider-placed installation, set
 `external.delivery` to `actor_outboxes` on first startup. This profile
 provisions the node and maintenance and starts the declared Station services.

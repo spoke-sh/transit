@@ -27,6 +27,7 @@ pub const Service = struct {
     http_exchange: ?Http.Binding = null,
     http_outbox: ?Http.OutboxBinding = null,
     rpc_outbox: ?Rpc.OutboxBinding = null,
+    query_queue: ?q.direct.RetainedTableQueue = null,
 
     // Previous installations hash the canonical manifest. Preserve those exact
     // bytes for a service that omits optional connector registrations.
@@ -35,7 +36,8 @@ pub const Service = struct {
         inline for (@typeInfo(Service).@"struct".field_names) |name| {
             if ((!std.mem.eql(u8, name, "http_exchange") or self.http_exchange != null) and
                 (!std.mem.eql(u8, name, "http_outbox") or self.http_outbox != null) and
-                (!std.mem.eql(u8, name, "rpc_outbox") or self.rpc_outbox != null))
+                (!std.mem.eql(u8, name, "rpc_outbox") or self.rpc_outbox != null) and
+                (!std.mem.eql(u8, name, "query_queue") or self.query_queue != null))
             {
                 try out.objectField(name);
                 try p.Json.write(@field(self, name), out);
@@ -62,8 +64,15 @@ pub fn validate(services: []const Service, limit: usize) !void {
         if (!std.fs.path.isAbsolute(service.seed_file) or service.interval_ms == 0 or service.interval_ms > 60000 or service.request_timeout_ms == 0 or service.request_timeout_ms > 60000 or service.lease_ms == 0) return error.InvalidController;
         if ((service.mode == .http_exchange) != (service.http_exchange != null) or
             (service.mode == .http_outbox) != (service.http_outbox != null) or
-            (service.mode == .rpc_outbox) != (service.rpc_outbox != null)) return error.InvalidController;
+            (service.mode == .rpc_outbox) != (service.rpc_outbox != null) or
+            (service.mode == .query_queue) != (service.query_queue != null)) return error.InvalidController;
         for (services[0..i]) |old| if (old.principal == service.principal or std.mem.eql(u8, old.name, service.name)) return error.DuplicateStationService;
+        if (service.query_queue) |binding| {
+            try binding.validate();
+            if (service.watches.len != 0 or service.transactional.len != 0 or binding.connection.principal != service.principal or
+                service.request_timeout_ms <= @min(service.interval_ms, 1000)) return error.InvalidController;
+            continue;
+        }
         if (Role.OutboxRegistration.from(service)) |binding| {
             try binding.validate();
             if (service.watches.len != 0 or service.transactional.len != 0 or binding.actor().connection.principal != service.principal or
@@ -104,6 +113,7 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
     for (manifest.services) |service| {
         if (installation.config.external.?.delivery == .actor_outboxes and service.watches.len != 0) return error.InvalidStationManifest;
         if (Role.OutboxRegistration.from(service)) |binding| if (binding.actor().connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
+        if (service.query_queue) |binding| if (binding.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.http_exchange) |binding| if (binding.connection.scope.realm != manifest.realm) return error.InvalidStationManifest;
         if (service.transactional.len > 0 and service.transactional[0].connection.scope.realm != manifest.realm)
             return error.InvalidStationManifest;
@@ -124,8 +134,7 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
 }
 
 fn checkAccess(init: std.process.Init, installation: *Installation, service: Service) !void {
-    const registered = Role.OutboxRegistration.from(service);
-    if (service.http_exchange != null or registered != null) {
+    if (service.http_exchange != null or Role.OutboxRegistration.from(service) != null or service.query_queue != null) {
         var arena: std.heap.ArenaAllocator = .init(init.gpa);
         defer arena.deinit();
         var data = q.wire.Client.init(init.gpa, init.io, installation.wire.url);
@@ -133,13 +142,13 @@ fn checkAccess(init: std.process.Init, installation: *Installation, service: Ser
         data.timeout_ms = service.request_timeout_ms;
         var key = try q.wire.readKey(init.gpa, init.io, service.seed_file);
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        const connection = if (service.http_exchange) |binding| binding.connection else registered.?.actor().connection;
+        const worker = try Role.QueueWorker.from(arena.allocator(), service);
+        const connection = if (service.http_exchange) |binding| binding.connection else worker.?.connection();
         const client: tx_station.catalog.DirectTableClient = .{ .allocator = init.gpa, .authority = installation.wire, .service = &data, .connection = connection, .key = key };
         if (service.http_exchange) |binding| {
             _ = try Http.checked(&arena, init.io, client, binding);
         } else {
-            const outbox = try Http.Capture.Outbox.init(arena.allocator(), registered.?.actor());
-            try outbox.check(&arena, client);
+            try worker.?.check(&arena, client);
         }
         return;
     }
@@ -210,6 +219,7 @@ pub const Group = struct {
                 .http_exchange = service.http_exchange,
                 .http_outbox = service.http_outbox,
                 .rpc_outbox = service.rpc_outbox,
+                .query_queue = service.query_queue,
                 .lease_ms = service.lease_ms,
                 .interval_ms = service.interval_ms,
                 .request_timeout_ms = service.request_timeout_ms,
@@ -253,6 +263,7 @@ pub const Group = struct {
             .http_exchange = config.http_exchange,
             .http_outbox = config.http_outbox,
             .rpc_outbox = config.rpc_outbox,
+            .query_queue = config.query_queue,
             .lease_ms = config.lease_ms,
             .interval_ms = config.interval_ms,
             .request_timeout_ms = config.request_timeout_ms,
