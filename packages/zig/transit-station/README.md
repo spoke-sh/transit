@@ -93,6 +93,14 @@ replay/output construction and failure policy. The database and native authority
 do not import or invoke this runner. Ordinary database callers use the same
 transaction API without an actor or Station activation.
 
+A native host can use `openTurn` to acquire one input, then use `turnBody`
+and `finishTurn` or `failTurn` across callback boundaries. The returned scope
+identifies the declaration, execution principal, generation and turn. Its runner
+owns the transaction, reader and bounded body arena until settlement. Destroying
+the runner releases those local resources. A replacement reads the pending
+original and settles it under the existing recovery rules. The synchronous
+`advance` callback uses the same operations.
+
 An immutable declaration binds one native PID/code/workload, a control KV, one
 state KV, one Table, an inbox Queue, replay Stream and output Queue. Bootstrap
 retains that declaration as an original `SOR1` record and registers explicit

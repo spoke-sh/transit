@@ -2316,7 +2316,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     defer runner.deinit();
     var body: Body = .{ .case = case, .table = saved.actor.table_name.slice() };
     var interrupt: Interrupt = .{ .init = init, .path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.ready", .{path}), .at = std.meta.stringToEnum(Runner.Point, @tagName(case)) orelse .original };
-    if (std.mem.eql(u8, phase, "execute") and interrupt.at != .original) runner.hook = .{ .context = &interrupt, .hit = Interrupt.hit };
+    if (std.mem.eql(u8, phase, "execute") and interrupt.at != .original and case != .dispatch) runner.hook = .{ .context = &interrupt, .hit = Interrupt.hit };
     const Takeover = struct {
         authority: @TypeOf(admin),
         pid: u64,
@@ -2348,7 +2348,31 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             try t.expectError(error.Rejected, runner.advance(.{ .context = &body, .run = Body.run }));
             try t.expect(takeover.changed);
         } else if (case == .stop) try t.expectError(error.HandlerStopped, runner.advance(.{ .context = &body, .run = Body.run, .failure = .stop })) else {
-            var result = try runner.advance(.{ .context = &body, .run = Body.run });
+            var result = switch (case) {
+                .dispatch, .large => scoped: {
+                    const opened = try runner.openTurn(.block_input);
+                    try t.expect(opened == .ready);
+                    const scope = opened.ready;
+                    try t.expectError(error.ActorScopeActive, runner.openTurn(.stop));
+                    try t.expectError(error.ActorScopeActive, runner.inspect());
+                    var foreign = scope;
+                    foreign.generation += 1;
+                    try t.expectError(error.ActorScopeMismatch, runner.finishTurn(foreign));
+                    const turn = try runner.turnBody(scope);
+                    if (case == .dispatch) {
+                        // The host dies with a live scope and an unpublished write.
+                        try turn.put("value", "unfinished");
+                        try Interrupt.hit(&interrupt, .dispatch);
+                        return error.ExpectedProcessReplacement;
+                    }
+                    try Body.run(&body, turn);
+                    const result = try runner.finishTurn(scope);
+                    try t.expectError(error.ActorScopeClosed, runner.turnBody(scope));
+                    try t.expectError(error.ActorScopeClosed, runner.finishTurn(scope));
+                    break :scoped result;
+                },
+                else => try runner.advance(.{ .context = &body, .run = Body.run }),
+            };
             for (0..16) |_| {
                 if (result != .recovering) break;
                 result = try runner.advance(.{ .context = &body, .run = Body.run });

@@ -15,12 +15,26 @@ const Binary = c.DirectTableProtocol.Binary;
 const Self = @This();
 
 pub const resident_bytes = 64 * 1024 * 1024;
+pub const Failure = enum { block_input, stop };
 pub const Handler = struct {
     context: *anyopaque,
     run: *const fn (*anyopaque, *Turn) anyerror!void,
-    failure: enum { block_input, stop } = .block_input,
+    failure: Failure = .block_input,
 };
 pub const Result = enum { idle, committed, recovering, blocked };
+/// A callback can span host invocations. Only the owning runner can use a
+/// scope, and only while its original transaction and allocation arena live.
+pub const Scope = struct { declaration: [32]u8, principal: u64, generation: u64, turn: u64 };
+pub const Dispatch = union(enum) { result: Result, ready: Scope };
+const Active = struct {
+    scope: Scope,
+    failure: Failure,
+    loaded: Loaded,
+    journal: Journal,
+    transaction: Transaction,
+    reader: Reader,
+    body: Turn,
+};
 pub const Point = enum { original, head, begin, claim, input, acquire, dispatch, draft, staged, executed, decision, cleared };
 pub const Hook = struct { context: *anyopaque, hit: *const fn (*anyopaque, Point) anyerror!void };
 
@@ -34,6 +48,7 @@ actor: Actor.Declaration,
 activation: p.Transaction.Execution,
 digest: [32]u8,
 hook: ?Hook = null,
+active: ?*Active = null,
 
 pub fn init(parent: std.mem.Allocator, client: c.DirectTableClient, actor: Actor.Declaration, activation: p.Transaction.Execution) !Self {
     try actor.validate();
@@ -53,6 +68,7 @@ pub fn init(parent: std.mem.Allocator, client: c.DirectTableClient, actor: Actor
     return .{ .parent = parent, .memory = memory, .output = .init(memory.allocator()), .scratch = .init(memory.allocator()), .client = guarded, .observed_epoch = client.credential_epoch, .actor = actor, .activation = activation, .digest = try actor.digest(parent) };
 }
 pub fn deinit(self: *Self) void {
+    self.closeScope();
     self.output.deinit();
     self.scratch.deinit();
     self.parent.destroy(self.memory);
@@ -66,7 +82,14 @@ fn tableClient(self: *Self) c.DirectTableClient {
 fn point(self: *Self, value: Point) !void {
     if (self.hook) |hook| try hook.hit(hook.context, value);
 }
-fn reset(self: *Self) void {
+fn closeScope(self: *Self) void {
+    const active = self.active orelse return;
+    active.reader.deinit();
+    active.transaction.deinit();
+    self.active = null;
+}
+fn reset(self: *Self) !void {
+    if (self.active != null) return error.ActorScopeActive;
     _ = self.output.reset(.retain_capacity);
     _ = self.scratch.reset(.retain_capacity);
 }
@@ -144,7 +167,7 @@ fn save(self: *Self, loaded: *Loaded) !void {
 /// Explicit bootstrap retains the immutable declaration before publishing its
 /// discoverable row. It registers dependencies without activating a worker.
 pub fn bootstrap(self: *Self) !void {
-    self.reset();
+    try self.reset();
     const bytes = try p.Json.valueAllocBounded(self.scratch.allocator(), self.actor, 32 * 1024);
     const key = Actor.token(self.client.connection, self.digest, 0);
     var original = try c.DirectOwnedRecord.stage(self.tableClient(), key, self.actor.namespace, self.op(0, "actor", 0).operation, self.digest, .{ .bytes = 64 * 1024 }, Actor.original_format, bytes);
@@ -194,23 +217,39 @@ pub fn bootstrap(self: *Self) !void {
     try self.save(&loaded);
 }
 
-fn failHandler(self: *Self, loaded: *Loaded, handler: Handler) !Result {
+fn failHandler(self: *Self, loaded: *Loaded, failure: Failure) !Result {
     loaded.head.pending.?.failed = true;
     try self.save(loaded);
-    if (handler.failure == .stop) return error.HandlerStopped;
+    if (failure == .stop) return error.HandlerStopped;
     return self.recover(loaded);
 }
 
 /// One bounded turn or one bounded recovery page. Host cancellation is simply
 /// stopping calls: it makes no assertion that accepted work has been rolled back.
 pub fn advance(self: *Self, handler: Handler) !Result {
-    self.reset();
-    var loaded = try self.load();
+    switch (try self.openTurn(handler.failure)) {
+        .result => |result| return result,
+        .ready => |scope| {
+            handler.run(handler.context, try self.turnBody(scope)) catch return self.failTurn(scope);
+            return self.finishTurn(scope);
+        },
+    }
+}
+
+/// Advances an original through acquisition. A ready scope runs its behavior
+/// once. Another invocation that finds a pending original performs recovery.
+pub fn openTurn(self: *Self, failure: Failure) !Dispatch {
+    try self.reset();
+    const active = try self.output.allocator().create(Active);
+    active.loaded = try self.load();
+    const loaded = &active.loaded;
     if (!loaded.head.initialized or loaded.revision == null) return error.ActorNotInitialized;
-    if (loaded.head.pending != null) return self.recover(&loaded);
-    if (loaded.head.claim_release != null) _ = try self.finishClaimRelease(&loaded);
-    if (loaded.head.blocked or loaded.head.retired) return .blocked;
+    if (loaded.head.pending != null) return .{ .result = try self.recover(loaded) };
+    if (loaded.head.claim_release != null) _ = try self.finishClaimRelease(loaded);
+    if (loaded.head.blocked or loaded.head.retired) return .{ .result = .blocked };
     const turn = loaded.head.next_turn;
+    active.scope = .{ .declaration = self.digest, .principal = self.activation.principal, .generation = self.activation.generation, .turn = turn };
+    active.failure = failure;
     var target_buf: [Actor.max_targets]p.Transaction.Target = undefined;
     const targets = try self.output.allocator().dupe(p.Transaction.Target, self.actor.targetsInto(&target_buf));
     var execution = self.activation;
@@ -237,9 +276,14 @@ pub fn advance(self: *Self, handler: Handler) !Result {
         .batch = null,
         .failed = false,
     };
-    var journal: Journal = .{ .runner = self, .loaded = &loaded };
-    var tx = try journal.transaction();
-    defer tx.deinit();
+    active.journal = .{ .runner = self, .loaded = loaded };
+    active.transaction = try active.journal.transaction();
+    const tx = &active.transaction;
+    active.reader = .{ .runner = self, .transaction = tx, .loaded = loaded };
+    const reader = &active.reader;
+    self.active = active;
+    var transferred = false;
+    defer if (!transferred) self.closeScope();
     _ = tx.apply(self.tableClient(), .begin) catch |err| retry_begin: {
         if (err != error.AuthorityUnavailable) return err;
         var last_err: anyerror = err;
@@ -265,8 +309,8 @@ pub fn advance(self: *Self, handler: Handler) !Result {
             loaded.head.held_input = null;
             loaded.head.conflict_retries = 0;
             loaded.head.pending.?.phase = .reading;
-            try self.save(&loaded);
-            return self.recover(&loaded);
+            try self.save(loaded);
+            return .{ .result = try self.recover(loaded) };
         }
         loaded.head.pending.?.source = held.source;
         loaded.head.pending.?.execution_origin = held.execution_origin;
@@ -279,8 +323,8 @@ pub fn advance(self: *Self, handler: Handler) !Result {
         loaded.head.pending.?.claim = claim.claim;
         if (claim.claim.rows == 0) {
             loaded.head.pending.?.phase = .reading;
-            try self.save(&loaded);
-            return self.recover(&loaded);
+            try self.save(loaded);
+            return .{ .result = try self.recover(loaded) };
         }
         const input = (try self.applyQueue(&self.output, .{ .page = .{ .cursor = .{ .receipt = claim.claim, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = @intCast(self.actor.limits.bytes) } } })).page;
         if (input.rows.len != 1 or !input.cursor.complete() or input.rows[0].lease.liveness != .live) return error.ActorInputUnavailable;
@@ -292,26 +336,24 @@ pub fn advance(self: *Self, handler: Handler) !Result {
         loaded.head.pending.?.input = try Binary.encode(self.output.allocator(), try cellBytes(row.value.cells[1]));
     }
     loaded.head.pending.?.phase = .acquiring;
-    try self.save(&loaded);
+    try self.save(loaded);
     try self.point(.input);
-    _ = try self.applyTx(&tx, .acquire);
+    _ = try self.applyTx(tx, .acquire);
     try self.point(.acquire);
     loaded.head.pending.?.phase = .dispatched;
     try self.point(.dispatch);
 
-    var reader: Reader = .{ .runner = self, .transaction = &tx, .loaded = &loaded };
-    defer reader.deinit();
     const raw_input = try loaded.head.pending.?.input.?.decode(self.output.allocator(), self.actor.limits.bytes);
-    var body = blk: {
+    active.body = blk: {
         if (self.actor.protocol == .raw_cast) {
-            break :blk try Turn.initWithContext(self.output.allocator(), self.actor.limits, .{ .context = &reader, .get = Reader.get, .row = Reader.row, .table = Reader.table }, loaded.head.pending.?.source.?, raw_input, .{ .turn_id = turn, .actor_pid = self.actor.pid, .state = self.actor.state });
+            break :blk try Turn.initWithContext(self.output.allocator(), self.actor.limits, .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table }, loaded.head.pending.?.source.?, raw_input, .{ .turn_id = turn, .actor_pid = self.actor.pid, .state = self.actor.state });
         }
-        const env = Envelope.decode(raw_input) catch return self.failHandler(&loaded, handler);
-        const orig = env.verifyOrigin(loaded.head.pending.?.source.?.operation, loaded.head.pending.?.execution_origin) catch return self.failHandler(&loaded, handler);
+        const env = Envelope.decode(raw_input) catch return .{ .result = try self.failHandler(loaded, failure) };
+        const orig = env.verifyOrigin(loaded.head.pending.?.source.?.operation, loaded.head.pending.?.execution_origin) catch return .{ .result = try self.failHandler(loaded, failure) };
         break :blk try Turn.initWithContext(
             self.output.allocator(),
             self.actor.limits,
-            .{ .context = &reader, .get = Reader.get, .row = Reader.row, .table = Reader.table },
+            .{ .context = reader, .get = Reader.get, .row = Reader.row, .table = Reader.table },
             loaded.head.pending.?.source.?,
             env.payload,
             .{
@@ -327,36 +369,52 @@ pub fn advance(self: *Self, handler: Handler) !Result {
         );
     };
 
-    const run_handler = self.preprocessTurn(turn, &body) catch |err| {
-        if (err == error.TransactionConflict and reader.conflict_detected) {
-            reader.deinit();
-            return self.abortConflict(&loaded, &tx);
-        }
-        return self.failHandler(&loaded, handler);
-    };
-    if (run_handler) {
-        handler.run(handler.context, &body) catch |err| {
-            if (err == error.TransactionConflict and reader.conflict_detected) {
-                reader.deinit();
-                return self.abortConflict(&loaded, &tx);
-            }
-            return self.failHandler(&loaded, handler);
-        };
-    }
-    const draft = body.finish() catch return self.failHandler(&loaded, handler);
-    reader.deinit();
+    const run_handler = self.preprocessTurn(turn, &active.body) catch
+        return .{ .result = try self.failTurn(active.scope) };
+    if (!run_handler) return .{ .result = try self.finishTurn(active.scope) };
+    transferred = true;
+    return .{ .ready = active.scope };
+}
+
+fn requireScope(self: *Self, scope: Scope) !*Active {
+    const active = self.active orelse return error.ActorScopeClosed;
+    if (!std.meta.eql(scope, active.scope)) return error.ActorScopeMismatch;
+    return active;
+}
+
+/// The body and everything borrowed from it expire on settlement or deinit.
+pub fn turnBody(self: *Self, scope: Scope) !*Turn {
+    return &(try self.requireScope(scope)).body;
+}
+
+pub fn failTurn(self: *Self, scope: Scope) !Result {
+    const active = try self.requireScope(scope);
+    defer self.closeScope();
+    active.reader.deinit();
+    if (active.reader.conflict_detected) return self.abortConflict(&active.loaded, &active.transaction);
+    return self.failHandler(&active.loaded, active.failure);
+}
+
+pub fn finishTurn(self: *Self, scope: Scope) !Result {
+    const active = try self.requireScope(scope);
+    defer self.closeScope();
+    const loaded = &active.loaded;
+    const tx = &active.transaction;
+    active.reader.deinit();
+    if (active.reader.conflict_detected) return self.abortConflict(loaded, tx);
+    const draft = active.body.finish() catch return self.failHandler(loaded, active.failure);
     loaded.head.pending.?.draft = draft;
     loaded.head.pending.?.phase = .staging;
-    try self.save(&loaded);
+    try self.save(loaded);
     try self.point(.draft);
-    switch (try self.publish(&loaded, &tx)) {
+    switch (try self.publish(loaded, tx)) {
         .provisional => {},
-        .conflict => return self.abortConflict(&loaded, &tx),
+        .conflict => return self.abortConflict(loaded, tx),
     }
-    const status = (try self.applyTx(&tx, .{ .settle = .{ .command = .commit, .steps = 64 } })).status;
+    const status = (try self.applyTx(tx, .{ .settle = .{ .command = .commit, .steps = 64 } })).status;
     try self.point(.decision);
     if (!status.cleanup_complete) return .recovering;
-    return self.finish(&loaded, status, true);
+    return self.finish(loaded, status, true);
 }
 
 fn abortConflict(self: *Self, loaded: *Loaded, tx: *Transaction) !Result {
@@ -707,7 +765,7 @@ fn finish(self: *Self, loaded: *Loaded, status: c.DirectTransactionControl.Statu
 /// any post-turn payload inspection has finished. Persists the release identity
 /// before Queue dispatch so uncertain replies resume without inventing an ID.
 pub fn releaseClaimRead(self: *Self, turn: u64, claim: p.StreamQueue.ClaimReceipt) !p.QueueRead.ReleaseReceipt {
-    self.reset();
+    try self.reset();
     if (turn == 0) return error.InvalidQueueReadRelease;
     var loaded = try self.load();
     if (loaded.head.pending != null or loaded.head.retired or turn >= loaded.head.next_turn) return error.ActorProgressUnresolved;
@@ -740,7 +798,7 @@ fn finishClaimRelease(self: *Self, loaded: *Loaded) !p.QueueRead.ReleaseReceipt 
 /// Refuses without mutating actor state if the actor is pending, blocked, retired
 /// or already holding a retry input.
 pub fn acceptPoolInput(self: *Self, claim: p.StreamQueue.ClaimReceipt, row: c.DirectQueueClient.Row) !bool {
-    self.reset();
+    try self.reset();
     var loaded = try self.load();
     if (!loaded.head.initialized or loaded.revision == null) return error.ActorNotInitialized;
     while (loaded.head.pending != null) {
@@ -766,7 +824,7 @@ pub fn acceptPoolInput(self: *Self, claim: p.StreamQueue.ClaimReceipt, row: c.Di
 }
 /// Explicit retry is a separate authorized decision after original settlement.
 pub fn retryBlocked(self: *Self) !void {
-    self.reset();
+    try self.reset();
     var loaded = try self.load();
     if (loaded.head.pending != null or loaded.head.retired) return error.ActorProgressUnresolved;
     loaded.head.blocked = false;
@@ -777,7 +835,7 @@ pub fn retryBlocked(self: *Self) !void {
     try self.save(&loaded);
 }
 pub fn inspect(self: *Self) !Actor.Head {
-    self.reset();
+    try self.reset();
     return (try self.load()).head;
 }
 const log_columns = [_]c.fuze.TableSchema.Column{
