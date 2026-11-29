@@ -217,7 +217,7 @@ class ApplicationFaults:
         return None
 
 
-def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
+def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None):
     retained_host = mode == "retained-host"
     if retained_host:
         if len(artifacts) != 2:
@@ -1469,6 +1469,11 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None):
                                 wait_status(status_path, child, lambda s: s["ready"] and s["observed_ms"] > initial["observed_ms"]
                                             and s["completed_passes"] == 0, timeout=30)
                                 subprocess.run([caller, endpoint, "retained-input-requester-read", str(profile)], check=True, timeout=180)
+                                if retained_consumer is not None:
+                                    viewer_key = root / "requester.seed"
+                                    viewer_key.touch(mode=0o600, exist_ok=False)
+                                    viewer_key.write_text("3b" * 32)
+                                    retained_consumer(endpoint, profile, viewer_key)
                         finally:
                             if child.poll() is None:
                                 child.kill()

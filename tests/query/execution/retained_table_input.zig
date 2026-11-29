@@ -26,6 +26,17 @@ fn op(client: c.DirectTableClient, id: u64) d.Operation {
 const QueryQueue = q.direct.RetainedTableQueue;
 const Queued = struct { registration: QueryQueue, value: QueryQueue.Request };
 const PublicResult = struct { slot: Input.Slot, authority: c.DirectReadAuthority };
+fn savePublicReference(init: std.process.Init, profile: []const u8, suffix: []const u8, client: c.DirectTableClient, reference: PublicResult) !void {
+    const a = init.arena.allocator();
+    const host = c.DirectHostValues;
+    const data = .{
+        .slot = try host.foreign(Input.Slot, a, reference.slot),
+        .authority = try host.foreign(c.DirectReadAuthority, a, reference.authority),
+        .connection = try c.DirectTableValues.Connection.foreign(a, client.connection),
+    };
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.{s}", .{ profile, suffix }), .data = try p.Json.valueAlloc(a, data) });
+}
+
 const Saved = struct { slot: Input.Slot, grant: c.DirectReadDelegation, upload: d.Definition };
 
 const original_rows = 41;
@@ -253,6 +264,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expectError(error.AccessDenied, result.next(fresh, allocator));
         try t.expect(result.cursor.index == 0 and result.cursor.rows == 0 and !result.cursor.done);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
+        try savePublicReference(init, profile, "result-original", fresh, .{ .slot = saved.slot, .authority = auth });
         var n: u64 = 0;
         var pages: usize = 0;
         while (true) {
@@ -322,6 +334,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 defer description.deinit();
                 const policy = description.value.result.description.authority;
                 const published: PublicResult = .{ .slot = job.slot, .authority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = source.authorization } };
+                try savePublicReference(init, profile, "result-queued", fresh, published);
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.result", .{profile}), .data = try p.Json.valueAlloc(allocator, published) });
                 const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = .{ .slot = job.slot, .admission = grant } });
                 try dir.writeFile(init.io, .{ .sub_path = queued_path, .data = original });
