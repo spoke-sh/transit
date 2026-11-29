@@ -1,12 +1,9 @@
 """Test-only ctypes driver for current generated C ABIs and exact saved bytes."""
 from runner.paths import ROOT
-import asyncio
 import ctypes as c
 import json
 from pathlib import Path
 import subprocess
-import threading
-import time
 
 
 class TransitError(Exception):
@@ -30,17 +27,6 @@ def host_messages(host, config, requests):
     identity, *responses = [json.loads(line) for line in result.stdout.splitlines()]
     assert identity == {'status': 0, 'value': {'definition': definition, 'host_version': 1, 'station_version': 1, 'transit_version': 1}}
     return responses
-
-
-def _json(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
-
-
-def _seed(path):
-    data = bytes.fromhex(Path(path).read_text().strip())
-    if len(data) != 32:
-        raise ValueError("A private seed must contain exactly 32 bytes")
-    return c.create_string_buffer(data, 32)
 
 
 class _Library:
@@ -91,136 +77,3 @@ class _Library:
         if status:
             raise TransitError(status, value)
         return value
-
-
-class _Owned:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.close()
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_):
-        await asyncio.to_thread(self.close)
-
-    def _operation(self, fn, *args):
-        if not self._lock.acquire(False):
-            raise TransitError(9, "One operation per handle")
-        try:
-            if not self._handle.value:
-                raise ValueError("Handle is closed")
-            return fn(*args)
-        finally:
-            self._lock.release()
-
-    def close(self):
-        # An in-flight ctypes call retains this object and is deadline-bounded.
-        with self._lock:
-            if self._handle.value:
-                self._destroy(self._handle)
-                self._handle = c.c_void_p()
-
-    def __del__(self):
-        if hasattr(self, "_destroy"):
-            self.close()
-
-
-class Client(_Owned):
-    def __init__(self, libraries, url, timeout_ms=5000):
-        self._api = _Library(libraries, "client")
-        self._lock, self._handle = threading.Lock(), c.c_void_p()
-        endpoint = url.encode()
-        status = self._api.lib.transit_client_create(1, c.create_string_buffer(endpoint), len(endpoint), timeout_ms, c.byref(self._handle))
-        if status:
-            raise TransitError(status)
-        self._destroy = self._api.lib.transit_client_destroy
-
-    def prepare(self, kind, seed_file, document):
-        assert kind in (6, 7), "Only the current command/query ABI is supported"
-        data, seed, operation = _json(document), _seed(seed_file), c.c_void_p()
-        try:
-            status = self._api.lib.transit_operation_prepare(kind, seed, c.create_string_buffer(data), len(data), c.byref(operation))
-            if status:
-                raise TransitError(status)
-            pointer = c.c_void_p()
-            status = self._api.lib.transit_operation_export(operation, c.byref(pointer))
-            try:
-                if status:
-                    raise TransitError(status)
-                return c.string_at(self._api.data(pointer), self._api.size(pointer)).decode()
-            finally:
-                self._api.destroy(pointer)
-        finally:
-            c.memset(seed, 0, 32)
-            self._api.lib.transit_operation_destroy(operation)
-
-    def call(self, frozen):
-        data, operation = frozen.encode(), c.c_void_p()
-        status = self._api.lib.transit_operation_import(c.create_string_buffer(data), len(data), c.byref(operation))
-        if status:
-            raise TransitError(status)
-        try:
-            return self._operation(self._api.call, "transit_client_call", self._handle, operation)
-        finally:
-            self._api.lib.transit_operation_destroy(operation)
-
-    async def call_async(self, frozen):
-        return await asyncio.to_thread(self.call, frozen)
-
-
-def rejects(status, function, *args):
-    try:
-        function(*args)
-    except TransitError as error:
-        assert error.status == status, (error.status, error.detail)
-        return error.detail
-    raise AssertionError("Expected a native rejection")
-
-
-class GrowingServer:
-    def __init__(self, libraries, url, seed, config):
-        self.api = _Library(libraries, 'station')
-        self.pointer = c.c_void_p()
-        data, endpoint, key = _json(config), url.encode(), _seed(seed)
-        try:
-            status = self.api.lib.station_growing_create(1, endpoint, len(endpoint), key,
-                data, len(data), c.byref(self.pointer))
-            if status:
-                raise TransitError(status)
-        finally:
-            c.memset(key, 0, 32)
-
-    def close(self):
-        self.api.lib.station_growing_destroy(self.pointer)
-        self.pointer = c.c_void_p()
-
-    def prepare(self):
-        return self.api.call('station_growing_prepare', self.pointer, time.time_ns() // 1_000_000 + 30000)
-
-    def dispatch(self):
-        return self.api.call('station_growing_dispatch', self.pointer)
-
-    def apply(self, scope, action):
-        data = _json(action)
-        return self.api.call('station_growing_apply', self.pointer, scope, data, len(data))
-
-    def finish(self, scope, failed=False):
-        return self.api.call('station_growing_finish_result', self.pointer, scope, int(failed))
-
-    def discard(self, scope):
-        status = self.api.lib.station_growing_discard(self.pointer, scope)
-        if status:
-            raise TransitError(status)
-
-    def pending(self):
-        pointer = c.c_void_p()
-        status = self.api.lib.station_growing_pending(self.pointer, c.byref(pointer))
-        try:
-            if status:
-                raise TransitError(status)
-            return c.string_at(self.api.data(pointer), self.api.size(pointer))
-        finally:
-            self.api.destroy(pointer)

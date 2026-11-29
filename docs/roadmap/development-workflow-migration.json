@@ -9701,8 +9701,8 @@
     },
     {
       "source": "tests/station_growing_abi.py",
-      "destination": "tests/interfaces/native/station_growing_abi.py",
-      "owner": "interfaces",
+      "destination": null,
+      "owner": "evidence",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",
@@ -9713,7 +9713,14 @@
         "tests/station_materialization.py",
         "tests/station_query_abi.py",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/station_growing_abi.py",
+        "sha256": "bfff23e862174be53062237b9be90924d9a931ad19125e9dcc100442611714a0"
+      },
+      "retirement": "The transactional Station ABI replaces the growing caller. Current checks use tests/runtime/station/behavior_abi.py."
     },
     {
       "source": "tests/station_launchers.py",
@@ -9752,25 +9759,39 @@
     },
     {
       "source": "tests/station_materialization.py",
-      "destination": "tests/runtime/station/station_materialization.py",
-      "owner": "runtime",
+      "destination": null,
+      "owner": "evidence",
       "role": "helper",
       "reference_consumers": [
         "tests/bindings.py",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/station_materialization.py",
+        "sha256": "3bc9bc264935193ffc71c93353ab193578d2272451ede5318c074d74e9846e29"
+      },
+      "retirement": "The transactional Station ABI replaces the growing caller. Current checks use tests/storage/tables/direct_table_service.py."
     },
     {
       "source": "tests/station_query_abi.py",
-      "destination": "tests/interfaces/native/station_query_abi.py",
-      "owner": "interfaces",
+      "destination": null,
+      "owner": "evidence",
       "role": "executable",
       "reference_consumers": [
         "packages/zig/transit-station-bindings/docs/bindings.md",
         "tests/bindings.py",
         "tests/runner/layout.json",
         "tests/verification/sdk.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/station_query_abi.py",
+        "sha256": "b510c380600b35ad83a7f869fbd717a6c0d3477a9561322d5a0319266a6fd1fe"
+      },
+      "retirement": "The transactional Station ABI replaces the growing caller. Current checks use tests/query/arrow/retained_table_result.py."
     },
     {
       "source": "tests/station_services.py",
