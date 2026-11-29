@@ -37,7 +37,8 @@ ALL_CASES = CASES + ("calls", "timers_pool", "services", "server_services", "cap
 class CapacityProxy:
     """Forwards HTTP calls to the authority, or returns 503 HttpCapacity on demand."""
 
-    def __init__(self, target_url, stop_at=None, queue_fault=None, *, admission_retries=0):
+    def __init__(self, target_url, stop_at=None, queue_fault=None, *, admission_retries=0, hold_direct=None):
+        self.hold_direct = hold_direct
         parsed = urlparse(target_url)
         self.host = parsed.hostname
         self.port = parsed.port
@@ -106,6 +107,12 @@ class CapacityProxy:
                             break
                         owner.capacity_replies += 1
                         time.sleep(min(0.025 * (2 ** attempt), 0.5))
+                    if owner.hold_direct and self.path == "/table/v1" and resp.status == 200:
+                        if owner.hold_direct(json.loads(body), json.loads(data)):
+                            owner.stopped.set()
+                            owner.resume.wait(timeout=60)
+                            self.close_connection = True
+                            return
                     if owner.queue_fault and self.path == "/table/v1" and resp.status == 200:
                         action = json.loads(body)["action"]
                         queue = action.get("queue") if isinstance(action, dict) else None
