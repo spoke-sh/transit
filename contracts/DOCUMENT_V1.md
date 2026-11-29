@@ -505,3 +505,16 @@ definition that accepted the selected Document head, which can precede a rename
 or policy update. The pin freezes its read limits and each historical revision
 keeps its own state commitment. A retained reader can traverse this cut after
 retirement while it holds current read authority.
+
+
+## Transactional Document head reads
+
+A signed transaction can select a Document object and partition by their stable
+identities. Acquisition holds its logical directories in the same transaction
+cut as other participants. A signed `document_data.head` with the current
+workspace revision reads that cut, including a missing head. A read-only
+transaction can finish after another caller changes the live Document.
+Serializable commit checks every selected Document partition's declaration,
+last logical change and head-directory digest under the common decision fence.
+Current READ permission applies at acquisition, private read and disclosure.
+Commit or abort releases the original pin during bounded cleanup.

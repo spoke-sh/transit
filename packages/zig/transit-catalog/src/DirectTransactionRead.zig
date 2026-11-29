@@ -15,6 +15,7 @@ pub const Context = struct {
         try self.validate();
         switch (action) {
             .lookup, .kv_lookup, .log_lookup, .document_lookup, .check, .read_authority, .pin, .pin_status, .snapshot, .read_key, .scan, .column_scan, .filter_scan, .key_range, .release => {},
+            .document_data => |request| if (request != .head) return error.UnsupportedTransactionRead,
             .check_set => |values| for (values) |value| switch (value) {
                 .current_state, .current_connector => return error.UnsupportedTransactionRead,
                 else => {},
@@ -62,6 +63,10 @@ pub fn apply(output: std.mem.Allocator, catalog: *c.DirectCatalog, policy: c.Dir
         catalog.options.table_owner = retained;
         catalog.transaction_read = previous;
         std.debug.assert(memory.used == 0);
+    }
+    if (action == .document_data) {
+        const value = catalog.transactionDocumentHead(head, action.document_data.head, policy) catch |err| return if (err == error.OutOfMemory and memory.exhausted) error.TransactionMemoryLimit else err;
+        return .{ .document_data = .{ .head = value } };
     }
     return c.DirectTableDispatch.apply(output, catalog, policy, action, null, execution) catch |err| return if (err == error.OutOfMemory and memory.exhausted) error.TransactionMemoryLimit else err;
 }

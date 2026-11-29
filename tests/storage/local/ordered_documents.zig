@@ -152,6 +152,10 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
         try t.expect((try owner.readOrderedPage(cursor, guard)) == null);
         if (i + 1 == fixtures.len) {
             const original = try profiles.OrderedInput.encode(descriptor, part, request, fixture.input, workspace, &output);
+            const transaction: p.Transaction.Identity = .{ .begin = op(882), .branch = 1 };
+            const cut = try owner.transactionGuard(guard);
+            const hold = try owner.pinTransaction(transaction, cut.source.observed, guard);
+            try t.expectEqualDeep(hold, try owner.pinTransaction(transaction, cut.source.observed, guard));
             var revised = prepared.definition;
             revised.revision = 2;
             revised.properties = "renamed";
@@ -161,10 +165,13 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             const next = try s.DocumentDeclaration.stage(objects.objectStore(), &adopted);
             try owner.adoptDeclaration(next, guard);
             try owner.adoptDeclaration(next, guard);
-            try t.expectEqual(before + 1, wal.appends);
+            try t.expectEqual(before + 2, wal.appends);
             owner.deinit();
             owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), initial, guard, .{ .read_secret = @splat(7) });
             try t.expectEqualDeep(next, owner.root.declared);
+            const frozen = try owner.inspectTransactionPin(hold, guard);
+            try t.expectEqualDeep(cut, frozen.guard);
+            try t.expect(frozen.heads != null and frozen.operations != null);
             try t.expectError(error.DocumentPartitionConflict, owner.adoptDeclaration(declared, guard));
             try t.expectEqualDeep(accepted, try owner.applyOrdered(mutation, original.bytes, guard));
             var obsolete = mutation;
@@ -207,6 +214,13 @@ test "verified workbook XML and MIME candidates publish complete ordered revisio
             try t.expectError(error.DocumentPartitionConflict, owner.beginRead(current_read, guard));
             try t.expectEqualDeep(accepted, (try owner.originalOutcome(mutation.operation, guard)).?.mutation);
             _ = try owner.inspectOrderedNode(pinned, 1, guard);
+            try t.expectEqualDeep(cut, (try owner.inspectTransactionPin(hold, guard)).guard);
+            try owner.releaseTransactionPin(hold, guard);
+            try owner.releaseTransactionPin(hold, guard);
+            try t.expectError(error.DocumentTransactionSourceReleased, owner.pinTransaction(transaction, cut.source.observed, guard));
+            owner.deinit();
+            owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), initial, guard, .{ .read_secret = @splat(7) });
+            try t.expect((try owner.transactionPinState(transaction.begin, guard)).released);
         }
     }
 }

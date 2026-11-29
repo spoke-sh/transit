@@ -2205,6 +2205,14 @@ test "shared refusals distinguish current denial from storage and missing-owner 
 }
 
 test "log privileges enforce separate native domains and current disclosure rights" {
+    try partitionedPolicyFixture(false);
+}
+
+test "signed Document cuts retain exact heads and original read authority" {
+    try partitionedPolicyFixture(true);
+}
+
+fn partitionedPolicyFixture(comptime documents: bool) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
@@ -2231,6 +2239,11 @@ test "log privileges enforce separate native domains and current disclosure righ
     const database = (try change(&engine, .{ .register_object = .{ .domain = database_domain, .owner = role, .binding = try c.TableAuthority.binding(scope, .database, 0) } })).?;
     const namespace = (try change(&engine, .{ .register_object = .{ .domain = schema_domain, .owner = role, .schema = c.TableAuthority.reference(database), .binding = try c.TableAuthority.binding(scope, .schema, 1) } })).?;
     const config: D.Configuration = .{ .scope = scope, .branch = 1, .partition = 1, .audience = 100, .authority = .{ .database_domain = database_domain, .schema_domain = schema_domain, .table_domain = table_domain, .stream_domain = stream_domain, .queue_domain = queue_domain, .kv_domain = kv_domain, .connection_domain = connection_domain, .source_domain = source_domain, .sink_domain = sink_domain, .document_domain = document_domain, .database = database, .initial_schema = 1, .initial_schema_authority = namespace }, .database_name = try c.TableAuthority.Name.init("main"), .initial_schema_name = try c.TableAuthority.Name.init("public") };
+    if (documents) {
+        var service: @import("LocalTableService.zig") = .{ .engine = &engine, .configuration = config, .registrar = .{ .principal = 0, .key = try key(17) }, .options = .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } } };
+        (try dispatch(&service, .initialize)).deinit();
+        return documentTreeLifecycleDispatch(&service, role);
+    }
     var scratch: std.heap.ArenaAllocator = .init(t.allocator);
     defer scratch.deinit();
     const alloc = scratch.allocator();
@@ -2382,6 +2395,60 @@ fn documentDataDispatch(service: *@import("LocalTableService.zig"), declared: c.
     const release = try dispatchIdentity(service, .{ .document_data = .{ .apply = .{ .work = .{ .collection_release = .{ .target = selected, .operation = reader_op, .read = receipt.handle() } }, .payload = null } } }, null, null, 81, null, 181);
     defer release.deinit();
     try t.expectEqualDeep(receipt.handle(), release.value.result.document_data.receipt.?.collection_release.release.read);
+    try documentTransactionDispatch(service, declared, work.mutation, accepted);
+}
+
+fn documentTransactionDispatch(service: *@import("LocalTableService.zig"), declaration: c.DirectDocumentTree.Definition, mutation: p.DocumentOperation.Mutation, accepted: p.DocumentOperation.MutationReceipt) !void {
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = service.configuration.scope, .branch = 1, .audience = service.configuration.audience, .principal = 101, .role = null };
+    const token: c.DirectClientToken.Key = .{ .definition = g.current_definition, .connection = connection, .account = @splat(117), .token = @splat(119) };
+    const object = mutation.target.partition.interpretation.object;
+    const selected = [_]p.Transaction.Target{
+        .{ .object = object, .kind = .document, .partition = 0 },
+        .{ .object = object, .kind = .document, .partition = 1 },
+    };
+    var original = mutation.operation;
+    original.operation += 10;
+    const begin: c.DirectTransactionRequest.Begin = .{ .key = token, .fingerprint = @splat(118), .operation = original, .namespace = 1, .mode = .read_only, .selection = .{ .explicit_objects = &selected }, .limits = c.DirectTransaction.default_limits, .deadline = null, .execution = null, .budget = .{} };
+    (try dispatch(service, .{ .transaction = .{ .begin = begin } })).deinit();
+    const acquired = try dispatch(service, .{ .transaction = .{ .acquire = token } });
+    defer acquired.deinit();
+    try t.expectEqual(2, acquired.value.result.transaction.acquired.cut.sources.count);
+    const progress = try dispatch(service, .{ .transaction = .{ .inspect = token } });
+    defer progress.deinit();
+    const context: c.DirectTransactionRead.Context = .{ .key = token, .revision = progress.value.result.transaction.status.revision };
+    var payload_bytes: [1024]u8 = undefined;
+    const payload = try c.storage.OrderedDocumentChange.encode(.{ .definition = g.definition_bytes, .document = mutation.target.document, .epoch = 1, .expected_revision = 1, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .kind = .text, .depth = 0, .value = "changed" }}, &payload_bytes);
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    var next = mutation;
+    next.operation.operation += 11;
+    next.lineage.base_revision = 1;
+    next.payload = c.storage.LogBatch.content(payload);
+    const changed = try dispatch(service, .{ .document_data = .{ .apply = .{ .work = .{ .mutation = next }, .payload = try .encode(arena.allocator(), payload) } } });
+    defer changed.deinit();
+    try t.expectEqual(2, changed.value.result.document_data.receipt.?.mutation.accepted_revision);
+    const head: c.DirectTableProtocol.Action = .{ .document_data = .{ .head = mutation.target } };
+    const live = try dispatch(service, head);
+    defer live.deinit();
+    try t.expectEqualDeep(changed.value.result.document_data.receipt.?.mutation.state, live.value.result.document_data.head.?.basis().state);
+    const frozen = try dispatchContext(service, head, null, null, 29, context);
+    defer frozen.deinit();
+    try t.expectEqualDeep(accepted.state, frozen.value.result.document_data.head.?.basis().state);
+    var absent = mutation.target;
+    absent.partition = (try declaration.genesis(1)).target();
+    const missing = try dispatchContext(service, .{ .document_data = .{ .head = absent } }, null, null, 29, context);
+    defer missing.deinit();
+    try t.expect(missing.value.result.document_data.head == null);
+    const again = try dispatch(service, .{ .transaction = .{ .acquire = token } });
+    defer again.deinit();
+    try t.expectEqualDeep(acquired.value.result.transaction.acquired, again.value.result.transaction.acquired);
+    var settlement = original;
+    settlement.operation += 3;
+    const settled = try dispatch(service, .{ .transaction = .{ .settle = .{ .key = token, .operation = settlement, .command = .commit, .steps = 32 } } });
+    defer settled.deinit();
+    try t.expect(settled.value.result.transaction.status.cleanup_complete);
+    try t.expectEqual(.committed, settled.value.result.transaction.status.observation.decided.outcome);
+    try t.expectError(error.TransactionReadChanged, dispatchContext(service, head, null, null, 29, context));
 }
 
 fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !void {
@@ -2409,7 +2476,6 @@ fn logLifecycleDispatch(engine: *Engine, config: D.Configuration, role: u64) !vo
     const found = try dispatch(&service, .{ .log_lookup = .{ .namespace = 1, .name = "registered_stream" } });
     defer found.deinit();
     try t.expectEqualDeep(finished.value.result.log_operation.operation.resulting.?, found.value.result.log_lookup.?.declaration);
-    try documentTreeLifecycleDispatch(&service, role);
     const retained_page = try streamPayloadDispatch(&service, found.value.result.log_lookup.?.declaration, intent.action.create.schema);
     const Revoke = struct {
         fn prepare(current: *Engine, id: u64) !u64 {

@@ -89,6 +89,8 @@ pub const Action = union(enum) {
     collection_read: doc.Read.Collection.Receipt,
     collection_release: doc.Read.Collection.ReleaseReceipt,
     declaration: Declaration.Stored,
+    transaction_pin: p.Transaction.Pin,
+    transaction_release: p.Transaction.Pin,
     archive: History.Coverage,
     recovery_checkpoint: RecoveryReference,
 };
@@ -152,6 +154,11 @@ pub const Record = struct {
                     return error.InvalidDocumentPartitionRecord;
                 }
             },
+            inline .transaction_pin, .transaction_release => |pin| {
+                try self.root.initialization.target().requireOperation(pin.owner);
+                try pin.content.validate();
+                if (self.root.reads_root == null or self.evidence != null) return error.InvalidDocumentPartitionRecord;
+            },
             .declaration => |v| {
                 try v.validate();
                 if (self.evidence != null or !std.meta.eql(v, self.root.declared)) {
@@ -212,7 +219,7 @@ pub fn decode(
     }
     const expected_kind: Log.FrameKind = switch (parsed.value.action) {
         .mutation, .deletion => .row_delta,
-        .checkpoint, .read, .read_release, .collection_read, .collection_release, .declaration, .archive, .recovery_checkpoint => .manifest_checkpoint,
+        .checkpoint, .read, .read_release, .collection_read, .collection_release, .declaration, .transaction_pin, .transaction_release, .archive, .recovery_checkpoint => .manifest_checkpoint,
     };
     if (frame.header.kind != expected_kind or
         frame.header.partition_id != partition or
