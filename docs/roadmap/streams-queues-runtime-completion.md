@@ -159,6 +159,24 @@ schedules. F still requires the remaining SDK and example migrations, legacy
 authority removal and the launcher matrix. H requires qualification on the
 final paired revisions.
 
+### Installed actor and Exchange recovery
+
+At runtime `36925f89d`, the installed C, C++, Java, Ruby, Rust and .NET
+callers prepared an authenticated unary gRPC request, repeated each original
+member and rejected a changed trust digest. With the peer offline, a separate
+principal read the retained response and verified terminal status, byte count
+and chain. Each run observed one network request. The SDK validation pin
+`a20bf190` includes these callers. [Installed Exchange schedule](https://github.com/spoke-sh/transit-sdks/blob/a20bf1909c76d2c05468de901d4d694849909094/tests/sdk/station_capture.py)
+
+The C/C++ and Java applications also ran seven signed turns in separate host
+processes. Independent database reads after restart verified the saved call
+correlation, the counter value `9007199254740993`, and a Table row through
+insert, nullable update and deletion. The recovery fixture at `1805dd59f`
+additionally checked exception, explicit stop and poisoned-read paths. KV,
+Table, journal and outbox writes were absent after abort. A staged Document
+was absent after the throwing handler. [Runtime failure schedules](../../tests/runtime/station/behavior_abi.py)
+· [Installed applications](https://github.com/spoke-sh/transit-sdks/blob/a20bf1909c76d2c05468de901d4d694849909094/tests/sdk/station_examples.py)
+
 ### Account-wide Table write routing checkpoint
 
 A foreground single-partition Table write now publishes its original token,
