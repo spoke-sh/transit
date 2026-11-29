@@ -1789,6 +1789,7 @@ fn policyRow(client: c.DirectTableClient, binding: q.ApplicationBinding, id: i64
     const work: c.DirectDocumentData.Work = switch (change.work) {
         .mutation => |m| .{ .mutation = m },
         .deletion => |d| .{ .deletion = d },
+        .rows => return error.UnexpectedDocumentStatement,
     };
     for (0..8) |_| {
         const ack = client.call(.{ .document_data = .{ .apply = .{ .work = work, .payload = change.payload } } }) catch |err| if (err == error.InvalidTableResponse) continue else return err;
