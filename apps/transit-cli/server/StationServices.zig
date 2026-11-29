@@ -29,6 +29,7 @@ pub const Service = struct {
     rpc_outbox: ?Rpc.OutboxBinding = null,
     query_queue: ?q.direct.RetainedTableQueue = null,
     query_result_port: ?u16 = null,
+    query_result_container: bool = false,
 
     // Previous installations hash the canonical manifest. Preserve those exact
     // bytes for a service that omits optional connector registrations.
@@ -39,6 +40,7 @@ pub const Service = struct {
                 (!std.mem.eql(u8, name, "http_outbox") or self.http_outbox != null) and
                 (!std.mem.eql(u8, name, "rpc_outbox") or self.rpc_outbox != null) and
                 (!std.mem.eql(u8, name, "query_queue") or self.query_queue != null) and
+                (!std.mem.eql(u8, name, "query_result_container") or self.query_result_container) and
                 (!std.mem.eql(u8, name, "query_result_port") or self.query_result_port != null))
             {
                 try out.objectField(name);
@@ -69,6 +71,7 @@ pub fn validate(services: []const Service, limit: usize) !void {
             (service.mode == .rpc_outbox) != (service.rpc_outbox != null) or
             (service.mode == .query_queue) != (service.query_queue != null)) return error.InvalidController;
         for (services[0..i]) |old| if (old.principal == service.principal or std.mem.eql(u8, old.name, service.name)) return error.DuplicateStationService;
+        if (service.query_result_container and service.query_result_port == null) return error.InvalidController;
         if (service.query_result_port) |port| {
             if (port == 0 or service.query_queue == null) return error.InvalidController;
             for (services[0..i]) |old| if (old.query_result_port == port) return error.DuplicateStationService;
@@ -227,6 +230,7 @@ pub const Group = struct {
                 .rpc_outbox = service.rpc_outbox,
                 .query_queue = service.query_queue,
                 .query_result_port = service.query_result_port,
+                .query_result_container = service.query_result_container,
                 .lease_ms = service.lease_ms,
                 .interval_ms = service.interval_ms,
                 .request_timeout_ms = service.request_timeout_ms,
@@ -272,6 +276,7 @@ pub const Group = struct {
             .rpc_outbox = config.rpc_outbox,
             .query_queue = config.query_queue,
             .query_result_port = config.query_result_port,
+            .query_result_container = config.query_result_container,
             .lease_ms = config.lease_ms,
             .interval_ms = config.interval_ms,
             .request_timeout_ms = config.request_timeout_ms,

@@ -773,6 +773,9 @@ pages. A restarted service resumes its recorded claim and settlement.
 [Retained query caller](../../../packages/zig/transit-query-direct/README.md)
 
 An optional `query_result_port` on this service binds a loopback listener.
+The Compose launcher sets `query_result_container` to bind the container interface
+and publishes the same port on host loopback. The listener still accepts only
+loopback Host authorities and signed result requests.
 The original requester can read a page or cancel through
 `POST /query/v1/result`. The signed request identifies the exact store, upload,
 job, source ordinal and cursor. Use the native policy object references saved

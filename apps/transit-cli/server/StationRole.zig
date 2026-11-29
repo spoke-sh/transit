@@ -107,6 +107,7 @@ pub const Config = struct {
     rpc_outbox: ?Rpc.OutboxBinding = null,
     query_queue: ?q.direct.RetainedTableQueue = null,
     query_result_port: ?u16 = null,
+    query_result_container: bool = false,
     watches: []const Controller.Watch = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
@@ -161,6 +162,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         (config.mode == .query_queue) != (config.query_queue != null))
         return error.InvalidConfiguration;
 
+    if (config.query_result_container and config.query_result_port == null) return error.InvalidConfiguration;
     if (config.query_result_port) |port| if (port == 0 or config.query_queue == null) return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
@@ -314,7 +316,7 @@ fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client:
         try init.io.sleep(.fromMilliseconds(@min(config.interval_ms, 1000)), .awake);
     }
     // Bind the result listener before reporting this activation ready.
-    var listener: ?std.Io.net.Server = if (config.query_result_port) |port| try (try std.Io.net.IpAddress.parseIp4("127.0.0.1", port)).listen(init.io, .{ .reuse_address = true }) else null;
+    var listener: ?std.Io.net.Server = if (config.query_result_port) |port| try (try std.Io.net.IpAddress.parseIp4(if (config.query_result_container) "0.0.0.0" else "127.0.0.1", port)).listen(init.io, .{ .reuse_address = true }) else null;
     defer if (listener) |*opened| opened.deinit(init.io);
     const Task = union(enum) { work: anyerror!void, control: anyerror!void, results: anyerror!void };
     var events: [3]Task = undefined;
