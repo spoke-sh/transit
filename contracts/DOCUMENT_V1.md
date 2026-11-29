@@ -315,29 +315,46 @@ unless stated otherwise. Native struct padding is never serialized.
 | Replica | 16-byte identity, not all zero |
 | Sequence / predecessor | Two `u64`; sequence positive, predecessor exactly sequence minus one |
 | Operation count | Positive `u16`, exactly the number of encoded operations |
-| Each operation | Object dot; `u32` field-name length and UTF-8 bytes; `u16` observed count and dots; value tag and optional value body |
+| Each operation | Object dot, field or sequence selection, `u16` observed count and dots, value tag and optional value body |
 
 A dot is **26 bytes**: replica bytes, big-endian `u64` sequence, big-endian `u16`
-zero-based operation ordinal. The all-zero dot denotes the root map only. Other
-dots require nonzero replica and sequence. Observed dots must be strictly ordered
+zero-based operation ordinal. The all-zero dot selects the root map or initial
+sequence anchor. An ordinary dot has nonzero replica and sequence. Checkpoint
+dots use a zero replica, positive rank and zero ordinal. Observed dots must be strictly ordered
 by these complete bytes, without duplicates. Operations may reference existing
 assignments or earlier operations in the same change; missing dependencies refuse
 the whole candidate. Dependency evidence survives removal and map replacement.
 
 Tags are `null_value=0`, `boolean=1`, `signed=2`, `unsigned=3`, `float=4`,
-`string=5`, `binary=6`, `map=7`, and remove `255`. Remove has no body; every other
-tag has a `u32` byte length followed by that many bytes. Null and map bodies are
+`string=5`, `binary=6`, `map=7`, `list=8`, `text=9`, and remove `255`. Remove has no body; every other
+tag has a `u32` byte length followed by that many bytes. Null and container bodies are
 empty; boolean is one byte, zero or one; signed/unsigned numbers are eight-byte
 little-endian integers; float is a finite IEEE-754 binary64 bit pattern in little
 endian. Strings must be UTF-8. Unknown tags, invalid lengths, noncanonical observed
 sets, foreign definitions, truncated input and trailing bytes refuse. No decoder
 substitutes the current definition for a missing field.
 
+A nonzero little-endian `u32` length selects a field by its following UTF-8
+bytes. A zero length selects a sequence operation on the object dot. The next
+byte chooses one of the following forms.
+
+| Tag | Selection and value |
+| --- | --- |
+| 0, insert | Anchor dot and little-endian `u32` byte offset. The root anchor uses offset zero. List insertions create an element with its own register. Text insertions require a nonempty UTF-8 string. Both require an empty observed set. |
+| 1, set | Stable list element dot. The assigned value replaces its observed alternatives. Other alternatives survive. |
+| 2, erase | Original insertion dot and little-endian `u32` half-open start and end. Lists use the interval [0, 1). Text endpoints must be UTF-8 scalar boundaries within that insertion. The observed set is empty and the value tag is 255. |
+
+Inserts at the same anchor are visited in descending order of birth epoch,
+replica sequence, replica ID and operation ordinal. Checkpoint translation
+preserves that ordering. Erasing original content preserves concurrent children
+and their original anchors. The owner rejects references to a different list
+or text object before publishing any part of the change.
+
 The frame's document, epoch, replica, sequence, predecessor and operation count
 must exactly match the outer `Mutation`. The outer current interpretation,
 `causal_crdt` profile and payload length/digest are also checked. This slice rejects
 raw provenance and merge-parent requests; profile parsers, raw-part bindings,
-versioned merges and sequence editing require their own integration.
+versioned merges require their own integration.
 
 ### Evaluation and identity
 

@@ -14,6 +14,7 @@ pub const VersionedMerge = @import("VersionedMerge.zig");
 test {
     _ = @import("ordered_change_test.zig");
     _ = @import("logical_tree_test.zig");
+    _ = @import("causal_sequence_test.zig");
     _ = Model;
     _ = codec;
     _ = @import("SuccinctTree.zig");
@@ -25,6 +26,7 @@ test {
     _ = @import("versioned_merge_test.zig");
 }
 pub const LogicalChange = @import("LogicalChange.zig");
+pub const CausalSequence = @import("CausalSequence.zig");
 pub const CausalTree = @import("CausalTree.zig").CausalTree;
 pub const CausalTreeChunkBytes = @import("CausalTree.zig").chunk_bytes;
 

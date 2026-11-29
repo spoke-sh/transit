@@ -28,14 +28,14 @@ pub const Dot = struct {
         return .{ .replica = bytes_[0..16].*, .sequence = std.mem.readInt(u64, bytes_[16..24], .big), .ordinal = std.mem.readInt(u16, bytes_[24..26], .big) };
     }
 };
-pub const Kind = enum(u8) { null_value, boolean, signed, unsigned, float, string, binary, map };
+pub const Kind = enum(u8) { null_value, boolean, signed, unsigned, float, string, binary, map, list, text };
 pub const Value = struct {
     kind: Kind,
     bytes: []const u8 = &.{},
     pub fn validate(self: Value) !void {
         if (self.bytes.len > std.math.maxInt(u32)) return error.InvalidLogicalValue;
         switch (self.kind) {
-            .null_value, .map => if (self.bytes.len != 0) return error.InvalidLogicalValue,
+            .null_value, .map, .list, .text => if (self.bytes.len != 0) return error.InvalidLogicalValue,
             .boolean => if (self.bytes.len != 1 or self.bytes[0] > 1) return error.InvalidLogicalValue,
             .signed, .unsigned => if (self.bytes.len != 8) return error.InvalidLogicalValue,
             .float => {
@@ -48,16 +48,39 @@ pub const Value = struct {
         }
     }
 };
+pub const Anchor = struct { span: Dot = .root, offset: u32 = 0 };
+pub const Range = struct { span: Dot, start: u32, end: u32 };
+pub const SequenceEdit = union(enum(u8)) { insert: Anchor, set: Dot, erase: Range };
+
 pub const Operation = struct {
     object: Dot = .root,
-    field: []const u8,
+    field: []const u8 = "",
+    sequence: ?SequenceEdit = null,
     /// Canonical ordered 26-byte dots, borrowed from the input frame.
     observed: []const u8 = &.{},
     /// null removes observed assignments; a null_value assigns explicit null.
     value: ?Value,
     pub fn validate(self: Operation) !void {
         try self.object.validate(true);
-        if (self.field.len == 0 or self.field.len > std.math.maxInt(u32) or !std.unicode.utf8ValidateSlice(self.field) or self.observed.len % 26 != 0 or self.observed.len / 26 > 65535) return error.InvalidLogicalOperation;
+        if (self.field.len > std.math.maxInt(u32) or self.observed.len % 26 != 0 or self.observed.len / 26 > 65535) return error.InvalidLogicalOperation;
+        if (self.sequence) |edit| {
+            try self.object.validate(false);
+            if (self.field.len != 0) return error.InvalidLogicalOperation;
+            switch (edit) {
+                .insert => |anchor| {
+                    try anchor.span.validate(true);
+                    if ((anchor.span.eql(.root) and anchor.offset != 0) or self.value == null or self.observed.len != 0) return error.InvalidLogicalOperation;
+                },
+                .set => |target| {
+                    try target.validate(false);
+                    if (self.value == null) return error.InvalidLogicalOperation;
+                },
+                .erase => |range| {
+                    try range.span.validate(false);
+                    if (range.start >= range.end or self.value != null or self.observed.len != 0) return error.InvalidLogicalOperation;
+                },
+            }
+        } else if (self.field.len == 0 or !std.unicode.utf8ValidateSlice(self.field)) return error.InvalidLogicalOperation;
         var at: usize = 0;
         while (at < self.observed.len) : (at += 26) {
             try Dot.fromBytes(self.observed[at..][0..26]).validate(false);
@@ -100,10 +123,16 @@ pub const Decoder = struct {
         const r = &self.reader;
         const object = Dot.fromBytes((try r.read(26))[0..26]);
         const field = try r.read(try r.int(u32));
+        const edit: ?SequenceEdit = if (field.len != 0) null else switch (try r.int(u8)) {
+            0 => .{ .insert = .{ .span = Dot.fromBytes((try r.read(26))[0..26]), .offset = try r.int(u32) } },
+            1 => .{ .set = Dot.fromBytes((try r.read(26))[0..26]) },
+            2 => .{ .erase = .{ .span = Dot.fromBytes((try r.read(26))[0..26]), .start = try r.int(u32), .end = try r.int(u32) } },
+            else => return error.InvalidLogicalOperation,
+        };
         const observed = try r.read(@as(usize, try r.int(u16)) * 26);
         const tag = try r.int(u8);
         const value: ?Value = if (tag == 255) null else .{ .kind = std.enums.fromInt(Kind, tag) orelse return error.InvalidLogicalValue, .bytes = try r.read(try r.int(u32)) };
-        const op: Operation = .{ .object = object, .field = field, .observed = observed, .value = value };
+        const op: Operation = .{ .object = object, .field = field, .sequence = edit, .observed = observed, .value = value };
         try op.validate();
         self.remaining -= 1;
         return op;
@@ -127,6 +156,21 @@ pub fn encode(header: Header, operations: []const Operation, output: []u8) ![]co
         try w.write(&op.object.bytes());
         try w.int(u32, @intCast(op.field.len));
         try w.write(op.field);
+        if (op.sequence) |edit| {
+            try w.int(u8, @backingInt(std.meta.activeTag(edit)));
+            switch (edit) {
+                .insert => |anchor| {
+                    try w.write(&anchor.span.bytes());
+                    try w.int(u32, anchor.offset);
+                },
+                .set => |element| try w.write(&element.bytes()),
+                .erase => |range| {
+                    try w.write(&range.span.bytes());
+                    try w.int(u32, range.start);
+                    try w.int(u32, range.end);
+                },
+            }
+        }
         try w.int(u16, @intCast(op.observed.len / 26));
         try w.write(op.observed);
         try w.int(u8, if (op.value) |v| @backingInt(v.kind) else 255);

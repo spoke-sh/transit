@@ -64,7 +64,10 @@ boundaries; the volatile fixture establishes no disk durability.
 storage slice. Changes borrow request bytes and use full 128-bit document/replica
 identities, operation ordinals and length-delimited fields/values. The evaluator
 stores assignment evidence, active registers and chunked names/values through an
-immutable index supplied by its owner. It has no Station, clock, authorization or
+immutable index supplied by its owner. List elements use stable insertion dots and
+observed multivalue registers. Text insertions and deletions address byte offsets
+in the original UTF-8 span. The paged sequence cursor follows immutable edges
+and tombstones with bounded state, including after removal of a parent span. It has no Station, clock, authorization or
 I/O dependency. It returns private state; the storage partition decides acceptance.
 See the [canonical format and limits](../../../contracts/DOCUMENT_V1.md#integrated-causal-map-tree-storage-slice).
 The installed `Model`/`Document` evaluator remains the existing Station contract;

@@ -2,15 +2,19 @@
 //! immutable index; a candidate is private until its owner publishes it.
 const std = @import("std");
 const m = @import("LogicalChange.zig");
+const seq = @import("CausalSequence.zig");
 pub const chunk_bytes = 240;
 pub fn CausalTree(comptime Index: type) type {
     return struct {
         const Self = @This();
+        const Sequence = seq.Sequence(Index);
+        pub const Register = enum(u8) { field, element, span };
         pub const Summary = struct { conflicts: u16 = 0 };
         pub const Limits = struct { depth: u16, conflicts: u16, steps: u32 };
-        pub const Assignment = struct { object: m.Dot, field_hash: [32]u8, kind: m.Kind, bytes: u32, depth: u16 };
+        pub const Assignment = struct { object: m.Dot, field_hash: [32]u8, kind: m.Kind, bytes: u32, depth: u16, register: Register };
         pub const Field = struct { count: u32, name_bytes: u32 };
         index: Index = .{},
+        epoch: u64 = 1,
         summary: Summary = .{},
         work: u32 = 0,
         limits: Limits,
@@ -64,8 +68,8 @@ pub fn CausalTree(comptime Index: type) type {
             return .{ .count = std.mem.readInt(u32, value.data[0..4], .big), .name_bytes = std.mem.readInt(u32, value.data[4..8], .big) };
         }
         pub fn decodeAssignment(value: Index.Value) !Assignment {
-            if (value.len != 65) return error.InvalidLogicalState;
-            return .{ .object = m.Dot.fromBytes(value.data[0..26]), .field_hash = value.data[26..58].*, .kind = std.enums.fromInt(m.Kind, value.data[58]) orelse return error.InvalidLogicalState, .bytes = std.mem.readInt(u32, value.data[59..63], .big), .depth = std.mem.readInt(u16, value.data[63..65], .big) };
+            if (value.len != 66) return error.InvalidLogicalState;
+            return .{ .object = m.Dot.fromBytes(value.data[0..26]), .field_hash = value.data[26..58].*, .kind = std.enums.fromInt(m.Kind, value.data[58]) orelse return error.InvalidLogicalState, .bytes = std.mem.readInt(u32, value.data[59..63], .big), .depth = std.mem.readInt(u16, value.data[63..65], .big), .register = std.enums.fromInt(Register, value.data[65]) orelse return error.InvalidLogicalState };
         }
         fn assignment(self: *Self, store: anytype, dot: m.Dot) !Assignment {
             return decodeAssignment(try self.get(store, try dotKey('A', dot)) orelse return error.DocumentDependencyMissing);
@@ -121,6 +125,7 @@ pub fn CausalTree(comptime Index: type) type {
         pub fn applyOperation(self: *Self, store: anytype, id: m.Dot, op: m.Operation) !void {
             try op.validate();
             try id.validate(false);
+            if (op.sequence) |edit| return self.applySequence(store, id, op, edit);
             const next_depth = std.math.add(u16, try self.depth(store, op.object), 1) catch return error.DocumentPathCapacity;
             if (next_depth > self.limits.depth) return error.DocumentPathCapacity;
             const slot = try fieldKey(op.object, op.field);
@@ -129,10 +134,90 @@ pub fn CausalTree(comptime Index: type) type {
                 if (old.name_bytes != op.field.len) return error.DocumentKeyCollision;
                 try self.sameChunks(store, 'N', slot, op.field);
             } else try self.chunks(store, 'N', slot, op.field);
+            try self.registerValue(store, id, op, slot, old, next_depth, .field);
+        }
+
+        pub fn elementKey(object: m.Dot, element: m.Dot) !Index.Key {
+            var buf: [59]u8 = @splat(0);
+            buf[0] = 'E';
+            buf[1..27].* = object.bytes();
+            buf[27..53].* = element.bytes();
+            return Index.Key.init(&buf);
+        }
+
+        fn sequence(self: *Self) Sequence {
+            return .{ .index = self.index, .steps = self.work, .limit = self.limits.steps };
+        }
+        fn recordAssignment(self: *Self, store: anytype, id: m.Dot, object: m.Dot, location: [32]u8, value: m.Value, next_depth: u16, register: Register) !void {
+            const key = try dotKey('A', id);
+            if (try self.get(store, key) != null) return error.DocumentIdentityConflict;
+            var bytes: [66]u8 = undefined;
+            bytes[0..26].* = object.bytes();
+            bytes[26..58].* = location;
+            bytes[58] = @backingInt(value.kind);
+            std.mem.writeInt(u32, bytes[59..63], @intCast(value.bytes.len), .big);
+            std.mem.writeInt(u16, bytes[63..65], next_depth, .big);
+            bytes[65] = @backingInt(register);
+            try self.put(store, key, &bytes);
+            if (register != .span) try self.chunks(store, 'V', key, value.bytes);
+        }
+        fn applySequence(self: *Self, store: anytype, id: m.Dot, op: m.Operation, edit: m.SequenceEdit) !void {
+            const owner = try self.assignment(store, op.object);
+            const kind: seq.Kind = switch (owner.kind) {
+                .text => .text,
+                .list => .list,
+                else => return error.DocumentTypeError,
+            };
+            const depth_ = std.math.add(u16, owner.depth, 1) catch return error.DocumentPathCapacity;
+            if (depth_ > self.limits.depth) return error.DocumentPathCapacity;
+            var sequence_ = self.sequence();
+            const element = switch (edit) {
+                .insert => |anchor| element: {
+                    const value = op.value.?;
+                    if (kind == .text and value.kind != .string) return error.DocumentTypeError;
+                    try sequence_.insert(store, kind, op.object, self.epoch, id, anchor, if (kind == .text) value.bytes else "");
+                    self.index = sequence_.index;
+                    self.work = sequence_.steps;
+                    if (kind == .text) return self.recordAssignment(store, id, op.object, @splat(0), value, depth_, .span);
+                    break :element id;
+                },
+                .set => |target| element: {
+                    if (kind != .list) return error.DocumentTypeError;
+                    try sequence_.requireElement(store, op.object, target);
+                    self.work = sequence_.steps;
+                    break :element target;
+                },
+                .erase => |range| {
+                    try sequence_.erase(store, kind, op.object, range);
+                    self.work = sequence_.steps;
+                    self.index = sequence_.index;
+                    return;
+                },
+            };
+            const slot = try elementKey(op.object, element);
+            const old = if (try self.get(store, slot)) |v| try decodeField(v) else Field{ .count = 0, .name_bytes = 0 };
+            try self.registerValue(store, id, op, slot, old, depth_, .element);
+        }
+        pub fn readSequence(self: *Self, store: anytype, owner: m.Dot, cursor: *seq.Cursor, byte_limit: u32) !Sequence.Step {
+            const value = try self.assignment(store, owner);
+            const kind: seq.Kind = switch (value.kind) {
+                .list => .list,
+                .text => .text,
+                else => return error.DocumentTypeError,
+            };
+            var sequence_ = self.sequence();
+            const result = try sequence_.read(store, kind, owner, cursor, byte_limit);
+            self.work = sequence_.steps;
+            return result;
+        }
+        pub fn elementField(self: *Self, store: anytype, owner: m.Dot, id: m.Dot) !Field {
+            return decodeField(try self.get(store, try elementKey(owner, id)) orelse return error.InvalidLogicalState);
+        }
+        fn registerValue(self: *Self, store: anytype, id: m.Dot, op: m.Operation, slot: Index.Key, old: Field, next_depth: u16, register: Register) !void {
             var at: usize = 0;
             while (at < op.observed.len) : (at += 26) {
                 const a = try self.assignment(store, m.Dot.fromBytes(op.observed[at..][0..26]));
-                if (!a.object.eql(op.object) or !std.mem.eql(u8, &a.field_hash, slot.data[27..59])) return error.DocumentWrongDependency;
+                if (a.register != register or !a.object.eql(op.object) or !std.mem.eql(u8, &a.field_hash, slot.data[27..59])) return error.DocumentWrongDependency;
             }
             const before = self.index;
             var survivors: u32 = 0;
@@ -154,7 +239,6 @@ pub fn CausalTree(comptime Index: type) type {
             const next_conflicts = @as(u32, self.summary.conflicts) - prior_conflicts + (count -| 1);
             if (next_conflicts > self.limits.conflicts) return error.DocumentConflictCapacity;
             if (op.value) |value| {
-                if (try self.get(store, try dotKey('A', id)) != null) return error.DocumentIdentityConflict;
                 // Insert into the active vector in full-dot lexical order.
                 var pos = survivors;
                 while (pos > 0) {
@@ -164,15 +248,7 @@ pub fn CausalTree(comptime Index: type) type {
                     pos -= 1;
                 }
                 try self.put(store, try partKey('R', slot, pos), &id.bytes());
-                var bytes: [65]u8 = undefined;
-                bytes[0..26].* = op.object.bytes();
-                bytes[26..58].* = slot.data[27..59].*;
-                bytes[58] = @backingInt(value.kind);
-                std.mem.writeInt(u32, bytes[59..63], @intCast(value.bytes.len), .big);
-                std.mem.writeInt(u16, bytes[63..65], next_depth, .big);
-                const key = try dotKey('A', id);
-                try self.put(store, key, &bytes);
-                try self.chunks(store, 'V', key, value.bytes);
+                try self.recordAssignment(store, id, op.object, slot.data[27..59].*, value, next_depth, register);
             }
             var metadata: [8]u8 = undefined;
             std.mem.writeInt(u32, metadata[0..4], count, .big);
