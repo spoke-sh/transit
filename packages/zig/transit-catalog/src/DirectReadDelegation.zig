@@ -8,6 +8,75 @@ const w = c.DirectTableProtocol;
 const Self = @This();
 pub const Borrow = @import("DirectReadBorrow.zig");
 
+/// A Document grant names the immutable acquisition and its sole release.
+pub const DocumentGrant = struct {
+    kind: enum(u8) { revision, collection },
+    partition: u32,
+    document: [16]u8,
+    request_digest: [32]u8,
+    release_operation: u64,
+
+    pub fn init(work: c.DirectDocumentData.Work, release_operation: u64) !DocumentGrant {
+        try work.validate();
+        const kind: @FieldType(DocumentGrant, "kind") = switch (work) {
+            .read => |request| if (request.through_revision != null) .revision else return error.InvalidTableDelegation,
+            .collection_read => .collection,
+            else => return error.InvalidTableDelegation,
+        };
+        if (release_operation == 0 or release_operation == work.identity().operation) return error.InvalidTableDelegation;
+        return .{ .kind = kind, .partition = work.target().partition, .document = if (work == .read) work.read.target.document else @splat(0), .request_digest = try p.Json.hashBounded("transit.document.delegated-read.v1", work, 8192), .release_operation = release_operation };
+    }
+
+    fn requireWork(self: DocumentGrant, binding: Binding, work: c.DirectDocumentData.Work) !void {
+        const release = switch (work) {
+            .read, .collection_read => {
+                if (!std.meta.eql(work.identity(), binding.owner) or !std.meta.eql(self, try init(work, self.release_operation))) return error.TableDelegationDenied;
+                return;
+            },
+            .read_release => |value| if (self.kind == .revision and std.meta.eql(value.target.document, self.document)) value.read else return error.TableDelegationDenied,
+            .collection_release => |value| if (self.kind == .collection) value.read else return error.TableDelegationDenied,
+            else => return error.TableDelegationDenied,
+        };
+        var expected = binding.owner;
+        expected.operation = self.release_operation;
+        if (!std.meta.eql(work.identity(), expected) or !std.meta.eql(release.owner, binding.owner)) return error.TableDelegationDenied;
+    }
+
+    fn requireReceipt(self: DocumentGrant, grant: Self, receipt: anytype) !void {
+        const work: c.DirectDocumentData.Work = if (@TypeOf(receipt) == p.DocumentOperation.Read.Receipt) .{ .read = receipt.request } else .{ .collection_read = receipt.request };
+        try self.requireWork(grant.binding, work);
+        try grant.requireSource(work.target().interpretation, if (@TypeOf(receipt) == p.DocumentOperation.Read.Receipt) receipt.cut.accepted else receipt.cut.observed);
+    }
+
+    fn allow(self: DocumentGrant, grant: Self, request: c.DirectDocumentData.Request) !void {
+        const target = request.target();
+        if (!std.meta.eql(target.interpretation, grant.binding.interpretation) or target.partition != self.partition) return error.TableDelegationDenied;
+        switch (request) {
+            .apply => |value| try self.requireWork(grant.binding, value.work),
+            .original => |work| try self.requireWork(grant.binding, work),
+            .read_eligibility => |v| {
+                if (v.work != .read and v.work != .collection_read or !std.meta.eql(v.expected, grant.binding.expected)) return error.TableDelegationDenied;
+                try self.requireWork(grant.binding, v.work);
+            },
+            .retained_source => |source| switch (source) {
+                inline else => |receipt| try self.requireReceipt(grant, receipt),
+            },
+            .row => |value| {
+                const receipt = value.source orelse return error.TableDelegationDenied;
+                if (value.max_bytes > receipt.request.max_bytes) return error.TableDelegationDenied;
+                try self.requireReceipt(grant, receipt);
+            },
+            inline .cursor, .collection_cursor => |receipt| try self.requireReceipt(grant, receipt),
+            inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_child, .sequence_page, .ordered_cursor, .ordered_page, .ordered_node, .collection_page => |value| try self.requireReceipt(grant, value.receipt),
+            .revision => |cursor| {
+                if (self.kind != .revision or !std.meta.eql(cursor.read.owner, grant.binding.owner) or !std.meta.eql(cursor.coverage.cut.target.document, self.document)) return error.TableDelegationDenied;
+                try grant.requireSource(target.interpretation, cursor.coverage.cut.accepted);
+            },
+            else => return error.TableDelegationDenied,
+        }
+    }
+};
+
 pub const Binding = struct {
     definition: p.Growth.Definition,
     connection: w.Connection,
@@ -28,11 +97,12 @@ pub const Binding = struct {
     projection: ?d.Definition = null,
     /// Binds a KV read to one binary prefix, original pin and exact source.
     kv_prefix: ?[32]u8 = null,
+    document: ?DocumentGrant = null,
 
     pub fn jsonStringify(self: Binding, out: *std.json.Stringify) !void {
         try out.beginObject();
         inline for (@typeInfo(Binding).@"struct".field_names) |name| {
-            if (!comptime std.mem.eql(u8, name, "kv_prefix")) {
+            if (comptime !std.mem.eql(u8, name, "kv_prefix") and !std.mem.eql(u8, name, "document")) {
                 try out.objectField(name);
                 try p.Json.write(@field(self, name), out);
             }
@@ -40,6 +110,10 @@ pub const Binding = struct {
         if (self.kv_prefix) |prefix| {
             try out.objectField("kv_prefix");
             try p.Json.write(prefix, out);
+        }
+        if (self.document) |document| {
+            try out.objectField("document");
+            try p.Json.write(document, out);
         }
         try out.endObject();
     }
@@ -54,6 +128,11 @@ pub const Binding = struct {
         if (self.executor > p.max_counter or self.expected.next_lsn == 0 or std.mem.allEqual(u8, &self.purpose, 0)) return error.InvalidTableDelegation;
         if (self.selection == .current and self.retention != .snapshot) return error.InvalidTableDelegation;
         if (self.kv_prefix != null and (self.selection != .exact or self.retention != .snapshot or self.copied_from != null or self.projection != null)) return error.InvalidTableDelegation;
+        if (self.document) |grant| {
+            if (self.selection != .exact or self.retention != .snapshot or self.copied_from != null or self.projection != null or self.kv_prefix != null or
+                grant.release_operation == 0 or grant.release_operation == self.owner.operation or std.mem.allEqual(u8, &grant.request_digest, 0) or
+                (grant.kind == .collection and !std.mem.allEqual(u8, &grant.document, 0))) return error.InvalidTableDelegation;
+        }
         if (self.projection) |target| {
             try target.validate();
             if (self.copied_from == null or !std.meta.eql(target.object, self.interpretation.object) or target.revision < self.interpretation.revision) return error.InvalidTableDelegation;
@@ -113,6 +192,10 @@ pub const Closure = struct {
         // uncertain original request. No schema or row disclosure is allowed.
         switch (action) {
             .pin, .retain_history, .pin_status, .release => {},
+            .document_data => |request| switch (request) {
+                .original, .apply, .read_eligibility => {},
+                else => return error.TableDelegationDenied,
+            },
             .kv => |request| switch (request) {
                 .pin, .hold, .release => {},
                 else => return error.TableDelegationDenied,
@@ -164,7 +247,7 @@ pub fn encode(self: Self, allocator: std.mem.Allocator) ![encoded_bytes]u8 {
     try writer.writeInt(u64, self.proof.claim.credential_epoch, .little);
     try writer.writeAll(&self.proof.claim.context);
     try writer.writeAll(&self.proof.signature);
-    try writer.writeByte(if (self.binding.kv_prefix != null) 2 else @intFromBool(self.binding.copied_from != null));
+    try writer.writeByte(if (self.binding.document != null) 3 else if (self.binding.kv_prefix != null) 2 else @intFromBool(self.binding.copied_from != null));
     if (self.binding.copied_from) |source| {
         inline for (.{ "realm", "resource", "catalog" }) |field| try writer.writeInt(u64, @field(source.owner.scope, field), .little);
         try writer.writeInt(u64, source.owner.principal, .little);
@@ -174,6 +257,13 @@ pub fn encode(self: Self, allocator: std.mem.Allocator) ![encoded_bytes]u8 {
     } else if (self.binding.kv_prefix) |digest| {
         try writer.writeAll(&digest);
         try writer.splatByteAll(0, 48);
+    } else if (self.binding.document) |grant| {
+        try writer.writeByte(@backingInt(grant.kind));
+        try writer.writeInt(u32, grant.partition, .little);
+        try writer.writeInt(u64, grant.release_operation, .little);
+        try writer.writeAll(&grant.document);
+        try writer.writeAll(&grant.request_digest);
+        try writer.splatByteAll(0, 19);
     } else try writer.splatByteAll(0, 80);
     try writer.writeByte(@intFromBool(self.binding.projection != null));
     if (self.binding.projection) |target| {
@@ -228,6 +318,15 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) !Self {
     } else if (copied == 2) {
         result.binding.kv_prefix = (try reader.takeArray(32)).*;
         if (!std.mem.allEqual(u8, try reader.take(48), 0)) return error.InvalidTableDelegation;
+    } else if (copied == 3) {
+        result.binding.document = .{
+            .kind = std.enums.fromInt(@FieldType(DocumentGrant, "kind"), try reader.takeByte()) orelse return error.InvalidTableDelegation,
+            .partition = try reader.takeInt(u32, .little),
+            .release_operation = try reader.takeInt(u64, .little),
+            .document = (try reader.takeArray(16)).*,
+            .request_digest = (try reader.takeArray(32)).*,
+        };
+        if (!std.mem.allEqual(u8, try reader.take(19), 0)) return error.InvalidTableDelegation;
     } else return error.InvalidTableDelegation;
     const projected = try reader.takeByte();
     if (projected == 0) {
@@ -275,6 +374,10 @@ pub fn requireHistory(self: Self, interpretation: d.Definition, position: d.Posi
 /// No name lookup, general metadata discovery, new target, mutation, policy
 /// operation or delegation chain. The owner checks the retained root itself.
 pub fn allow(self: Self, action: w.Action) !void {
+    if (self.binding.document) |grant| {
+        if (action != .document_data) return error.TableDelegationDenied;
+        return grant.allow(self, action.document_data);
+    }
     if (self.binding.kv_prefix) |digest| {
         if (action != .kv) return error.TableDelegationDenied;
         const request = action.kv;
@@ -360,6 +463,45 @@ test "direct read delegation binds one caller role, executor, definition, pin an
         .audience = 4,
         .context = try binding.context(t.allocator),
     }, key) };
+    // Both scopes authenticate exactly the saved read request, including page
+    // budgets and original identity. A retained executor has no write access.
+    const partition: p.DocumentOperation.Partition = .{ .definition = binding.definition, .interpretation = binding.interpretation, .partition = 0 };
+    const reads = [_]c.DirectDocumentData.Work{
+        .{ .collection_read = .{ .target = partition, .operation = binding.owner, .max_steps = 9, .max_bytes = 1024, .page_heads = 1, .page_bytes = 512 } },
+        .{ .read = .{ .target = .{ .partition = partition, .document = @splat(3) }, .operation = binding.owner, .from_revision = 1, .through_revision = 1, .max_steps = 9, .max_bytes = 1024 } },
+    };
+    for (reads) |read| {
+        var scoped = original;
+        scoped.binding.document = try DocumentGrant.init(read, 45);
+        var claim = original.proof.claim;
+        claim.context = try scoped.binding.context(t.allocator);
+        scoped.proof = try p.Authorization.Proof.sign(claim, key);
+        try t.expectEqualDeep(scoped, try decode(t.allocator, &try scoped.encode(t.allocator)));
+        try scoped.allow(.{ .document_data = .{ .original = read } });
+        try scoped.allow(.{ .document_data = .{ .apply = .{ .work = read, .payload = null } } });
+        try t.expectError(error.TableDelegationDenied, scoped.allow(.{ .document_data = .{ .guard = partition } }));
+        try t.expectError(error.TableDelegationDenied, original.allow(.{ .document_data = .{ .original = read } }));
+        var changed = read;
+        switch (changed) {
+            inline .read, .collection_read => |*value| value.max_steps += 1,
+            else => unreachable,
+        }
+        try t.expectError(error.TableDelegationDenied, scoped.allow(.{ .document_data = .{ .original = changed } }));
+        const handle: p.DocumentOperation.Read.Handle = .{ .owner = binding.owner, .source = .{ .bytes = 1, .sha256 = @splat(72) } };
+        var release_id = binding.owner;
+        release_id.operation = 45;
+        var release: c.DirectDocumentData.Work = switch (read) {
+            .read => |v| .{ .read_release = .{ .target = v.target, .operation = release_id, .read = handle } },
+            .collection_read => .{ .collection_release = .{ .target = partition, .operation = release_id, .read = handle } },
+            else => unreachable,
+        };
+        try scoped.allow(.{ .document_data = .{ .original = release } });
+        switch (release) {
+            inline .read_release, .collection_release => |*v| v.operation.operation += 1,
+            else => unreachable,
+        }
+        try t.expectError(error.TableDelegationDenied, scoped.allow(.{ .document_data = .{ .original = release } }));
+    }
     try original.validate(t.allocator);
     try original.proof.verify(key.public_key.toBytes());
     var encoded = try original.encode(t.allocator);

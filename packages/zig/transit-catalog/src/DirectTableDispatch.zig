@@ -29,7 +29,7 @@ pub const Execution = struct {
     document_tree: ?*const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!c.DirectDocumentTree.Observation = null,
     log: ?*const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!c.DirectLog.Observation = null,
     document_source: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectDocumentSourceService.Request) anyerror!c.DirectDocumentSourceService.Result = null,
-    document_data: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectDocumentData.Request) anyerror!c.DirectDocumentData.Result = null,
+    document_data: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, ?c.DirectReadDelegation, c.DirectDocumentData.Request) anyerror!c.DirectDocumentData.Result = null,
     stream: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectStream.Request) anyerror!c.DirectStream.Result = null,
     queue: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, c.DirectQueue.Request) anyerror!c.DirectQueue.Result = null,
 };
@@ -211,7 +211,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
         },
         .document_data => {
             const run = execution.document_data orelse return error.DocumentServiceUnavailable;
-            return .{ .document_data = try run(execution.context, allocator, catalog, policy, action.document_data) };
+            return .{ .document_data = try run(execution.context, allocator, catalog, policy, delegation, action.document_data) };
         },
         .stream => {
             const run = execution.stream orelse return error.StreamServiceUnavailable;

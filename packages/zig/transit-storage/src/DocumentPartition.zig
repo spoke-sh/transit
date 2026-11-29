@@ -1369,11 +1369,61 @@ pub fn publishCheckpoint(
     return receipt;
 }
 
+pub const ReadEligibility = enum { waiting, eligible, unavailable };
+
+/// Classify an unaccepted original at an exact source frontier. Once the WAL
+/// has passed the cut, a later edit cannot recreate that source position.
+pub fn readEligibility(self: *Self, request: anytype, expected: d.Position, guard: Guard) !ReadEligibility {
+    defer _ = self.scratch.reset(.retain_capacity);
+    try request.validate();
+    try authorize(guard);
+    try self.requireReady();
+    const revision = @TypeOf(request) == doc.Read.Request;
+    const target = if (revision) request.target.partition else request.target;
+    try self.requirePartition(target);
+    const now = self.root.position();
+    if (now.partition != expected.partition or expected.next_lsn == 0) return error.DocumentPartitionConflict;
+    const current = self.root.declared.declaration;
+    const over_budget = request.max_steps > current.limits.read_steps or request.max_bytes > current.limits.read_bytes;
+    const status: ReadEligibility = status: {
+        if (revision and request.collection != null) {
+            const member = self.retainedMember(request, request.collection.?) catch |err| switch (err) {
+                error.DocumentReadMissing => break :status .waiting,
+                error.DocumentReadReleased, error.DocumentDeleted, error.DocumentNotFound, error.DocumentReadConflict, error.DocumentPartitionConflict, error.DocumentReadLimitExceeded => break :status .unavailable,
+                else => return err,
+            };
+            if (!std.meta.eql(member.cut.accepted, expected)) break :status .unavailable;
+            // A retained member survives changes to the live declaration's read limits.
+            break :status if (over_budget) .waiting else .eligible;
+        }
+        if (self.root.declared.retired or current.interpretation.revision > target.interpretation.revision) break :status .unavailable;
+        if (now.next_lsn < expected.next_lsn) break :status .waiting;
+        if (!revision and now.next_lsn > expected.next_lsn) break :status .unavailable;
+        if (current.interpretation.revision < target.interpretation.revision) break :status .waiting;
+        if (!std.meta.eql(current.interpretation, target.interpretation) or over_budget) break :status .unavailable;
+        if (!revision) break :status .eligible;
+        const head = try self.lookupHead(request.target.document) orelse break :status .unavailable;
+        if (head != .live or !std.meta.eql(head.live.cut.accepted, expected)) break :status .unavailable;
+        const cut = head.live.cut;
+        request.requireRange(cut, request.through_revision orelse cut.accepted_revision) catch |err| switch (err) {
+            error.DocumentHistoryUnavailable, error.DocumentRevisionBeyondCut => break :status .unavailable,
+            else => return err,
+        };
+        break :status .eligible;
+    };
+    try authorize(guard);
+    return status;
+}
+
 pub fn beginRead(
     self: *Self,
     request: doc.Read.Request,
     guard: Guard,
 ) !doc.Read.Receipt {
+    return self.beginReadAt(request, null, guard);
+}
+
+pub fn beginReadAt(self: *Self, request: doc.Read.Request, expected: ?d.Position, guard: Guard) !doc.Read.Receipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try request.validate();
     try self.requirePartition(request.target.partition);
@@ -1383,6 +1433,7 @@ pub fn beginRead(
     if (try self.findOutcome(request.operation)) |existing| {
         if (existing != .read) return error.DocumentOperationConflict;
         try existing.read.requireRequest(request);
+        if (expected) |position| if (!std.meta.eql(position, existing.read.cut.accepted)) return error.DocumentReadConflict;
         try authorize(guard);
         return existing.read;
     }
@@ -1401,6 +1452,7 @@ pub fn beginRead(
     const through_revision = request.through_revision orelse head.cut.accepted_revision;
     try head.cut.requireRevision(through_revision);
 
+    if (expected) |position| if (!std.meta.eql(position, head.cut.accepted)) return error.DocumentReadConflict;
     const source: Read.Source = .{
         .definition = p.Growth.current_definition,
         .request = request,
@@ -2255,6 +2307,10 @@ fn collectionCut(self: *const Self) collection.Cut {
 /// Retain one exact partition-head directory, including the accepted empty set.
 /// The host supplies current partition read authority for request.operation.
 pub fn beginCollectionRead(self: *Self, request: collection.Request, guard: Guard) !collection.Receipt {
+    return self.beginCollectionReadAt(request, null, guard);
+}
+
+pub fn beginCollectionReadAt(self: *Self, request: collection.Request, expected: ?d.Position, guard: Guard) !collection.Receipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try request.validate();
     try self.requirePartition(request.target);
@@ -2263,12 +2319,14 @@ pub fn beginCollectionRead(self: *Self, request: collection.Request, guard: Guar
     if (try self.findOutcome(request.operation)) |existing| {
         if (existing != .collection_read) return error.DocumentOperationConflict;
         try existing.collection_read.requireRequest(request);
+        if (expected) |position| if (!std.meta.eql(position, existing.collection_read.cut.observed)) return error.DocumentReadConflict;
         try authorize(guard);
         return existing.collection_read;
     }
     try self.requireCurrent(request.target);
     const limits = self.root.declared.declaration.limits;
     if (request.max_steps > limits.read_steps or request.max_bytes > limits.read_bytes) return error.InvalidDocumentRead;
+    if (expected) |position| if (!std.meta.eql(position, self.collectionCut().observed)) return error.DocumentReadConflict;
     const source: Collection.Source = .{
         .definition = p.Growth.current_definition,
         .request = request,

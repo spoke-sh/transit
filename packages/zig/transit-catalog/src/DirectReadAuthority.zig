@@ -18,12 +18,16 @@ pub fn validate(self: Self) !void {
 pub fn guard(self: Self, subject: a.Subject) !a.Guard {
     return self.readGuard(subject, .table);
 }
-pub fn readGuard(self: Self, subject: a.Subject, kind: enum { table, kv }) !a.Guard {
+pub fn readGuard(self: Self, subject: a.Subject, kind: enum { table, kv, document }) !a.Guard {
     try self.validate();
     var result: a.Guard = .{ .subject = subject, .requirements = @splat(null) };
     result.requirements[0] = .{ .object = c.TableAuthority.reference(self.database), .privileges = c.TableAuthority.connect };
     result.requirements[1] = .{ .object = c.TableAuthority.reference(self.schema), .privileges = c.TableAuthority.usage };
-    result.requirements[2] = .{ .object = c.TableAuthority.reference(self.table), .privileges = if (kind == .table) c.TableAuthority.select else c.KVAuthority.read };
+    result.requirements[2] = .{ .object = c.TableAuthority.reference(self.table), .privileges = switch (kind) {
+        .table => c.TableAuthority.select,
+        .kv => c.KVAuthority.read,
+        .document => c.DocumentAuthority.read,
+    } };
     try result.validate();
     return result;
 }

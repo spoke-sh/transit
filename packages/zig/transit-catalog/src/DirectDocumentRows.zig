@@ -30,13 +30,19 @@ pub fn open(client: c.DirectTableClient, metadata: c.DirectDocumentTreeProtocol.
     if (declared.configuration.representation != .sql_row or (pin == null) != (client.transaction != null)) return error.InvalidDocumentRead;
     var owned = try c.DirectDocumentTreeProtocol.decodeMetadata(client.allocator, client.connection, metadata);
     defer owned.deinit();
-    const target: doc.Partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = declared.interpretation, .partition = 0 };
+    return openSchema(client, declared, owned.definition.schema, pin, request_limit);
+}
+
+pub fn openSchema(client: c.DirectTableClient, declared: doc.Declaration, schema: f.TableSchema.Schema, pin: ?collection.Receipt, request_limit: u64) !Self {
+    if (declared.configuration.representation != .sql_row or (pin == null) != (client.transaction != null) or
+        !std.meta.eql(try schema.fingerprint(), declared.schema.sha256)) return error.InvalidDocumentRead;
+    const target: doc.Partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = declared.interpretation, .partition = if (pin) |r| r.request.target.partition else 0 };
     if (pin) |receipt| try target.requireSame(receipt.request.target);
     var self: Self = .{
         .allocator = client.allocator,
         .client = client,
         .target = target,
-        .schema = try owned.definition.schema.clone(client.allocator),
+        .schema = try schema.clone(client.allocator),
         .scratch = .init(client.allocator),
         .pin = pin,
         .cursor = null,

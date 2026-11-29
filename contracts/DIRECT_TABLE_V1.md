@@ -1667,6 +1667,28 @@ permanent release when recorded. Otherwise it distinguishes a still-acquirable
 cut, an unreached frontier and an unavailable cut. Closure authorizes only
 `kv.hold`, exact-original `kv.pin` and `kv.release` for this scope.
 
+Tag 3 binds a Document revision read or collection read. Its payload contains a
+one-byte kind (revision 0, collection 1), a little-endian u32 partition ordinal,
+a little-endian u64 release operation, the 16-byte document ID (zero for a
+collection), the 32-byte acquisition digest and 19 zero bytes. The JSON binding
+includes these fields in `document` for this scope. The digest commits to the
+complete canonical acquisition work under `transit.document.delegated-read.v1`
+and a zero separator, including its original operation, range and budgets.
+The grant requires exact snapshot selection. The owner verifies the revision's
+accepted position or the collection's observed position on first acquisition
+and on recovery. A release must identify the original receipt and the distinct
+release operation in the grant.
+
+The executor can recover the acquired receipt, obtain its original Document
+read privilege references and traverse that receipt's authenticated cursors.
+A row collection also supplies its original content-verified SQL row declaration.
+Row reads require the bound collection receipt. Access checks use the original
+database, schema and Document identities through name reuse and retirement.
+Closure permits inspection of the original operation, exact acquisition and
+release. `read_eligibility` distinguishes an accepted original, an acquirable
+cut, a pending prerequisite and a permanently unavailable cut. A missing reply
+alone cannot settle closure.
+
 An absent role has flag/value zero. Object and pin scope,
 pin principal and repeated claim fields must match the connection; decoding
 reconstructs only these constrained duplicates. Missing, foreign, truncated,

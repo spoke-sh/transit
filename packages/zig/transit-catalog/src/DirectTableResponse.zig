@@ -260,7 +260,10 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
 noinline fn validateData(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
     switch (response.result) {
         .document_source => |value| try value.validate(allocator, request.action.document_source),
-        .document_data => |value| try value.validate(allocator, request.action.document_data),
+        .document_data => |value| {
+            try value.validate(allocator, request.action.document_data);
+            if (request.delegation) |grant| try value.requireDelegatedCut(grant);
+        },
         .stream => |value| try c.DirectStreamResponse.validate(allocator, request.connection, request.action.stream, value),
         .capture_read => |value| {
             try c.DirectSourceRead.validateResult(allocator, request.connection, request.action.capture_read, value);

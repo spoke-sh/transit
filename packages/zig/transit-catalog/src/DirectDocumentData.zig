@@ -101,9 +101,56 @@ fn checkPath(path: []const []const u8) !void {
     }
 }
 
+/// Source evidence stays typed throughout query execution and release.
+pub const ReadReceipt = union(enum) {
+    revision: doc.Read.Receipt,
+    collection: collection.Receipt,
+
+    pub fn work(self: ReadReceipt) Work {
+        return switch (self) {
+            .revision => |r| .{ .read = r.request },
+            .collection => |r| .{ .collection_read = r.request },
+        };
+    }
+    pub fn validate(self: ReadReceipt) !void {
+        switch (self) {
+            inline else => |r| try r.validate(),
+        }
+    }
+    pub fn position(self: ReadReceipt) d.Position {
+        return switch (self) {
+            .revision => |r| r.cut.accepted,
+            .collection => |r| r.cut.observed,
+        };
+    }
+    pub fn release(self: ReadReceipt, operation: d.Operation) Work {
+        return switch (self) {
+            .revision => |r| .{ .read_release = .{ .target = r.request.target, .operation = operation, .read = r.handle() } },
+            .collection => |r| .{ .collection_release = .{ .target = r.request.target, .operation = operation, .read = r.handle() } },
+        };
+    }
+};
+
+pub const RetainedSource = struct {
+    authority: c.DirectReadAuthority,
+    /// Only SQL-row collection pins carry a frozen relational declaration.
+    rows: ?struct { stored: s.DocumentDeclaration.Stored, declaration: w.Binary },
+
+    pub fn decodeRows(self: RetainedSource, allocator: std.mem.Allocator, receipt: collection.Receipt) !s.DocumentDeclaration.Owned {
+        const rows = self.rows orelse return error.InvalidDocumentRow;
+        const declared = rows.stored.declaration;
+        if (rows.stored.retired or declared.configuration.representation != .sql_row or !std.meta.eql(declared.interpretation, receipt.request.target.interpretation)) return error.InvalidDocumentResponse;
+        const bytes = try rows.declaration.decode(allocator, s.DocumentDeclaration.max_bytes);
+        errdefer allocator.free(bytes);
+        return s.DocumentDeclaration.decodeOwned(allocator, rows.stored, bytes);
+    }
+};
+
 pub const Request = union(enum) {
     apply: struct { work: Work, payload: ?w.Binary, cancel_rows: bool = false },
     original: Work,
+    retained_source: ReadReceipt,
+    read_eligibility: struct { work: Work, expected: d.Position },
     head: doc.Target,
     guard: doc.Partition,
     row: s.DocumentRow.Read,
@@ -129,6 +176,8 @@ pub const Request = union(enum) {
         return switch (self) {
             .apply => |v| v.work.target(),
             .original => |v| v.target(),
+            .retained_source => |r| r.work().target(),
+            .read_eligibility => |v| v.work.target(),
             inline .guard, .transaction_observation => |v| v,
             .head => |v| v.partition,
             .row => |v| v.target,
@@ -147,6 +196,8 @@ pub const Request = union(enum) {
         return switch (self) {
             .apply => |v| v.work.identity(),
             .original => |v| v.identity(),
+            .retained_source => |r| r.work().identity(),
+            .read_eligibility => |v| v.work.identity(),
             inline .cursor, .collection_cursor, .accepted_change => |v| v.request.operation,
             .revision => |v| v.read.owner,
             .collection_page => |v| v.cursor.read.owner,
@@ -156,7 +207,7 @@ pub const Request = union(enum) {
         };
     }
     pub fn control(self: Request) bool {
-        return self == .original or (self == .apply and (self.apply.work == .read_release or self.apply.work == .collection_release));
+        return self == .original or self == .read_eligibility or (self == .apply and (self.apply.work == .read_release or self.apply.work == .collection_release));
     }
     fn access(self: Request) c.DocumentAuthority.Access {
         return switch (self) {
@@ -178,6 +229,12 @@ pub const Request = union(enum) {
             if (op.principal != principal) return error.CatalogDenied;
         }
         switch (self) {
+            .read_eligibility => |v| {
+                if (v.work != .read and v.work != .collection_read) return error.InvalidDocumentRead;
+                try v.work.validate();
+                try v.expected.validate();
+                if (v.expected.next_lsn == 0) return error.InvalidDocumentRead;
+            },
             .resynchronize => |v| {
                 try v.target.validate();
                 if (std.mem.allEqual(u8, &v.replica, 0)) return error.InvalidDocumentReplicaState;
@@ -234,6 +291,8 @@ pub const Request = union(enum) {
 pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
+    retained_source: RetainedSource,
+    read_eligibility: enum { original, waiting, eligible, unavailable },
     head: ?collection.Head,
     guard: p.Transaction.DocumentGuard,
     row: s.DocumentRow.View,
@@ -254,6 +313,15 @@ pub const Result = union(enum) {
     collection_cursor: collection.Cursor,
     collection_page: collection.Page,
 
+    pub fn requireDelegatedCut(self: Result, grant: c.DirectReadDelegation) !void {
+        if (self == .receipt) if (self.receipt) |outcome| switch (outcome) {
+            .read => |r| try grant.requireSource(r.request.target.partition.interpretation, r.cut.accepted),
+            .collection_read => |r| try grant.requireSource(r.request.target.interpretation, r.cut.observed),
+            .read_release, .collection_release => {},
+            else => return error.TableDelegationDenied,
+        };
+    }
+
     pub fn validate(self: Result, allocator: std.mem.Allocator, request: Request) !void {
         if (self == .recovering) {
             try self.recovering.position.validate();
@@ -261,6 +329,16 @@ pub const Result = union(enum) {
             return;
         }
         switch (request) {
+            .read_eligibility => if (self != .read_eligibility) return error.InvalidDocumentResponse,
+            .retained_source => |receipt| {
+                if (self != .retained_source) return error.InvalidDocumentResponse;
+                try self.retained_source.authority.validate();
+                if (self.retained_source.rows != null) {
+                    if (receipt != .collection) return error.InvalidDocumentResponse;
+                    var owned = try self.retained_source.decodeRows(allocator, receipt.collection);
+                    owned.deinit();
+                }
+            },
             .guard => |target| {
                 if (self != .guard) return error.InvalidDocumentResponse;
                 try self.guard.validate();
@@ -518,9 +596,11 @@ pub fn openPartition(catalog: *c.DirectCatalog, target: p.DocumentOperation.Part
     return .{ .ready = owner };
 }
 
-pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, request: Request) !Result {
+pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, slot: *?Cached, secret: [32]u8, policy: c.DirectCatalog.Policy, delegation: ?c.DirectReadDelegation, request: Request) !Result {
     try request.validate(policy.subject.principal(), catalog.store.root.configuration.scope);
     if (request == .transaction_view or request == .transaction_observation) return error.UnsupportedTransactionRead;
+    if (delegation) |grant| try grant.allow(.{ .document_data = request });
+    const expected = if (delegation) |grant| grant.binding.expected else null;
     const target = request.target();
     const current = try catalog.documentAuthorization(scratch, target, request.access(), policy);
     const owner = switch (try openPartition(catalog, target, current, slot, secret)) {
@@ -528,6 +608,43 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         .recovering => |progress| return .{ .recovering = progress },
     };
     const result: Result = switch (request) {
+        .read_eligibility => |v| blk: {
+            try c.OperationBinding.document(scratch, catalog.data_objects, v.work, false);
+            if (try owner.originalOutcome(v.work.identity(), current.guard)) |found| {
+                try v.work.requireOutcome(found);
+                if (delegation) |grant| try (Result{ .receipt = found }).requireDelegatedCut(grant);
+                break :blk .{ .read_eligibility = .original };
+            }
+            const status = switch (v.work) {
+                inline .read, .collection_read => |r| try owner.readEligibility(r, v.expected, current.guard),
+                else => unreachable,
+            };
+            break :blk .{ .read_eligibility = switch (status) {
+                .eligible => .eligible,
+                .waiting => .waiting,
+                .unavailable => .unavailable,
+            } };
+        },
+        .retained_source => |receipt| blk: {
+            const requirements = current.requirements;
+            const authority: c.DirectReadAuthority = .{ .database = requirements.requirements[0].?.object.id, .schema = requirements.requirements[1].?.object.id, .table = requirements.requirements[2].?.object.id };
+            if (!std.meta.eql(try authority.readGuard(requirements.subject, .document), requirements)) return error.InvalidDocumentAuthority;
+            var source: RetainedSource = .{ .authority = authority, .rows = null };
+            switch (receipt) {
+                .revision => |r| _ = try owner.readCursor(r, current.guard),
+                .collection => |r| {
+                    _ = try owner.collectionCursor(r, policy.subject.principal(), current.guard);
+                    const original = try s.DocumentCollection.load(scratch, catalog.data_objects, r.source);
+                    if (!std.meta.eql(original.cut, r.cut) or !std.meta.eql(original.request, r.request)) return error.DocumentReadConflict;
+                    if (original.rows) |rows| {
+                        var frozen = try s.DocumentDeclaration.load(scratch, catalog.data_objects, rows.declared);
+                        defer frozen.deinit();
+                        source.rows = .{ .stored = rows.declared, .declaration = try w.Binary.encode(output, frozen.bytes) };
+                    }
+                },
+            }
+            break :blk .{ .retained_source = source };
+        },
         .original => |work| blk: {
             try c.OperationBinding.document(scratch, catalog.data_objects, work, false);
             const outcome = try owner.originalOutcome(work.identity(), current.guard);
@@ -537,6 +654,22 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         .apply => |v| blk: {
             const payload = if (v.payload) |wire| try wire.decode(scratch, w.max_work_bytes) else "";
             if (v.work.content()) |content| if (!std.meta.eql(s.LogBatch.content(payload), content)) return error.InvalidDocumentMutation;
+            if (delegation) |grant| switch (v.work) {
+                inline .read_release, .collection_release => |release, tag| {
+                    const acquisition = try owner.originalOutcome(release.read.owner, current.guard) orelse return error.DocumentReadMissing;
+                    const receipt = if (tag == .read_release) switch (acquisition) {
+                        .read => |r| r,
+                        else => return error.DocumentReadConflict,
+                    } else switch (acquisition) {
+                        .collection_read => |r| r,
+                        else => return error.DocumentReadConflict,
+                    };
+                    try grant.allow(.{ .document_data = .{ .original = if (tag == .read_release) .{ .read = receipt.request } else .{ .collection_read = receipt.request } } });
+                    try (Result{ .receipt = acquisition }).requireDelegatedCut(grant);
+                    if (!std.meta.eql(receipt.handle(), release.read)) return error.DocumentReadConflict;
+                },
+                else => {},
+            };
             {
                 _ = try current.guard.acquire(current.guard.context);
                 defer current.guard.release(current.guard.context);
@@ -547,9 +680,9 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
                 .rows => |v1| .{ .rows = try owner.settleRows(v1, payload, v.cancel_rows, current.guard) },
                 .deletion => |v1| .{ .deletion = try owner.delete(v1, current.guard) },
                 .checkpoint => |v1| .{ .checkpoint = try owner.publishCheckpoint(v1, payload, current.guard) },
-                .read => |v1| .{ .read = try owner.beginRead(v1, current.guard) },
+                .read => |v1| .{ .read = try owner.beginReadAt(v1, expected, current.guard) },
                 .read_release => |v1| .{ .read_release = try owner.releaseRead(v1, current.guard) },
-                .collection_read => |v1| .{ .collection_read = try owner.beginCollectionRead(v1, current.guard) },
+                .collection_read => |v1| .{ .collection_read = try owner.beginCollectionReadAt(v1, expected, current.guard) },
                 .collection_release => |v1| .{ .collection_release = try owner.releaseCollectionRead(v1, current.guard) },
             };
             break :blk .{ .receipt = receipt };
@@ -587,6 +720,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         .collection_cursor => |v| .{ .collection_cursor = try owner.collectionCursor(v, policy.subject.principal(), current.guard) },
         .collection_page => |v| .{ .collection_page = try owner.readCollectionPage(v.cursor, policy.subject.principal(), current.guard) },
     };
+    if (delegation) |grant| try result.requireDelegatedCut(grant);
     _ = try current.guard.acquire(current.guard.context);
     current.guard.release(current.guard.context);
     return result;

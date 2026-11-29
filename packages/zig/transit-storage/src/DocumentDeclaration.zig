@@ -154,7 +154,7 @@ pub const Stored = struct {
 
 pub const Owned = struct {
     allocator: std.mem.Allocator,
-    bytes: []u8,
+    bytes: []const u8,
     schema: f.TableSchema.Owned,
     definition: Definition,
 
@@ -230,6 +230,14 @@ pub fn load(allocator: std.mem.Allocator, objects: Objects.ObjectStore, stored: 
     const bytes = try allocator.alloc(u8, @intCast(stored.content.bytes));
     errdefer allocator.free(bytes);
     try objects.readVerified(object_key, bytes, stored.content.sha256, error.DocumentDeclarationMissing, error.InvalidDocumentDeclaration);
+    return decodeOwned(allocator, stored, bytes);
+}
+
+/// On success ownership of the exact declaration bytes transfers to the result.
+/// Callers retain ownership on failure.
+pub fn decodeOwned(allocator: std.mem.Allocator, stored: Stored, bytes: []const u8) !Owned {
+    try stored.validate();
+    if (bytes.len != stored.content.bytes) return error.InvalidDocumentDeclaration;
     if (!std.mem.eql(u8, bytes[0..8], "DDECL001")) return error.InvalidDocumentDeclaration;
     if (!std.mem.eql(u8, bytes[8..40], &p.Growth.definition_bytes)) return error.IncompatibleDefinition;
     if (bytes[88] > 1 or !std.mem.allEqual(u8, bytes[101..104], 0)) return error.InvalidDocumentDeclaration;

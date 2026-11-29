@@ -313,7 +313,7 @@ fn executeDocumentSource(raw: *anyopaque, output: std.mem.Allocator, catalog: *D
     return c.DirectDocumentSourceService.apply(output, self.engine.journal.backend.allocator, runtime, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, request);
 }
 
-fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
+fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, delegation: ?c.DirectReadDelegation, request: c.DirectDocumentData.Request) !c.DirectDocumentData.Result {
     const self: *Self = @ptrCast(@alignCast(raw));
     var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
     defer scratch.deinit();
@@ -322,7 +322,7 @@ fn executeDocumentData(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, 
     defer std.crypto.secureZero(u8, &secret);
     var temporary: ?c.DirectDocumentData.Cached = null;
     defer if (temporary) |*cached| cached.deinit();
-    return c.DirectDocumentData.execute(scratch.allocator(), output, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, request);
+    return c.DirectDocumentData.execute(scratch.allocator(), output, catalog, if (self.resident) |resident| &resident.document else &temporary, secret, policy, delegation, request);
 }
 
 fn executeStream(raw: *anyopaque, output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectStream.Request) !c.DirectStream.Result {
