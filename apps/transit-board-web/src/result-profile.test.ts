@@ -28,8 +28,8 @@ test("profiles use exact integers beyond Number precision and only received rows
         [
           {
             conflict: [
-              { counter: "1", replica: "1", value: { null: {} } },
-              { counter: "1", replica: "2", value: { null: {} } },
+              { counter: "1", replica: "1", ordinal: 0, value: { null: {} } },
+              { counter: "1", replica: "2", ordinal: 0, value: { null: {} } },
             ],
           },
         ],

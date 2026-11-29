@@ -432,20 +432,29 @@ export function logicalCellValid(cell: LogicalCell, field: LogicalField): boolea
       return true;
     }
     if (value.conflict.length < 2 || value.conflict.length > 8) return false;
-    let previous = [0n, 0n];
+    let previousCounter = 0n;
+    let previousReplica = 0n;
+    let previousOrdinal = 0;
     return value.conflict.every((a) => {
-      if (!logicalInteger(a.counter, 64, false) || !logicalInteger(a.replica, 64, false))
+      if (!logicalInteger(a.counter, 64, false) || !logicalInteger(a.replica, 128, false))
         return false;
-      const counter = BigInt(a.counter),
-        replica = BigInt(a.replica);
+      const counter = BigInt(a.counter);
+      const replica = BigInt(a.replica);
       if (
         counter === 0n ||
-        replica === 0n ||
-        counter < previous[0]! ||
-        (counter === previous[0] && replica <= previous[1]!)
+        !Number.isInteger(a.ordinal) ||
+        a.ordinal < 0 ||
+        a.ordinal > 65535 ||
+        (replica === 0n && a.ordinal !== 0) ||
+        counter < previousCounter ||
+        (counter === previousCounter &&
+          (replica < previousReplica ||
+            (replica === previousReplica && a.ordinal <= previousOrdinal)))
       )
         return false;
-      previous = [counter, replica];
+      previousCounter = counter;
+      previousReplica = replica;
+      previousOrdinal = a.ordinal;
       return visit(a.value, expected, depth);
     });
   }
@@ -475,7 +484,7 @@ export function logicalCellText(cell: LogicalCell, type?: LogicalType): string {
   if ("null" in cell) return "NULL";
   if ("type_error" in cell) return `TYPE ERROR (${cell.type_error})`;
   if ("conflict" in cell)
-    return `CONFLICT [${cell.conflict.map((a) => `${a.counter}/${a.replica}: ${logicalCellText(a.value, type)}`).join("; ")}]`;
+    return `CONFLICT [${cell.conflict.map((a) => `${a.counter}/${a.replica}/${a.ordinal}: ${logicalCellText(a.value, type)}`).join("; ")}]`;
   const value = cell.value;
   if ("atom" in value) {
     const atom = value.atom;

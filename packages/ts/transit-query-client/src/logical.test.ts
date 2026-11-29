@@ -131,8 +131,8 @@ test("exact decimal, temporal, floats, UUID and variable values have independent
       { type_error: "map" },
       {
         conflict: [
-          { counter: "9007199254740993", replica: "1", value: good },
-          { counter: "18446744073709551615", replica: "2", value: { null: {} } },
+          { counter: "9007199254740993", replica: "1", ordinal: 0, value: good },
+          { counter: "18446744073709551615", replica: "2", ordinal: 0, value: { null: {} } },
         ],
       },
     ])
@@ -402,4 +402,18 @@ test("character constraints survive browser metadata and bound Unicode scalar va
   expect(validateUnifiedQuery(response)).toBe(false);
   response.page.cells[0]![0] = { value: { structure: [text("😀")] } };
   expect(validateUnifiedQuery(response)).toBe(true);
+});
+
+test("conflict identities bind the complete replica and assignment ordinal", () => {
+  const value = { null: {} };
+  const stamp = { counter: "3", replica: (2n ** 127n).toString(), ordinal: 1, value };
+  const check = (first: typeof stamp, second: typeof stamp) =>
+    validateUnifiedQuery(page({ int64: {} }, { conflict: [first, second] }));
+  expect(check(stamp, { ...stamp, ordinal: 2 })).toBe(true);
+  expect(check({ ...stamp, replica: "0", ordinal: 0 }, stamp)).toBe(true);
+  expect(check(stamp, stamp)).toBe(false);
+  expect(check({ ...stamp, ordinal: 2 }, stamp)).toBe(false);
+  expect(check({ ...stamp, replica: "0" }, stamp)).toBe(false);
+  expect(check(stamp, { ...stamp, replica: (2n ** 128n).toString() })).toBe(false);
+  expect(check(stamp, { ...stamp, ordinal: 65536 })).toBe(false);
 });

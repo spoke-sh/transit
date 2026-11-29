@@ -128,10 +128,11 @@ describe("unified query boundary", () => {
       { value: { atom: { unsigned: "18446744073709551615" } } },
       {
         conflict: [
-          { counter: "1", replica: "1", value: { null: {} } },
+          { counter: "1", replica: "1", ordinal: 0, value: { null: {} } },
           {
             counter: "1",
-            replica: "18446744073709551615",
+            replica: "340282366920938463463374607431768211455",
+            ordinal: 0,
             value: { value: { atom: { unsigned: "18446744073709551615" } } },
           },
         ],
@@ -143,7 +144,7 @@ describe("unified query boundary", () => {
       "NULL",
       "TYPE ERROR (map)",
       "18446744073709551615",
-      "CONFLICT [1/1: NULL; 1/18446744073709551615: 18446744073709551615]",
+      "CONFLICT [1/1/0: NULL; 1/340282366920938463463374607431768211455/0: 18446744073709551615]",
     ]);
     expect(unifiedCellText({ value: { atom: { float_bits: "0000000000000080" } } })).toBe("-0");
     expect(unifiedCellText({ value: { atom: { binary: "00ff" } } })).toBe("0x00ff");
@@ -158,8 +159,8 @@ describe("unified query boundary", () => {
       validateUnifiedQuery(
         page({
           conflict: [
-            { counter: "2", replica: "1", value: { null: {} } },
-            { counter: "1", replica: "1", value: { null: {} } },
+            { counter: "2", replica: "1", ordinal: 0, value: { null: {} } },
+            { counter: "1", replica: "1", ordinal: 0, value: { null: {} } },
           ],
         }),
       ),
