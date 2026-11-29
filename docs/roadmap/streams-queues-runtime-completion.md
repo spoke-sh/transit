@@ -63,10 +63,39 @@ keys in order and publish results after a live overwrite and insertion. The
 installed proof compares all five original keys across two-row pages and
 checks revocation before publication and after buffering. The partition proof
 also covers empty and all-FF prefixes across restart.
-Automatic multi-job activation remains open. The public captured-query
-interface retains its existing owner through the planned cutover.
+A registered retained-query Queue now drives an installed service. The
+replacement test hides the worker's Queue ACK and claim-release replies,
+restarts the authority, and checks the original Arrow rows and the idle worker.
+The public captured-query interface retains its existing owner through the
+planned cutover.
 [Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
 · [Replacement and revocation proof](../../tests/query/execution/retained_table_input.zig)
+
+### Direct Document and Table write checkpoints
+
+The signed Document fixture exercises declaration, exact retained cuts and
+read-your-writes across savepoint rollback. Its common transaction includes two
+Documents, an audit Table, a Queue ACK and a Stream append. Moving the Queue
+clock across the deadline first produces an uncertain observation, then a
+recorded abort that a repeat commit recovers without changing any participant.
+[Signed native fixture](../../apps/transit-node/local_catalog_policy_test.zig)
+· [Document data contract](../../contracts/DOCUMENT_V1.md)
+
+The Table owner now accepts a frozen empty successor for `TRUNCATE TABLE`.
+Its storage proof retains historical rows, the original removed-row count and
+a later insert across restart. The installed SQL tests check both populated and
+empty resets over console, PostgreSQL and MySQL. The native SQL session checks
+recover the original token after a subsequent insert and restart.
+[Table compiler and contract](../../contracts/TABLE_DML_V1.md#truncate-table)
+· [Installed caller tests](../../tests/interfaces/installation/server_sql_types.py)
+· [Native session proof](../../tests/interfaces/sql_sessions/native.py)
+
+Catalog token receipts now have a permanent directory operation ID. Token
+lookup and pagination use that ID after subsequent Catalog progress and
+recovery. G.1 still requires cross-partition reconciliation and foreground
+integration. G.3 and H require measurements and qualification on the final
+runtime and SDK pair.
+[Token storage contract](../../contracts/DIRECT_TABLE_V1.md)
 
 ### HTTP Queue activation checkpoint
 
