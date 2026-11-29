@@ -477,7 +477,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
         restart()
         # The installed server service child recovers from the same directory.
         # Its input contains the admitted row key, never an external send permit.
-        status = Path(f"{base}.status")
+        status = Path(f"{base}.role-status")
         role_config = Path(f"{base}.role")
         boot = [126] * 16
         role_config.write_text(json.dumps(dict(url=url, realm=42, principal=101,
