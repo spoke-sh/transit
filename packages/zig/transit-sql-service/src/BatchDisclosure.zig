@@ -19,6 +19,7 @@ origins: bool = false,
 transaction: ?g.catalog.protocol.Transaction.Handle = null,
 transaction_context: ?g.catalog.DirectTransactionRead.Context = null,
 workload: ?g.catalog.DirectWorkloadResult.Reference = null,
+document: ?g.catalog.protocol.DocumentOperation.Read.Collection.Receipt = null,
 pub fn append(self: *Self, subject: ?Subject) !void {
     const value = subject orelse return;
     if (self.len == self.subjects.len) return error.InvalidReadBatch;
@@ -27,6 +28,11 @@ pub fn append(self: *Self, subject: ?Subject) !void {
 }
 pub fn validate(self: *const Self, host: *g.Session, prepared: *g.Session.Prepared) !void {
     try host.validate(prepared);
+    if (self.document) |receipt| {
+        const response = try host.table.call(.{ .document_data = .{ .collection_cursor = receipt } });
+        defer response.deinit();
+        if (response.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    }
     if (self.workload) |reference| {
         if (prepared.* != .workload) return error.WorkloadResultConflict;
         const opened = if (prepared.workload.opened_reference) |cached| cached else (try prepared.workload.open(host.table)).reference;

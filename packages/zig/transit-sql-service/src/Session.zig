@@ -104,8 +104,8 @@ pub const Prepared = union(enum) {
     pub fn migrationPolicy(self: *const Prepared) enum { read, operation, unsupported } {
         return switch (self.*) {
             .native => |value| switch (value.plan) {
-                .select, .relational, .kv_get => .read,
-                .ddl, .dml, .document_ddl, .kv_ddl, .kv_write, .namespace_change, .log_ddl, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => .operation,
+                .select, .document_select, .relational, .kv_get => .read,
+                .ddl, .dml, .document_dml, .document_ddl, .kv_ddl, .kv_write, .namespace_change, .log_ddl, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => .operation,
             },
             .managed => |value| if (value.statement == .program) .unsupported else .operation,
             .inspection, .source, .captured, .workload => .read,
@@ -193,7 +193,7 @@ test "connector declarations require separate migration semantics" {
 }
 pub const Read = struct {
     host: *Self,
-    value: union(enum) { single: g.direct.DirectTableQuery, relational: *g.direct.DirectRelationalQuery, kv_get: c.DirectKVPreparedGet.Read, probe: g.Probe, settings: Settings.Read, inspection: Inspection.Read, source: g.SourceSession.Read, captured: g.CapturedOperations.Read, workload: g.database.WorkloadRead.Read },
+    value: union(enum) { single: g.direct.DirectTableQuery, document: g.direct.DirectDocumentSelect.Read, relational: *g.direct.DirectRelationalQuery, kv_get: c.DirectKVPreparedGet.Read, probe: g.Probe, settings: Settings.Read, inspection: Inspection.Read, source: g.SourceSession.Read, captured: g.CapturedOperations.Read, workload: g.database.WorkloadRead.Read },
     prepared: *Prepared,
     owns_prepared: bool = false,
     builder: g.results.BatchBuilder,
@@ -213,6 +213,10 @@ pub const Read = struct {
     transaction_context: ?c.DirectTransactionRead.Context = null,
     pub fn dataBasis(self: *Read, allocator: std.mem.Allocator) !?g.results.Observation.Data {
         return switch (self.value) {
+            .document => |*query| if (query.private) |view|
+                .{ .transaction_document = .{ .handle = self.transaction orelse return error.InvalidTransactionRead, .view = view } }
+            else
+                .{ .document = query.engine.scan.pin orelse return error.MissingResultObservation },
             .single => |*query| blk: {
                 const scan = &query.execution.scan;
                 const source = scan.reader.basis;
@@ -263,7 +267,7 @@ pub const Read = struct {
     }
     pub fn observation(self: *Read, allocator: std.mem.Allocator) !g.results.Observation.Value {
         if (try self.dataBasis(allocator)) |data| return .{ .data = data };
-        if (self.value == .captured or self.value == .source or self.value == .single or self.value == .relational) return error.MissingResultObservation;
+        if (self.value == .captured or self.value == .source or self.value == .document or self.value == .single or self.value == .relational) return error.MissingResultObservation;
         var metadata: g.results.Observation.Metadata = .{ .kind = .probe, .consistency = .session, .namespace = self.host.namespace, .definitions = &.{}, .configuration_revision = null, .session_settings = null };
         switch (self.value) {
             .inspection => |inspection| {
@@ -285,6 +289,8 @@ pub const Read = struct {
                         metadata.definitions = if (statement.plan.select.binding.view) |view| try allocator.dupe(p.DataLifecycle.Definition, &.{ statement.plan.select.binding.interpretation.interpretation, view }) else try allocator.dupe(p.DataLifecycle.Definition, &.{statement.plan.select.binding.interpretation.interpretation});
                         metadata.historical = statement.plan.select.binding.catalog;
                         if (projectionObservation(statement.plan.select.binding.interpretation, statement.plan.select.projection)) |projection| metadata.projections = try allocator.dupe(g.results.Observation.Projection, &.{projection});
+                    } else if (statement.plan == .document_select) {
+                        metadata.definitions = try allocator.dupe(p.DataLifecycle.Definition, &.{statement.plan.document_select.definition.stored.declaration.interpretation});
                     } else if (statement.plan == .relational) {
                         metadata.historical = statement.plan.relational.catalog;
                         const bindings = statement.plan.relational.bindings[0..statement.plan.relational.plan.sources.len];
@@ -387,6 +393,7 @@ pub const Read = struct {
         }
         try self.builder.reset(maximum, g.results.BatchBuilder.max_bytes);
         self.disclosure = .{ .transaction = self.transaction, .transaction_context = self.transaction_context };
+        if (self.value == .document) self.disclosure.document = self.value.document.engine.scan.pin;
         if (self.value == .workload) self.disclosure.workload = self.value.workload.reference;
         var complete = false;
         while (self.builder.len < maximum) {
@@ -435,6 +442,7 @@ pub const Read = struct {
         if (self.value == .single) return self.pullTable(maximum);
         const cells: ?[]const f.Types.Values.Cell = switch (self.value) {
             .single, .source, .captured => unreachable,
+            .document => |*query| try query.next(),
             .workload => |*value| try value.pull(self.host.deadline),
             .relational => |query| blk: {
                 self.output = try query.next() orelse break :blk null;
@@ -455,6 +463,7 @@ pub const Read = struct {
         result.complete = cells == null or switch (self.value) {
             .inspection => |*inspection| inspection.complete(),
             .kv_get => |*kv_get| kv_get.complete(),
+            .document => |*query| query.engine.complete,
             .probe => true,
             .workload => |*value| try value.complete(),
             else => false,
@@ -976,7 +985,17 @@ noinline fn openRelationalRead(self: *Self, read: *Read, statement: *g.Statement
 noinline fn openSingleSelectRead(self: *Self, read: *Read, statement: *g.Statement, values: []const ?f.Types.Values.Atom, snapshot: c.DirectTableProtocol.Snapshot) !void {
     read.value = .{ .single = try self.fresh(g.Statement.openSelectValidated, .{ statement, self.allocator, &self.table, values, snapshot, .{ .requests = 10000, .rows = 10000, .result_bytes = 16 * 1024 * 1024 }, self.cancellation, true }) };
 }
+noinline fn openDocumentSelectRead(self: *Self, read: *Read, statement: *g.Statement, values: []const ?f.Types.Values.Atom) !void {
+    const prepared = &statement.plan.document_select;
+    if (statement.inspection) return error.ExpectedGatewayRead;
+    const receipt = if (self.table.transaction == null) blk: {
+        read.pins[0] = try self.runtime.read_pins.?.acquireDocument(self.table, prepared.definition.stored.declaration);
+        break :blk read.pins[0].?.document.?.receipt.?;
+    } else null;
+    read.value = .{ .document = try prepared.open(self.table, receipt, values, .{ .requests = 10000, .rows = 10000, .result_bytes = 16 * 1024 * 1024 }, .{}) };
+}
 fn openNativeRead(self: *Self, read: *Read, statement: *g.Statement, values: []const ?f.Types.Values.Atom, is_fresh: bool) !void {
+    if (statement.plan == .document_select) return self.openDocumentSelectRead(read, statement, values);
     if (statement.plan == .kv_get) return self.openKvGetRead(read, statement, values);
     if (statement.kind() != .select) return error.ExpectedGatewayRead;
     const count = if (statement.plan == .relational) statement.plan.relational.plan.sources.len else 1;
@@ -996,7 +1015,7 @@ fn openNativeRead(self: *Self, read: *Read, statement: *g.Statement, values: []c
             continue;
         }
         var shared: ?usize = null;
-        for (read.pins[0..i], 0..) |slot, j| if (slot) |pin| if (pin.stream == null and std.meta.eql(pin.table, binding)) {
+        for (read.pins[0..i], 0..) |slot, j| if (slot) |pin| if (pin.table != null and pin.stream == null and std.meta.eql(pin.table.?, binding)) {
             shared = j;
             break;
         };
@@ -1028,6 +1047,7 @@ pub fn closeRead(self: *Self, read: *Read) void {
     defer self.wire.last_rejection = rejection;
     if (read.batch) |*batch| batch.deinit();
     switch (read.value) {
+        .document => |*query| query.deinit(),
         .single => |*query| {
             query.close();
             query.deinit();
@@ -1060,7 +1080,7 @@ fn releasePinsWithin(self: *Self, read: *Read) void {
     defer self.wire.last_rejection = rejection;
     for (&read.pins) |*slot| if (slot.*) |record| {
         var client = self.table;
-        client.connection = record.table.connection;
+        client.connection = record.connection();
         self.runtime.read_pins.?.close(client, record) catch |err| {
             self.runtime.read_cleanup_failure.store(@intFromError(err), .release);
             self.runtime.notify();

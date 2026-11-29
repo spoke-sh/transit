@@ -41,7 +41,15 @@ pub fn command(call: Call) !g.results.Command {
             .truncate => error.UnsupportedTransactionStatement,
             else => unreachable,
         },
-        .document_statement => error.UnsupportedTransactionStatement,
+        .document_statement => |doc| switch (doc.request.work) {
+            .rows => |rows| switch (rows.kind) {
+                .insert => .insert,
+                .update => .update,
+                .delete => .delete,
+                .truncate => .truncate,
+            },
+            else => error.UnsupportedTransactionStatement,
+        },
         .log_statement => |work| switch (work.request.work) {
             .append => |append| if (append.kind == .stream) .produce else .enqueue,
             .stream_offset => .commit_offset,
@@ -99,7 +107,7 @@ pub fn build(allocator: std.mem.Allocator, io: std.Io, config: g.DatabaseAccount
                 } else {
                     switch (value.statement.plan) {
                         .dml => if (value.statement.kind() == .truncate) return error.UnsupportedTransactionStatement,
-                        .kv_write, .log_offset => {},
+                        .document_dml, .kv_write, .log_offset => {},
                         .log_append => if (value.statement.output != null) return error.UnsupportedTransactionStatement,
                         .log_settlement => if (value.statement.kind() != .ack) return error.UnsupportedTransactionStatement,
                         else => return error.UnsupportedTransactionStatement,
@@ -113,6 +121,11 @@ pub fn build(allocator: std.mem.Allocator, io: std.Io, config: g.DatabaseAccount
                     if (try write.workBytes() > config.intent_bytes) return error.GatewayRecordTooLarge;
                     switch (write) {
                         .table => |table| result.work = .{ .statement = .{ .key = owner, .request = (try Lifecycle.prepare(caller, owner, current, .{ .table = table.parsed.value.work })).state } },
+                        .document_rows => |rows| {
+                            const payload = try c.DirectTableProtocol.Binary.encode(allocator, rows.bytes);
+                            defer allocator.free(payload.base64);
+                            result.work = .{ .document_statement = .{ .key = owner, .request = (try Lifecycle.prepare(caller, owner, current, .{ .document = .{ .work = .{ .rows = rows.request }, .payload = payload } })).document } };
+                        },
                         .kv => |kv| {
                             const kv_cmd: Call.KVCommand = switch (kv.parsed.value.work) {
                                 .put => .put,
@@ -210,7 +223,23 @@ pub fn project(caller: c.DirectTableClient, state: c.DirectClientToken.Progress,
                 output.outcome = .rejected;
             },
         },
-        .document_statement => return error.UnsupportedTransactionStatement,
+        .document_statement => |outcome| switch (outcome) {
+            .provisional => |doc| {
+                if (doc.result != .rows) return error.UnsupportedTransactionStatement;
+                attribution.evidence = .{ .statement = .{ .identity = doc.statement, .refusal = null } };
+                output.outcome = .provisional;
+                output.matched = doc.result.rows.matched;
+                output.changed = doc.result.rows.changed;
+            },
+            .rejected => |row| {
+                attribution.evidence = .{ .statement = .{ .identity = row.statement, .refusal = switch (row.reason) {
+                    .conflict => .conflict,
+                    .limit => .work_limit,
+                    .invalid_change => .invalid_rows,
+                } } };
+                output.outcome = .rejected;
+            },
+        },
         .log_statement => |outcome| switch (outcome) {
             .provisional => |row| {
                 attribution.evidence = .{ .statement = .{ .identity = row.statement, .refusal = null } };

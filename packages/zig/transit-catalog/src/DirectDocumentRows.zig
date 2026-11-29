@@ -8,6 +8,7 @@ const collection = doc.Read.Collection;
 const wire = c.DirectTableProtocol;
 const Self = @This();
 
+allocator: std.mem.Allocator,
 client: c.DirectTableClient,
 target: doc.Partition,
 schema: f.TableSchema.Owned,
@@ -32,6 +33,7 @@ pub fn open(client: c.DirectTableClient, metadata: c.DirectDocumentTreeProtocol.
     const target: doc.Partition = .{ .definition = c.protocol.Growth.current_definition, .interpretation = declared.interpretation, .partition = 0 };
     if (pin) |receipt| try target.requireSame(receipt.request.target);
     var self: Self = .{
+        .allocator = client.allocator,
         .client = client,
         .target = target,
         .schema = try owned.definition.schema.clone(client.allocator),
@@ -117,6 +119,11 @@ pub fn nextBorrowed(self: *Self) !?[]const f.Types.Values.Cell {
         self.head = expected.live;
         return row.cells;
     }
+}
+
+/// Each row borrows the reusable scratch arena until the following pull.
+pub fn batchAvailable(_: *const Self) usize {
+    return 0;
 }
 
 pub fn validateCurrent(self: *Self) !void {

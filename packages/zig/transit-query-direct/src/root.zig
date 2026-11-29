@@ -12,6 +12,7 @@ pub const RetainedTableQueue = @import("RetainedTableQueue.zig");
 pub const RetainedTableResult = @import("RetainedTableResult.zig");
 pub const RetainedTableSelect = @import("RetainedTableSelect.zig");
 pub const DirectTableRetention = @import("DirectTableRetention.zig");
+pub const DirectDocumentSelect = @import("DirectDocumentSelect.zig");
 pub const DirectTableQuery = @import("DirectTableQuery.zig");
 pub const DirectTablePrepared = @import("DirectTablePrepared.zig");
 pub const DirectDocumentProjection = @import("DirectDocumentProjection.zig");

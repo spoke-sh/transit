@@ -390,8 +390,8 @@ pub fn main(init: std.process.Init) !void {
                 }
             };
             const record = saved orelse continue;
-            if (!std.meta.eql(tables.connection, record.table.connection)) continue;
-            const response = try tables.call(.{ .pin_status = .{ .object = record.table.interpretation.interpretation.object, .owner = record.owner() } });
+            if (record.table == null or !std.meta.eql(tables.connection, record.connection())) continue;
+            const response = try tables.call(.{ .pin_status = .{ .object = record.table.?.interpretation.interpretation.object, .owner = record.owner() } });
             defer response.deinit();
             return support.print(init, .{ .released = response.value.result.pin_state.released });
         }

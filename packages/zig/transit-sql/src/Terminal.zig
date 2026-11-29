@@ -55,6 +55,37 @@ pub fn fromReference(reference: g.IntentReference.Reference, result: w.Result) !
     if (reference == .external) return error.ExternalOperationOwnerRequired;
     if (reference == .transaction or reference == .transaction_call) return error.TransactionOperationRequired;
     if (reference == .table) return fromResult(reference.table.binding, result);
+    if (reference == .document_rows) {
+        if (result != .document_data) return error.InvalidGatewayTerminal;
+        if (result.document_data == .recovering) return null;
+        if (result.document_data != .receipt) return error.InvalidGatewayTerminal;
+        const evidence = result.document_data.receipt orelse return null;
+        const original = reference.document_rows.request;
+        try (c.DirectDocumentData.Work{ .rows = original }).requireOutcome(evidence);
+        const row = evidence.rows;
+        const applied = row.state == .applied;
+        const terminal: Self = .{
+            .kind = .dml,
+            .identity = try reference.digest(),
+            .resource = original.operation.scope.resource,
+            .principal = original.operation.principal,
+            .operation = original.operation.operation,
+            .object = original.basis.source.target.interpretation.object.object,
+            .state = switch (row.state) {
+                .applied => .applied,
+                .cancelled => .cancelled,
+                .rejected => .rejected,
+            },
+            .reason = @backingInt(std.meta.stringToEnum(@FieldType(c.storage.TablePartition.Operation, "reason"), @tagName(row.reason)).?),
+            .matched = row.matched,
+            .changed = row.changed,
+            .partition = if (applied) row.accepted.partition else 0,
+            .next_lsn = if (applied) row.accepted.next_lsn else 0,
+            .resulting_revision = if (applied) original.basis.source.target.interpretation.revision else 0,
+        };
+        try terminal.validate();
+        return terminal;
+    }
     if (reference == .kv) {
         if (reference.kv.kind == .ddl) {
             if (result != .kv_declaration or result.kv_declaration != .operation) return error.InvalidGatewayTerminal;

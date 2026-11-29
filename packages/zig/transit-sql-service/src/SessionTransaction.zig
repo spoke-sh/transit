@@ -78,7 +78,7 @@ pub fn require(host: *g.Session, prepared: *const g.Session.Prepared) !void {
     if (host.transaction.failed) return error.SqlTransactionFailed;
     switch (prepared.*) {
         .native => |statement| switch (statement.plan) {
-            .select, .dml, .kv_get, .kv_write, .log_offset => {},
+            .select, .document_select, .dml, .document_dml, .kv_get, .kv_write, .log_offset => {},
             .relational => for (statement.plan.relational.streams[0..statement.plan.relational.plan.sources.len]) |stream| if (stream != null) return error.UnsupportedTransactionStatement,
             .log_append => if (statement.output != null) return error.UnsupportedTransactionStatement,
             .log_settlement => if (statement.kind() != .ack) return error.UnsupportedTransactionStatement,

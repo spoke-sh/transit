@@ -22,6 +22,8 @@ pub const Data = union(enum) {
     workload: r.Workload.Observation,
     source: struct { kind: r.fuze.Unified.SourceKind, resource: u64, position: union(enum) { native_revision: u64, table: [32]u8 }, contract: [32]u8, schema: [32]u8 },
     table: Table,
+    document: r.protocol.DocumentOperation.Read.Collection.Receipt,
+    transaction_document: struct { handle: r.protocol.Transaction.Handle, view: r.protocol.Transaction.DocumentReadView },
     independent_table_snapshots: []const r.fuze.Relational.Cut,
     historical: struct { snapshot: d.Snapshot, sources: []const Table },
     transaction: struct { handle: r.protocol.Transaction.Handle, cut: r.protocol.Transaction.Cut, revision: d.Position, last_statement: u64, sources: []const r.protocol.Transaction.ReadView },
@@ -58,6 +60,14 @@ pub fn validate(value: Value) !void {
                 if (!std.meta.eql(definition.object.scope, snapshot.owner.scope) or definition.object.branch != snapshot.branch) return error.InvalidHistoricalObservation;
             }
         }
+        return;
+    }
+    if (value.data == .document) return value.data.document.validate();
+    if (value.data == .transaction_document) {
+        const selected = value.data.transaction_document;
+        try selected.handle.validate();
+        try selected.view.validate();
+        if (!std.meta.eql(selected.handle.identity, selected.view.cut.begin.identity)) return error.InvalidTransactionObservation;
         return;
     }
     if (value.data == .workload) return value.data.workload.validate();

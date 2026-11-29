@@ -16,7 +16,7 @@ pub fn prepare(init: std.process.Init, client: c.DirectTableClient, directory: s
     try t.expectError(error.InvalidTableResponse, acquire(&pins, client));
     const record = (try pins.inspect(client, 0)).?;
     try t.expect(record.handle == null);
-    const response = try client.call(.{ .pin_status = .{ .object = record.table.interpretation.interpretation.object, .owner = record.owner() } });
+    const response = try client.call(.{ .pin_status = .{ .object = record.table.?.interpretation.interpretation.object, .owner = record.owner() } });
     defer response.deinit();
     try t.expect(response.value.result.pin_state.handle != null and !response.value.result.pin_state.released);
 }

@@ -11,7 +11,7 @@ connection: c.DirectTableProtocol.Connection,
 namespace: u64,
 dialect: f.Sql.Dialect,
 inspection: bool = false,
-plan: union(enum) { select: g.direct.DirectTablePrepared, dml: c.DirectTablePreparedDml, ddl: c.DirectTablePreparedDdl, document_ddl: c.DirectDocumentPreparedDdl, kv_ddl: c.DirectKVPreparedDdl, kv_write: c.DirectKVPreparedWrite, kv_get: c.DirectKVPreparedGet, log_ddl: c.DirectLogPreparedDdl, log_append: c.DirectLogPreparedAppend, log_consume: c.DirectLogPreparedConsume, log_claim: c.DirectLogPreparedClaim, log_settlement: c.DirectLogPreparedSettlement, log_offset: c.DirectLogPreparedOffset, relational: *g.direct.DirectRelationalCompilation, namespace_change: c.DirectAuthorizationSql.NamespacePlan },
+plan: union(enum) { select: g.direct.DirectTablePrepared, document_select: g.direct.DirectDocumentSelect, dml: c.DirectTablePreparedDml, document_dml: c.DirectDocumentPreparedDml, ddl: c.DirectTablePreparedDdl, document_ddl: c.DirectDocumentPreparedDdl, kv_ddl: c.DirectKVPreparedDdl, kv_write: c.DirectKVPreparedWrite, kv_get: c.DirectKVPreparedGet, log_ddl: c.DirectLogPreparedDdl, log_append: c.DirectLogPreparedAppend, log_consume: c.DirectLogPreparedConsume, log_claim: c.DirectLogPreparedClaim, log_settlement: c.DirectLogPreparedSettlement, log_offset: c.DirectLogPreparedOffset, relational: *g.direct.DirectRelationalCompilation, namespace_change: c.DirectAuthorizationSql.NamespacePlan },
 output: ?f.Types.Decoded,
 pub const Kind = enum { select, insert, update, delete, truncate, put, get, create, alter, drop, produce, enqueue, consume, claim, ack, nack, extend_lease, commit_offset };
 pub fn isWorkload(self: *const Self) bool {
@@ -19,7 +19,7 @@ pub fn isWorkload(self: *const Self) bool {
 }
 pub fn kind(self: *const Self) Kind {
     return switch (self.plan) {
-        .select, .relational => .select,
+        .select, .document_select, .relational => .select,
         .kv_get => .get,
         .log_append => |value| if (value.definition.kind() == .stream) .produce else .enqueue,
         .log_consume => .consume,
@@ -60,7 +60,7 @@ pub fn kind(self: *const Self) Kind {
             .rename => .alter,
             .drop => .drop,
         },
-        .dml => |value| switch (value.template.syntax.subject.kind) {
+        inline .dml, .document_dml => |value| switch (value.template.syntax.subject.kind) {
             .insert => .insert,
             .update => .update,
             .delete => .delete,
@@ -80,8 +80,10 @@ pub fn deinit(self: *Self) void {
 pub fn parameters(self: *const Self) []const f.Types.Type {
     return switch (self.plan) {
         .select => |*value| value.parameterTypes(),
+        .document_select => |*value| value.template.parameterTypes(),
         .relational => |value| value.parameterTypes(),
         .dml => |*value| value.parameterTypes(),
+        .document_dml => |*value| value.template.parameterTypes(),
         .kv_write => |*value| value.parameterTypes(),
         .kv_get => |*value| value.parameterTypes(),
         .log_append => |*value| value.compiled.parameterTypes(),
@@ -115,7 +117,7 @@ pub fn checkValues(self: *const Self, allocator: std.mem.Allocator, values: []co
             var bound = try value.freeze(allocator, 1, values, null);
             defer bound.deinit();
         },
-        .select => |*value| {
+        inline .select, .document_select => |*value| {
             const template = &value.template;
             var bound = try template.bind(allocator, template.name, template.descriptor.type, template.basis, values, null);
             defer bound.deinit();
@@ -124,7 +126,7 @@ pub fn checkValues(self: *const Self, allocator: std.mem.Allocator, values: []co
             var bound = try value.bindValues(allocator, values);
             defer bound.deinit();
         },
-        .dml => |*value| {
+        inline .dml, .document_dml => |*value| {
             const template = &value.template;
             var bound = try template.bind(allocator, template.name, template.schema.schema, values, null);
             defer bound.deinit();
@@ -204,12 +206,24 @@ fn prepareInner(allocator: std.mem.Allocator, client: *c.DirectTableClient, name
             var selected = options;
             selected.dialect = dialect;
             plan = .{ .relational = try g.direct.DirectRelationalCompilation.prepareProjectedAt(allocator, clients[0..syntax.targets.len], selected_namespace, text, .interactive, selected, location, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
-        } else plan = .{ .select = try g.direct.DirectTablePrepared.prepareProjectedAt(allocator, client.*, selected_namespace, text, dialect, detail, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection) };
+        } else if (g.direct.DirectTablePrepared.prepareProjectedAt(allocator, client.*, selected_namespace, text, dialect, detail, if (profile == .inspection) .inspect else .read, selected_catalog.snapshot, selected_catalog.projection)) |table| {
+            plan = .{ .select = table };
+        } else |err| {
+            if (selected_catalog.snapshot != null or selected_catalog.projection != null or
+                (err != error.TableNotFound and !(client.transaction != null and err == error.UnsupportedCatalogView))) return err;
+            const document = g.direct.DirectDocumentSelect.prepare(allocator, client.*, selected_namespace, text, dialect, detail) catch |cause| return if (cause == error.TableNotFound) err else cause;
+            plan = .{ .document_select = document };
+        }
     } else if (c.DirectTablePreparedDml.recognizes(first.text)) {
         if (std.ascii.eqlIgnoreCase(first.text, "DELETE") and try f.KVWorkloadSql.isDelete(allocator, text, dialect)) {
             plan = .{ .kv_write = try c.DirectKVPreparedWrite.prepare(allocator, client.*, namespace, text, dialect, location) };
         } else {
-            plan = .{ .dml = try c.DirectTablePreparedDml.prepare(allocator, client.*, namespace, text, dialect, location) };
+            if (c.DirectTablePreparedDml.prepare(allocator, client.*, namespace, text, dialect, location)) |table| {
+                plan = .{ .dml = table };
+            } else |err| switch (err) {
+                error.TableNotFound => plan = .{ .document_dml = try c.DirectDocumentPreparedDml.prepare(allocator, client.*, namespace, text, dialect, location) },
+                else => return err,
+            }
         }
     } else if (std.ascii.eqlIgnoreCase(first.text, "CREATE") or (profile == .native and (std.ascii.eqlIgnoreCase(first.text, "ALTER") or std.ascii.eqlIgnoreCase(first.text, "DROP")))) {
         plan = .{ .ddl = try c.DirectTablePreparedDdl.prepare(allocator, client.*, namespace, text, dialect, location) };
@@ -225,7 +239,7 @@ fn prepareInner(allocator: std.mem.Allocator, client: *c.DirectTableClient, name
     };
     defer if (workload_output) |*schema| schema.deinit();
     const output: ?f.Types.Type = switch (plan) {
-        .select => |value| value.output.type,
+        inline .select, .document_select => |value| value.output.type,
         .kv_get => |*value| value.outputType(),
         .log_append => |value| if (value.compiled.output) |output| output.type else null,
         .log_consume, .log_claim => workload_output.?.type,
@@ -256,7 +270,7 @@ fn prepareInner(allocator: std.mem.Allocator, client: *c.DirectTableClient, name
         .select => |value| value.binding.namespace,
         .dml => |value| value.binding.namespace,
         .ddl => |value| value.namespace,
-        .document_ddl => |value| value.namespace,
+        inline .document_select, .document_dml, .document_ddl => |value| value.namespace,
         .kv_ddl => |value| value.namespace,
         .kv_write => |value| value.namespace,
         .kv_get => |value| value.namespace,
@@ -290,6 +304,7 @@ pub fn validate(self: *const Self, client: *c.DirectTableClient) !void {
     if (self.plan == .log_offset) return self.plan.log_offset.validate(client.*);
     if (self.plan == .kv_ddl) return self.plan.kv_ddl.validate(client.*);
     if (self.plan == .document_ddl) return self.plan.document_ddl.validate(client.*);
+    if (self.plan == .document_dml) return self.plan.document_dml.validate(client.*);
     if (self.plan == .kv_write) return self.plan.kv_write.validate(client.*);
     if (self.plan == .kv_get) return self.plan.kv_get.validate(client.*);
     const right: c.TableAuthority.Access = switch (self.kind()) {
@@ -305,17 +320,19 @@ pub fn validate(self: *const Self, client: *c.DirectTableClient) !void {
     };
     switch (self.plan) {
         .select => |value| _ = try value.binding.require(client.*, right),
+        .document_select => |*value| try value.validate(client.*, self.inspection),
         .dml => |value| _ = try value.binding.require(client.*, right),
         .relational => |value| try value.validate(client.*),
         .namespace_change => |value| try value.validate(client.*, self.namespace, .{}),
         .ddl => |*value| try value.validate(client.*),
         .log_ddl => |*value| try value.validate(client.*),
-        .document_ddl, .kv_ddl, .kv_write, .kv_get, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => unreachable,
+        .document_dml, .document_ddl, .kv_ddl, .kv_write, .kv_get, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => unreachable,
     }
 }
 pub const Write = union(enum) {
     table: c.DirectTableIntent,
     document: c.DirectDocumentIntent,
+    document_rows: c.DirectDocumentRowIntent,
     kv: c.DirectKVIntent,
     log: c.DirectLogIntent,
     workload: c.DirectWorkloadIntent,
@@ -326,6 +343,7 @@ pub const Write = union(enum) {
     pub fn deinit(self: *Write) void {
         if (self.* == .table) self.table.deinit();
         if (self.* == .document) self.document.deinit();
+        if (self.* == .document_rows) self.document_rows.deinit();
         if (self.* == .kv) self.kv.deinit();
         if (self.* == .log) self.log.deinit();
         if (self.* == .workload) self.workload.deinit();
@@ -334,7 +352,7 @@ pub const Write = union(enum) {
     pub fn workBytes(self: *const Write) !u64 {
         return switch (self.*) {
             .table => |value| value.bytes.len,
-            .document => |value| value.bytes.len,
+            inline .document_rows, .document => |value| value.bytes.len,
             .kv => |value| value.bytes.len,
             .log => |value| value.bytes.len,
             .workload => |value| value.bytes.len,
@@ -349,6 +367,10 @@ pub const Write = union(enum) {
     pub fn stage(self: *const Write, client: c.DirectTableClient, namespace: u64, account: [32]u8) !g.IntentReference.Reference {
         return switch (self.*) {
             .table => |*value| .{ .table = try value.stage(client, namespace) },
+            .document_rows => |*value| blk: {
+                if (value.namespace != namespace) return error.CatalogIdentityConflict;
+                break :blk .{ .document_rows = try value.stage(client, account) };
+            },
             .document => |*value| blk: {
                 if (value.parsed.value.namespace != namespace) return error.CatalogIdentityConflict;
                 break :blk .{ .document = try value.stage(client, account) };
@@ -433,6 +455,7 @@ pub fn bindWritePrepared(self: *const Self, allocator: std.mem.Allocator, client
             .name_assertion => |value| .{ .name_assertion = value },
         };
     }
+    if (self.plan == .document_dml) return .{ .document_rows = try self.plan.document_dml.bind(allocator, client.*, operation, values) };
     if (self.plan == .dml) return .{ .table = try self.plan.dml.bindPrepared(allocator, client.*, operation, values, if (client.transaction != null) .bulk else .point, null, fresh) };
     if (!fresh) try self.validate(client) else if (!std.meta.eql(self.connection, client.connection)) return error.CatalogIdentityConflict;
     if (values.len != 0) return error.WireParameterCountMismatch;

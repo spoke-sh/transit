@@ -29,6 +29,41 @@ class LifecycleFixture(Fixture):
         return super().console(text, expected, request_timeout_ms=120000, timeout=300)
 
 
+def document_row_statements(fixture):
+    fixture.console('CREATE DOCUMENT row_notes (id BIGINT PRIMARY KEY, score BIGINT NOT NULL);')
+    commands = fixture.console('INSERT INTO row_notes VALUES (1, 20), (2, 30);\n'
+                               'UPDATE row_notes SET score = 20 WHERE id = 1;\n'
+                               'DELETE FROM row_notes WHERE id = 2;')
+    assert [(item['completion']['outcome'], item['completion']['counts']) for item in commands] == [
+        ('applied', {'matched': '2', 'changed': '2'}),
+        ('applied', {'matched': '1', 'changed': '0'}),
+        ('applied', {'matched': '1', 'changed': '1'}),
+    ], commands
+    tx = fixture.console('BEGIN;\nINSERT INTO row_notes VALUES (3, 40);\n'
+                         'SELECT score FROM row_notes WHERE id = 3;\nCOMMIT;')
+    assert [tx[index]['completion']['outcome'] for index in (0, 1, 3)] == ['applied', 'provisional', 'applied'], tx
+    assert records(tx[2]) == [{'score': '40'}], tx[2]
+    rolled_back = fixture.console('BEGIN;\nDELETE FROM row_notes WHERE id = 1;\n'
+                                  'SELECT COUNT(*) FROM row_notes;\nROLLBACK;')
+    assert atom(rolled_back[2], 'unsigned') == '1', rolled_back
+    assert rolled_back[3]['completion']['outcome'] == 'applied', rolled_back[3]
+    fixture.console("ALTER DOCUMENT row_notes ADD COLUMN label TEXT DEFAULT 'retained';")
+    fixture.console('ALTER DOCUMENT row_notes RENAME COLUMN label TO description;')
+    projected = fixture.console('SELECT description FROM row_notes WHERE id = 3;')[0]
+    assert records(projected) == [{'description': 'retained'}], projected
+    fixture.console('ALTER DOCUMENT row_notes DROP COLUMN description RESTRICT;')
+    assert_document_rows(fixture)
+
+
+def assert_document_rows(fixture):
+    rows = fixture.console('SELECT id, score FROM row_notes;')[0]
+    assert sorted(records(rows), key=lambda row: int(row['id'])) == [
+        {'id': '1', 'score': '20'}, {'id': '3', 'score': '40'},
+    ], rows
+    assert rows['complete']['rows'] == '2', rows
+
+
+
 def signed_direct(fixture, record, action):
     key = ExistingKey(fixture.root, fixture.installation / 'caller.seed')
     port = fixture.config['ports']['gateway']
@@ -252,10 +287,12 @@ def run(cli, node, host, board, gateway):
                 # joined the stopped worker. Unexpected loss still fails.
                 if failure is None:
                     raise
+        document_row_statements(fixture)
         fixture.stop(kill=True)
         fixture.start()
         fixture.ready(timeout=300)
         after = fixture.record()
+        assert_document_rows(fixture)
         for name in ('default_table', 'table_registrar_receipt', 'provision', 'authorization_steps'):
             assert before[name] == after[name], name
         assert 'application_archive' in schemas()

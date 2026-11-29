@@ -51,6 +51,12 @@ pub fn commandKind(self: Reference) !g.results.Command {
             .create_if_not_exists => .create_kv,
             .drop_if_exists => .drop_kv,
         },
+        .document_rows => |value| switch (value.request.kind) {
+            .insert => .insert,
+            .delete => .delete,
+            .update => .update,
+            .truncate => .truncate,
+        },
         .document => |value| switch (value.binding.action) {
             .create => .create_document,
             .alter, .rename => .alter_document,

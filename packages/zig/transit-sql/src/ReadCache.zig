@@ -24,22 +24,51 @@ pub const StreamPin = struct {
         }
     }
 };
+const Collection = p.DocumentOperation.Read.Collection;
+pub const DocumentPin = struct {
+    connection: w.Connection,
+    request: Collection.Request,
+    release_operation: u64,
+    receipt: ?Collection.Receipt = null,
+
+    fn releaseOwner(self: DocumentPin) p.DataLifecycle.Operation {
+        var operation = self.request.operation;
+        operation.operation = self.release_operation;
+        return operation;
+    }
+    fn validate(self: DocumentPin) !void {
+        try self.connection.validate();
+        try self.request.validate();
+        try self.releaseOwner().validate();
+        if (self.release_operation == self.request.operation.operation or self.connection.principal != self.request.operation.principal or
+            !std.meta.eql(self.connection.scope, self.request.operation.scope) or self.connection.branch != self.request.target.interpretation.object.branch)
+            return error.InvalidSqlReadRecovery;
+        if (self.receipt) |receipt| try receipt.requireRequest(self.request);
+    }
+};
 pub const Record = struct {
     definition: p.Growth.Definition,
     gateway: Gateway,
     generation: u64,
-    table: c.DirectTableBinding,
+    table: ?c.DirectTableBinding,
+    document: ?DocumentPin = null,
     operation: u64,
     changed_lsn: u64,
     expected: p.DataLifecycle.Position,
     handle: ?c.storage.TablePartition.SnapshotHandle,
     stream: ?StreamPin = null,
     state: enum { active, closing },
+    pub fn connection(self: Record) w.Connection {
+        return if (self.document) |pin| pin.connection else self.table.?.connection;
+    }
+    fn cachedTable(self: Record) bool {
+        return self.table != null and self.stream == null;
+    }
     pub fn owner(self: Record) p.DataLifecycle.Operation {
-        return .{ .scope = self.table.connection.scope, .principal = self.table.connection.principal, .operation = self.operation };
+        return .{ .scope = self.connection().scope, .principal = self.connection().principal, .operation = self.operation };
     }
     pub fn snapshot(self: Record) !w.Snapshot {
-        return .{ .object = self.table.interpretation.interpretation.object, .handle = self.handle orelse return error.TableSnapshotNotPinned };
+        return .{ .object = self.table.?.interpretation.interpretation.object, .handle = self.handle orelse return error.TableSnapshotNotPinned };
     }
     pub fn streamReceipt(self: Record) !p.StreamRead.Receipt {
         const pin = self.stream orelse return error.StreamSliceNotPinned;
@@ -47,14 +76,19 @@ pub const Record = struct {
     }
     pub fn validate(self: Record) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
-        try self.table.validate();
+        if ((self.table == null) != (self.document != null)) return error.InvalidSqlReadRecovery;
+        if (self.table) |table| try table.validate();
+        if (self.document) |pin| {
+            try pin.validate();
+            if (self.stream != null or self.handle != null or self.operation != pin.request.operation.operation) return error.InvalidSqlReadRecovery;
+        }
         try self.owner().validate();
         try self.expected.validate();
-        if (self.generation == 0 or self.gateway.realm != self.table.connection.scope.realm or
+        if (self.generation == 0 or self.gateway.realm != self.connection().scope.realm or
             std.mem.allEqual(u8, &self.gateway.account, 0) or self.expected.next_lsn == 0) return error.InvalidSqlReadRecovery;
         if (self.stream) |stream| {
             if (self.handle != null or !std.meta.eql(stream.request.operation, self.owner()) or
-                !std.meta.eql(stream.request.target.interpretation, self.table.interpretation.interpretation)) return error.InvalidSqlReadRecovery;
+                !std.meta.eql(stream.request.target.interpretation, self.table.?.interpretation.interpretation)) return error.InvalidSqlReadRecovery;
             try stream.validate();
         } else if (self.handle) |handle| {
             try handle.content.validate();
@@ -103,7 +137,16 @@ noinline fn bindInitial(self: *Self, client: c.DirectTableClient, index: usize, 
     const bytes = try p.Json.valueAlloc(self.allocator, Slot{ .generation = self.generation, .record = value });
     defer self.allocator.free(bytes);
     const reference = try c.DirectRecord.stage(client, selected.account, format, bytes);
-    const receipt = c.DirectClientToken.bind(client, .{ .key = selected, .fingerprint = reference.content.sha256, .intent = .{ .external = .{ .connection = client.connection, .namespace = 1, .operation = value.operation, .record = reference } } }) catch |err| {
+    // The durable cache slot and the partition read are distinct operations
+    // in the principal's original-identity directory.
+    var random: [8]u8 = undefined;
+    try self.io.randomSecure(&random);
+    var slot_operation = std.mem.readInt(u64, &random, .little) % p.max_counter + 1;
+    while (slot_operation == value.operation or
+        (value.document != null and slot_operation == value.document.?.release_operation) or
+        (value.stream != null and slot_operation == value.stream.?.release_operation))
+        slot_operation = slot_operation % p.max_counter + 1;
+    const receipt = c.DirectClientToken.bind(client, .{ .key = selected, .fingerprint = reference.content.sha256, .intent = .{ .external = .{ .connection = client.connection, .namespace = 1, .operation = slot_operation, .record = reference } } }) catch |err| {
         if (err == error.Conflict) {
             const rejection = client.service.last_rejection;
             if (try c.DirectClientToken.inspect(client, selected)) |current| _ = try self.read(client, current);
@@ -127,7 +170,7 @@ noinline fn read(self: *Self, client: c.DirectTableClient, state: c.DirectClient
     if (slot.generation > self.generation) return error.StaleGatewayCoordinator;
     if (slot.record) |record| {
         try record.validate();
-        if (!std.meta.eql(record.gateway, self.gateway) or record.generation > slot.generation or !std.meta.eql(record.table.connection, client.connection)) return error.InvalidSqlReadRecovery;
+        if (!std.meta.eql(record.gateway, self.gateway) or record.generation > slot.generation or !std.meta.eql(record.connection(), client.connection)) return error.InvalidSqlReadRecovery;
     }
     return slot;
 }
@@ -173,9 +216,28 @@ noinline fn releaseStream(client: c.DirectTableClient, stream: StreamPin) !void 
         else => return error.InvalidStreamResponse,
     }
 }
+noinline fn pinDocument(client: c.DirectTableClient, request: Collection.Request) !Collection.Receipt {
+    const response = try client.call(.{ .document_data = .{ .apply = .{ .work = .{ .collection_read = request }, .payload = null } } });
+    defer response.deinit();
+    if (response.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    return response.value.result.document_data.receipt.?.collection_read;
+}
+noinline fn releaseDocument(client: c.DirectTableClient, pin: DocumentPin) !void {
+    // An interrupted acquisition retains the original request. Settle that
+    // identity before releasing it, including when its reply was lost.
+    const receipt = pin.receipt orelse try pinDocument(client, pin.request);
+    const released = try client.call(.{ .document_data = .{ .apply = .{ .work = .{ .collection_release = .{
+        .target = pin.request.target,
+        .operation = pin.releaseOwner(),
+        .read = receipt.handle(),
+    } }, .payload = null } } });
+    defer released.deinit();
+    if (released.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+}
 noinline fn release(client: c.DirectTableClient, record: Record) !void {
+    if (record.document) |pin| return releaseDocument(client, pin);
     if (record.stream) |stream| return releaseStream(client, stream);
-    try client.closeOriginalCapture(record.table.interpretation.interpretation, record.owner(), record.expected, record.handle);
+    try client.closeOriginalCapture(record.table.?.interpretation.interpretation, record.owner(), record.expected, record.handle);
 }
 /// Observe a durable recovery slot without creating it or acquiring a pin.
 pub fn inspect(self: *Self, client: c.DirectTableClient, index: usize) !?Record {
@@ -198,7 +260,7 @@ pub fn acquireCurrentWithMetadata(self: *Self, client: c.DirectTableClient, tabl
         break :blk known;
     } else try lookupCurrentMetadata(client, table);
     for (&self.entries) |*slot| if (slot.*) |*entry| {
-        if (entry.record.stream == null and std.meta.eql(entry.record.table, table) and entry.record.changed_lsn == metadata.changed_lsn) {
+        if (entry.record.cachedTable() and std.meta.eql(entry.record.table.?, table) and entry.record.changed_lsn == metadata.changed_lsn) {
             entry.users = try std.math.add(u32, entry.users, 1);
             return entry.record;
         }
@@ -231,13 +293,13 @@ noinline fn pinCurrentSnapshot(client: c.DirectTableClient, table: c.DirectTable
 noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: c.DirectTableBinding, selected: w.Definition) !Record {
     const index = for (self.entries, 0..) |slot, i| {
         if (slot) |entry| {
-            if (entry.users == 0 and entry.record.stream == null and std.meta.eql(entry.record.table.connection, client.connection) and
-                std.meta.eql(entry.record.table.interpretation.interpretation.object, table.interpretation.interpretation.object)) break i;
+            if (entry.users == 0 and entry.record.cachedTable() and std.meta.eql(entry.record.connection(), client.connection) and
+                std.meta.eql(entry.record.table.?.interpretation.interpretation.object, table.interpretation.interpretation.object)) break i;
         }
     } else for (self.entries, 0..) |slot, i| {
         if (slot == null) break i;
     } else for (self.entries, 0..) |slot, i| {
-        if (slot.?.users == 0 and std.meta.eql(slot.?.record.table.connection, client.connection)) break i;
+        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
     } else return error.SqlReadLeaseCapacity;
     errdefer self.requireCleanup();
     // Eviction has selected an unborrowed entry. Stop advertising it before
@@ -256,7 +318,7 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
     }
     if (previous_record) |prior| {
         var to_release = prior;
-        if (cached != null and to_release.stream == null) {
+        if (cached != null and to_release.cachedTable()) {
             try releaseCachedSnapshot(client, try to_release.snapshot());
         } else {
             if (to_release.state != .closing) {
@@ -277,6 +339,39 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
     record.handle = try pinCurrentSnapshot(client, table, record);
     self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
     return record;
+}
+const Vacant = struct { index: usize, state: ?c.DirectClientToken.Progress };
+fn vacate(self: *Self, client: c.DirectTableClient) !Vacant {
+    const index = for (self.entries, 0..) |slot, i| {
+        if (slot == null) break i;
+    } else for (self.entries, 0..) |slot, i| {
+        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
+    } else return error.SqlReadLeaseCapacity;
+    const cached = self.entries[index];
+    self.entries[index] = null;
+    var state: ?c.DirectClientToken.Progress = null;
+    var previous_record: ?Record = null;
+    if (cached) |entry| {
+        state = entry.state;
+        previous_record = entry.record;
+    } else if (try self.open(client, index)) |existing| {
+        state = existing;
+        previous_record = (try self.read(client, existing)).record;
+    }
+    if (previous_record) |prior| {
+        var to_release = prior;
+        if (cached != null and to_release.cachedTable()) {
+            const released = try client.call(.{ .release = try to_release.snapshot() });
+            released.deinit();
+        } else {
+            if (to_release.state != .closing) {
+                to_release.state = .closing;
+                state = try self.write(client, state.?, to_release);
+            }
+            try release(client, to_release);
+        }
+    }
+    return .{ .index = index, .state = state };
 }
 pub fn acquireStreamSlice(self: *Self, client: c.DirectTableClient, table: c.DirectTableBinding, stream: g.direct.DirectRelationalCompilation.StreamSource) !Record {
     if (table.catalog != null) return error.HistoricalRetentionOwned;
@@ -309,36 +404,10 @@ pub fn acquireStreamSlice(self: *Self, client: c.DirectTableClient, table: c.Dir
         if (explicit_until < from) return error.InvalidStreamSliceBounds;
         if (explicit_until > cut.next) return error.LogOffsetBeyondCut;
     }
-    const index = for (self.entries, 0..) |slot, i| {
-        if (slot == null) break i;
-    } else for (self.entries, 0..) |slot, i| {
-        if (slot.?.users == 0 and std.meta.eql(slot.?.record.table.connection, client.connection)) break i;
-    } else return error.SqlReadLeaseCapacity;
     errdefer self.requireCleanup();
-    const cached = self.entries[index];
-    self.entries[index] = null;
-    var state: ?c.DirectClientToken.Progress = null;
-    var previous_record: ?Record = null;
-    if (cached) |entry| {
-        state = entry.state;
-        previous_record = entry.record;
-    } else if (try self.open(client, index)) |existing| {
-        state = existing;
-        previous_record = (try self.read(client, existing)).record;
-    }
-    if (previous_record) |prior| {
-        var to_release = prior;
-        if (cached != null and to_release.stream == null) {
-            const released = try client.call(.{ .release = try to_release.snapshot() });
-            released.deinit();
-        } else {
-            if (to_release.state != .closing) {
-                to_release.state = .closing;
-                state = try self.write(client, state.?, to_release);
-            }
-            try release(client, to_release);
-        }
-    }
+    const vacant = try self.vacate(client);
+    const index = vacant.index;
+    const state = vacant.state;
     var random: [16]u8 = undefined;
     try self.io.randomSecure(&random);
     const operation = (std.mem.readInt(u64, random[0..8], .little) % p.max_counter) + 1;
@@ -381,18 +450,51 @@ pub fn acquireStreamSlice(self: *Self, client: c.DirectTableClient, table: c.Dir
     self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
     return record;
 }
+/// Own the exact acquisition and release operations before contacting the
+/// Document partition. The slot survives both gateway and authority restart.
+pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.DocumentDeclaration.Declaration) !Record {
+    if (client.transaction != null) return error.InvalidTransactionRead;
+    const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = declared.interpretation, .partition = 0 };
+    const observed = try client.call(.{ .document_data = .{ .guard = target } });
+    defer observed.deinit();
+    if (observed.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    const cut = observed.value.result.document_data.guard.source;
+    try self.mutex.lock(self.io);
+    defer self.mutex.unlock(self.io);
+    errdefer self.requireCleanup();
+    const vacant = try self.vacate(client);
+    var random: [16]u8 = undefined;
+    try self.io.randomSecure(&random);
+    const operation = std.mem.readInt(u64, random[0..8], .little) % p.max_counter + 1;
+    var release_operation = std.mem.readInt(u64, random[8..16], .little) % p.max_counter + 1;
+    if (release_operation == operation) release_operation = operation % p.max_counter + 1;
+    const request: Collection.Request = .{
+        .target = target,
+        .operation = .{ .principal = client.connection.principal, .scope = client.connection.scope, .operation = operation },
+        .max_steps = declared.limits.read_steps,
+        .max_bytes = declared.limits.read_bytes,
+        .page_heads = Collection.max_page_heads,
+        .page_bytes = @min(declared.limits.read_bytes, 64 * 1024),
+    };
+    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = null, .document = .{ .connection = client.connection, .request = request, .release_operation = release_operation }, .operation = operation, .changed_lsn = cut.changed_next_lsn, .expected = cut.observed, .handle = null, .state = .active };
+    try record.validate();
+    const state = if (vacant.state) |previous| try self.write(client, previous, record) else try self.bindInitial(client, vacant.index, record);
+    record.document.?.receipt = try pinDocument(client, request);
+    self.entries[vacant.index] = .{ .record = record, .state = state, .users = 1 };
+    return record;
+}
 /// A connection releases only its in-memory borrow. Durable cache pins survive
 /// between statements and are evicted under pressure or reconciled after restart.
 pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     errdefer self.requireCleanup();
-    if (!std.meta.eql(client.connection, record.table.connection)) return error.CatalogIdentityConflict;
+    if (!std.meta.eql(client.connection, record.connection())) return error.CatalogIdentityConflict;
     for (&self.entries) |*slot| if (slot.*) |*entry| {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
-        if (entry.record.stream != null and entry.users == 0) {
+        if (!entry.record.cachedTable() and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;
             closing.record.state = .closing;
@@ -411,10 +513,10 @@ pub fn drain(self: *Self, client: c.DirectTableClient) !void {
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     for (self.entries) |slot| if (slot) |entry| {
-        if (std.meta.eql(entry.record.table.connection, client.connection) and entry.users != 0) return error.SqlReadCacheInUse;
+        if (std.meta.eql(entry.record.connection(), client.connection) and entry.users != 0) return error.SqlReadCacheInUse;
     };
     for (&self.entries) |*slot| if (slot.*) |entry| {
-        if (std.meta.eql(entry.record.table.connection, client.connection)) slot.* = null;
+        if (std.meta.eql(entry.record.connection(), client.connection)) slot.* = null;
     };
     self.cleanup_slot = 0;
     self.known_slots = null;
