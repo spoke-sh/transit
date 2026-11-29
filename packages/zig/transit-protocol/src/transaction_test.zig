@@ -81,6 +81,13 @@ test "transaction document guards preserve empty membership ordinal and logical 
     defer parsed.deinit();
     const participant = parsed.value.document_participant;
     try participant.validate(parsed.value.begin.identity);
+    try t.expect(participant.writes());
+    var changed = participant;
+    changed.document.actions.?.count = 0;
+    try t.expectError(error.InvalidTransactionParticipant, changed.validate(parsed.value.begin.identity));
+    changed.document.actions = null;
+    try changed.validate(parsed.value.begin.identity);
+    try t.expect(!changed.writes());
     const basis = participant.document.guard;
     try t.expectEqual(std.math.maxInt(u32), participant.guard().target().partition.?);
     try t.expectEqual(@as(u64, 93), participant.guard().accepted().partition);

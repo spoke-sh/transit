@@ -189,6 +189,7 @@ def generated():
         transaction_definition(transaction)
         # Independent Document participant: logical ordinal and physical WAL
         # partition deliberately differ, and the ordinal uses the full u32 range.
+        action_root = b'independent immutable Document action directory'
         transaction['document_participant'] = dict(document=dict(
             guard=dict(source=dict(target=dict(
                 definition=definition,
@@ -196,7 +197,8 @@ def generated():
                 partition=2**32-1),
                 observed=dict(partition=93, next_lsn=17),
                 changed_next_lsn=15, heads_digest=[67]*32)),
-            access='write'))
+            actions=dict(count=1, content=dict(bytes=len(action_root),
+                sha256=list(hashlib.sha256(action_root).digest())))))
         transaction_definition(lifecycle['dataflow'])
         source_path = FIXTURES / 'source-v1.json'
         source = json.loads(source_path.read_text())
