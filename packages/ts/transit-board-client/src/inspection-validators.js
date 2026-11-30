@@ -2050,7 +2050,7 @@ validate296.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema27 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/67"},{"type":"null"}]};
 const schema28 = {"type":"object","additionalProperties":false,"properties":{"version":{"const":1},"definition":{"$ref":"https://transit.invalid/generated-validator/33"},"code":{"type":"string","maxLength":96},"category":{"$ref":"https://transit.invalid/generated-validator/34"},"stage":{"$ref":"https://transit.invalid/generated-validator/35"},"outcome":{"$ref":"https://transit.invalid/generated-validator/36"},"evidence":{"$ref":"https://transit.invalid/generated-validator/37"},"message":{"type":"string","maxLength":384},"cause":{"$ref":"https://transit.invalid/generated-validator/38"},"identity":{"$ref":"https://transit.invalid/generated-validator/43"},"location":{"$ref":"https://transit.invalid/generated-validator/47"},"facts":{"$ref":"https://transit.invalid/generated-validator/62"},"actions":{"$ref":"https://transit.invalid/generated-validator/66"}},"required":["version","definition","code","category","stage","outcome","evidence","message","cause","identity","location","facts","actions"]};
-const schema21 = {"type":"string","enum":["5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749"]};
+const schema21 = {"type":"string","enum":["a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"]};
 
 function validate54(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -2066,7 +2066,7 @@ if(typeof data !== "string"){
 validate54.errors = [{}];
 return false;
 }
-if(!(data === "5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749")){
+if(!(data === "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012")){
 validate54.errors = [{}];
 return false;
 }
@@ -6314,7 +6314,7 @@ return errors === 0;
 validate157.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const StateResponse = validate300;
-const schema93 = {"type":"object","additionalProperties":false,"properties":{"observation":{"type":"object","additionalProperties":false,"properties":{"version":{"$ref":"https://transit.invalid/generated-validator/0"},"realm":{"$ref":"https://transit.invalid/generated-validator/1"},"principal_sequence":{"$ref":"https://transit.invalid/generated-validator/1"},"reader":{"$ref":"https://transit.invalid/generated-validator/5"},"kind":{"type":"string","enum":["resources","associations","entries"]},"cut":{"$ref":"https://transit.invalid/generated-validator/3"},"next":{"$ref":"https://transit.invalid/generated-validator/2"},"next_key":{"$ref":"https://transit.invalid/generated-validator/22"},"resources":{"$ref":"https://transit.invalid/generated-validator/72"},"associations":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"pid":{"$ref":"https://transit.invalid/generated-validator/1"},"name":{"$ref":"https://transit.invalid/generated-validator/21"},"resource":{"$ref":"https://transit.invalid/generated-validator/1"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"},"required":{"type":"boolean"}},"required":["pid","name","resource","revision","required"]},{"type":"null"}]}},"entries":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"key":{"$ref":"https://transit.invalid/generated-validator/21"},"value":{"$ref":"https://transit.invalid/generated-validator/21"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"}},"required":["key","value","revision"]},{"type":"null"}]}}},"required":["version","realm","principal_sequence","reader","kind","cut","next","next_key","resources","associations","entries"]},"framework":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"version":{"$ref":"https://transit.invalid/generated-validator/9"},"source":{"$ref":"https://transit.invalid/generated-validator/73"},"declaration":{"oneOf":[{"type":"object","additionalProperties":false,"required":["behavior"],"properties":{"behavior":{"type":"string","enum":["genserver"]}}},{"type":"object","additionalProperties":false,"required":["table"],"properties":{"table":{"type":"object","additionalProperties":false,"properties":{"object":{"$ref":"https://transit.invalid/generated-validator/21"},"revision":{"$ref":"https://transit.invalid/generated-validator/21"},"rows":{"$ref":"https://transit.invalid/generated-validator/21"},"retired":{"type":"boolean"},"pending":{"$ref":"https://transit.invalid/generated-validator/22"},"schema":{"type":"object","additionalProperties":false,"properties":{"record":{"$ref":"https://transit.invalid/generated-validator/21"},"bytes":{"$ref":"https://transit.invalid/generated-validator/0"},"digest":{"$ref":"https://transit.invalid/generated-validator/11"}},"required":["record","bytes","digest"]}},"required":["object","revision","rows","retired","pending","schema"]}}},{"type":"object","additionalProperties":false,"required":["registry_scope"],"properties":{"registry_scope":{"type":"object","additionalProperties":false,"properties":{"id":{"$ref":"https://transit.invalid/generated-validator/0"}},"required":["id"]}}},{"type":"object","additionalProperties":false,"required":["registry_binding"],"properties":{"registry_binding":{"type":"object","additionalProperties":false,"properties":{"scope":{"$ref":"https://transit.invalid/generated-validator/0"},"name":{"$ref":"https://transit.invalid/generated-validator/21"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"},"destination":{"$ref":"https://transit.invalid/generated-validator/2"}},"required":["scope","name","revision","destination"]}}},{"type":"object","additionalProperties":false,"required":["child"],"properties":{"child":{"type":"object","additionalProperties":false,"properties":{"pid":{"$ref":"https://transit.invalid/generated-validator/1"},"generation":{"$ref":"https://transit.invalid/generated-validator/1"},"phase":{"type":"string","enum":["watching","retry_wait","retry_requested","exhausted","retired","suspended","placement_unavailable","initializing"]},"attempts":{"$ref":"https://transit.invalid/generated-validator/9"},"limit":{"$ref":"https://transit.invalid/generated-validator/9"},"retry_at_ms":{"$ref":"https://transit.invalid/generated-validator/1"},"successor":{"$ref":"https://transit.invalid/generated-validator/2"}},"required":["pid","generation","phase","attempts","limit","retry_at_ms","successor"]}}},{"type":"object","additionalProperties":false,"required":["wait"],"properties":{"wait":{"type":"object","additionalProperties":false,"properties":{"correlation":{"$ref":"https://transit.invalid/generated-validator/21"},"target":{"$ref":"https://transit.invalid/generated-validator/1"},"phase":{"type":"string","enum":["waiting","replied","timed_out","cancelled"]},"deadline_ms":{"$ref":"https://transit.invalid/generated-validator/2"},"observer":{"$ref":"https://transit.invalid/generated-validator/2"},"resolution_input":{"$ref":"https://transit.invalid/generated-validator/1"}},"required":["correlation","target","phase","deadline_ms","observer","resolution_input"]}}}]}},"required":["version","source","declaration"]},{"type":"null"}]}}},"required":["observation","framework"]};
+const schema93 = {"type":"object","additionalProperties":false,"properties":{"observation":{"type":"object","additionalProperties":false,"properties":{"version":{"$ref":"https://transit.invalid/generated-validator/0"},"realm":{"$ref":"https://transit.invalid/generated-validator/1"},"principal_sequence":{"$ref":"https://transit.invalid/generated-validator/1"},"reader":{"$ref":"https://transit.invalid/generated-validator/5"},"kind":{"type":"string","enum":["resources","associations","entries"]},"cut":{"$ref":"https://transit.invalid/generated-validator/3"},"next":{"$ref":"https://transit.invalid/generated-validator/2"},"next_key":{"$ref":"https://transit.invalid/generated-validator/22"},"resources":{"$ref":"https://transit.invalid/generated-validator/72"},"associations":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"pid":{"$ref":"https://transit.invalid/generated-validator/1"},"name":{"$ref":"https://transit.invalid/generated-validator/21"},"resource":{"$ref":"https://transit.invalid/generated-validator/1"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"},"required":{"type":"boolean"}},"required":["pid","name","resource","revision","required"]},{"type":"null"}]}},"entries":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"key":{"$ref":"https://transit.invalid/generated-validator/21"},"value":{"$ref":"https://transit.invalid/generated-validator/21"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"}},"required":["key","value","revision"]},{"type":"null"}]}}},"required":["version","realm","principal_sequence","reader","kind","cut","next","next_key","resources","associations","entries"]},"framework":{"type":"array","minItems":8,"maxItems":8,"items":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"version":{"$ref":"https://transit.invalid/generated-validator/9"},"source":{"$ref":"https://transit.invalid/generated-validator/73"},"declaration":{"oneOf":[{"type":"object","additionalProperties":false,"required":["behavior"],"properties":{"behavior":{"type":"string","enum":["genserver"]}}},{"type":"object","additionalProperties":false,"required":["registry_scope"],"properties":{"registry_scope":{"type":"object","additionalProperties":false,"properties":{"id":{"$ref":"https://transit.invalid/generated-validator/0"}},"required":["id"]}}},{"type":"object","additionalProperties":false,"required":["registry_binding"],"properties":{"registry_binding":{"type":"object","additionalProperties":false,"properties":{"scope":{"$ref":"https://transit.invalid/generated-validator/0"},"name":{"$ref":"https://transit.invalid/generated-validator/21"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"},"destination":{"$ref":"https://transit.invalid/generated-validator/2"}},"required":["scope","name","revision","destination"]}}},{"type":"object","additionalProperties":false,"required":["child"],"properties":{"child":{"type":"object","additionalProperties":false,"properties":{"pid":{"$ref":"https://transit.invalid/generated-validator/1"},"generation":{"$ref":"https://transit.invalid/generated-validator/1"},"phase":{"type":"string","enum":["watching","retry_wait","retry_requested","exhausted","retired","suspended","placement_unavailable","initializing"]},"attempts":{"$ref":"https://transit.invalid/generated-validator/9"},"limit":{"$ref":"https://transit.invalid/generated-validator/9"},"retry_at_ms":{"$ref":"https://transit.invalid/generated-validator/1"},"successor":{"$ref":"https://transit.invalid/generated-validator/2"}},"required":["pid","generation","phase","attempts","limit","retry_at_ms","successor"]}}},{"type":"object","additionalProperties":false,"required":["wait"],"properties":{"wait":{"type":"object","additionalProperties":false,"properties":{"correlation":{"$ref":"https://transit.invalid/generated-validator/21"},"target":{"$ref":"https://transit.invalid/generated-validator/1"},"phase":{"type":"string","enum":["waiting","replied","timed_out","cancelled"]},"deadline_ms":{"$ref":"https://transit.invalid/generated-validator/2"},"observer":{"$ref":"https://transit.invalid/generated-validator/2"},"resolution_input":{"$ref":"https://transit.invalid/generated-validator/1"}},"required":["correlation","target","phase","deadline_ms","observer","resolution_input"]}}}]}},"required":["version","source","declaration"]},{"type":"null"}]}}},"required":["observation","framework"]};
 const schema94 = {"type":"array","minItems":8,"maxItems":8,"items":{"$ref":"https://transit.invalid/generated-validator/71"}};
 const schema95 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/70"},{"type":"null"}]};
 const schema96 = {"type":"object","additionalProperties":false,"properties":{"id":{"$ref":"https://transit.invalid/generated-validator/1"},"writer":{"$ref":"https://transit.invalid/generated-validator/1"},"owner":{"$ref":"https://transit.invalid/generated-validator/2"},"revision":{"$ref":"https://transit.invalid/generated-validator/1"},"entries":{"$ref":"https://transit.invalid/generated-validator/1"},"block_entries":{"$ref":"https://transit.invalid/generated-validator/1"},"history_ms":{"$ref":"https://transit.invalid/generated-validator/2"},"changed_ms":{"$ref":"https://transit.invalid/generated-validator/1"},"last_turn":{"$ref":"https://transit.invalid/generated-validator/2"},"deadline_ms":{"$ref":"https://transit.invalid/generated-validator/2"},"phase":{"$ref":"https://transit.invalid/generated-validator/69"},"retired_at":{"$ref":"https://transit.invalid/generated-validator/2"}},"required":["id","writer","owner","revision","entries","block_entries","history_ms","changed_ms","last_turn","deadline_ms","phase","retired_at"]};
@@ -7478,7 +7478,7 @@ const _errs58 = errors;
 if(errors === _errs58){
 if(data26 && typeof data26 == "object" && !Array.isArray(data26)){
 let missing6;
-if((data26.table === undefined) && (missing6 = "table")){
+if((data26.registry_scope === undefined) && (missing6 = "registry_scope")){
 const err18 = {};
 if(vErrors === null){
 vErrors = [err18];
@@ -7491,7 +7491,7 @@ errors++;
 else {
 const _errs60 = errors;
 for(const key6 in data26){
-if(!(key6 === "table")){
+if(!(key6 === "registry_scope")){
 const err19 = {};
 if(vErrors === null){
 vErrors = [err19];
@@ -7504,13 +7504,13 @@ break;
 }
 }
 if(_errs60 === errors){
-if(data26.table !== undefined){
-let data28 = data26.table;
+if(data26.registry_scope !== undefined){
+let data28 = data26.registry_scope;
 const _errs61 = errors;
 if(errors === _errs61){
 if(data28 && typeof data28 == "object" && !Array.isArray(data28)){
 let missing7;
-if(((((((data28.object === undefined) && (missing7 = "object")) || ((data28.revision === undefined) && (missing7 = "revision"))) || ((data28.rows === undefined) && (missing7 = "rows"))) || ((data28.retired === undefined) && (missing7 = "retired"))) || ((data28.pending === undefined) && (missing7 = "pending"))) || ((data28.schema === undefined) && (missing7 = "schema"))){
+if((data28.id === undefined) && (missing7 = "id")){
 const err20 = {};
 if(vErrors === null){
 vErrors = [err20];
@@ -7523,7 +7523,7 @@ errors++;
 else {
 const _errs63 = errors;
 for(const key7 in data28){
-if(!((((((key7 === "object") || (key7 === "revision")) || (key7 === "rows")) || (key7 === "retired")) || (key7 === "pending")) || (key7 === "schema"))){
+if(!(key7 === "id")){
 const err21 = {};
 if(vErrors === null){
 vErrors = [err21];
@@ -7536,45 +7536,16 @@ break;
 }
 }
 if(_errs63 === errors){
-if(data28.object !== undefined){
-const _errs64 = errors;
-if(!(validate232(data28.object, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/object",parentData:data28,parentDataProperty:"object",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
+if(data28.id !== undefined){
+if(!(validate59(data28.id, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_scope/id",parentData:data28,parentDataProperty:"id",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate59.errors : vErrors.concat(validate59.errors);
 errors = vErrors.length;
 }
-var valid14 = _errs64 === errors;
+}
+}
+}
 }
 else {
-var valid14 = true;
-}
-if(valid14){
-if(data28.revision !== undefined){
-const _errs65 = errors;
-if(!(validate232(data28.revision, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/revision",parentData:data28,parentDataProperty:"revision",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
-errors = vErrors.length;
-}
-var valid14 = _errs65 === errors;
-}
-else {
-var valid14 = true;
-}
-if(valid14){
-if(data28.rows !== undefined){
-const _errs66 = errors;
-if(!(validate232(data28.rows, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/rows",parentData:data28,parentDataProperty:"rows",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
-errors = vErrors.length;
-}
-var valid14 = _errs66 === errors;
-}
-else {
-var valid14 = true;
-}
-if(valid14){
-if(data28.retired !== undefined){
-const _errs67 = errors;
-if(typeof data28.retired !== "boolean"){
 const err22 = {};
 if(vErrors === null){
 vErrors = [err22];
@@ -7584,142 +7555,18 @@ vErrors.push(err22);
 }
 errors++;
 }
-var valid14 = _errs67 === errors;
+}
+}
+}
+}
 }
 else {
-var valid14 = true;
-}
-if(valid14){
-if(data28.pending !== undefined){
-const _errs69 = errors;
-if(!(validate231(data28.pending, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/pending",parentData:data28,parentDataProperty:"pending",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate231.errors : vErrors.concat(validate231.errors);
-errors = vErrors.length;
-}
-var valid14 = _errs69 === errors;
-}
-else {
-var valid14 = true;
-}
-if(valid14){
-if(data28.schema !== undefined){
-let data34 = data28.schema;
-const _errs70 = errors;
-if(errors === _errs70){
-if(data34 && typeof data34 == "object" && !Array.isArray(data34)){
-let missing8;
-if((((data34.record === undefined) && (missing8 = "record")) || ((data34.bytes === undefined) && (missing8 = "bytes"))) || ((data34.digest === undefined) && (missing8 = "digest"))){
 const err23 = {};
 if(vErrors === null){
 vErrors = [err23];
 }
 else {
 vErrors.push(err23);
-}
-errors++;
-}
-else {
-const _errs72 = errors;
-for(const key8 in data34){
-if(!(((key8 === "record") || (key8 === "bytes")) || (key8 === "digest"))){
-const err24 = {};
-if(vErrors === null){
-vErrors = [err24];
-}
-else {
-vErrors.push(err24);
-}
-errors++;
-break;
-}
-}
-if(_errs72 === errors){
-if(data34.record !== undefined){
-const _errs73 = errors;
-if(!(validate232(data34.record, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/schema/record",parentData:data34,parentDataProperty:"record",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
-errors = vErrors.length;
-}
-var valid15 = _errs73 === errors;
-}
-else {
-var valid15 = true;
-}
-if(valid15){
-if(data34.bytes !== undefined){
-const _errs74 = errors;
-if(!(validate59(data34.bytes, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/schema/bytes",parentData:data34,parentDataProperty:"bytes",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate59.errors : vErrors.concat(validate59.errors);
-errors = vErrors.length;
-}
-var valid15 = _errs74 === errors;
-}
-else {
-var valid15 = true;
-}
-if(valid15){
-if(data34.digest !== undefined){
-const _errs75 = errors;
-if(!(validate133(data34.digest, {instancePath:instancePath+"/framework/" + i2+"/declaration/table/schema/digest",parentData:data34,parentDataProperty:"digest",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate133.errors : vErrors.concat(validate133.errors);
-errors = vErrors.length;
-}
-var valid15 = _errs75 === errors;
-}
-else {
-var valid15 = true;
-}
-}
-}
-}
-}
-}
-else {
-const err25 = {};
-if(vErrors === null){
-vErrors = [err25];
-}
-else {
-vErrors.push(err25);
-}
-errors++;
-}
-}
-var valid14 = _errs70 === errors;
-}
-else {
-var valid14 = true;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-else {
-const err26 = {};
-if(vErrors === null){
-vErrors = [err26];
-}
-else {
-vErrors.push(err26);
-}
-errors++;
-}
-}
-}
-}
-}
-}
-else {
-const err27 = {};
-if(vErrors === null){
-vErrors = [err27];
-}
-else {
-vErrors.push(err27);
 }
 errors++;
 }
@@ -7737,11 +7584,122 @@ if(props2 !== true){
 props2 = true;
 }
 }
-const _errs76 = errors;
-if(errors === _errs76){
+const _errs65 = errors;
+if(errors === _errs65){
 if(data26 && typeof data26 == "object" && !Array.isArray(data26)){
+let missing8;
+if((data26.registry_binding === undefined) && (missing8 = "registry_binding")){
+const err24 = {};
+if(vErrors === null){
+vErrors = [err24];
+}
+else {
+vErrors.push(err24);
+}
+errors++;
+}
+else {
+const _errs67 = errors;
+for(const key8 in data26){
+if(!(key8 === "registry_binding")){
+const err25 = {};
+if(vErrors === null){
+vErrors = [err25];
+}
+else {
+vErrors.push(err25);
+}
+errors++;
+break;
+}
+}
+if(_errs67 === errors){
+if(data26.registry_binding !== undefined){
+let data30 = data26.registry_binding;
+const _errs68 = errors;
+if(errors === _errs68){
+if(data30 && typeof data30 == "object" && !Array.isArray(data30)){
 let missing9;
-if((data26.registry_scope === undefined) && (missing9 = "registry_scope")){
+if(((((data30.scope === undefined) && (missing9 = "scope")) || ((data30.name === undefined) && (missing9 = "name"))) || ((data30.revision === undefined) && (missing9 = "revision"))) || ((data30.destination === undefined) && (missing9 = "destination"))){
+const err26 = {};
+if(vErrors === null){
+vErrors = [err26];
+}
+else {
+vErrors.push(err26);
+}
+errors++;
+}
+else {
+const _errs70 = errors;
+for(const key9 in data30){
+if(!((((key9 === "scope") || (key9 === "name")) || (key9 === "revision")) || (key9 === "destination"))){
+const err27 = {};
+if(vErrors === null){
+vErrors = [err27];
+}
+else {
+vErrors.push(err27);
+}
+errors++;
+break;
+}
+}
+if(_errs70 === errors){
+if(data30.scope !== undefined){
+const _errs71 = errors;
+if(!(validate59(data30.scope, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/scope",parentData:data30,parentDataProperty:"scope",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate59.errors : vErrors.concat(validate59.errors);
+errors = vErrors.length;
+}
+var valid16 = _errs71 === errors;
+}
+else {
+var valid16 = true;
+}
+if(valid16){
+if(data30.name !== undefined){
+const _errs72 = errors;
+if(!(validate232(data30.name, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/name",parentData:data30,parentDataProperty:"name",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
+errors = vErrors.length;
+}
+var valid16 = _errs72 === errors;
+}
+else {
+var valid16 = true;
+}
+if(valid16){
+if(data30.revision !== undefined){
+const _errs73 = errors;
+if(!(validate56(data30.revision, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/revision",parentData:data30,parentDataProperty:"revision",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+errors = vErrors.length;
+}
+var valid16 = _errs73 === errors;
+}
+else {
+var valid16 = true;
+}
+if(valid16){
+if(data30.destination !== undefined){
+const _errs74 = errors;
+if(!(validate62(data30.destination, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/destination",parentData:data30,parentDataProperty:"destination",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
+errors = vErrors.length;
+}
+var valid16 = _errs74 === errors;
+}
+else {
+var valid16 = true;
+}
+}
+}
+}
+}
+}
+}
+else {
 const err28 = {};
 if(vErrors === null){
 vErrors = [err28];
@@ -7751,10 +7709,12 @@ vErrors.push(err28);
 }
 errors++;
 }
+}
+}
+}
+}
+}
 else {
-const _errs78 = errors;
-for(const key9 in data26){
-if(!(key9 === "registry_scope")){
 const err29 = {};
 if(vErrors === null){
 vErrors = [err29];
@@ -7763,78 +7723,9 @@ else {
 vErrors.push(err29);
 }
 errors++;
-break;
 }
 }
-if(_errs78 === errors){
-if(data26.registry_scope !== undefined){
-let data38 = data26.registry_scope;
-const _errs79 = errors;
-if(errors === _errs79){
-if(data38 && typeof data38 == "object" && !Array.isArray(data38)){
-let missing10;
-if((data38.id === undefined) && (missing10 = "id")){
-const err30 = {};
-if(vErrors === null){
-vErrors = [err30];
-}
-else {
-vErrors.push(err30);
-}
-errors++;
-}
-else {
-const _errs81 = errors;
-for(const key10 in data38){
-if(!(key10 === "id")){
-const err31 = {};
-if(vErrors === null){
-vErrors = [err31];
-}
-else {
-vErrors.push(err31);
-}
-errors++;
-break;
-}
-}
-if(_errs81 === errors){
-if(data38.id !== undefined){
-if(!(validate59(data38.id, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_scope/id",parentData:data38,parentDataProperty:"id",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate59.errors : vErrors.concat(validate59.errors);
-errors = vErrors.length;
-}
-}
-}
-}
-}
-else {
-const err32 = {};
-if(vErrors === null){
-vErrors = [err32];
-}
-else {
-vErrors.push(err32);
-}
-errors++;
-}
-}
-}
-}
-}
-}
-else {
-const err33 = {};
-if(vErrors === null){
-vErrors = [err33];
-}
-else {
-vErrors.push(err33);
-}
-errors++;
-}
-}
-var _valid3 = _errs76 === errors;
+var _valid3 = _errs65 === errors;
 if(_valid3 && valid11){
 valid11 = false;
 passing0 = [passing0, 2];
@@ -7847,11 +7738,96 @@ if(props2 !== true){
 props2 = true;
 }
 }
-const _errs83 = errors;
-if(errors === _errs83){
+const _errs75 = errors;
+if(errors === _errs75){
 if(data26 && typeof data26 == "object" && !Array.isArray(data26)){
+let missing10;
+if((data26.child === undefined) && (missing10 = "child")){
+const err30 = {};
+if(vErrors === null){
+vErrors = [err30];
+}
+else {
+vErrors.push(err30);
+}
+errors++;
+}
+else {
+const _errs77 = errors;
+for(const key10 in data26){
+if(!(key10 === "child")){
+const err31 = {};
+if(vErrors === null){
+vErrors = [err31];
+}
+else {
+vErrors.push(err31);
+}
+errors++;
+break;
+}
+}
+if(_errs77 === errors){
+if(data26.child !== undefined){
+let data35 = data26.child;
+const _errs78 = errors;
+if(errors === _errs78){
+if(data35 && typeof data35 == "object" && !Array.isArray(data35)){
 let missing11;
-if((data26.registry_binding === undefined) && (missing11 = "registry_binding")){
+if((((((((data35.pid === undefined) && (missing11 = "pid")) || ((data35.generation === undefined) && (missing11 = "generation"))) || ((data35.phase === undefined) && (missing11 = "phase"))) || ((data35.attempts === undefined) && (missing11 = "attempts"))) || ((data35.limit === undefined) && (missing11 = "limit"))) || ((data35.retry_at_ms === undefined) && (missing11 = "retry_at_ms"))) || ((data35.successor === undefined) && (missing11 = "successor"))){
+const err32 = {};
+if(vErrors === null){
+vErrors = [err32];
+}
+else {
+vErrors.push(err32);
+}
+errors++;
+}
+else {
+const _errs80 = errors;
+for(const key11 in data35){
+if(!(((((((key11 === "pid") || (key11 === "generation")) || (key11 === "phase")) || (key11 === "attempts")) || (key11 === "limit")) || (key11 === "retry_at_ms")) || (key11 === "successor"))){
+const err33 = {};
+if(vErrors === null){
+vErrors = [err33];
+}
+else {
+vErrors.push(err33);
+}
+errors++;
+break;
+}
+}
+if(_errs80 === errors){
+if(data35.pid !== undefined){
+const _errs81 = errors;
+if(!(validate56(data35.pid, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/pid",parentData:data35,parentDataProperty:"pid",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs81 === errors;
+}
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.generation !== undefined){
+const _errs82 = errors;
+if(!(validate56(data35.generation, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/generation",parentData:data35,parentDataProperty:"generation",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs82 === errors;
+}
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.phase !== undefined){
+let data38 = data35.phase;
+const _errs83 = errors;
+if(typeof data38 !== "string"){
 const err34 = {};
 if(vErrors === null){
 vErrors = [err34];
@@ -7861,10 +7837,7 @@ vErrors.push(err34);
 }
 errors++;
 }
-else {
-const _errs85 = errors;
-for(const key11 in data26){
-if(!(key11 === "registry_binding")){
+if(!((((((((data38 === "watching") || (data38 === "retry_wait")) || (data38 === "retry_requested")) || (data38 === "exhausted")) || (data38 === "retired")) || (data38 === "suspended")) || (data38 === "placement_unavailable")) || (data38 === "initializing"))){
 const err35 = {};
 if(vErrors === null){
 vErrors = [err35];
@@ -7873,17 +7846,70 @@ else {
 vErrors.push(err35);
 }
 errors++;
-break;
 }
+var valid18 = _errs83 === errors;
 }
-if(_errs85 === errors){
-if(data26.registry_binding !== undefined){
-let data40 = data26.registry_binding;
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.attempts !== undefined){
+const _errs85 = errors;
+if(!(validate134(data35.attempts, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/attempts",parentData:data35,parentDataProperty:"attempts",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate134.errors : vErrors.concat(validate134.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs85 === errors;
+}
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.limit !== undefined){
 const _errs86 = errors;
-if(errors === _errs86){
-if(data40 && typeof data40 == "object" && !Array.isArray(data40)){
-let missing12;
-if(((((data40.scope === undefined) && (missing12 = "scope")) || ((data40.name === undefined) && (missing12 = "name"))) || ((data40.revision === undefined) && (missing12 = "revision"))) || ((data40.destination === undefined) && (missing12 = "destination"))){
+if(!(validate134(data35.limit, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/limit",parentData:data35,parentDataProperty:"limit",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate134.errors : vErrors.concat(validate134.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs86 === errors;
+}
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.retry_at_ms !== undefined){
+const _errs87 = errors;
+if(!(validate56(data35.retry_at_ms, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/retry_at_ms",parentData:data35,parentDataProperty:"retry_at_ms",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs87 === errors;
+}
+else {
+var valid18 = true;
+}
+if(valid18){
+if(data35.successor !== undefined){
+const _errs88 = errors;
+if(!(validate62(data35.successor, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/successor",parentData:data35,parentDataProperty:"successor",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
+errors = vErrors.length;
+}
+var valid18 = _errs88 === errors;
+}
+else {
+var valid18 = true;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+else {
 const err36 = {};
 if(vErrors === null){
 vErrors = [err36];
@@ -7893,10 +7919,12 @@ vErrors.push(err36);
 }
 errors++;
 }
+}
+}
+}
+}
+}
 else {
-const _errs88 = errors;
-for(const key12 in data40){
-if(!((((key12 === "scope") || (key12 === "name")) || (key12 === "revision")) || (key12 === "destination"))){
 const err37 = {};
 if(vErrors === null){
 vErrors = [err37];
@@ -7905,90 +7933,9 @@ else {
 vErrors.push(err37);
 }
 errors++;
-break;
 }
 }
-if(_errs88 === errors){
-if(data40.scope !== undefined){
-const _errs89 = errors;
-if(!(validate59(data40.scope, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/scope",parentData:data40,parentDataProperty:"scope",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate59.errors : vErrors.concat(validate59.errors);
-errors = vErrors.length;
-}
-var valid19 = _errs89 === errors;
-}
-else {
-var valid19 = true;
-}
-if(valid19){
-if(data40.name !== undefined){
-const _errs90 = errors;
-if(!(validate232(data40.name, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/name",parentData:data40,parentDataProperty:"name",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
-errors = vErrors.length;
-}
-var valid19 = _errs90 === errors;
-}
-else {
-var valid19 = true;
-}
-if(valid19){
-if(data40.revision !== undefined){
-const _errs91 = errors;
-if(!(validate56(data40.revision, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/revision",parentData:data40,parentDataProperty:"revision",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
-errors = vErrors.length;
-}
-var valid19 = _errs91 === errors;
-}
-else {
-var valid19 = true;
-}
-if(valid19){
-if(data40.destination !== undefined){
-const _errs92 = errors;
-if(!(validate62(data40.destination, {instancePath:instancePath+"/framework/" + i2+"/declaration/registry_binding/destination",parentData:data40,parentDataProperty:"destination",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
-errors = vErrors.length;
-}
-var valid19 = _errs92 === errors;
-}
-else {
-var valid19 = true;
-}
-}
-}
-}
-}
-}
-}
-else {
-const err38 = {};
-if(vErrors === null){
-vErrors = [err38];
-}
-else {
-vErrors.push(err38);
-}
-errors++;
-}
-}
-}
-}
-}
-}
-else {
-const err39 = {};
-if(vErrors === null){
-vErrors = [err39];
-}
-else {
-vErrors.push(err39);
-}
-errors++;
-}
-}
-var _valid3 = _errs83 === errors;
+var _valid3 = _errs75 === errors;
 if(_valid3 && valid11){
 valid11 = false;
 passing0 = [passing0, 3];
@@ -8001,11 +7948,43 @@ if(props2 !== true){
 props2 = true;
 }
 }
-const _errs93 = errors;
-if(errors === _errs93){
+const _errs89 = errors;
+if(errors === _errs89){
 if(data26 && typeof data26 == "object" && !Array.isArray(data26)){
+let missing12;
+if((data26.wait === undefined) && (missing12 = "wait")){
+const err38 = {};
+if(vErrors === null){
+vErrors = [err38];
+}
+else {
+vErrors.push(err38);
+}
+errors++;
+}
+else {
+const _errs91 = errors;
+for(const key12 in data26){
+if(!(key12 === "wait")){
+const err39 = {};
+if(vErrors === null){
+vErrors = [err39];
+}
+else {
+vErrors.push(err39);
+}
+errors++;
+break;
+}
+}
+if(_errs91 === errors){
+if(data26.wait !== undefined){
+let data43 = data26.wait;
+const _errs92 = errors;
+if(errors === _errs92){
+if(data43 && typeof data43 == "object" && !Array.isArray(data43)){
 let missing13;
-if((data26.child === undefined) && (missing13 = "child")){
+if(((((((data43.correlation === undefined) && (missing13 = "correlation")) || ((data43.target === undefined) && (missing13 = "target"))) || ((data43.phase === undefined) && (missing13 = "phase"))) || ((data43.deadline_ms === undefined) && (missing13 = "deadline_ms"))) || ((data43.observer === undefined) && (missing13 = "observer"))) || ((data43.resolution_input === undefined) && (missing13 = "resolution_input"))){
 const err40 = {};
 if(vErrors === null){
 vErrors = [err40];
@@ -8016,9 +7995,9 @@ vErrors.push(err40);
 errors++;
 }
 else {
-const _errs95 = errors;
-for(const key13 in data26){
-if(!(key13 === "child")){
+const _errs94 = errors;
+for(const key13 in data43){
+if(!((((((key13 === "correlation") || (key13 === "target")) || (key13 === "phase")) || (key13 === "deadline_ms")) || (key13 === "observer")) || (key13 === "resolution_input"))){
 const err41 = {};
 if(vErrors === null){
 vErrors = [err41];
@@ -8030,14 +8009,35 @@ errors++;
 break;
 }
 }
-if(_errs95 === errors){
-if(data26.child !== undefined){
-let data45 = data26.child;
+if(_errs94 === errors){
+if(data43.correlation !== undefined){
+const _errs95 = errors;
+if(!(validate232(data43.correlation, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/correlation",parentData:data43,parentDataProperty:"correlation",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
+errors = vErrors.length;
+}
+var valid20 = _errs95 === errors;
+}
+else {
+var valid20 = true;
+}
+if(valid20){
+if(data43.target !== undefined){
 const _errs96 = errors;
-if(errors === _errs96){
-if(data45 && typeof data45 == "object" && !Array.isArray(data45)){
-let missing14;
-if((((((((data45.pid === undefined) && (missing14 = "pid")) || ((data45.generation === undefined) && (missing14 = "generation"))) || ((data45.phase === undefined) && (missing14 = "phase"))) || ((data45.attempts === undefined) && (missing14 = "attempts"))) || ((data45.limit === undefined) && (missing14 = "limit"))) || ((data45.retry_at_ms === undefined) && (missing14 = "retry_at_ms"))) || ((data45.successor === undefined) && (missing14 = "successor"))){
+if(!(validate56(data43.target, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/target",parentData:data43,parentDataProperty:"target",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+errors = vErrors.length;
+}
+var valid20 = _errs96 === errors;
+}
+else {
+var valid20 = true;
+}
+if(valid20){
+if(data43.phase !== undefined){
+let data46 = data43.phase;
+const _errs97 = errors;
+if(typeof data46 !== "string"){
 const err42 = {};
 if(vErrors === null){
 vErrors = [err42];
@@ -8047,10 +8047,7 @@ vErrors.push(err42);
 }
 errors++;
 }
-else {
-const _errs98 = errors;
-for(const key14 in data45){
-if(!(((((((key14 === "pid") || (key14 === "generation")) || (key14 === "phase")) || (key14 === "attempts")) || (key14 === "limit")) || (key14 === "retry_at_ms")) || (key14 === "successor"))){
+if(!((((data46 === "waiting") || (data46 === "replied")) || (data46 === "timed_out")) || (data46 === "cancelled"))){
 const err43 = {};
 if(vErrors === null){
 vErrors = [err43];
@@ -8059,38 +8056,57 @@ else {
 vErrors.push(err43);
 }
 errors++;
-break;
 }
+var valid20 = _errs97 === errors;
 }
-if(_errs98 === errors){
-if(data45.pid !== undefined){
+else {
+var valid20 = true;
+}
+if(valid20){
+if(data43.deadline_ms !== undefined){
 const _errs99 = errors;
-if(!(validate56(data45.pid, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/pid",parentData:data45,parentDataProperty:"pid",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+if(!(validate62(data43.deadline_ms, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/deadline_ms",parentData:data43,parentDataProperty:"deadline_ms",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
 errors = vErrors.length;
 }
-var valid21 = _errs99 === errors;
+var valid20 = _errs99 === errors;
 }
 else {
-var valid21 = true;
+var valid20 = true;
 }
-if(valid21){
-if(data45.generation !== undefined){
+if(valid20){
+if(data43.observer !== undefined){
 const _errs100 = errors;
-if(!(validate56(data45.generation, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/generation",parentData:data45,parentDataProperty:"generation",rootData,dynamicAnchors}))){
+if(!(validate62(data43.observer, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/observer",parentData:data43,parentDataProperty:"observer",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
+errors = vErrors.length;
+}
+var valid20 = _errs100 === errors;
+}
+else {
+var valid20 = true;
+}
+if(valid20){
+if(data43.resolution_input !== undefined){
+const _errs101 = errors;
+if(!(validate56(data43.resolution_input, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/resolution_input",parentData:data43,parentDataProperty:"resolution_input",rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
 errors = vErrors.length;
 }
-var valid21 = _errs100 === errors;
+var valid20 = _errs101 === errors;
 }
 else {
-var valid21 = true;
+var valid20 = true;
 }
-if(valid21){
-if(data45.phase !== undefined){
-let data48 = data45.phase;
-const _errs101 = errors;
-if(typeof data48 !== "string"){
+}
+}
+}
+}
+}
+}
+}
+}
+else {
 const err44 = {};
 if(vErrors === null){
 vErrors = [err44];
@@ -8100,7 +8116,12 @@ vErrors.push(err44);
 }
 errors++;
 }
-if(!((((((((data48 === "watching") || (data48 === "retry_wait")) || (data48 === "retry_requested")) || (data48 === "exhausted")) || (data48 === "retired")) || (data48 === "suspended")) || (data48 === "placement_unavailable")) || (data48 === "initializing"))){
+}
+}
+}
+}
+}
+else {
 const err45 = {};
 if(vErrors === null){
 vErrors = [err45];
@@ -8110,95 +8131,8 @@ vErrors.push(err45);
 }
 errors++;
 }
-var valid21 = _errs101 === errors;
 }
-else {
-var valid21 = true;
-}
-if(valid21){
-if(data45.attempts !== undefined){
-const _errs103 = errors;
-if(!(validate134(data45.attempts, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/attempts",parentData:data45,parentDataProperty:"attempts",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate134.errors : vErrors.concat(validate134.errors);
-errors = vErrors.length;
-}
-var valid21 = _errs103 === errors;
-}
-else {
-var valid21 = true;
-}
-if(valid21){
-if(data45.limit !== undefined){
-const _errs104 = errors;
-if(!(validate134(data45.limit, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/limit",parentData:data45,parentDataProperty:"limit",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate134.errors : vErrors.concat(validate134.errors);
-errors = vErrors.length;
-}
-var valid21 = _errs104 === errors;
-}
-else {
-var valid21 = true;
-}
-if(valid21){
-if(data45.retry_at_ms !== undefined){
-const _errs105 = errors;
-if(!(validate56(data45.retry_at_ms, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/retry_at_ms",parentData:data45,parentDataProperty:"retry_at_ms",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
-errors = vErrors.length;
-}
-var valid21 = _errs105 === errors;
-}
-else {
-var valid21 = true;
-}
-if(valid21){
-if(data45.successor !== undefined){
-const _errs106 = errors;
-if(!(validate62(data45.successor, {instancePath:instancePath+"/framework/" + i2+"/declaration/child/successor",parentData:data45,parentDataProperty:"successor",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
-errors = vErrors.length;
-}
-var valid21 = _errs106 === errors;
-}
-else {
-var valid21 = true;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-else {
-const err46 = {};
-if(vErrors === null){
-vErrors = [err46];
-}
-else {
-vErrors.push(err46);
-}
-errors++;
-}
-}
-}
-}
-}
-}
-else {
-const err47 = {};
-if(vErrors === null){
-vErrors = [err47];
-}
-else {
-vErrors.push(err47);
-}
-errors++;
-}
-}
-var _valid3 = _errs93 === errors;
+var _valid3 = _errs89 === errors;
 if(_valid3 && valid11){
 valid11 = false;
 passing0 = [passing0, 4];
@@ -8211,215 +8145,17 @@ if(props2 !== true){
 props2 = true;
 }
 }
-const _errs107 = errors;
-if(errors === _errs107){
-if(data26 && typeof data26 == "object" && !Array.isArray(data26)){
-let missing15;
-if((data26.wait === undefined) && (missing15 = "wait")){
-const err48 = {};
-if(vErrors === null){
-vErrors = [err48];
-}
-else {
-vErrors.push(err48);
-}
-errors++;
-}
-else {
-const _errs109 = errors;
-for(const key15 in data26){
-if(!(key15 === "wait")){
-const err49 = {};
-if(vErrors === null){
-vErrors = [err49];
-}
-else {
-vErrors.push(err49);
-}
-errors++;
-break;
-}
-}
-if(_errs109 === errors){
-if(data26.wait !== undefined){
-let data53 = data26.wait;
-const _errs110 = errors;
-if(errors === _errs110){
-if(data53 && typeof data53 == "object" && !Array.isArray(data53)){
-let missing16;
-if(((((((data53.correlation === undefined) && (missing16 = "correlation")) || ((data53.target === undefined) && (missing16 = "target"))) || ((data53.phase === undefined) && (missing16 = "phase"))) || ((data53.deadline_ms === undefined) && (missing16 = "deadline_ms"))) || ((data53.observer === undefined) && (missing16 = "observer"))) || ((data53.resolution_input === undefined) && (missing16 = "resolution_input"))){
-const err50 = {};
-if(vErrors === null){
-vErrors = [err50];
-}
-else {
-vErrors.push(err50);
-}
-errors++;
-}
-else {
-const _errs112 = errors;
-for(const key16 in data53){
-if(!((((((key16 === "correlation") || (key16 === "target")) || (key16 === "phase")) || (key16 === "deadline_ms")) || (key16 === "observer")) || (key16 === "resolution_input"))){
-const err51 = {};
-if(vErrors === null){
-vErrors = [err51];
-}
-else {
-vErrors.push(err51);
-}
-errors++;
-break;
-}
-}
-if(_errs112 === errors){
-if(data53.correlation !== undefined){
-const _errs113 = errors;
-if(!(validate232(data53.correlation, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/correlation",parentData:data53,parentDataProperty:"correlation",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
-errors = vErrors.length;
-}
-var valid23 = _errs113 === errors;
-}
-else {
-var valid23 = true;
-}
-if(valid23){
-if(data53.target !== undefined){
-const _errs114 = errors;
-if(!(validate56(data53.target, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/target",parentData:data53,parentDataProperty:"target",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
-errors = vErrors.length;
-}
-var valid23 = _errs114 === errors;
-}
-else {
-var valid23 = true;
-}
-if(valid23){
-if(data53.phase !== undefined){
-let data56 = data53.phase;
-const _errs115 = errors;
-if(typeof data56 !== "string"){
-const err52 = {};
-if(vErrors === null){
-vErrors = [err52];
-}
-else {
-vErrors.push(err52);
-}
-errors++;
-}
-if(!((((data56 === "waiting") || (data56 === "replied")) || (data56 === "timed_out")) || (data56 === "cancelled"))){
-const err53 = {};
-if(vErrors === null){
-vErrors = [err53];
-}
-else {
-vErrors.push(err53);
-}
-errors++;
-}
-var valid23 = _errs115 === errors;
-}
-else {
-var valid23 = true;
-}
-if(valid23){
-if(data53.deadline_ms !== undefined){
-const _errs117 = errors;
-if(!(validate62(data53.deadline_ms, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/deadline_ms",parentData:data53,parentDataProperty:"deadline_ms",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
-errors = vErrors.length;
-}
-var valid23 = _errs117 === errors;
-}
-else {
-var valid23 = true;
-}
-if(valid23){
-if(data53.observer !== undefined){
-const _errs118 = errors;
-if(!(validate62(data53.observer, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/observer",parentData:data53,parentDataProperty:"observer",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate62.errors : vErrors.concat(validate62.errors);
-errors = vErrors.length;
-}
-var valid23 = _errs118 === errors;
-}
-else {
-var valid23 = true;
-}
-if(valid23){
-if(data53.resolution_input !== undefined){
-const _errs119 = errors;
-if(!(validate56(data53.resolution_input, {instancePath:instancePath+"/framework/" + i2+"/declaration/wait/resolution_input",parentData:data53,parentDataProperty:"resolution_input",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
-errors = vErrors.length;
-}
-var valid23 = _errs119 === errors;
-}
-else {
-var valid23 = true;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-else {
-const err54 = {};
-if(vErrors === null){
-vErrors = [err54];
-}
-else {
-vErrors.push(err54);
-}
-errors++;
-}
-}
-}
-}
-}
-}
-else {
-const err55 = {};
-if(vErrors === null){
-vErrors = [err55];
-}
-else {
-vErrors.push(err55);
-}
-errors++;
-}
-}
-var _valid3 = _errs107 === errors;
-if(_valid3 && valid11){
-valid11 = false;
-passing0 = [passing0, 5];
-}
-else {
-if(_valid3){
-valid11 = true;
-passing0 = 5;
-if(props2 !== true){
-props2 = true;
-}
-}
-}
 }
 }
 }
 }
 if(!valid11){
-const err56 = {};
+const err46 = {};
 if(vErrors === null){
-vErrors = [err56];
+vErrors = [err46];
 }
 else {
-vErrors.push(err56);
+vErrors.push(err46);
 }
 errors++;
 }
@@ -8445,38 +8181,38 @@ var valid10 = true;
 }
 }
 else {
-const err57 = {};
+const err47 = {};
 if(vErrors === null){
-vErrors = [err57];
+vErrors = [err47];
 }
 else {
-vErrors.push(err57);
+vErrors.push(err47);
 }
 errors++;
 }
 }
 var _valid2 = _errs46 === errors;
 valid9 = valid9 || _valid2;
-const _errs120 = errors;
+const _errs102 = errors;
 if(data23 !== null){
-const err58 = {};
+const err48 = {};
 if(vErrors === null){
-vErrors = [err58];
+vErrors = [err48];
 }
 else {
-vErrors.push(err58);
+vErrors.push(err48);
 }
 errors++;
 }
-var _valid2 = _errs120 === errors;
+var _valid2 = _errs102 === errors;
 valid9 = valid9 || _valid2;
 if(!valid9){
-const err59 = {};
+const err49 = {};
 if(vErrors === null){
-vErrors = [err59];
+vErrors = [err49];
 }
 else {
-vErrors.push(err59);
+vErrors.push(err49);
 }
 errors++;
 validate300.errors = vErrors;

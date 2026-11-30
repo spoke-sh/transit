@@ -188,11 +188,7 @@ worksheet binds its data source. Direct Table data and query progress can have
 different resource IDs. SQL inspection, suggestions and result source evidence
 refer to the data declaration, while query recovery retains its execution route.
 
-Resource-entry inspection interprets a typed Table head only when its current
-format, object key and resource identity agree. It reports the recorded head
-revision, row count, pending operation, retirement state and immutable schema
-publication reference. It does not infer column names or decode application rows
-from that head. Use authorized catalog inspection for column definitions. Query
+Catalog inspection reports the Table definition and observed partition position under the current Table grant. Native resource entries expose their own scoped framework records. Query
 record inspection reports the current request and execution records, including
 their result references and attributed failures. Every lens retains its source
 PID, resource, key and observed revisions; current read revocation removes access

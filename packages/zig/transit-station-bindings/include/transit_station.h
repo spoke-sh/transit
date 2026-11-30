@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 #define STATION_ABI_VERSION 1u
-#define STATION_ABI_DEFINITION "5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749"
+#define STATION_ABI_DEFINITION "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
 #define STATION_MINIMUM_STACK_BYTES 8388608u
 typedef struct station_query_client station_query_client;
 typedef struct station_catalog_client station_catalog_client;

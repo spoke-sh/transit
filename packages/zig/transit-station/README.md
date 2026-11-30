@@ -124,9 +124,7 @@ revision; the cache is not an authorization cache or a retained version.
 [Publications](docs/publications.md) stage larger immutable records with explicit
 quotas, one final visibility decision and resumable cleanup.
 [Ordered indexes](docs/indexes.md) use bounded path copying and resumable candidate
-nodes. [General Table candidates](docs/table-data.md) compose typed rows and
-collision-safe key indexes with bounded private overlays and resumable KV pages,
-without publishing a Table head.
+nodes. The database owns [typed Tables](../../../docs/handbook/reference/tables.md).
 [Services](docs/services.md) provide scoped names, timed waits and supervision
 with a separately authorized controller. [Query capture](docs/queries.md) retains
 source cuts and publishes verifiable Arrow pages in the query worker’s declared KV.

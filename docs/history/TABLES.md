@@ -5,12 +5,12 @@ for the current public explanation shared by users, developers and agents.
 Consult this record for rationale and proposals; it does not extend a qualified profile.
 
 Use a Table for typed rows in a durable resource. Begin with the
-[Table API guide](../../packages/zig/transit-station/docs/tables.md) for mutations
+[Table API guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md) for mutations
 and the [SQL reference](../handbook/reference/sql.md) for reads. A Table is a Station
 abstraction; its values and query schema are not kernel policy.
 
 Status: the bounded M9 Table/Fuze profile is implemented; the
-[Table guide](../../packages/zig/transit-station/docs/tables.md) owns exact type,
+[Table guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md) owns exact type,
 capacity and result-delivery limits. Broader transaction/query directions below
 remain planned. [State](STATE.md) owns the underlying resource
 contract; [Station](STATION.md) owns behaviors and remote request/reply.
@@ -37,7 +37,7 @@ row, descriptor, correlation and result keys share the resource's capacity.
 An Arrow row number is not a primary key. Distinguish absent rows, null fields,
 empty values, deleted rows and unavailable history.
 
-The operation model is below; the [Table API guide](../../packages/zig/transit-station/docs/tables.md)
+The operation model is below; the [Table API guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md)
 defines the implemented local methods and remote commands. Broader transaction
 forms remain design direction.
 
@@ -145,7 +145,7 @@ kernels. M9 pins the `rupurt/zarrow` and `rupurt/zarrow-compute` Zig 0.17 forks.
 review inspected source on 2026-09-24. The
 [integration proof](../../packages/zig/transit-fuze/docs/integration.md) now qualifies
 the exact dependencies, IPC and C interfaces. The
-[Station Table guide](../../packages/zig/transit-station/docs/tables.md) owns the
+[Station Table guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md) owns the
 implemented layout, capacity, query policy and captured-reply profile.
 
 | Source reviewed | Finding and consequence |

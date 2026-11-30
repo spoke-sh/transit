@@ -1,4 +1,3 @@
-import { ByteSize } from "./quantity";
 import { Link } from "@tanstack/react-router";
 import type { StateResponse } from "@transit/board-client";
 import { present, text } from "./components";
@@ -19,24 +18,6 @@ function Declaration({ lens }: { lens: Lens }) {
         <h3>Station GenServer</h3>
         <p>
           Declared behavior v1 · <Pid id={lens.source.pid} />
-        </p>
-      </>
-    );
-  if ("table" in d)
-    return (
-      <>
-        <h3>Table {text(d.table.object)}</h3>
-        <p>
-          Head revision {text(d.table.revision)} · {text(d.table.rows)} recorded rows ·{" "}
-          {d.table.retired ? "Retired" : "Active"}
-        </p>
-        {d.table.pending !== null && <p>Pending operation {text(d.table.pending)}</p>}
-        <p>
-          Schema record {text(d.table.schema.record)} · <ByteSize value={d.table.schema.bytes} />
-        </p>
-        <p>
-          Schema publication digest:{" "}
-          <code>{d.table.schema.digest.map((b) => b.toString(16).padStart(2, "0")).join("")}</code>
         </p>
       </>
     );

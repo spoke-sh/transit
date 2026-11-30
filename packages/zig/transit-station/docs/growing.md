@@ -123,28 +123,13 @@ or stop; it must not convert missing read evidence into a successful proposal or
 a durable handler-failure marker. A transport-capable reader is not a sandbox:
 deployment isolation remains necessary for untrusted native code.
 
-`TableCreation`, `TableReader` and `TableWrite` share the general typed schema,
-immutable row/index representation and exact operation identities. Creation and
-mutation can require multiple committed steps; applications durably schedule
-continuations and publish replies only after the terminal outcome. A full Table
-need not fit in resident memory. See [Tables](tables.md) for ownership, limits
-and mutation composition.
-
-`Turn.page(after)` reads at most eight committed KV entries; private
-mutations must be absent. `table.page(allocator, source, cursor, limit)` decodes
-one to eight owned logical rows in internal identity order. Its returned `next`
-binds the source ID, resource, revision, object and exact head. Passing it to another source or
-Table fails with `StaleTableCursor`. Only null establishes completion; an empty
-final page is possible. Keep one captured view throughout iteration. Failure or
+`Turn.page(after)` reads at most eight committed KV entries. Open the page before staging private mutations. Keep the captured view throughout iteration. Failure or
 expiry cannot silently recapture a newer version, and read failures poison the
 private proposal as point reads do.
 
 `var source = turn.committed()` borrows the same captured cut explicitly.
 Its `read` and `page` both exclude private inserts, updates and deletes, including
-when the source is borrowed after those changes. `TableReader` also uses this
-committed cut when passed a turn directly. This lets a framework composition
-check committed state while staging unrelated setup records; it never merges an
-overlay into an ordered page. `Turn.page` keeps its rejection after private writes.
+when the source is borrowed after those changes. `Turn.page` rejects a scan after private writes.
 The source acquires no new view, retains no history and adds no permission.
 Keep it within the turn's lifetime. A changed source/view binding rejects, and
 point/page failures poison the original proposal. Current native read and commit
@@ -160,14 +145,7 @@ its future `{pid, input, index}` identity. Store that ID in the same private
 proposal as the job/progress that will use it. No bytes become visible early;
 the retained source excludes this turn's private writes.
 
-`var source = try turn.openVersion(id)` opens a read-only source.
-`TableReader.open(allocator, &source, object)`, `table.getKey(allocator, &source, cells)`
-and `table.page(allocator, &source, cursor, limit)` use the captured schema and
-owned logical values. Release readers and rows/pages with `deinit`. The cursor's
-`basis.cut` distinguishes a turn view from a retained version. Reopen
-the same durable ID in a replacement handler to resume its saved cursor; do not
-reuse the borrowed `source` pointer after the turn ends. KV callers can use
-`source.read(key)` or `source.page(after)` directly.
+`var source = try turn.openVersion(id)` opens a read-only source. Use `source.read(key)` or `source.page(after)` to traverse the same version across handler turns.
 
 When the host enables captured read caching, each opened retained source also
 keeps at most 64 point entries, including absence, for that handler invocation.

@@ -46,14 +46,14 @@ class Key:
 
 
 def native_query(key, principal, kind):
-    query = dict(version=1, definition='5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749', realm=REALM, principal=principal, kind=kind)
+    query = dict(version=1, definition='a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012', realm=REALM, principal=principal, kind=kind)
     return dict(query=query, signature=key.sign(hashlib.sha256(b'transit.query.v1\0' + compact(query)).digest()))
 
 
 def native_command(key, principal, sequence, command):
     if 'send' in command:
         command['send'].setdefault('role', None)
-    request = dict(version=1, definition='5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749', realm=REALM, principal=principal, sequence=sequence, command=command)
+    request = dict(version=1, definition='a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012', realm=REALM, principal=principal, sequence=sequence, command=command)
     return dict(request=request, signature=key.sign(hashlib.sha256(b'transit.request.v1\0' + compact(request)).digest()))
 
 
@@ -78,7 +78,7 @@ def subject_proof(key, principal, ingress, context, credential_epoch=None, role=
     if credential_epoch is None:
         observation = key.authority_query(native_query(key, principal, {'authorization': {'role': role, 'kind': {'identity': {}}}}))
         credential_epoch = observation['body']['authorization']['body']['identity']['credential_epoch']
-    claim = dict(definition='5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749', realm=realm, principal=principal, credential_epoch=credential_epoch, role=role, audience=ingress, context=list(context))
+    claim = dict(definition='a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012', realm=realm, principal=principal, credential_epoch=credential_epoch, role=role, audience=ingress, context=list(context))
     return dict(claim=claim, signature=key.sign(hashlib.sha256(b'transit.authorization.subject.v1\0' + compact(claim)).digest()))
 
 

@@ -64,7 +64,7 @@ identity rather than becoming a fresh request after a sequence conflict.
 [Station's profile](../../../contracts/STATION_V1.md) has 32 live keys per resource,
 shared by application values, schemas, waits, registry records and query results.
 Completed waits and acknowledged results remain retained. The
-[Table guide](../../../packages/zig/transit-station/docs/tables.md) explicitly says
+[Table guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md) explicitly says
 applications eventually exhaust capacity without a chosen reclamation policy.
 M8's kernel catalog collection does not reclaim all Station records.
 

@@ -161,7 +161,7 @@ serializers, predicates and compute kernels run in callers, outside the node.
 
 A Table identifies a schema and keyspace within an associated resource. The
 Table API offers typed mutations, reads/scans and bounded query plans; the
-[package guide](../../packages/zig/transit-station/docs/tables.md) defines the exact
+[package guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md) defines the exact
 implemented method set. Requests to another writer travel through its PID's mailbox;
 local operations contribute to the current handler's proposal. The first query
 surface uses versioned structured operations. M12 implements

@@ -353,34 +353,6 @@
       "meaning": "One complete saved direct Table intent with mandatory definition and canonical request; not a retained-history or Table cardinality limit."
     },
     {
-      "source": "packages/zig/transit-station/src/TableCandidate.zig",
-      "symbol": "max_nodes",
-      "expression": "3 * (2 * (Index.max_level + 1) + 1)",
-      "classification": "working-set",
-      "meaning": "Private point or finite batch overlay budget derived from maximum-depth index edits and a bounded row. Intermediates stay private and durable candidates remain paged."
-    },
-    {
-      "source": "packages/zig/transit-station/src/TableCandidate.zig",
-      "symbol": "max_records",
-      "expression": "max_nodes + 1",
-      "classification": "working-set",
-      "meaning": "Private point or finite batch overlay budget derived from maximum-depth index edits and a bounded row. Intermediates stay private and durable candidates remain paged."
-    },
-    {
-      "source": "packages/zig/transit-station/src/TableCandidate.zig",
-      "symbol": "max_bytes",
-      "expression": "max_nodes * Index.node_bytes + f.TableRow.max_bytes",
-      "classification": "working-set",
-      "meaning": "Private point or finite batch overlay budget derived from maximum-depth index edits and a bounded row. Intermediates stay private and durable candidates remain paged."
-    },
-    {
-      "source": "packages/zig/transit-station/src/TableReader.zig",
-      "symbol": "max_page_rows",
-      "expression": "p.Growth.page_size",
-      "classification": "operation",
-      "meaning": "One general handler read owns at most eight individually bounded decoded rows; neither Table cardinality nor query execution vectors are bounded by this storage page."
-    },
-    {
       "source": "packages/zig/transit-protocol/src/Blocks.zig",
       "symbol": "max_records",
       "expression": "16",

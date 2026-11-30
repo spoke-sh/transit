@@ -579,8 +579,6 @@
       "owner": "contracts/STATION_V1.md",
       "implementation": [
         "packages/zig/transit-station/src/Turn.zig",
-        "packages/zig/transit-station/src/TableReader.zig",
-        "packages/zig/transit-station/src/TableWrite.zig",
         "packages/zig/transit-station/src/Waiting.zig",
         "packages/zig/transit-station/src/growing_test.zig",
         "packages/zig/transit-station/src/GenServer.zig",
@@ -596,21 +594,18 @@
         "test::growing-station"
       ],
       "scenarios": [
-        "Point access beyond 32 Table rows without materializing the resource",
+        "KV point access beyond 32 keys without materializing the resource",
         "Caught read failure poisons validation without publishing partial private work",
         "Cross-resource atomic rollback and read-your-own writes",
         "Wide observer identity and authenticated timeout/reply closure",
         "Legacy wait versions reject growing records and vice versa",
-        "Real retained calls and Table rows survive caller/node/provider restart beyond 32 keys",
+        "Real retained calls and application KV entries survive caller/node/provider restart beyond 32 keys",
         "Caught malformed state response cannot publish private work or a failure marker",
         "Lost accepted turn response retries exact signed bytes without rerunning a handler",
         "Fresh ownership fences an old prepared turn and skips committed initialization",
-        "Typed bounded Table pages preserve order across negative and extreme keys without entering a neighboring Table",
-        "Table continuations reject changed views, resources, Tables and schemas",
         "Private writes cannot enter a committed query scan; scan failures poison publication",
-        "Real recovered writer scans 41 rows in six pages before committing completion",
+        "Real recovered writer scans 41 retained KV entries in six pages before committing completion",
         "Retained source helpers register proposal dependencies and poison caught failures",
-        "Table cursor resumes the same retained version across later handler views",
         "Durable scan progress and self-continuations survive caller/node/provider loss between pages"
       ],
       "limits": "No growing query/result capture, registries, supervision, runtime bindings, foreign ABIs or scale SLO. Real service proof uses explicit public-client outbox delivery and a one-page cache after restart; it does not qualify a growing background courier.",

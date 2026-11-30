@@ -6070,7 +6070,7 @@ resource, four mutations/outputs per turn, one mutated resource and at most
 buffers; it has no queued pipeline or parallel in-flight operators. Slow remote
 consumption is durable mailbox/result state, not a live Arrow task. No optimizer
 rewrite is enabled. Unlimited retention is the default and does not evict old
-waits/results when capacity fills. See the [Table guide](../../../packages/zig/transit-station/docs/tables.md).
+waits/results when capacity fills. See the [Table guide](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/packages/zig/transit-station/docs/tables.md).
 
 Only Zig workers are qualified on Substrate. Client support does not establish
 foreign-VM isolation, public SDK releases or non-Linux portability. Logical

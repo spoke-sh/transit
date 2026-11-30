@@ -1104,73 +1104,9 @@ budget per lane and potentially conflicting prepared candidates. The
 Horizontal write partitioning remains a separate contract; physical reclamation
 uses the root and epoch model below.
 
-## Complete blocks beneath Table records
+## Native blocks and direct Table reads
 
-The question is whether immutable Table data must pay the control record's
-256-byte mutation cost. In the current native-v1 implementation, a resource has
-separate metadata and block indexes under the same accepted catalog root.
-Assume authenticated requests, collision-resistant digests, verified immutable
-storage and conditional authority publication. A prepared root is private until
-that conditional append accepts it. Bytes can survive a failed append without
-becoming accepted Table data.
-
-[Native blocks](../../../contracts/BLOCK_V1.md) bind key, length and content digest
-in the signed logical request. Their body is separate from the authority journal
-record. The core checks the entire body before staging, and the backend reads
-back staged bytes before the complete candidate becomes publishable. One resource root change
-then accepts metadata, block edges, input progress and outputs together. Lost
-replies preserve the exact logical identity and owned bytes; an accepted receipt
-can reconcile without staging them again. This argument depends on the existing
-authority CAS and current-grant checks, not on the location of provider bytes.
-
-[BlockRecord](../../../packages/zig/transit-station/src/BlockRecord.zig) maps typed
-Table records to these blocks. One envelope has 44 bytes of spec plus at most
-65,280 payload bytes. This makes its payload an integral number of the existing
-256-byte logical digest units. Larger rows retain quota-accounted descriptors
-and resume in complete blocks, so the row codec's larger value limit is preserved.
-Metadata definitions, index nodes and most schemas/rows fit one block. Predecessor
-history is another immutable block. Small point writes consequently need only
-head/outcome metadata mutations; they no longer stage a predecessor merely to
-free a control slot. This is a statement about operation structure, not measured
-end-to-end latency.
-
-The resident batch is bounded at sixteen mutations and 128 KiB. Reads acquire
-at most eight blocks with the same byte bound. Table lookahead combines known
-single-block row references; multi-block records fetch at most two parts per
-request. Eight verified index nodes can be cached at one exact cut. Cached bytes
-have no authority: hosts bind the source identity, propagate read failures and
-validate current rights before disclosure or commit.
-
-The private Station Table block path retains these bounded publication and
-read rules. Direct Tables instead read their accepted `TablePartition` state
-through `DirectTableReader`; their row data does not travel through native
-small-value mutations. Each owner supplies its own current-authority checks.
-
-The alternative of increasing small-value size would enlarge every control
-record and authority journal entry. Sending each 256-byte part independently
-keeps messages small but couples logical record size to control transactions.
-The separate block index preserves small metadata while admitting bounded bulk
-I/O. Its costs are another resource index, larger bounded request buffers and
-an explicit ownership/reclamation obligation for staged bytes. Accepted history
-and failed candidate bytes still need distinct physical-liveness decisions.
-
-Reference-store checks in
-[Table tests](../../../packages/zig/transit-station/src/table_pages_test.zig) cover
-lost private proposals, larger-record resumption, exact quota release, corrupted
-record envelopes, retained schemas and current read failures. Run
-`cd packages/zig/transit-station && zig build test` in the pinned shell. Native
-authority/storage schedules are recorded separately in the
-[proof ledger](../../history/qualification/README.md). These checks do not establish scan pruning,
-columnar storage, horizontal write scaling or a latency improvement. The
-[matched service campaign](https://github.com/spoke-sh/transit/blob/a610ecd5dcff22f2d0177b61b905a8e985252c13/tests/mutation_latency/results/2026-10-19/README.md)
-measures the combined implementation separately: narrow INSERT/UPDATE and
-range/full scans improve, while empty and LIMIT 0 console reads regress. Its
-single instrumented INSERT uses one accepted turn instead of two, with fewer
-staged pages and provider attempts. This supports reduced publication work, but
-does not isolate batching from layout, cache capacity or concurrent ownership.
-The same configured page budget is now per lane; node HWM is higher. Retained
-raw reports include the earlier prefetch regression and failed baseline reader,
-and keep ordinary timings separate from instrumented attempt counts.
+Native turns can stage bounded immutable blocks alongside metadata. A resource grant and the exact captured or retained source govern block disclosure. Direct Table reads use the partition root and the current Table grant. A retained Table query pins the accepted definition and position before publishing its Arrow result. [Native state contract](../../../contracts/STATE_V1.md) · [Table observations](../../../contracts/DIRECT_TABLE_V1.md#current-observations) · [Retained queries](../../../contracts/RETAINED_QUERY_V1.md)
 
 ## Physical ownership, uncertainty and collection
 

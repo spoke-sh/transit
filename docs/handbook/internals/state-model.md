@@ -174,64 +174,14 @@ protect a collection from DROP until their owning operation removes them.
 [Retained reads](../../../contracts/DOCUMENT_V1.md#cuts-finite-merge-window-checkpoints-and-retained-reads)
 · [Dependency operations](../../../contracts/DIRECT_TABLE_V1.md#explicit-definition-dependencies)
 
-### Complete Table history under a bounded turn
+### Table observations and retained reads
 
-The question is how a reader can finish a frozen backfill and later recover
-every intervening Table transaction without adding an unbounded resident log
-or exceeding the native metadata and block budgets. The implemented Table history applies
-to one stable Table object; it is separate from the proposed branch mechanisms
-below and from a global snapshot.
-
-Let `H_n` be committed head revision `n`, and `c_n` the native revision of the
-entry that published it. Before accepting `H_(n+1)`, `TableHead.replace` preserves
-`(H_n, c_n)` under immutable key `j/n`. The current head is the upper bound on
-accepted revisions. This construction assumes one fenced resource writer,
-conditional native commit, immutable row/index records and current scoped read
-permission. [The codec and transition checks](../../../contracts/TABLE_DATA_V1.md#complete-committed-head-history)
-specify those records precisely.
-
-Staging `j/n` early cannot falsely admit a successor: it contains only the
-already accepted predecessor, and the current head still names `n`. Conditional
-replacement either accepts the next head with its outcome and input progress,
-or leaves the previous root visible. Induction from the creation head therefore
-gives consecutive predecessor coverage for every accepted head. A retained
-reader finishing at `H_n` resumes at `n+1`, even if many writes completed while
-it was paused. A gap or conflicting predecessor falsifies the coverage premise
-and causes an error. Coalesced invalidation alone cannot provide this property.
-
-The native coordinate must be the head entry's own revision. Using the resource
-revision at the later archive read would move the old Table state forward in
-time; using the archive commit would be wrong for the same reason. The reader
-therefore obtains the head and entry revision together in one bounded native
-page. Reconstructing a Table head at a coordinate does not reconstruct native
-authority, grants or a resource-wide historical view.
-
-Diff traversal merges immutable row identities with at most two owned rows and
-two schemas. It pairs updates, preserves inserts/deletes, and exposes a complete
-transaction boundary even when no row changes. Equal schema/index roots permit
-constant-work no-op completion; other differences can require a full traversal.
-Each replaced head adds one retained block. The small head and receipt mutations
-can share a turn with that block and row/index blocks; candidates beyond the
-separate block-count/byte budget need additional staging. This favors exact
-history and bounded memory without making each predecessor consume a metadata
-write slot. It does not imply sublinear change extraction or a measured catch-up
-rate for large changing relations.
-
-The [proof ledger](../../history/qualification/catalog.md#complete-table-history-and-snapshot-tail)
-records the pinned toolchain commands for the reference-store, codec and signed
-snapshot/tail schedules. The
-[reference-store tests](../../../packages/zig/transit-station/src/table_pages_test.zig)
-exercise missing/corrupt predecessors and allocation failures; the
-[native schedule](https://github.com/spoke-sh/transit/blob/b861597c460896f0bfb7d8568f95ce549e94f38e/tests/typed_table_native.py) uses disk-backed Ursula.
-[Executed results](../../history/qualification/catalog.md#complete-table-history-and-snapshot-tail)
-state which revisions and schedules passed. These observations do not establish
-distributed history availability, automatic retention collection or maintained
-query semantics.
+A Table partition binds its schema and row data to an accepted position. A current observation returns an authorized prefix and identifies the root it read. For a traversal across later writes, acquire a retained snapshot and use its original identity on each page. The authority checks current access before disclosure. [Table reads](../reference/tables.md) · [Current observations](../../../contracts/DIRECT_TABLE_V1.md#current-observations)
 
 | Representation | Additional meaning | Boundary it does not remove |
 | --- | --- | --- |
 | KV | Explicit opaque keys and values | Current access and revision basis |
-| Table | Declared schema, primary keys and typed row encoding | One-resource turn atomicity |
+| Table | Declared schema, primary keys and typed row encoding | Table partition or explicit database transaction |
 | Document | Stable object/operation identities, observed dependencies and explicit conflicts | Fenced acceptance and current write permission |
 
 Document mergeability is a property of changes under declared rules, not

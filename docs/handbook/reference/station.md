@@ -20,17 +20,7 @@ Follow [caller ownership and recovery](callers.md) when implementing a runner.
 
 ## State helpers
 
-Station Table helpers provide application-private typed state and finite queries
-above a native state resource. They publish no catalog name; SQL catalog Tables
-use the separate direct Table owner.
-Documents add accepted structured/text changes with explicit merge conflicts.
-They share growing storage/read/publication primitives; a handler still has the
-one-mutated-resource turn boundary. A Table batch can be atomic within that
-resource without creating a cross-resource transaction.
-
-Handlers use native v1 bounded pages and retained call/query records independently
-of resident worker memory. Configure per-operation and active-work budgets;
-retained collections do not become resident queues.
+Station behaviors stage typed Table and Document changes through the database transaction. Handlers read declared objects under the current grant and bind their work to the actor activation and inbox lease. [Table lifecycle](tables.md) · [Document operations](documents.md)
 
 The ledger example declares a balance Table, a Queue for each actor inbox,
 and KV resources for progress, names and supervision. A balance change, inbox
