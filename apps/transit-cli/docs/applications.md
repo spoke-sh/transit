@@ -49,8 +49,9 @@ Application-enabled neighborhoods configure their dedicated courier to deliver
 all pending recorded outputs in the realm. This includes application self-messages
 and inter-role messages after new PIDs are installed. It walks bounded native
 output pages and retains an exact uncertain delivery request; worker and resource
-grants remain separate. Neighborhoods without application hosting use the built-in
-query owner/requester destination list.
+grants remain separate. A new local database starts with a maintenance grant. Accepting the first
+application with native process roles enrolls the delivery principal. Its signed
+grant receipt survives restart and worker replacement.
 
 A declaration names roles, executable artifacts, compatibility contracts,
 configuration, resources, named associations, explicit grants, callers and
@@ -103,7 +104,7 @@ On a lost management response, resubmit the original frozen signed request.
 A returned status is the current observed
 state, not a new provisioning receipt. Reusing an operation ID for changed intent
 fails. A pending native request is recovered before any fresh root operation,
-including activation of built-in neighborhood workers. Application receipt floors
+including enrollment of the application delivery principal. Application receipt floors
 also detect rollback across an interrupted local checkpoint. Ordinary startup
 never deletes history, resets grants, or creates replacement resources.
 

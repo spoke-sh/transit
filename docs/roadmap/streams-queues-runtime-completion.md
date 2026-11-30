@@ -73,6 +73,16 @@ planned cutover.
 [Retained Table implementation](../../packages/zig/transit-query-direct/README.md)
 · [Replacement and revocation proof](../../tests/query/execution/retained_table_input.zig)
 
+The installed database now opens the catalog and runs SQL before any query
+actor or native delivery principal exists. Its restart proof checks the same
+maintenance receipt, Table data and schema changes after abrupt replacement.
+The registered SQL fixture races two Document jobs at one frontier. It verifies
+both original outcomes after restart, including the rejection, and decodes the
+winning Arrow result. The independent native KV proof pages 41 entries across
+six pages after replacement. Board inspects Tables through the signed catalog.
+[Database installation proof](../../tests/interfaces/installation/server_direct_tables.py)
+· [Registered capture](../../packages/zig/transit-sql-service/src/RegisteredCapture.zig)
+
 ### Direct Document and Table write checkpoints
 
 The signed Document fixture exercises declaration, exact retained cuts and
