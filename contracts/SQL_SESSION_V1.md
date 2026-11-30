@@ -516,8 +516,28 @@ rejected and partial. Observation does not reload. Resume submits the original
 owner request; configuration cancellation is unsupported. This does not create a
 cross-domain transaction.
 
-Captured execution requires a service-owned source binding and a token. Catalog
-accepts the exact compiled bundle and original Query namespace before native
+A database with a registered finite-query Queue accepts native single-Table
+`execute` with `captured: true` and a caller token. The Table must be current
+and the session outside a transaction. Admission stores the exact Fuze plan
+with its typed operands, output schema, Table definition, observed frontier,
+signed pin request, Query job and enqueue operation. The SQL account's token
+binds all of them before upload. A replacement gateway resolves the same
+publication and Queue append. A pending cancellation can close before dispatch.
+Once dispatch has started, recovery settles the original enqueue and requests
+cancellation of that job. A missing reply leaves the outcome unresolved.
+
+The Queue executor retains the input and Arrow result in its registered KV.
+Status and result reads require the requester's current database, schema and
+Table grants. The result service verifies the original source and cursor before
+returning a page. The SQL result carries the Table cut commitment and logical
+source schema fingerprint. Empty and repeated terminal batches carry the same
+coverage and authorization obligations. The SQL account reserves 64 KiB for
+this operation's recovery record. The saved request supplies its execution
+budgets. Historical Tables, projected schemas and views require their own
+capture support.
+
+For an explicitly selected Query source, captured execution requires its
+service-owned binding and a token. Catalog accepts the exact compiled bundle and original Query namespace before native
 Query admission. Each complete signed upload/control request is published in a
 Catalog recovery record before dispatch. A CAS source lane retains that request
 through uncertain sends and records receipt and processed-input evidence before
@@ -584,7 +604,7 @@ pages or execution vectors. A row that does not fit the remaining byte budget
 stays with its bounded source state for the next batch. A row too large for an
 empty batch fails explicitly. Builder rows, retained source state, replay data
 and serialization all remain charged to the session's resident allocator.
-Each captured operation reserves 1 MiB of retained recovery content, with at most
+Each selected-source captured operation reserves 1 MiB of retained recovery content, with at most
 1024 finite publication attempts; incomplete proposals consume that reservation.
 This is an operation bound, not a bound on account history. Source declarations
 are limited to 32 per account. An account's capture lane serializes submission

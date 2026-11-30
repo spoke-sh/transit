@@ -362,14 +362,17 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             binding.purpose = try job.slot.purpose();
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
-                const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
+                const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
                 _ = try upload.begin(&arena, try request.descriptor());
                 _ = try upload.append(&arena, 0, request.sql[0..Upload.page_bytes]);
                 const published: PublicResult = .{ .slot = job.slot, .authority = prepared.authority };
                 try savePublicReference(init, profile, "result-queued", fresh, published);
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.result", .{profile}), .data = try p.Json.valueAlloc(allocator, published) });
+                const identity = (try admin.client.query(.{ .realm = fresh.connection.scope.realm, .principal = fresh.connection.principal, .kind = .{ .authorization = .{ .kind = .identity } } }, fresh.key)).body.authorization.body.identity;
+                const sql_identity = try p.Json.valueAlloc(allocator, .{ .principal = identity.principal, .login_role = identity.login_role, .credential_epoch = identity.credential_epoch });
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-identity", .{profile}), .data = sql_identity });
                 const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = prepared.request });
                 try dir.writeFile(init.io, .{ .sub_path = queued_path, .data = original });
                 try t.expect(try job.inspect(&arena) == null);

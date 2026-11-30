@@ -1,0 +1,101 @@
+"""Native SQL token recovery through the registered Query Queue and result service."""
+import json
+import os
+from pathlib import Path
+import signal
+import struct
+import subprocess
+import time
+from types import SimpleNamespace
+
+from interfaces.installation.server_sql_lifetimes import Local
+from query.logical.fuze_types import descriptor
+
+
+def verify_capture(cli, endpoint, profile, registration, result_port, worker):
+    root = profile.parent
+    sql = root / 'sql'
+    sql.mkdir(mode=0o700)
+    for name in ('activation', 'spill'):
+        (sql / name).mkdir(mode=0o700)
+    original = json.loads(Path(f'{profile}.query-queue').read_bytes())['value']
+    identity = json.loads(Path(f'{profile}.sql-identity').read_bytes())
+    connection = original['admission']['binding']['connection']
+    definition = original['slot']['definition']
+    account = list(bytes([0x51]) * 32)
+    credential = sql / 'credential.json'
+    credential.write_text(json.dumps(dict(version=1, definition=definition, account=account, revision=1,
+                                          **identity, enabled=True, verifier=None)))
+    key = sql / 'table.seed'
+    key.touch(mode=0o600)
+    key.write_text('3b' * 32)
+    binding = dict(resource=connection['scope']['resource'], catalog=connection['scope']['catalog'],
+                   owner=connection['audience'], role=connection['role'], namespace=1)
+    route = dict(queue=registration, url=f'http://127.0.0.1:{result_port}',
+                 limits=dict(requests=200, rows=100, result_bytes=65536))
+    config = dict(version=1, definition=definition, native_url=endpoint, request_timeout_ms=30000,
+                  certificate_file='', certificate_key_file='', activation_directory=str(sql / 'activation'),
+                  spill_directory=str(sql / 'spill'), native=dict(instance=list(os.urandom(16))),
+                  accounts=[dict(name='proof', authentication='peer', peer_uid=os.getuid(),
+                                 verifier_file=str(credential), keys=dict(table=str(key)),
+                                 execution=dict(realm=connection['scope']['realm'], table_principal=identity['principal'],
+                                                account=account, bindings=[binding], operation_quota=10000,
+                                                byte_quota=16*1024*1024),
+                                 databases=[dict(name='transit', binding=binding, retained_queries=route)])])
+    config_file = sql / 'gateway.json'
+    gateway = None
+    client = None
+
+    def start(generation):
+        nonlocal gateway
+        path = sql / f'native-{generation}.sock'
+        config['accounts'][0]['generation'] = generation
+        config['native']['socket'] = str(path)
+        config_file.write_text(json.dumps(config))
+        gateway = subprocess.Popen([cli, '__transit_role_v1', 'sql_gateway', str(config_file)])
+        until = time.monotonic() + 60
+        while not path.exists():
+            assert gateway.poll() is None and time.monotonic() < until, ('gateway startup', generation, gateway.poll())
+            time.sleep(.05)
+        return Local(SimpleNamespace(installation=root, console_config=lambda: dict(endpoint=f'unix:{path}', account='proof'))).open()
+
+    def stop():
+        if gateway is not None:
+            if gateway.poll() is None:
+                gateway.kill()
+            gateway.wait(timeout=15)
+
+    worker.send_signal(signal.SIGSTOP)
+    try:
+        client = start(1)
+        statement = 'SELECT id FROM samples WHERE id = $1'
+        token = list(os.urandom(16))
+        kind = descriptor('int64')
+        def parameter(i):
+            return (b'FVL1' + struct.pack('<H', len(kind)) + kind + bytes([1, 3]) + struct.pack('<q', i)).hex()
+        request = dict(sql=statement, parameters=[parameter(1)], token=token, captured=True)
+        accepted = client.call(dict(execute=request))['operation']
+        assert accepted['identity']['kind'] == 'captured' and accepted['phase'] != 'terminal', accepted
+        client.call(dict(execute=dict(request, parameters=[parameter(0)])), error='SqlTokenConflict')
+        client.http.close()
+        stop()
+        client = start(2)
+        worker.send_signal(signal.SIGCONT)
+        recovered = client.call(dict(status=dict(token=token)))['operation']
+        assert recovered['identity'] == accepted['identity'] and recovered['owner_operation'] == accepted['owner_operation']
+        completed = client.terminal(recovered, outcomes=('applied',))
+        assert client.call(dict(execute=request))['operation'] == completed
+        batch = client.call(dict(result=completed['identity']))['batch']
+        assert batch['complete'] and batch['completion']['rows'] == 1, batch
+        assert batch['rows'] == [[(bytes([3]) + struct.pack('<q', 1)).hex()]], batch['rows']
+        assert batch['observation']['data']['source']['kind'] == 'table', batch['observation']
+        assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
+        client.close()
+    finally:
+        if worker.poll() is None:
+            worker.send_signal(signal.SIGCONT)
+        if client is not None:
+            client.http.close()
+        stop()
+    print('Native SQL recovered the original account token and bound SELECT across gateway replacement, '
+          'then returned its verified Table result.', flush=True)

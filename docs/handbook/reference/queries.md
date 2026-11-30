@@ -181,7 +181,16 @@ A terminal failure has no complete result. Correcting the query or its authorize
 budget requires a new submission. Infrastructure or transport failure without a
 recorded terminal outcome retains the original recovery obligation.
 
-Explicit durable queries use the query v1 captured-query path. The requester
+A database can register a Queue executor for finite captures over a current
+Table. A native SQL client requests capture with its account token. Transit
+saves the prepared plan, typed parameter values and the original Table frontier
+before enqueue. After reconnecting, the client can look up the token, observe
+the job and open its Arrow result under its current grants. Each result records
+the Table cut and the logical input schema. The executor can recover the saved
+job after gateway or worker replacement.
+See the [SQL session contract](../../../contracts/SQL_SESSION_V1.md).
+
+Durable queries over an explicitly selected Query source use the query v1 captured-query path. The requester
 uploads and seals the plan bundle, then makes a durable source call. The source
 retains a native KV/Document version or an exact direct Table pin, stages Arrow segments through bounded Publication turns,
 publishes a complete manifest and returns its reference through the original

@@ -1483,6 +1483,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                                 wait_status(status_path, child, lambda s: s["ready"] and s["observed_ms"] > initial["observed_ms"]
                                             and s["completed_passes"] == 0, timeout=30)
                                 subprocess.run([caller, endpoint, "retained-input-requester-read", str(profile)], check=True, timeout=180)
+                                originals = fault.pop("queue_originals")
+                                assert all(originals[phase][2] >= 2 for phase in ("settle", "release"))
+                                from query.execution.registered_sql_capture import verify_capture
+                                verify_capture(query_server, endpoint, profile, registration, result_port, child)
                                 if retained_consumer is not None:
                                     viewer_key = root / "requester.seed"
                                     viewer_key.touch(mode=0o600, exist_ok=False)
@@ -1496,7 +1500,6 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                             authority.kill()
                             authority.wait(timeout=15)
                             authority = start()
-                    assert all(fault["queue_originals"][phase][2] >= 2 for phase in ("settle", "release"))
                     subprocess.run([caller, endpoint, "retained-input-host-queue-verify", str(profile)], check=True, timeout=180)
                     print("Installed query host recovered its original result after publication reply loss and completed pin cleanup.", flush=True)
                 assert fault["buffer_revoked"] and not fault["buffer_armed"]
