@@ -9380,6 +9380,7 @@
         "documentEntry()": "<inferred>",
         "enqueueCatalogWalk()": "<inferred>",
         "enqueueDocumentRoots()": "<inferred>",
+        "enqueueTableContent()": "<inferred>",
         "fromFrame()": "<inferred>",
         "logEntry()": "<inferred>",
         "markContent()": "<inferred>",
@@ -9405,7 +9406,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 731,
+        "try": 734,
         "catch": 1
       },
       "imports": [
