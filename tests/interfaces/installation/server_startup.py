@@ -74,7 +74,7 @@ def empty_installation(cli, node, host):
         fixture.start(); fixture.ready(); fixture.stop()
         assert 'opening installation' in Path(fixture.logs[-1].name).read_text()
         after = fixture.record()
-        for field in ('installation', 'root_public', 'provision', 'authorization_steps'):
+        for field in ('installation', 'root_public', 'service_grants', 'authorization_steps'):
             assert before[field] == after[field], field
         success = True
         print('Startup: empty-directory refusal and existing-only restart preserve installation, keys and grants.', flush=True)

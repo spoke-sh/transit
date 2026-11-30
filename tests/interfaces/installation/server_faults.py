@@ -103,7 +103,7 @@ def reusable_connections(fixture):
                         {'X-Transit-Control': 'snapshot'}, direct)[0] == 400
     from interfaces.installation.server_application_faults import ExistingKey, native
     root_key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
-    watched = native(root_key, fixture.config['realm'], 0, {'process': fixture.record()['provision'][4]})
+    watched = native(root_key, fixture.config['realm'], 0, {'process': fixture.record()['database_root']['audience']})
     encoded = json.dumps(watched).encode()
     status, body = response(fixture, '/v1/query', encoded)
     assert status == 200
@@ -290,53 +290,6 @@ def gateway(fixture):
     print(f"Transit gateway: native denial/status, private headers, body limit and stalled-data control passed; health {elapsed * 1000:.2f} ms, sampled RSS {rss} bytes", flush=True)
 
 
-def worker_rotation(fixture):
-    """Recover an accepted rotation, then prove restart preserves revocation."""
-    from interfaces.installation.server_application_faults import ExistingKey, arm, native, post, wait_file
-    enrolled = [worker['enrollment'] for worker in fixture.record()['workers']]
-    keys = [worker['public_key'] for worker in fixture.record()['workers']]
-    fixture.stop()
-    arm(fixture, 'rotate_worker', 'builtin-rotation', principal=0)
-    fixture.start()
-    wait_file(fixture.root / 'dropped-builtin-rotation.json')
-    dropped = json.loads((fixture.root / 'dropped-builtin-rotation.json').read_text())
-    original = json.loads(bytes.fromhex(dropped['body']))
-    pending = fixture.record()['pending']
-    assert pending['signed'] == original and pending['effect'] == 'activation'
-    assert original['request']['command']['rotate_worker']['expected_public_key'] == keys[0]
-    fixture.stop(kill=True)
-    assert fixture.record()['pending'] == pending
-    (fixture.root / 'release-builtin-rotation').touch()
-    fixture.start()
-    fixture.ready()
-    wait_file(fixture.root / 'retried-builtin-rotation')
-    assert [worker['enrollment'] for worker in fixture.record()['workers']] == enrolled
-    assert all(worker['public_key'] != key for worker, key in zip(fixture.record()['workers'], keys))
-    receipt = post(fixture.config['ports']['node'], '/v1/command', original, retry_unavailable=True)
-    assert receipt == json.loads(bytes.fromhex(dropped['receipt']))
-    fixture.console('SELECT COUNT(*) FROM items;\n')
-
-    # Freeze the supervisor's root writer while an explicit administrative
-    # revocation commits. Restart must never manufacture a replacement grant.
-    os.kill(fixture.process.pid, signal.SIGSTOP)
-    try:
-        root = ExistingKey(fixture.root, fixture.installation / 'root.seed')
-        basis = post(fixture.config['ports']['node'], '/v1/query',
-                     native(root, fixture.config['realm'], 0, {'capabilities': {}}), retry_unavailable=True)
-        post(fixture.config['ports']['node'], '/v1/command',
-             native(root, fixture.config['realm'], 0, {'revoke': 20}, basis['principal_sequence'] + 1), retry_unavailable=True)
-    finally:
-        # SIGTERM cannot drain a stopped manager, including on a proof failure.
-        fixture.stop(kill=True)
-    fixture.start()
-    assert fixture.process.wait(timeout=30) != 0
-    assert not fixture.process.stdout.read(), 'Revoked worker reached core readiness'
-    record = fixture.record()
-    assert [worker['enrollment'] for worker in record['workers']] == enrolled
-    assert set(record['pending']['signed']['request']['command']) == {'rotate_worker'}
-    print('Built-in workers: original rotation receipt recovered after manager death; revoked principal was not re-granted.', flush=True)
-
-
 def unavailable_bootstrap(cli, node, host):
     """Lost provisioning receipts preserve the live node and exact request."""
     from interfaces.installation.server_application_faults import arm, install_peer, wait_file
@@ -356,10 +309,9 @@ def unavailable_bootstrap(cli, node, host):
         signed = json.loads(bytes.fromhex(original['body']))
         assert signed['request']['command'] == dict(spawn=dict(
             allow_collection=False, code=1, work_before_ms=None, settle_before_ms=None))
-        assert json.loads(bytes.fromhex(original['receipt']))['position'] == fixture.record()['provision'][0]
+        assert json.loads(bytes.fromhex(original['receipt']))['position'] == fixture.record()['database_root']['audience']
         assert 'server.retry' not in Path(fixture.logs[-1].name).read_text()
         fixture.console('SELECT COUNT(*) FROM items;\n')
-        worker_rotation(fixture)
         success = True
         print('Transit provisioning: a lost accepted provisioning receipt retries byte-for-byte on the same live node and reaches SQL readiness.', flush=True)
     finally:
@@ -384,7 +336,7 @@ def partial_bootstrap(cli, node, host):
             except FileNotFoundError:
                 time.sleep(.002)
                 continue
-            if before["pending"] and before["pending"]["effect"] == "provision":
+            if before["pending"] and before["pending"]["effect"] in ("database_audience", "database_resource", "table_registrar", "maintenance"):
                 frozen = before["pending"]
                 break
             time.sleep(.002)
@@ -399,11 +351,16 @@ def partial_bootstrap(cli, node, host):
         assert 'resuming installation' in Path(fixture.logs[-1].name).read_text()
         after = fixture.record()
         assert after["installation"] == before["installation"] and after["root_public"] == before["root_public"]
-        for expected, actual in zip(before["provision"], after["provision"]):
+        for name, expected in before["service_grants"].items():
+            actual = after["service_grants"][name]
             if expected is not None:
                 assert expected == actual
         status, body = response(fixture, "/v1/command", json.dumps(frozen["signed"], separators=(",", ":")).encode())
-        assert status == 200 and json.loads(body)["position"] == after["provision"][frozen["index"]], (status, body)
+        receipts = dict(database_audience=after["database_root"]["audience"],
+                        database_resource=after["database_root"]["resource"],
+                        table_registrar=after["table_registrar_receipt"],
+                        maintenance=after["service_grants"]["maintenance"])
+        assert status == 200 and json.loads(body)["position"] == receipts[frozen["effect"]], (status, body)
         fixture.console(".schema\n.quit\n")
         gateway(fixture)
         success = True
@@ -444,7 +401,7 @@ def rollback(cli, node, host):
         shutil.rmtree(native)
         shutil.copytree(snapshot, native)
         fixture.refusal("retained authority is older than the recorded recovery position")
-        assert fixture.record()["provision"] == old["provision"]
+        assert fixture.record()["service_grants"] == old["service_grants"]
         success = True
         print("Transit recovery: changed executable and provider history below the recorded observation are refused", flush=True)
     finally:

@@ -14,7 +14,7 @@ const Signals = @import("../Signals.zig");
 const StationServices = @import("StationServices.zig");
 const Self = @This();
 const Diagnostic = @import("../Diagnostic.zig");
-const Role = enum { node, source, requester, courier, gateway, board, maintenance, sql, station };
+const Role = enum { node, courier, gateway, board, maintenance, sql, station };
 init: std.process.Init,
 installation: *Installation,
 executable: []const u8,
@@ -25,7 +25,7 @@ startup: *Startup,
 config_path: []const u8,
 loaded: Config.Loaded,
 boot: [16]u8,
-processes: [7]Process = @splat(.{}),
+processes: [@backingInt(Role.board) + 1]Process = @splat(.{}),
 active_role: Role = .node,
 pub fn run(init: std.process.Init, options: @import("../Options.zig").Options, diagnostic: *Diagnostic) !void {
     const started = std.Io.Clock.awake.now(init.io);
@@ -243,17 +243,7 @@ fn cycle(self: *Self) !void {
         self.startup.next(.board_provisioning);
         try self.provision(Installation.provisionBoard);
     }
-    self.startup.next(.workers);
-    try self.worker(allocator, .source);
-    try self.worker(allocator, .requester);
-    const connection = installation.connection();
-    const courier_config = try installation.path("courier.json");
-    const destinations = [_]u64{ connection.source, connection.requester };
-    self.active_role = .courier;
-    try self.provision(Installation.checkCourier);
-    _ = try Files.jsonIfChanged(self.init.io, allocator, courier_config, .{ .url = installation.wire.url, .realm = config.realm, .principal = Installation.courier, .seed_file = try installation.path("courier.seed"), .role = .{ .courier = .{ .destinations = if (applications != null) destinations[0..0] else destinations[0..], .all_destinations = applications != null } }, .interval_ms = 10, .idle_max_interval_ms = 1000, .request_timeout_ms = 2000 });
-    try self.start(allocator, .courier, try config.command(allocator, self.executable, .query_host, &.{courier_config}), &.{}, false);
-    try installation.initializeBehaviors();
+    if (applications != null and installation.record.service_grants.delivery != null) try self.startCourier(allocator);
     self.startup.next(.table_readiness);
     const started = std.Io.Clock.awake.now(self.init.io);
     while (true) {
@@ -341,7 +331,11 @@ fn cycle(self: *Self) !void {
             }
         }
         if (sql == null or !sql.?.hasPending()) {
-            if (applications) |manager| try manager.tick();
+            if (applications) |manager| {
+                try manager.tick();
+                if (installation.record.service_grants.delivery != null and self.processes[@backingInt(Role.courier)].child == null)
+                    try self.startCourier(allocator);
+            }
         }
         const now = std.Io.Clock.awake.now(self.init.io);
         if (last.durationTo(now).toMilliseconds() >= 1000) {
@@ -365,18 +359,20 @@ fn cycle(self: *Self) !void {
                 continue;
             };
             unavailable_probes = 0;
-            self.active_role = .courier;
-            installation.checkCourier() catch |err| {
-                if (!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
-                if (installation.wire.last_rejection != .HttpCapacity and installation.wire.last_rejection != .ControlCapacity) {
-                    if (unavailable_courier_probes == 2) return err;
-                    unavailable_courier_probes += 1;
-                }
-                last = std.Io.Clock.awake.now(self.init.io);
-                try self.init.io.sleep(.fromMilliseconds(100), .awake);
-                continue;
-            };
-            unavailable_courier_probes = 0;
+            if (self.processes[@backingInt(Role.courier)].child != null) {
+                self.active_role = .courier;
+                installation.checkCourier() catch |err| {
+                    if (!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
+                    if (installation.wire.last_rejection != .HttpCapacity and installation.wire.last_rejection != .ControlCapacity) {
+                        if (unavailable_courier_probes == 2) return err;
+                        unavailable_courier_probes += 1;
+                    }
+                    last = std.Io.Clock.awake.now(self.init.io);
+                    try self.init.io.sleep(.fromMilliseconds(100), .awake);
+                    continue;
+                };
+                unavailable_courier_probes = 0;
+            }
             if (self.ui) {
                 self.active_role = .board;
                 try Board.check(installation);
@@ -423,23 +419,8 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
     self.startup.next(.journal_recovery);
     try self.provision(Installation.flush);
     self.startup.next(.provisioning);
-    try self.provision(Installation.provisionExternal);
-    if (config.external.?.delivery == .native_courier) {
-        self.active_role = .courier;
-        try self.provision(Installation.checkCourier);
-        const courier_config = try installation.path("courier.json");
-        _ = try Files.jsonIfChanged(self.init.io, allocator, courier_config, .{
-            .url = installation.wire.url,
-            .realm = config.realm,
-            .principal = Installation.courier,
-            .seed_file = try installation.path("courier.seed"),
-            .role = .{ .courier = .{ .all_destinations = true } },
-            .interval_ms = 10,
-            .idle_max_interval_ms = 1000,
-            .request_timeout_ms = 2000,
-        });
-        try self.start(allocator, .courier, try config.command(allocator, self.executable, .query_host, &.{courier_config}), &.{}, false);
-    }
+    try self.provision(Installation.provisionServices);
+    if (config.externalDelivery()) try self.startCourier(allocator);
     if (self.ui) {
         self.startup.next(.board_provisioning);
         try self.provision(Installation.provisionBoard);
@@ -562,25 +543,22 @@ fn node(self: *Self, allocator: std.mem.Allocator) !void {
     } else try self.ready(node_health);
     _ = try installation.query(.{ .capabilities = {} });
 }
-fn worker(self: *Self, allocator: std.mem.Allocator, role: Role) !void {
+fn startCourier(self: *Self, allocator: std.mem.Allocator) !void {
     const installation = self.installation;
-    const connection = installation.connection();
-    const pid = if (role == .source) connection.source else connection.requester;
-    const principal: u64 = if (role == .source) Installation.source else Installation.requester;
-    const process = (try installation.query(.{ .process = pid })).body.process.process;
-    if (process.lifecycle != .running or process.failure != null) return error.ProcessUnavailable;
-    const generation = try std.math.add(u64, process.generation, 1);
-    const Common = struct { tables: ?q.UnifiedBehavior.TableEndpoint = null, url: []const u8, realm: u64, principal: u64, pid: u64, generation: u64, activation_directory: []const u8, interval_ms: u32 = 10, idle_max_interval_ms: u32 = 1000, request_timeout_ms: u32 = 2000, role: union(enum) { unified_source: struct { peer: u64, initializer: u64 }, unified_requester: q.UnifiedBehavior.Requester } };
-    const tables = installation.directCatalog();
-    const config: Common = .{ .tables = if (role == .source) .{ .url = installation.wire.url, .scope = tables.scope, .branch = tables.branch, .audience = tables.audience } else null, .url = installation.wire.url, .realm = connection.realm, .principal = principal, .pid = pid, .generation = generation, .activation_directory = try installation.path("activations"), .role = if (role == .source) .{ .unified_source = .{ .peer = connection.requester, .initializer = Installation.caller } } else .{ .unified_requester = .{ .principal = Installation.caller, .source = connection.source } } };
-    const json = try std.json.Stringify.valueAlloc(allocator, config, .{});
-    try Startup.measure(self.startup, .worker_spawn, Self.start, .{ self, allocator, role, try installation.config.command(allocator, self.executable, .query_host, &.{ "--bootstrap-json", json }), @as([]const Process.Variable, &.{}), true });
-    var bytes: [1024]u8 = undefined;
-    const registration = try Startup.measure(self.startup, .worker_registration, Process.registration, .{ &self.processes[@backingInt(role)], self.init.io, @as([]u8, &bytes) });
-    const parsed = try std.json.parseFromSlice(struct { growing_bootstrap: q.wire.bootstrap.GrowingRegistration }, allocator, registration, .{});
-    const observed = parsed.value.growing_bootstrap;
-    if (observed.version != 1 or observed.realm != connection.realm or observed.pid != pid or observed.principal != principal or observed.generation != generation) return error.InvalidRegistration;
-    try installation.activate(observed);
+    self.active_role = .courier;
+    try self.provision(Installation.checkCourier);
+    const path = try installation.path("courier.json");
+    _ = try Files.jsonIfChanged(self.init.io, allocator, path, .{
+        .url = installation.wire.url,
+        .realm = installation.config.realm,
+        .principal = Installation.courier,
+        .seed_file = try installation.path("courier.seed"),
+        .role = .{ .courier = .{ .all_destinations = true } },
+        .interval_ms = 10,
+        .idle_max_interval_ms = 1000,
+        .request_timeout_ms = 2000,
+    });
+    try self.start(allocator, .courier, try installation.config.command(allocator, self.executable, .query_host, &.{path}), &.{}, false);
 }
 
 fn roleDiagnostic(self: *Self) void {

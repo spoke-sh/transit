@@ -191,8 +191,7 @@ def run(cli, node, host, worker, operator, *, embedded=False):
     try:
         fixture.start()
         fixture.ready()
-        courier = json.loads((fixture.installation / 'courier.json').read_text())['role']['courier']
-        assert courier == {'destinations': [], 'all_destinations': True}, courier
+        assert fixture.record()['service_grants']['delivery'] is None
         from interfaces.installation.server_faults import gateway_hosts
         gateway_hosts(fixture)
         declaration = json.loads(subprocess.check_output([operator, 'manifest', worker], text=True))
@@ -210,6 +209,8 @@ def run(cli, node, host, worker, operator, *, embedded=False):
         fixture.ready()
         fixture.app('retry', '--operation', 'install-1')
         first = fixture.active()
+        courier = json.loads((fixture.installation / 'courier.json').read_text())['role']['courier']
+        assert courier == {'destinations': [], 'all_destinations': True}, courier
         assert first['roles'][0]['pid'] == partial_pid
         ids = (first['roles'][0]['pid'], first['resources'][0]['id'], first['roles'][0]['principal'])
         again = fixture.app('install', '--file', manifest, '--operation', 'install-2')
@@ -310,7 +311,7 @@ def run(cli, node, host, worker, operator, *, embedded=False):
         recovered = domain(connections['writer'], 'put', 'invalid-state', 99, 99, expect='InvalidWorkItemState')
         assert json.loads(recovered.stdout) == rejected, 'original input rejection changed after activation'
         domain(connections['writer'], 'put', 'released-put', 1, 10)
-        for physical in ('__transit_role_v1 node ', '"unified_requester":'):
+        for physical in ('__transit_role_v1 node ', '__transit_gateway_v1'):
             prior = fixture.status()['roles'][0]['generation']
             fixture.kill_role(physical)
             fixture.ready()

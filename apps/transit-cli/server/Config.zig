@@ -411,3 +411,8 @@ test "pinned optional source can appear once and never falls back after acceptan
     try temporary.dir.deleteFile(t.io, "transit.yaml");
     try t.expectError(error.InvalidConfiguration, resolve(init, pinned, &diagnostic, false));
 }
+
+/// Native delivery belongs to an explicitly configured application placement.
+pub fn externalDelivery(self: @This()) bool {
+    return if (self.external) |external| external.delivery == .native_courier else false;
+}

@@ -128,7 +128,7 @@ def defaults(binary):
                     owned = processes.children(process.pid)
                     assert owned and all(Path(f'/proc/{pid}/exe').resolve() == cli for pid in owned), owned
                     record = json.loads((root/'.transit/installation.json').read_text())
-                    if prior is not None: assert record['installation'] == prior['installation'] and record['provision'] == prior['provision']
+                    if prior is not None: assert record['installation'] == prior['installation'] and record['service_grants'] == prior['service_grants']
                     prior = record
                     if variant == 'first-start':
                         # Exactly the human-facing invocation, with SQL supplied
@@ -189,7 +189,7 @@ def run(package):
         report = fixture.ready()
         assert report['board_url'] == fixture.board_url
         assert b'<script' in fixture.request('/')
-        assert len([entry for entry in fixture.atlas()['resources']['entries'] if entry]) == 2
+        assert not any(fixture.atlas()['resources']['entries'])
         record = fixture.record()
         # Cold provisioning can consume an automatic restart. Begin the three
         # deliberate role failures in a fresh manager with the same installation
@@ -198,11 +198,11 @@ def run(package):
         fixture.start()
         fixture.ready()
         assert fixture.record()['installation'] == record['installation']
-        assert fixture.record()['board_receipts'] == record['board_receipts']
-        for role in ('/board.json', '__transit_role_v1 node ', '"unified_requester":'):
+        assert fixture.record()['board_receipt'] == record['board_receipt']
+        for role in ('/board.json', '__transit_role_v1 node ', '__transit_gateway_v1'):
             fixture.kill_role(role)
             fixture.ready()
-            assert fixture.record()['board_receipts'] == record['board_receipts']
+            assert fixture.record()['board_receipt'] == record['board_receipt']
             assert b'<script' in fixture.request('/')
         fixture.stop(kill=True)
         fixture.start()
@@ -217,7 +217,7 @@ def run(package):
         fixture.start()
         fixture.ready()
         assert fixture.record()['installation'] == record['installation']
-        assert fixture.record()['board_receipts'] == record['board_receipts']
+        assert fixture.record()['board_receipt'] == record['board_receipt']
         fixture.stop()
         checkpoint = (fixture.installation/'installation.json').read_bytes()
         fixture.config['executables'] = {'board': fixture.cli}

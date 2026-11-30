@@ -494,6 +494,8 @@ pub fn tick(self: *Self) !void {
         const pending = record.pending orelse return;
         if (!try self.installation.ownsRoot(pending.signed)) return;
     }
+    if (record.blocked == null and record.declaration.roles.len != 0 and self.installation.root_pending == null)
+        try self.installation.provisionDelivery();
     if (record.blocked == null) self.advance(allocator, app, &record) catch |err| {
         if (q.wire.Client.unavailable(err) or (record.pending == null and err == error.Conflict)) return; // Keep the same frozen operation first.
         if (self.installation.failed or self.failed.load(.acquire) or err == error.AuthorityRollback or err == error.NoSpaceLeft or err == error.InstallationSyncFailed) return err;
@@ -539,7 +541,7 @@ fn advance(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: *Re
         try self.save(allocator, record.*);
         return;
     }
-    if (self.installation.record.board_receipts[0] != null and record.inspection_next < record.declaration.inspection.len) {
+    if (self.installation.record.board_receipt != null and record.inspection_next < record.declaration.inspection.len) {
         const read = record.declaration.inspection[record.inspection_next];
         const resource = record.resources[A.index(A.Resource, record.declaration.resources, read.resource).?].?;
         try self.submit(allocator, record, .{ .command = .{ .grant_resource = .{ .resource = resource, .subject = Installation.board, .permissions = read.permissions } }, .effect = .inspection });

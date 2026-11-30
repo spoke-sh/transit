@@ -7,15 +7,11 @@ const Files = @import("Files.zig");
 const Publication = @import("DirectoryPublication.zig");
 const Config = @import("Config.zig");
 pub const caller = 10;
-pub const source = 20;
-pub const requester = 21;
 pub const courier = 22;
 pub const maintenance = 23;
 pub const installer = 24;
 pub const board = 25;
 pub const table_registrar = 26;
-pub const read_permissions = p.State.permission(.inspect) | p.State.permission(.read);
-pub const limits: q.Bundle.Limits = .{ .pages = 1000, .segments = 128, .result_bytes = 1048576 };
 pub const Record = struct {
     version: u8 = 1,
     definition: g.Definition,
@@ -30,29 +26,21 @@ pub const Record = struct {
     // Both receipts come from the database bootstrap journal. The native
     // audience has no behavior or worker. Its scope has an independent lifetime.
     database_root: struct { audience: ?u64, resource: ?u64 },
-    provision: [14]?u64 = @splat(null),
+    service_grants: struct { delivery: ?u64, maintenance: ?u64 },
     authorization_steps: [17]?u64 = @splat(null),
     authorization_change: ?u64 = null,
-    initialized: [2]bool = .{ false, false },
     default_table_complete: bool,
     default_table: ?q.catalog.DirectTableIntent.Reference,
     table_registrar_receipt: ?u64,
     complete: bool,
-    workers: [2]Worker,
-    registration: ?q.wire.bootstrap.GrowingRegistration = null,
     pending: ?Pending = null,
     installer_receipt: ?u64 = null,
-    board_receipts: [3]?u64 = @splat(null),
+    board_receipt: ?u64,
     external_table: ?[32]u8 = null,
     station_manifest: ?[32]u8,
     registered_source: ?[32]u8 = null,
 };
-pub const Worker = struct {
-    public_key: [32]u8,
-    enrollment: [3]?u64,
-};
-const worker_permissions = p.permission(.inspect) | p.permission(.execute) | p.permission(.publish);
-const Pending = struct { signed: g.SignedRequest, effect: enum { database_audience, database_resource, provision, initialize, activation, worker_enrollment, installer, board, authority, table_registrar }, index: u8 };
+const Pending = struct { signed: g.SignedRequest, effect: enum { database_audience, database_resource, delivery, maintenance, installer, board, authority, table_registrar }, index: u8 };
 const Self = @This();
 const Startup = @import("Startup.zig");
 startup: ?*Startup = null,
@@ -143,10 +131,8 @@ pub fn flush(self: *Self) !void {
     switch (pending.effect) {
         .database_audience => self.record.database_root.audience = receipt.position,
         .database_resource => self.record.database_root.resource = receipt.position,
-        .provision => self.record.provision[pending.index] = receipt.position,
-        .initialize => self.record.initialized[pending.index] = true,
-        .activation => self.record.workers[pending.index].public_key = pending.signed.request.command.rotate_worker.public_key,
-        .worker_enrollment => self.record.workers[pending.index / 3].enrollment[pending.index % 3] = receipt.position,
+        .delivery => self.record.service_grants.delivery = receipt.position,
+        .maintenance => self.record.service_grants.maintenance = receipt.position,
         .authority => switch (pending.signed.request.command.authorization) {
             .begin => self.record.authorization_change = receipt.position,
             .advance => {},
@@ -160,7 +146,7 @@ pub fn flush(self: *Self) !void {
             },
         },
         .installer => self.record.installer_receipt = receipt.position,
-        .board => self.record.board_receipts[pending.index] = receipt.position,
+        .board => self.record.board_receipt = receipt.position,
         .table_registrar => self.record.table_registrar_receipt = receipt.position,
     }
     self.record.position = @max(self.record.position, receipt.position);
@@ -178,13 +164,6 @@ pub fn submit(self: *Self, principal: u64, command: g.Command, effect: @FieldTyp
     try self.save();
     try self.flush();
 }
-pub fn connection(self: *Self) q.UnifiedClient.Connection {
-    return connectionFrom(self.record, self.config.realm);
-}
-pub fn connectionFrom(record: Record, realm: u64) q.UnifiedClient.Connection {
-    const done = record.provision;
-    return .{ .realm = realm, .principal = caller, .requester = done[0].?, .requests = done[1].?, .source = done[4].?, .resource = done[5].? };
-}
 pub fn validateDatabaseRoot(record: Record) !void {
     const root = record.database_root;
     if (root.audience) |audience| {
@@ -194,7 +173,7 @@ pub fn validateDatabaseRoot(record: Record) !void {
             return;
         }
     } else if (root.resource != null) return error.InvalidInstallationAuthority;
-    for (record.provision) |receipt| if (receipt != null) return error.InvalidInstallationAuthority;
+    if (record.service_grants.delivery != null or record.service_grants.maintenance != null) return error.InvalidInstallationAuthority;
     if (record.table_registrar_receipt != null or record.default_table_complete) return error.InvalidInstallationAuthority;
 }
 pub fn directCatalog(self: *Self) q.catalog.DirectCatalog.Configuration {
@@ -230,40 +209,13 @@ pub fn provision(self: *Self) !void {
     if (self.record.database_root.resource == null) {
         try self.submit(0, .{ .create_resource = .{ .writer = self.record.database_root.audience.?, .owned = false } }, .database_resource, 0);
     }
-    for (0..self.record.provision.len) |i| {
-        if (self.record.provision[i] != null) continue;
-        if (@import("../Signals.zig").interrupted()) return error.ServerStopped;
-        if (i == 9) {
-            if (self.record.table_registrar_receipt == null) {
-                var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("table-registrar.seed"));
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-                try self.submit(0, .{ .create_principal = .{ .subject = table_registrar, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) } }, .table_registrar, 0);
-            }
-            try self.provisionAuthorization();
-            self.record.provision[i] = self.record.position;
-            try self.save();
-            continue;
-        }
-        const done = self.record.provision;
-        const command: g.Command = switch (i) {
-            0, 4 => .{ .spawn = .{} },
-            1 => .{ .create_resource = .{ .writer = done[0].? } },
-            2 => .{ .grant_resource = .{ .resource = done[1].?, .subject = 0, .permissions = p.State.all_permissions } },
-            3 => .{ .associate = .{ .pid = done[0].?, .name = try .init("state"), .resource = done[1].? } },
-            5 => .{ .create_resource = .{ .writer = done[4].? } },
-            6 => .{ .grant_resource = .{ .resource = done[5].?, .subject = 0, .permissions = p.State.all_permissions } },
-            7 => .{ .associate = .{ .pid = done[4].?, .name = try .init("state"), .resource = done[5].? } },
-            8 => .{ .associate = .{ .pid = done[4].?, .name = try .init("requests"), .resource = done[1].?, .required = false } },
-            9 => unreachable,
-            10 => .{ .grant = .{ .subject = courier, .public_key = (try q.wire.readKey(self.init.gpa, self.init.io, try self.path("courier.seed"))).public_key.toBytes(), .permissions = p.permission(.inspect) | p.permission(.delivery) | p.permission(.send) } },
-            11 => .{ .grant = .{ .subject = maintenance, .public_key = (try q.wire.readKey(self.init.gpa, self.init.io, try self.path("maintenance.seed"))).public_key.toBytes(), .permissions = p.permission(.admin) | p.permission(.effect) | p.permission(.delivery) } },
-            12 => .{ .grant_resource = .{ .resource = done[1].?, .subject = caller, .permissions = read_permissions } },
-            13 => .{ .grant_resource = .{ .resource = done[5].?, .subject = caller, .permissions = read_permissions } },
-            else => unreachable,
-        };
-        try self.submit(0, command, .provision, @intCast(i));
+    if (self.record.table_registrar_receipt == null) {
+        var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("table-registrar.seed"));
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+        try self.submit(0, .{ .create_principal = .{ .subject = table_registrar, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) } }, .table_registrar, 0);
     }
-    try self.provisionWorkers();
+    try self.provisionAuthorization();
+    try self.provisionServices();
     if (self.config.applications != null and self.record.installer_receipt == null) {
         var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("installer.seed"));
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
@@ -271,30 +223,6 @@ pub fn provision(self: *Self) !void {
     }
 }
 
-/// Enroll each built-in principal once. Subsequent activation rotates its exact
-/// recorded key and ownership generation without restoring any removed grant.
-fn provisionWorkers(self: *Self) !void {
-    const c = self.connection();
-    for ([_]u64{ source, requester }, 0..) |principal, index| {
-        const worker = &self.record.workers[index];
-        const pid = if (index == 0) c.source else c.requester;
-        const resource = if (index == 0) c.resource else c.requests;
-        const steps: usize = if (index == 0) 3 else 2;
-        for (0..steps) |step| {
-            if (worker.enrollment[step] != null) continue;
-            if (@import("../Signals.zig").interrupted()) return error.ServerStopped;
-            const command: g.Command = switch (step) {
-                0 => .{ .create_principal = .{ .subject = principal, .public_key = worker.public_key, .permissions = worker_permissions, .pid = pid } },
-                1 => .{ .grant_resource = .{ .resource = resource, .subject = principal, .permissions = p.State.all_permissions } },
-                2 => .{ .grant_resource = .{ .resource = c.requests, .subject = principal, .permissions = read_permissions } },
-                else => unreachable,
-            };
-            try self.submit(0, command, .worker_enrollment, @intCast(index * 3 + step));
-        }
-    }
-}
-/// Each installation action is recorded once. The pending signed operation and
-/// native change record survive loss of any reply; finished grants are not replayed.
 fn provisionAuthorization(self: *Self) !void {
     const scope: q.catalog.Model.Scope = .{ .realm = self.config.realm, .resource = self.record.database_root.resource.?, .catalog = 1 };
     const a = p.Authorization;
@@ -339,54 +267,41 @@ fn provisionAuthorization(self: *Self) !void {
 /// Completed grants are never reissued on restart, including after revocation.
 pub fn provisionBoard(self: *Self) !void {
     try self.flush();
-    for (self.record.board_receipts, 0..) |receipt, i| {
-        if (self.config.external != null and i != 0) break;
-        if (receipt != null) continue;
-        if (@import("../Signals.zig").interrupted()) return error.ServerStopped;
-        var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("board.seed"));
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        const command: g.Command = switch (i) {
-            0 => .{ .create_principal = .{ .subject = board, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) } },
-            1, 2 => .{ .grant_resource = .{ .subject = board, .resource = if (i == 1) self.connection().resource else self.connection().requests, .permissions = read_permissions } },
-            else => unreachable,
-        };
-        try self.submit(0, command, .board, @intCast(i));
-    }
+    if (self.record.board_receipt != null) return;
+    var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("board.seed"));
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    try self.submit(0, .{ .create_principal = .{ .subject = board, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) } }, .board, 0);
 }
-/// These receipts have the same meaning as local provision steps 10 and 11.
-/// External application placement grants neither of these service identities.
-pub fn provisionExternal(self: *Self) !void {
+
+pub fn provisionServices(self: *Self) !void {
     try self.flush();
-    for ([_]u8{ 10, 11 }) |index| {
-        if (index == 10 and self.config.external.?.delivery == .actor_outboxes) continue;
-        if (self.record.provision[index] != null) continue;
-        var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path(if (index == 10) "courier.seed" else "maintenance.seed"));
+    if (self.config.externalDelivery()) try self.provisionDelivery();
+    if (self.record.service_grants.maintenance == null) {
+        var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("maintenance.seed"));
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        try self.submit(0, .{ .grant = .{ .subject = if (index == 10) courier else maintenance, .public_key = key.public_key.toBytes(), .permissions = if (index == 10) p.permission(.inspect) | p.permission(.delivery) | p.permission(.send) else p.permission(.admin) | p.permission(.effect) | p.permission(.delivery) } }, .provision, index);
+        try self.submit(0, .{ .grant = .{ .subject = maintenance, .public_key = key.public_key.toBytes(), .permissions = p.permission(.admin) | p.permission(.effect) | p.permission(.delivery) } }, .maintenance, 0);
     }
 }
-pub fn activate(self: *Self, registration: q.wire.bootstrap.GrowingRegistration) !void {
-    // The child owns the private key. Record its public registration before
-    // granting anything, and resolve old frozen operations before calling here.
-    self.record.registration = registration;
-    try self.save();
-    const index: u8 = if (registration.principal == source) 0 else if (registration.principal == requester) 1 else return error.InvalidRegistration;
-    try self.submit(0, .{ .rotate_worker = .{
-        .pid = registration.pid,
-        .worker = registration.principal,
-        .expected_generation = registration.generation - 1,
-        .expected_public_key = self.record.workers[index].public_key,
-        .expected_permissions = worker_permissions,
-        .public_key = registration.public_key,
-    } }, .activation, index);
-}
-pub fn initializeBehaviors(self: *Self) !void {
-    const c = self.connection();
-    for ([_]u64{ c.source, c.requester }, 0..) |pid, i| if (!self.record.initialized[i]) {
-        const payload = try q.UnifiedRequest.Command.encode(.initialize);
-        try self.submit(caller, .{ .send = .{ .pid = pid, .value = try (q.station.Frame{ .kind = .cast, .payload = payload }).encode() } }, .initialize, @intCast(i));
+/// Enroll native delivery only when an installation has accepted a process application.
+pub fn provisionDelivery(self: *Self) !void {
+    if (self.record.service_grants.delivery != null) return;
+    try self.flush();
+    if (self.record.service_grants.delivery != null) return;
+    const filename = try self.path("courier.seed");
+    var key = q.wire.readKey(self.init.gpa, self.init.io, filename) catch |err| blk: {
+        if (err != error.FileNotFound) return err;
+        var seed: [32]u8 = undefined;
+        defer std.crypto.secureZero(u8, &seed);
+        try self.init.io.randomSecure(&seed);
+        var encoded = std.fmt.bytesToHex(seed, .lower);
+        defer std.crypto.secureZero(u8, &encoded);
+        try Files.write(self.init.io, filename, &encoded);
+        break :blk try p.Ed25519.KeyPair.generateDeterministic(seed);
     };
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    try self.submit(0, .{ .grant = .{ .subject = courier, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) | p.permission(.delivery) | p.permission(.send) } }, .delivery, 0);
 }
+
 pub const DirectoryState = enum { missing, empty, populated };
 /// Examine only the installation directory, never infer newness from a missing
 /// record inside it. In particular, dangling symlinks are not absent directories.
@@ -428,8 +343,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
         if (std.mem.eql(u8, name, "data")) try Files.write(init.io, try std.fs.path.join(allocator, &.{ temporary, name, "transit-installation" }), &std.fmt.bytesToHex(random, .lower));
     }
     var root_public: [32]u8 = undefined;
-    for ([_][]const u8{ "root", "caller", "courier", "maintenance", "installer", "board", "table-registrar" }) |name| {
-        if (config.external) |external| if (external.delivery == .actor_outboxes and std.mem.eql(u8, name, "courier")) continue;
+    for ([_][]const u8{ "root", "caller", "maintenance", "installer", "board", "table-registrar" }) |name| {
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);
         try init.io.randomSecure(&seed);
@@ -442,16 +356,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
         const bytes = std.fmt.bytesToHex(seed, .lower);
         try Files.write(init.io, try std.fmt.allocPrint(allocator, "{s}/{s}.seed", .{ temporary, name }), &bytes);
     }
-    var workers: [2]Worker = undefined;
-    for (&workers) |*worker| {
-        var seed: [32]u8 = undefined;
-        defer std.crypto.secureZero(u8, &seed);
-        try init.io.randomSecure(&seed);
-        var key = try p.Ed25519.KeyPair.generateDeterministic(seed);
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        worker.* = .{ .public_key = key.public_key.toBytes(), .enrollment = @splat(null) };
-    }
-    try Files.json(init.io, init.gpa, try std.fs.path.join(allocator, &.{ temporary, "installation.json" }), Record{ .definition = g.current_definition, .identity = identity, .installation = random, .root_public = root_public, .endpoint = try @import("Provider.zig").url(allocator, config.ports.gateway), .realm = config.realm, .database_root = .{ .audience = null, .resource = null }, .default_table_complete = false, .default_table = null, .table_registrar_receipt = null, .complete = false, .workers = workers, .station_manifest = null });
+    try Files.json(init.io, init.gpa, try std.fs.path.join(allocator, &.{ temporary, "installation.json" }), Record{ .definition = g.current_definition, .identity = identity, .installation = random, .root_public = root_public, .endpoint = try @import("Provider.zig").url(allocator, config.ports.gateway), .realm = config.realm, .database_root = .{ .audience = null, .resource = null }, .default_table_complete = false, .default_table = null, .table_registrar_receipt = null, .complete = false, .service_grants = .{ .delivery = null, .maintenance = null }, .board_receipt = null, .station_manifest = null });
     if (std.c.fsync(directory.handle) != 0) return error.InstallationSyncFailed;
     try Publication.publish(init.io, init.gpa, temporary, config.installation, try Publication.binding(init.gpa, identity));
 }

@@ -71,7 +71,7 @@ def inside(mount, cli, node, host):
         reserve.unlink()
         fixture.start()
         fixture.ready()
-        assert fixture.record()["provision"] == original["provision"]
+        assert fixture.record()["service_grants"] == original["service_grants"]
         outcome = terminal(fixture, identity)
         assert outcome['outcome'] == 'applied' and outcome['matched'] == outcome['changed'] == 0, outcome
         assert 'capacity_ddl' in {entry['table'] for entry in records(fixture.console('SHOW TABLES;\n')[-1])}
