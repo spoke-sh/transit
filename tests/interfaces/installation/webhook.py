@@ -14,10 +14,15 @@ import json
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import threading
 import time
 
-from interfaces.installation.server_application_faults import ExistingKey, native, post
+from runner.paths import ROOT
+sys.path.insert(0, str(ROOT / 'launchers'))
+from authorization import Changes
+from common import write
+from native_client import Client as NativeClient, public_key
 from performance.load.installed import read
 
 
@@ -40,111 +45,125 @@ def token(domain, identity):
 
 
 class Exchange:
-    """Operator provisioning for one existing finite connector exchange."""
+    """Install the two declared actors on this application's existing catalog."""
     def __init__(self, fixture, binaries, event, body, port):
-        self.fixture, self.binaries = fixture, binaries
-        self.realm = fixture.config['realm']
-        self.port = fixture.config['ports']['node']
+        self.binaries = binaries
         self.root = fixture.root / f'exchange-{event}'
         self.root.mkdir(mode=0o700)
-        self.operator = ExistingKey(self.root, fixture.installation / 'root.seed')
-        self.roles = {}
-        for index, role in enumerate(('caller', 'connector')):
-            home = self.root / role
-            home.mkdir(mode=0o700)
-            seed = home / 'seed.key'
-            seed.write_text(secrets.token_hex(32))
-            seed.chmod(0o600)
-            key = ExistingKey(home, seed)
-            principal = 1024 + event * 2 + index
-            pid = self.command(dict(spawn=dict(allow_collection=False, code=1, work_before_ms=None, settle_before_ms=None)))
-            resource = self.command(dict(create_resource=dict(writer=pid, owned=role == 'caller', deadline_ms=None, history_ms=None)))
-            self.command(dict(create_principal=dict(subject=principal, public_key=key.public,
-                permissions=4 | 8 | 16 | 64 | (32 if role == 'connector' else 0), pid=pid)))
-            for subject in (0, principal):
-                self.command(dict(grant_resource=dict(resource=resource, subject=subject, permissions=7)))
-            self.command(dict(associate=dict(pid=pid, name=b'state'.hex(), expected_revision=0, resource=resource, required=True)))
-            self.roles[role] = dict(pid=pid, resource=resource, principal=principal, seed=seed)
-        for role, other, name in (('caller', 'connector', 'capture'), ('connector', 'caller', 'request')):
-            current, peer = self.roles[role], self.roles[other]
-            self.command(dict(associate=dict(pid=current['pid'], name=name.encode().hex(), expected_revision=0, resource=peer['resource'], required=False)))
-            self.command(dict(grant_resource=dict(resource=peer['resource'], subject=current['principal'], permissions=3)))
-        deadline = int(time.time() * 1000) + 240000
-        caller, connector = self.roles['caller'], self.roles['connector']
-        body_path = self.root / 'caller/body'
-        body_path.write_bytes(body)
-        headers = [{'name': 'Idempotency-Key', 'value': [{'literal': f'scenario-event-{event}'}]}]
-        common = dict(url=f'http://127.0.0.1:{self.port}', realm=self.realm,
-                      endpoint_revision=1, reconcile_before_ms=deadline)
-        self.configs = dict(
-            caller=dict(common, principal=caller['principal'], pid=caller['pid'], worker=connector['pid'],
-                seed_file=str(caller['seed']), body_file=str(body_path),
-                request=dict(method='POST', target=[dict(literal='/effect')], body_bytes=len(body), headers=headers)),
-            connector=dict(common, principal=connector['principal'], pid=connector['pid'],
-                seed_file=str(connector['seed']), activation_directory=str(self.root/'connector'), exchange=1,
-                endpoint=dict(host='localhost', address='127.0.0.1', port=port, tls=False, timeout_ms=30000),
-                admission=dict(caller=caller['pid'], resource=caller['resource'],
-                    scope=dict(method='POST', target='/effect', headers=['idempotency-key']))))
+        realm = fixture.config['realm']
+        self.url = f"http://127.0.0.1:{fixture.config['ports']['node']}"
+        client = NativeClient(binaries['client_host'], self.url)
+        root_seed = fixture.installation / 'root.seed'
+        def query(kind):
+            return client.query(root_seed, dict(realm=realm, principal=0, kind=kind))
+        def command(name, body):
+            path = self.root / (name + '.signed')
+            if path.exists():
+                record = json.loads(path.read_bytes())
+                assert record['body'] == body
+            else:
+                sequence = query(dict(capabilities={}))['principal_sequence'] + 1
+                record = dict(body=body, frozen=client.prepare(root_seed, dict(
+                    realm=realm, principal=0, sequence=sequence, command=body)))
+                write(path, record)
+            return client.call(record['frozen'])['position']
+        changes = Changes(self.root, command, query)
+        catalog = json.loads((fixture.installation / 'node.json').read_bytes())['table']['catalog']
+        authority = catalog['authority']
+        self.definition = changes.definition
+        self.seeds, workers, roles = {}, {}, {}
+        def grant(label, kind, identity, owner, privileges):
+            changes.apply(label, dict(grant=dict(object=dict(kind=kind, id=identity),
+                grantee=roles[owner], privileges=privileges)))
+        for index, role in enumerate(('installer', 'requester', 'connector')):
+            seed = self.root / (role + '.key')
+            write(seed, secrets.token_hex(32))
+            self.seeds[role] = str(seed)
+            principal = 2048 + 3 * event + index
+            roles[role] = changes.apply(role + '-login', dict(create_role=dict(
+                name=f'webhook/{event}/{role}'.encode().hex(), login=True)))
+            pid = None if role == 'installer' else command(role + '-spawn', dict(spawn=dict(code=1)))
+            changes.apply(role + '-credential', dict(bind_credential=dict(principal=principal,
+                role=roles[role], public_key=public_key(seed), pid=pid)))
+            grant(role + '-connect', 'domain', authority['database'], role, 1)
+            grant(role + '-schema', 'domain', authority['initial_schema_authority'], role, 3 if pid is None else 1)
+            if pid is None:
+                installer = principal
+                continue
+            changes.apply(role + '-installation', dict(membership=dict(member=roles['installer'],
+                role=roles[role], admin=False, inherit=True, set=True)))
+            grant(role + '-native', 'process', pid, role, 8 | 16 | (32 | 64 if role == 'connector' else 0))
+            command(role + '-own', dict(own=dict(pid=pid, expected_generation=0, worker=principal)))
+            workers[role] = dict(pid=pid, principal=principal, role=roles[role], generation=1)
+        source = self.root / 'body'
+        write(source, body.decode('utf-8'))
+        route = dict(endpoint=dict(host='localhost', address='127.0.0.1', port=port, tls=False, timeout_ms=30000),
+            revision=1, scope=dict(method='POST', target='/effect', headers=['idempotency-key']))
+        plan = dict(definition=self.definition, url=self.url, seed_file=self.seeds['installer'],
+            connection=dict(scope=catalog['scope'], branch=catalog['branch'], audience=catalog['audience'], principal=installer, role=None),
+            namespace=authority['initial_schema'], first_object=1_000_000 + event * 32,
+            first_operation=2_000_000 + event * 32, **workers, route=route, body_file=str(source),
+            request=dict(method='POST', target=[dict(literal='/effect')], body_bytes=len(body),
+                headers=[dict(name='Idempotency-Key', value=[dict(literal=f'scenario-event-{event}')])]),
+            deadline_ms=int(time.time() * 1000) + 240000)
+        self.declared = self.invoke('install', plan, '--install')
+        resources = self.declared['resources']
+        for role, peer in (('requester', 'connector'), ('connector', 'requester')):
+            group = resources[role]
+            for item, mask in (('state', 7), ('table', 15), ('inbox', 31), ('journal', 5), ('outbox', 31)):
+                grant(role + '-' + item, 'domain', group[item]['authorization'], role, mask)
+            grant(role + '-reply', 'domain', resources[peer]['inbox']['authorization'], role, 5)
+        grant('connector-members', 'domain', resources['members']['authorization'], 'connector', 7)
+        for role in workers:
+            assert self.action(role, dict(initialize=self.declared[role])) == dict(initialized=True)
+        self.schedule = dict(definition=self.definition, url=self.url, seed_file=self.seeds['connector'],
+            actor=self.declared['connector']['actor'], capture=self.declared['proposal']['capture'], route=route)
 
-    def query(self, kind):
-        return post(self.port, '/v1/query', native(self.operator, self.realm, 0, kind))
-
-    def command(self, command):
-        sequence = self.query(dict(capabilities={}))['principal_sequence'] + 1
-        saved = native(self.operator, self.realm, 0, command, sequence)
-        path = self.root / f'operator-command-{sequence}.json'
-        path.write_text(json.dumps(saved))
-        path.chmod(0o600)
-        # Retry only these exact signed bytes. Never allocate a new sequence
-        # after an uncertain reply to this administrative command.
-        return post(self.port, '/v1/command', saved, retry_unavailable=True)['position']
-
-    def activate(self, role, mode):
-        entry = self.roles[role]
-        process = self.query(dict(process=entry['pid']))['body']['process']['process']
-        self.command(dict(own=dict(pid=entry['pid'], expected_generation=process['generation'], worker=entry['principal'])))
-        configured = self.configs[role] | dict(generation=process['generation'] + 1, mode=mode)
-        path = self.root / role / 'config.json'
-        path.write_text(json.dumps(configured))
-        path.chmod(0o600)
-        result = subprocess.run([self.binaries['http_caller' if role == 'caller' else 'http_worker'], str(path)],
-                                capture_output=True, text=True, timeout=120)
-        assert result.returncode == 0, (role, mode, result.stderr[-2000:])
+    def invoke(self, name, config, *args):
+        path = self.root / (name + '.json')
+        write(path, config)
+        result = subprocess.run([self.binaries['http_caller'], *args, path], capture_output=True, text=True, timeout=180)
+        assert result.returncode == 0, (name, result.stderr[-1800:])
         return json.loads(result.stdout)
 
-    def deliver(self):
-        # The installed courier owns delivery. Observe its actual outcome;
-        # racing it with a second operator delivery would test a different path.
-        deadline = time.monotonic() + 30
-        restarts = 0
-        while time.monotonic() < deadline:
-            after, pending, seen = None, False, 0
-            position = self.query(dict(capabilities={}))['position']
-            try:
-                while True:
-                    assert time.monotonic() < deadline, 'courier observation deadline'
-                    page = self.query(dict(outputs=dict(after=after, position=position)))['body']['outputs']
-                    for entry in page['entries']:
-                        if entry and entry['source'] in {r['pid'] for r in self.roles.values()}:
-                            assert entry['phase'] in ('pending', 'delivered'), entry['phase']
-                            seen += 1
-                            pending |= entry['phase'] == 'pending'
-                    after = page['next']
-                    if after is None:
-                        break
-            except AssertionError as error:
-                if error.args != ((409, b'{"err":"QueryExpired"}'),):
-                    raise
-                # Authority changes expire this entire paged view. Discard its
-                # prefix, including seen/pending, before a fresh observation.
-                restarts += 1
-                continue
-            assert seen, 'missing published call/outcome'
-            assert time.monotonic() < deadline, 'courier observation deadline'
-            if not pending:
-                return restarts
-            time.sleep(.05)
-        raise AssertionError('courier did not settle published outputs')
+    def action(self, role, action):
+        return self.invoke(role + '-' + next(iter(action)), dict(url=self.url, seed_file=self.seeds[role],
+            connection=self.declared[role]['actor']['connection'], action=action))
+
+    def call(self, role, step):
+        return self.action(role, dict(call=dict(binding=self.declared[role], route=self.declared['route'],
+            proposal=self.declared['proposal'], step=step)))
+
+    def publish(self):
+        issued = self.call('requester', 'request')
+        assert self.call('connector', 'accept') == issued
+        return self.action('connector', dict(publish=dict(binding=self.declared['connector'],
+            proposal=self.declared['proposal'], from_call=self.declared['route'])))
+
+    def select(self):
+        self.selected = self.invoke('selection', self.schedule, '--select-outbox')
+        self.worker = self.root / 'selected-worker.json'
+        write(self.worker, self.selected['worker'])
+
+    def execute(self):
+        result = subprocess.run([self.binaries['http_worker'], '--transactional', self.worker],
+                                capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0, result.stderr[-1800:]
+
+    def complete(self):
+        sent = self.action('connector', dict(receive=dict(binding=self.declared['connector'],
+            capture=self.declared['proposal']['capture'])))
+        receipt = self.call('requester', 'finish')
+        assert sent == receipt and receipt['effect'] and receipt['attempt']
+        return receipt
+
+    def finish(self):
+        assert self.invoke('finish-outbox', dict(self.schedule, activation=self.selected['activation']),
+                           '--finish-outbox') == dict(finished=True)
+
+    def replay(self, receipt):
+        return self.action('connector', dict(replay=dict(capture=self.declared['proposal']['capture'],
+            chain=bytes(receipt['coverage']['chain']).hex())))
 
 
 def run(journey, binaries):
@@ -284,15 +303,14 @@ def run(journey, binaries):
             with listener(Destination) as destination:
                 exchange = Exchange(fixture, binaries, event, body, destination)
                 with journey.sample('effect_prepare') as sample:
-                    original = exchange.activate('caller', 'publish')
+                    original = exchange.publish()
                     assert original['phase'] == 'called'
-                    assert exchange.activate('caller', 'publish') == original
-                    sample['delivery_restarts'] = exchange.deliver()
-                    assert exchange.activate('connector', 'accept')['phase'] == 'ready'
+                    assert exchange.publish() == original
+                    exchange.select()
                     sample['verified'] = True
                 with journey.sample('effect_unknown' if lost_response else 'effect_observed') as sample:
                     with ThreadPoolExecutor(max_workers=1) as workers:
-                        dispatched = workers.submit(exchange.activate, 'connector', 'execute')
+                        dispatched = workers.submit(exchange.execute)
                         try:
                             assert accepted.wait(30), 'connector did not reach the destination'
                             assert not peer_errors, peer_errors
@@ -309,17 +327,17 @@ def run(journey, binaries):
                         finally:
                             release.set()
                         execution = dispatched.result(timeout=120)
-                    sample['delivery_restarts'] = exchange.deliver()
-                    outcome = exchange.activate('caller', 'receive')
-                    assert outcome['phase'] == ('closed_unknown' if lost_response else 'observed'), (outcome, execution)
+                    outcome = exchange.complete()
+                    exchange.finish()
+                    assert outcome['disposition'] == ('closed_unknown' if lost_response else 'observed'), (outcome, execution)
                     if not lost_response:
-                        assert outcome['status'] == 200
+                        assert outcome['terminal']['code'] == 200
                     assert len(received) == 1 and not peer_errors, peer_errors
-                    sample.update(verified=True, event=event, outcome_phase=outcome['phase'], sends=len(received))
+                    sample.update(verified=True, event=event, outcome_phase=outcome['disposition'], sends=len(received))
                 # This projection is application state; the connector's
                 # durable outcome remains authoritative across this write.
-                phase = outcome['phase']
-                status = 0 if lost_response else outcome['status']
+                phase = outcome['disposition']
+                status = 0 if lost_response else outcome['terminal']['code']
                 sql = (f"INSERT INTO webhook_outcomes VALUES ({event}, {status}, '{phase}', "
                        f"{outcome['effect']}, {outcome['attempt']})")
                 outcome_token = token(b'scenario.webhook.outcome\0', event)
@@ -331,12 +349,12 @@ def run(journey, binaries):
                                 received_at[event], event=event)
                 # Publication recovery and SQL outcome retry reuse their
                 # original identities; neither dispatches a second request.
-                assert exchange.activate('caller', 'publish') == original
+                assert exchange.publish() == original
                 with journey.client() as peer:
                     duplicate = peer.terminal(peer.execute(sql, outcome_token)['operation'])
                 assert duplicate['identity'] == operation['identity']
                 if not lost_response:
-                    replay = exchange.activate('caller', 'replay')
+                    replay = exchange.replay(outcome)
                     assert replay['sha256'] == hashlib.sha256(response_body).hexdigest()
                 assert len(received) == 1
                 exchanges.append((exchange, outcome, lost_response, response_body, original))
@@ -344,18 +362,17 @@ def run(journey, binaries):
     journey.command('setup', 'REFRESH DATAFLOW webhook_projection;')
     journey.settle('webhook_projection', revision + 1, 'webhook_intents', expected, 'webhook_refreshed')
     for exchange, _, _, _, original in exchanges:
-        assert exchange.activate('caller', 'publish') == original
+        assert exchange.publish() == original
     journey.command('setup', 'RETIRE DATAFLOW webhook_projection;')
     def retained(restarted):
         # Both listeners are closed. Replay after actual node replacement must
         # use retained capture/outcome evidence, never a new network attempt.
         for exchange, original, unknown, payload, _ in exchanges:
             with restarted.sample('effect_replay_after_restart') as sample:
-                settled = exchange.activate('connector', 'execute')
-                assert settled['outcome'] == original['phase'], settled
-                assert exchange.activate('caller', 'receive') == original
+                exchange.execute()
+                assert exchange.complete() == original
                 if not unknown:
-                    replay = exchange.activate('caller', 'replay')
+                    replay = exchange.replay(original)
                     assert replay['body_bytes'] == len(payload)
                     assert replay['sha256'] == hashlib.sha256(payload).hexdigest()
                 sample['verified'] = True

@@ -11,8 +11,8 @@ const h = c.DirectHostValues;
 const Binary = c.DirectTableProtocol.Binary;
 
 pub const Family = enum { http, grpc };
-const Binding = struct { actor: h.Value(s.Actor.Input), activation: h.Value(p.Transaction.Execution) };
-const Proposal = struct {
+pub const Binding = struct { actor: h.Value(s.Actor.Input), activation: h.Value(p.Transaction.Execution) };
+pub const Proposal = struct {
     capture: h.Value(Capture),
     trust_digest: ?h.Value([32]u8),
     request: union(Family) {
@@ -27,6 +27,8 @@ const Config = struct {
     bootstrap: ?struct { pid: u64, generation: u64 } = null,
     park_after_result_ms: u32 = 0,
     action: union(enum) {
+        initialize: Binding,
+        submit: struct { proposal: Proposal, route: h.Value(Handoff.Route) },
         call: struct { binding: Binding, proposal: Proposal, route: h.Value(Handoff.Route), step: Handoff.Step },
         publish: struct { binding: Binding, proposal: Proposal, from_call: h.Value(Handoff.Route) },
         receive: struct { binding: Binding, capture: h.Value(Capture) },
@@ -63,6 +65,22 @@ pub fn run(init: std.process.Init, family: Family, input: []const u8, inline_boo
     var buf: [2048]u8 = undefined;
     var output = std.Io.File.stdout().writerStreaming(init.io, &buf);
     switch (cfg.action) {
+        .submit => |spec| {
+            const capture = try h.native(Capture, allocator, spec.proposal.capture);
+            const call = try callBinding(allocator, capture, spec.proposal, spec.route, family);
+            try call.route.original.validate();
+            const commitment = try call.commitment();
+            try Handoff.enqueueCast(&scratch, client, call.route.original, call.route.requester.pid, &commitment);
+            try output.interface.print("{{\"commitment\":\"{x}\"}}\n", .{commitment});
+        },
+        .initialize => |spec| {
+            const actor = try s.Runner.declare(allocator, try h.native(s.Actor.Input, allocator, spec.actor));
+            if (!std.meta.eql(actor.connection, connection)) return error.InvalidExchangeRoute;
+            var runner = try s.Runner.init(init.gpa, client, actor, try h.native(p.Transaction.Execution, allocator, spec.activation));
+            defer runner.deinit();
+            try runner.bootstrap();
+            try output.interface.writeAll("{\"initialized\":true}\n");
+        },
         .replay => |arg| {
             const capture = try h.native(Capture, allocator, arg.capture);
             const chain = try h.native([32]u8, allocator, arg.chain);
@@ -169,7 +187,7 @@ const Handler = struct {
     }
 };
 
-fn callBinding(a: std.mem.Allocator, capture: Capture, proposal: Proposal, route: h.Value(Handoff.Route), family: Family) !Handoff.Call {
+pub fn callBinding(a: std.mem.Allocator, capture: Capture, proposal: Proposal, route: h.Value(Handoff.Route), family: Family) !Handoff.Call {
     if (std.meta.activeTag(proposal.request) != family) return error.WrongExchangeProtocol;
     return .{
         .route = try h.native(Handoff.Route, a, route),
@@ -258,10 +276,28 @@ fn replay(comptime Transcript: type, scratch: *std.heap.ArenaAllocator, client: 
     }
 }
 
-pub fn fixedMain(init: std.process.Init, family: Family) !void {
+fn bootstrapConfig(a: std.mem.Allocator, fragments: []const [:0]const u8) ![]const u8 {
+    var bytes: usize = 0;
+    for (fragments) |part| {
+        if (part.len == 0 or part.len > allocator_limit - bytes) return error.ConfigurationTooLarge;
+        bytes += part.len;
+    }
+    const config = try a.alloc(u8, bytes);
+    var offset: usize = 0;
+    for (fragments) |part| {
+        @memcpy(config[offset..][0..part.len], part);
+        offset += part.len;
+    }
+    return config;
+}
+
+pub fn fixedMain(init: std.process.Init, comptime family: Family) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (family == .http and args.len == 3 and std.mem.eql(u8, args[1], "--install")) return @import("HttpInstallation.zig").install(init, args[2]);
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--select-outbox")) return @import("Outbox.zig").run(family, init, args[2], false);
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--finish-outbox")) return @import("Outbox.zig").run(family, init, args[2], true);
     if (args.len == 2) return run(init, family, args[1], false);
-    if (args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json")) return run(init, family, args[2], true);
+    if (args.len >= 3 and std.mem.eql(u8, args[1], "--bootstrap-json")) return run(init, family, try bootstrapConfig(init.arena.allocator(), args[2..]), true);
     return error.ExpectedConfiguration;
 }
 

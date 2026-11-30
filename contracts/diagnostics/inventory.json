@@ -46075,6 +46075,7 @@
         "transactional/Observer.zig",
         "transactional/Pool.zig",
         "transactional/Registry.zig",
+        "transactional/ResourceInstaller.zig",
         "transactional/Runner.zig",
         "transactional/ServiceController.zig",
         "transactional/Supervisor.zig",
@@ -46481,6 +46482,40 @@
         "transit_catalog"
       ]
     },
+    "packages/zig/transit-station/src/transactional/ResourceInstaller.zig": {
+      "errors": {
+        "ActorResourceDeclarationCancelled": 2,
+        "ActorResourceDeclarationRejected": 1,
+        "ActorResourceDeclarationUnresolved": 4,
+        "ActorResourceDefinitionChanged": 5,
+        "ActorResourceNameConflict": 1,
+        "ActorResourceObjectConflict": 1,
+        "InvalidActorResourceIdentity": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "complete()": "<inferred>",
+        "init()": "<inferred>",
+        "kv()": "<inferred>",
+        "log()": "<inferred>",
+        "object()": "<inferred>",
+        "operationBinding()": "<inferred>",
+        "rejection()": "anyerror",
+        "table()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 25,
+        "catch": 0
+      },
+      "imports": [
+        "Actor.zig",
+        "Runner.zig",
+        "std",
+        "transit_catalog"
+      ]
+    },
     "packages/zig/transit-station/src/transactional/Runner.zig": {
       "errors": {
         "ActorDependencyUnresolved": 1,
@@ -46495,7 +46530,7 @@
         "ActorScopeMismatch": 1,
         "ActorStatementRefused": 4,
         "AuthorityTransportDenied": 1,
-        "AuthorityUnavailable": 4,
+        "AuthorityUnavailable": 1,
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
@@ -46547,7 +46582,6 @@
         "Hook.hit()": "anyerror",
         "Journal.save()": "<inferred>",
         "Journal.transaction()": "<inferred>",
-        "Reader.ReadBudget.retry()": "<inferred>",
         "Reader.documentHead()": "<inferred>",
         "Reader.documentWrite()": "<inferred>",
         "Reader.get()": "<inferred>",
@@ -46555,6 +46589,7 @@
         "Reader.row()": "<inferred>",
         "Reader.table()": "<inferred>",
         "Reader.write()": "<inferred>",
+        "RequestBudget.retry()": "<inferred>",
         "abortConflict()": "<inferred>",
         "acceptPoolInput()": "<inferred>",
         "advance()": "<inferred>",
@@ -46579,7 +46614,6 @@
         "mailboxPredicate()": "<inferred>",
         "openTurn()": "<inferred>",
         "openWaiting()": "<inferred>",
-        "pauseCapacity()": "<inferred>",
         "point()": "<inferred>",
         "prepareAppend()": "<inferred>",
         "preprocessTurn()": "<inferred>",
@@ -46593,9 +46627,9 @@
         "save()": "<inferred>",
         "turnBody()": "<inferred>"
       },
-      "open_error_set_uses": 7,
+      "open_error_set_uses": 4,
       "propagation": {
-        "try": 171,
+        "try": 170,
         "catch": 10
       },
       "imports": [

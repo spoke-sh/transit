@@ -155,7 +155,7 @@ def dataflow(journey, repeat):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('cli', 'http_caller', 'http_worker'):
+    for name in ('cli', 'client_host', 'http_caller', 'http_worker'):
         parser.add_argument('--' + name.replace('_', '-'), type=Path, required=name == 'cli')
     parser.add_argument('--scenario', choices=('console', 'dataflow', 'webhook', 'all'), default='all')
     parser.add_argument('--repeat', type=int, choices=range(1, 101), default=1, metavar='1..100')
@@ -165,8 +165,8 @@ def main():
     if args.binary_revision is not None and (len(args.binary_revision) != 40
             or any(c not in '0123456789abcdef' for c in args.binary_revision)):
         parser.error('--binary-revision must be the full committed Git revision')
-    if args.scenario in ('webhook', 'all') and (args.http_caller is None or args.http_worker is None):
-        parser.error('the webhook scenario requires --http-caller and --http-worker')
+    if args.scenario in ('webhook', 'all') and any(value is None for value in (args.client_host, args.http_caller, args.http_worker)):
+        parser.error('the webhook scenario requires --client-host, --http-caller and --http-worker')
     budgets = json.loads(args.budgets.read_text()) if args.budgets else None
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     evidence = directory(ROOT / '.cache/performance/scenarios/campaign.json') / 'observations.jsonl'
@@ -187,7 +187,7 @@ def main():
             fixture.config['applications'] = dict(port=fixture.reserve_port())
             fixture.path.write_text(json.dumps(fixture.config))
             binaries = dict(cli=fixture.cli)
-            for role in ('http_caller', 'http_worker'):
+            for role in ('client_host', 'http_caller', 'http_worker'):
                 if getattr(args, role) is None:
                     continue
                 path = fixture.root / 'bin' / role

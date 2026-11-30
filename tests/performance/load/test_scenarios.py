@@ -1,7 +1,7 @@
 """Independent negative controls for complete scenario and latency evidence."""
 import copy
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from interfaces.installation.webhook import Exchange
 from performance.load.scenario_report import check_budgets, compare, summarize
@@ -29,29 +29,24 @@ def campaign():
 
 
 class ScenarioReportTest(unittest.TestCase):
-    def test_courier_observation_discards_expired_prefix_and_keeps_deadline(self):
+    def test_completed_exchange_requires_both_actors_to_agree_on_the_original_attempt(self):
         exchange = object.__new__(Exchange)
-        exchange.roles = {'caller': {'pid': 7}, 'connector': {'pid': 8}}
-        def page(source, phase, after=None):
-            return dict(body=dict(outputs=dict(entries=[dict(source=source, phase=phase)], next=after)))
-        expired = AssertionError((409, b'{"err":"QueryExpired"}'))
-        prefix = [dict(position=10), page(7, 'pending', 1), expired, dict(position=11)]
-        exchange.query = Mock(side_effect=prefix + [page(8, 'delivered')])
-        self.assertEqual(exchange.deliver(), 1)
-        self.assertEqual(exchange.query.call_args_list[-1].args,
-                         (dict(outputs=dict(after=None, position=11)),))
-        exchange.query = Mock(side_effect=prefix + [page(99, 'delivered')])
-        with self.assertRaisesRegex(AssertionError, 'missing published'):
-            exchange.deliver()
-        refusal = AssertionError((403, b'{"err":"AccessDenied"}'))
-        exchange.query = Mock(side_effect=[dict(position=10), refusal])
-        with self.assertRaises(AssertionError) as raised:
-            exchange.deliver()
-        self.assertIs(raised.exception, refusal)
-        exchange.query = Mock(side_effect=[dict(position=10), expired])
-        with patch('interfaces.installation.webhook.time.monotonic', side_effect=[0, 0, 0, 31]):
-            with self.assertRaisesRegex(AssertionError, 'courier did not settle'):
-                exchange.deliver()
+        exchange.declared = {'connector': {}, 'proposal': {'capture': {}}}
+        original = dict(effect=7, attempt=8, disposition='closed_unknown')
+        exchange.action = Mock(return_value=original)
+        exchange.call = Mock(return_value=original.copy())
+        self.assertEqual(exchange.complete(), original)
+        exchange.call.assert_called_with('requester', 'finish')
+        for changed in (dict(original, effect=9), dict(original, attempt=9), dict(original, disposition='observed')):
+            exchange.call.return_value = changed
+            with self.assertRaises(AssertionError):
+                exchange.complete()
+        for missing in ('attempt', 'effect'):
+            record = dict(original, **{missing: None})
+            exchange.action.return_value = record
+            exchange.call.return_value = record.copy()
+            with self.assertRaises(AssertionError):
+                exchange.complete()
 
     def test_webhook_requires_the_unknown_and_retained_replay_schedules(self):
         records = campaign()[:2]

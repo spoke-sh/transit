@@ -215,26 +215,32 @@ freshness; they are [planned structures](../reference/workloads.md#architectural
 An enrichment step should be able to re-read a captured response even after its
 remote service disappears. The [HTTP example](../../../examples/station-http/README.md)
 uses a synthetic TLS POST, a separate connector worker and a recorded outcome.
-After stopping the peer and removing its credential, the caller replays the
-captured body and checks its digest:
+After stopping the peer and removing its credential, an independently authorized reader
+checks each response member and the terminal coverage.
 
-<!-- source-excerpt: examples/station-http/main.zig -->
+<!-- source-excerpt: examples/exchange/DeclaredCaller.zig -->
 ```zig
-var replay = try http.Replay.open(&driver.reader, try outcome.reference(), .captured);
+var transcript = try Transcript.open(scratch, client, capture, chain, .captured);
 var hash = std.crypto.hash.sha2.Sha256.init(.{});
 var count: u64 = 0;
-while (try replay.read()) |part| {
-    if (part.kind == .response_body) {
-        hash.update(part.bytes.slice());
-        count += part.bytes.len;
+while (true) {
+    _ = scratch.reset(.retain_capacity);
+    switch (try transcript.next(scratch, client)) {
+        .member => |part| if (part.kind == .response_body) {
+            hash.update(part.bytes);
+            count = try std.math.add(u64, count, part.bytes.len);
+        },
+        .complete => |end| {
+            try output.print("{{\"phase\":\"replayed\",\"status\":{d},\"members\":{d},\"body_bytes\":{d},\"sha256\":\"{x}\"}}\n", .{ end.terminal.status, end.coverage.members, count, hash.finalResult() });
+            return;
+        },
     }
-    if (part.complete) break;
 }
-if (!replay.done) return error.IncompleteExchange;
 ```
 
 The schedule checks exactly one external send and recovery of the captured
-response through the [complete caller](../../../examples/station-http/main.zig).
+response using the original capture and response chain.
+[Complete caller](../../../examples/exchange/DeclaredCaller.zig)
 For internet research, add source timestamps, content identity and extractor/model
 versions; do not treat an HTTP success code as application truth. This finite
 connector has explicit payload limits, and unknown remote outcomes still require

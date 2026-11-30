@@ -1569,7 +1569,6 @@ fn setupExchangeRequester(init: std.process.Init, client: c.DirectTableClient, a
     connector.protocol = .envelope;
     connector.mailboxes = try a.dupe(p.StreamQueue.Partition, &.{inbox});
     const trigger = 891000;
-    try enqueueEnvelope(output, client, inbox, trigger, requester.pid, .{ .kind = .cast, .payload = "exchange" });
     const original: p.StreamQueue.RecordIdentity = .{ .target = inbox, .operation = op(client, trigger), .ordinal = 0 };
     const h = c.DirectHostValues;
     const Endpoint = struct { pid: u64, inbox: p.StreamQueue.Partition };

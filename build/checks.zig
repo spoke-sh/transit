@@ -889,10 +889,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("example-station-document", "Install the collaborative Document caller").dependOn(&install_document_caller.step);
     build_test_step.dependOn(&grpc_worker.step);
     build_test_step.dependOn(&http_worker.step);
-    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }} }) });
-    const install_http_caller = b.addInstallArtifact(http_caller, .{});
-    build_test_step.dependOn(&http_caller.step);
-    b.step("example-station-http", "Install the finite HTTP caller example").dependOn(&install_http_caller.step);
     build_test_step.dependOn(&grpc_bindings.step);
     const grpc_generated = b.addExecutable(.{ .name = "transit-grpc-generated-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/interfaces/grpc/grpc_generated.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }, .{ .name = "fixture_fixtures_grpc_methods", .module = test_modules.get(.fixtures_grpc_methods) } } }) });
     grpc_generated.root_module.addAnonymousImport("grpc_descriptor", .{ .root_source_file = b.path("tests/fixtures/grpc/peer.pb") });
@@ -916,6 +912,10 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     });
     const declared_caller = b.addExecutable(.{ .name = "example-station-exchange", .root_module = exchange_caller });
     b.step("example-station-exchange", "Install the declared HTTP and RPC caller").dependOn(&b.addInstallArtifact(declared_caller, .{}).step);
+    const http_caller = b.addExecutable(.{ .name = "example-station-http", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-http/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "exchange_caller", .module = exchange_caller }} }) });
+    const install_http_caller = b.addInstallArtifact(http_caller, .{});
+    build_test_step.dependOn(&http_caller.step);
+    b.step("example-station-http", "Install the finite HTTP caller example").dependOn(&install_http_caller.step);
     const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "exchange_caller", .module = exchange_caller }} }) });
     const install_grpc_caller = b.addInstallArtifact(grpc_caller, .{});
     build_test_step.dependOn(&grpc_caller.step);
@@ -1219,6 +1219,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     scenario_test.addFileArg(b.path("tests/performance/load/scenarios.py"));
     scenario_test.addArg("--cli");
     scenario_test.addArtifactArg(transit_cli);
+    scenario_test.addArg("--client-host");
+    scenario_test.addArtifactArg(client_host);
     scenario_test.addArg("--http-caller");
     scenario_test.addArtifactArg(http_caller);
     scenario_test.addArg("--http-worker");

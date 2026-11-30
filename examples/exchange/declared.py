@@ -45,7 +45,11 @@ def consume(protocol, action, url, prefix, execute):
     if action == "prepare":
         request = dict(publish=dict(binding=binding, proposal=proposal, from_call=route))
         invoke(request, rejection="MissingExchangeCall")
+        submitted = dict(submit=dict(route=route, proposal=proposal))
+        original_input = invoke(submitted)
+        assert invoke(submitted) == original_input
         request_receipt = invoke(call("request"), signer=account)
+        assert request_receipt["commitment"] == original_input["commitment"]
         assert invoke(call("request"), signer=account) == request_receipt
         accepted = invoke(call("accept"))
         assert accepted == request_receipt and invoke(call("accept")) == accepted

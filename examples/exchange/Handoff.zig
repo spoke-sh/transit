@@ -66,7 +66,7 @@ pub fn handler(raw: *anyopaque, turn: *s.Turn) !void {
     const correlation = switch (self.step) {
         .request => issued: {
             if (frame.kind != .cast or origin != .external or !std.meta.eql(turn.source, route.original) or
-                !std.mem.eql(u8, frame.payload, "exchange")) return error.InvalidExchangeOrigin;
+                !std.mem.eql(u8, frame.payload, &digest)) return error.InvalidExchangeOrigin;
             break :issued try turn.call(route.connector.inbox, route.connector.pid, &digest);
         },
         .accept => accepted: {
@@ -95,9 +95,14 @@ pub fn enqueue(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cap
         !std.meta.eql(input.target, accepted.call.route.connector.inbox) or capture.pid != accepted.call.route.connector.pid or
         !std.meta.eql(accepted.call.capture, try capture.digest())) return error.InvalidExchangeRoute;
     const digest = try accepted.call.commitment();
-    const env: s.Envelope = .{ .kind = .cast, .payload = &digest };
+    try enqueueCast(arena, client, input, capture.pid, &digest);
+}
+
+pub fn enqueueCast(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, input: p.StreamQueue.RecordIdentity, pid: u64, message: []const u8) !void {
+    if (input.ordinal != 0 or input.operation.principal != client.connection.principal) return error.InvalidExchangeRoute;
+    const env: s.Envelope = .{ .kind = .cast, .payload = message };
     const cells = [_]c.fuze.Types.Values.Cell{
-        .{ .value = .{ .atom = .{ .signed = @intCast(capture.pid) } } },
+        .{ .value = .{ .atom = .{ .signed = @intCast(pid) } } },
         .{ .value = .{ .atom = .{ .bytes = try env.encodeAlloc(arena.allocator()) } } },
     };
     var buf: [1024]u8 = undefined;

@@ -48,7 +48,7 @@ def run(profile="local", bootstrap=False, protocol="http", binaries=None):
     proof = binaries["transit-direct-table-proof"]
     with directory(protocol + "-" + profile) as location, ExitStack() as cleanup:
         work = Path(location)
-        for role in ("operator", "caller", "connector", "activations", "peer"):
+        for role in ("operator", "caller", "connector", "peer"):
             (work / role).mkdir(mode=0o700)
         placement = None
         if profile == "compose":
@@ -157,9 +157,31 @@ def run(profile="local", bootstrap=False, protocol="http", binaries=None):
         def exchange(action):
             consume(protocol, action, address(), prefix, execute)
         exchange("prepare")
-        phase("attach")
+        binding = json.loads(file("binding").read_bytes())
+        proposal = json.loads(file("proposal").read_bytes())
+        if protocol == "grpc":
+            route = json.loads(file("route").read_bytes())
+            files = [dict(binding="peer", version=1, path=str(file("credential")))]
+        else:
+            route = dict(endpoint=dict(host="localhost", address=peer_ip, port=peer_port, tls=True,
+                                       ca_file=str(file("pem")), timeout_ms=30000), revision=1,
+                         scope=dict(method="POST", target=target, headers=["Authorization"]),
+                         credentials=[dict(binding="peer", version=1, header="Authorization")])
+            files = [dict(binding="peer", version=1, header="Authorization", file=str(file("credential")))]
+        schedule = dict(definition=binding["actor"]["definition"], actor=binding["actor"], capture=proposal["capture"],
+                        seed_file=str(file("seed")), route=route, files=files)
+
+        def outbox(operation, **extra):
+            path = work / "operator/outbox.json"
+            path.write_text(json.dumps(dict(schedule, url=address(), **extra)))
+            output = subprocess.run([*app, operation, path], text=True, capture_output=True, timeout=180)
+            if output.returncode:
+                raise RuntimeError("Outbox scheduling failed: " + output.stderr[-800:])
+            return json.loads(output.stdout)
+
+        selected = outbox("--select-outbox")
+        config = selected["worker"]
         restart()
-        config = json.loads(file("worker").read_bytes())
         if placement:
             shutil.copyfile(file("seed"), work / "connector/seed.key")
             (work / "connector/seed.key").chmod(0o600)
@@ -197,6 +219,7 @@ def run(profile="local", bootstrap=False, protocol="http", binaries=None):
         phase("httpreplay" if protocol == "http" else "rpcverify")
         exchange("replay")
         exchange("complete")
+        assert outbox("--finish-outbox", activation=selected["activation"]) == dict(finished=True)
         if protocol == "http":
             phase("httpverifyexample")
         print(f"{protocol} {profile} recovered one peer call, the correlated reply and the complete offline transcript.", flush=True)

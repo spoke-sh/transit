@@ -34,7 +34,6 @@ services:
     environment: {LOG_LEVEL: warn}
     volumes:
       - '${EXCHANGE_WORK:?}/connector:/connector:ro'
-      - '${EXCHANGE_WORK:?}/activations:/activations'
     networks: [client, effect]
   peer:
     <<: *runtime

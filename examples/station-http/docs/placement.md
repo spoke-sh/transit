@@ -7,22 +7,21 @@ schedule and topology. The RPC peer adds pinned grpcio to its test-only closure;
 original protobuf and a local generated descriptor replace HTTP body templates.
 The RPC placement measurements are in [tests](../../../tests/README.md).
 
-`just examples::http` runs native processes with random scoped protocol keys.
-`just examples::http-compose` builds static ReleaseSafe Zig images and runs the
-same finite application in an owned Docker Compose project. Both use the native disk owner,
-explicit fresh ownership, a distinct delivery identity and the same signed CLI
-provisioning. Neither touches a running launcher installation.
+The local tasks use scoped disposable fixture identities. Compose builds static
+ReleaseSafe images and runs the same application in an owned project. The
+operator signs the declarations against a product server with retained local
+storage and an explicit catalog registrar.
 
 The checked-in [Compose topology](../../exchange/docker-compose.yaml) defines three internal
 networks and separate mounts:
 
 | Role | Network access | Files |
 | --- | --- | --- |
-| Caller | Transit client network | Its own seed, immutable body and configuration, read-only |
-| Connector | Client and synthetic effect networks | Its scoped seed, versioned credential, CA/configuration read-only; separate activation markers writable |
+| Caller | Transit client network | One action’s scoped signer and configuration, read-only |
+| Connector | Client and synthetic effect networks | Its scoped signer, versioned credential, CA and worker configuration, read-only |
 | Node | Client and storage networks | Public node configuration and its retained native authority directory |
 | Synthetic peer | Effect network | Its own TLS key, fixture secret, configuration and request-count evidence |
-| Operator/delivery | Host to private bridge addresses | Separate administrative and delivery seeds |
+| Operator | Host to private bridge addresses | Root seed for provisioning and scoped signer for the connector’s Outbox claim |
 
 Containers drop all capabilities, disallow privilege escalation, use read-only
 root filesystems and have explicit 2-CPU, 512 MiB and 256-PID limits. The peer is an
@@ -40,17 +39,15 @@ publication for internal-only networks. This profile is qualified on Linux with
 a local Docker daemon; remote daemons and Docker Desktop bridge routing are not
 qualified.
 
-Each finite invocation gets fresh recorded ownership. The schedule replaces the
-caller after submission and proves it returns the same saved call, then restarts
-the native owner and replays the response after stopping the peer and deleting the
-connector credential. Historical pre-cutover measurements recorded **19.40 seconds** for Compose with cached
-image preparation; initial compilation/image construction costs are additional.
-That native debug schedule recorded **26.81 seconds** excluding compilation.
-These measurements are local and do not qualify hosted CI costs.
+Each file-backed invocation mounts the signer for one action. The requester
+recovers its original call after process replacement. The schedule restarts the
+product server and checks the response with the peer offline and the connector
+credential removed. Bootstrap and reference placement rotate only the requester
+credential under the exact preceding native generation.
 
 The task removes only its generated Compose project, temporary state and keys on
 exit. Reusable image/build caches remain under `.cache/http-example` or `.cache/grpc-example`. Process
-replacement is a trusted operator action over the public growing protocol; this
+replacement is a trusted operator action over the public native protocol; this
 does not add automatic Substrate binding or supervisor semantics.
 
 ## Reference placement
@@ -70,25 +67,24 @@ worker assignment before granting that key resource access and Transit ownership
 Provider attribution is an operator input, never execution authority by itself.
 
 The trusted Zig connector runs as a nonroot Kubernetes pod with separate scoped
-key/credential/CA Secret mounts and an ephemeral activation directory. A privileged
+read-only signer, credential, CA and configuration Secret mounts. A privileged
 init step receives only `NET_ADMIN` to install pod-network rules allowing the
 node, pinned synthetic peer and cluster DNS. The connector drops all capabilities,
 has a read-only root, no service account token and a 1-CPU/512-MiB limit. These
 explicit rules are needed because the reference Kind CNI does not enforce
 NetworkPolicy. They are a local proof topology, not a general deployment policy.
 
-The real gVisor caller probe reaches Transit and cannot reach the peer, raw MinIO,
-Kubernetes/Substrate APIs or an external numeric address. The connector's network
-probe reaches Transit and rejects raw storage, both APIs and external egress;
+The real gVisor caller probe reaches Transit and cannot reach the peer or an external numeric address. The connector's network
+probe reaches Transit and rejects both APIs and external egress;
 the actual worker subsequently completes TLS to the pinned peer. No caller or
 connector receives operator/provider credentials. Host port forwards are owned
 by the proof and replaced after node/store pod loss.
 
 The schedule deletes the actual caller worker pod after durable publication,
 waits for provider capacity, installs fresh Transit ownership, and requires the
-replacement to report the same saved call. It then receives the response, restarts
-node/store, removes the credential, stops the peer deployment and replays through
-another fresh caller. It checks exactly one remote send and the response digest.
+replacement to report the same saved call. After the worker records its response, the schedule stops the peer, removes
+the credential and CA, and restarts the retained authority. A scoped reader
+replays the response and a fresh requester recovers its correlated reply. It checks exactly one remote send and the response digest.
 Growing automatic runtime bindings, transferable live connections and automatic
 supervision remain unsupported. Logs attach physical timestamps; those timestamps
 are excluded when comparing the application result.
@@ -98,9 +94,3 @@ removes only the generated atespace/namespace. A cleanup failure remains visible
 it never authorizes deletion of a different installation. Reusable images stay in
 the existing local registry/build cache. Initial image preparation and provider
 capacity waits contribute to this task's measured duration.
-
-The complete reference schedule passes in **192.85 seconds** before cleanup.
-Namespace/atespace cleanup then completed successfully. The accompanying native
-bootstrap regression passes in **29.45 seconds** and Compose in **86.48 seconds**
-including changed-image preparation while other proofs ran. These remain local
-measurements; they do not establish a hosted feedback budget.

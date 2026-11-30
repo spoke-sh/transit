@@ -28,7 +28,7 @@ pair. Their existing recorded call, request commitment and effect identity own
 dispatch/recovery. Source ingestion and Dataflow computation do not use Station
 turns. Root authority is used only by the fixture operator for provisioning,
 ownership and inspection; the caller and connector use scoped identities and
-the installed courier delivers their recorded outputs.
+their inbox Queues retain the call and its correlated reply.
 
 This is two finite exchanges, not a multi-exchange connector scheduler, arbitrary
 webhook payload profile, transactional SQL sink, ordered change consumer or
@@ -58,10 +58,9 @@ unavailable. No zero-allocation or physical-sync-count claim follows from timing
 Transient refusals of fresh `SHOW DATAFLOW` observations consume the original
 completion deadline and elapsed span and are counted in `observation_refusals`.
 They do not authorize replaying a mutation or restarting a partially read result.
-Courier output inspection discards its entire partial view on `QueryExpired`
-and starts a fresh observation within the original deadline; effect samples
-record these `delivery_restarts`. Pages from different cuts never establish
-delivery completion together.
+The effect sample verifies the recorded native attempt, terminal disposition and
+requester reply before projecting the outcome into SQL. The observed-response
+case also verifies the retained transcript digest on either side of restart.
 
 [`scenario_budgets.json`](scenario_budgets.json) supplies executable maximum
 latency ceilings for the finite smoke workload. These generous regression guards
@@ -80,9 +79,9 @@ retains its existing tighter SQL regression limits.
 For repeated measurements, build once from committed source, then run serially:
 
 ```sh
-zig build transit example-station-http transit-station-http-worker -Doptimize=ReleaseSafe
+zig build transit transit-client-host example-station-http transit-station-http-worker -Doptimize=ReleaseSafe
 python3 -B tests/runner/launch.py tests/performance/load/scenarios.py \
-  --cli zig-out/bin/transit --http-caller zig-out/bin/example-station-http \
+  --client-host zig-out/bin/transit-client-host --cli zig-out/bin/transit --http-caller zig-out/bin/example-station-http \
   --http-worker zig-out/bin/transit-station-http-worker --repeat 20 \
   --binary-revision "$(git rev-parse HEAD)"
 python3 -B tests/runner/launch.py tests/performance/load/scenario_report.py \

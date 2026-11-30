@@ -28,22 +28,22 @@ document:
 
 # Finite HTTP call, separate connector, captured replay and worker/store recovery.
 http:
-    zig build transit transit-client-host example-station-http transit-station-http-worker
+    zig build direct-table-proof transit transit-client-host example-station-http transit-station-http-worker -Doptimize=ReleaseSafe
     python3 -B examples/station-http/run.py
 
 # The finite HTTP example with separate client, storage and effect networks.
 http-compose:
-    zig build transit-client-host
+    zig build direct-table-proof example-station-http transit-client-host -Doptimize=ReleaseSafe
     python3 -B examples/station-http/run.py --profile compose
 
 # Fresh public caller registration and generation-pinned operator activation.
 http-bootstrap:
-    zig build transit transit-client-host example-station-http transit-station-http-worker
+    zig build direct-table-proof transit transit-client-host example-station-http transit-station-http-worker -Doptimize=ReleaseSafe
     python3 -B examples/station-http/run.py --bootstrap
 
 # Isolated Substrate caller and egress-confined effect pod in owned reference infra.
 http-reference:
-    zig build transit-client-host
+    zig build direct-table-proof example-station-http transit-client-host -Doptimize=ReleaseSafe
     python3 -B examples/station-http/run.py --profile reference
 
 # Finite binary RPC caller, independent TLS peer and durable recovery/replay.
@@ -57,7 +57,7 @@ grpc-bootstrap:
 
 # RPC effect isolation in separate Compose networks.
 grpc-compose:
-    zig build direct-table-proof transit-client-host -Doptimize=ReleaseSafe
+    zig build direct-table-proof example-station-grpc transit-client-host -Doptimize=ReleaseSafe
     python3 -B examples/station-grpc/run.py --profile compose
 
 # Substrate caller and egress-confined RPC effect pod in owned reference infra.

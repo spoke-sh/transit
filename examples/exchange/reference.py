@@ -270,10 +270,14 @@ class Reference(Compose):
                 "initContainers": list(init_containers), "containers": [container], "volumes": volumes}}}})
 
     def caller_template(self, name, config):
+        document = json.dumps(config, separators=(",", ":"), ensure_ascii=True)
+        # Substrate bounds each argument at 4096 bytes. Exchange accepts its
+        # complete bounded public configuration in adjacent UTF-8 fragments.
+        chunks = [document[i:i+4096] for i in range(0, len(document), 4096)] if self.protocol in ("http", "grpc") else [document]
         return {"metadata": {"atespace": self.namespace, "name": name},
             "workerSelector": {"matchLabels": {"transit.dev/exchange-example": self.namespace}},
             "containers": [{"name": "caller", "image": self.env["EXCHANGE_CALLER_IMAGE"],
-                "command": ["/bin/app", "--bootstrap-json", json.dumps(config)],
+                "command": ["/bin/app", "--bootstrap-json", *chunks],
                 "volumeMounts": [{"name": "runtime-data", "mountPath": "/runtime-data"}]}],
             "volumes": [{"name": "runtime-data", "durableDir": {}}],
             "resources": {"limits": [{"name": "cpu", "quantity": "1"}, {"name": "memory", "quantity": "512Mi"}]},
@@ -445,8 +449,8 @@ ip6tables -w -A OUTPUT -j REJECT
             "containers": [{"name": "connector", "image": self.env["EXCHANGE_CONNECTOR_IMAGE"], "args": list(args) or ["/connector/config.json"],
                 "securityContext": secure, "env": [{"name": "LOG_LEVEL", "value": "warn"}],
                 "resources": {"requests": {"cpu": "100m", "memory": "64Mi"}, "limits": {"cpu": "1", "memory": "512Mi"}},
-                "volumeMounts": [{"name": "files", "mountPath": "/connector", "readOnly": True}, {"name": "activations", "mountPath": "/activations"}]}],
-            "volumes": [{"name": "files", "secret": {"secretName": name}}, {"name": "activations", "emptyDir": {}}]}})
+                "volumeMounts": [{"name": "files", "mountPath": "/connector", "readOnly": True}]}],
+            "volumes": [{"name": "files", "secret": {"secretName": name}}]}})
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             pod = self.get("pod", name)
