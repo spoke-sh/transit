@@ -108,7 +108,7 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c`.
+`0b343c994cce42ee3b8fccf599bfcb6c61edbeadd8872ac4e8ccf5a144f93219`.
 This definition binds each local installation to its original database audience\nand independently retained scope resource. The installation journal must carry\nboth database receipts before it can publish a direct catalog.\n\nNamed Documents use the partitioned collection catalog,
 including their DDL originals, grant registration, partition genesis and data
 receipts. Earlier writer-backed catalog records and initialization markers
@@ -122,6 +122,9 @@ behavior. A port with a missing or foreign definition rejects work before dispat
 This revision binds native Document row statements, transaction read observations,
 SQL read recovery slots, the Document row representation, durable key index,
 retained collection schema and direct application revision guards. It binds ordered Document query selectors to the fields of the sealed row schema.
+For registered SQL capture, it binds typed operands to a saved Fuze plan,
+the Table or Document source grant, and the original pin and enqueue identities.
+Retained result status uses a distinct signed action and preserves terminal rejection evidence.
 It binds three-way merges to their retained inputs and preserves
 checkpoint, replica and mutation identity when reading an earlier revision.
 It also binds causal list and text edits, the immutable sequence index,

@@ -6951,12 +6951,12 @@
         "DocumentReadConflict": 4,
         "DocumentReadMissing": 1,
         "DocumentSingleRevisionRequired": 1,
-        "InvalidDocumentAuthority": 1,
+        "InvalidDocumentAuthority": 4,
         "InvalidDocumentCursor": 7,
         "InvalidDocumentMutation": 2,
         "InvalidDocumentRead": 2,
         "InvalidDocumentReplicaState": 1,
-        "InvalidDocumentResponse": 64,
+        "InvalidDocumentResponse": 65,
         "InvalidDocumentRow": 1,
         "InvalidDocumentStatement": 1,
         "TableDelegationDenied": 1,
@@ -6978,6 +6978,7 @@
           "read_eligibility",
           "head",
           "guard",
+          "observe",
           "row",
           "resynchronize",
           "accepted_change",
@@ -7004,6 +7005,7 @@
           "read_eligibility",
           "head",
           "guard",
+          "observation",
           "row",
           "resynchronize",
           "accepted_change",
@@ -7056,11 +7058,12 @@
         "checkRead()": "<inferred>",
         "checkSequence()": "<inferred>",
         "execute()": "<inferred>",
-        "openPartition()": "<inferred>"
+        "openPartition()": "<inferred>",
+        "readAuthority()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 147,
+        "try": 153,
         "catch": 1
       },
       "imports": [
@@ -23389,7 +23392,7 @@
           "deadline"
         ],
         "Definition": [
-          "e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c"
+          "@\"0b343c994cce42ee3b8fccf599bfcb6c61edbeadd8872ac4e8ccf5a144f93219\""
         ],
         "Effect.phase": [
           "pending",
@@ -26918,13 +26921,15 @@
     },
     "packages/zig/transit-query-direct/src/RetainedTableQueue.zig": {
       "errors": {
+        "CatalogDefinitionChanged": 1,
         "InvalidQueryRecord": 4,
         "InvalidQueryRequest": 2,
-        "QueryIdentityMismatch": 9,
+        "QueryIdentityMismatch": 11,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
         "QueueLeaseFenced": 1,
-        "UnsupportedCapturedSource": 1
+        "TableNotFound": 1,
+        "UnsupportedCapturedSource": 2
       },
       "outcomes": {
         "Step": [
@@ -26945,6 +26950,7 @@
         "enqueue()": "<inferred>",
         "load()": "<inferred>",
         "operation()": "<inferred>",
+        "prepareBoundDocument()": "<inferred>",
         "prepareBoundTable()": "<inferred>",
         "prepareTable()": "<inferred>",
         "save()": "<inferred>",
@@ -26955,7 +26961,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 81,
+        "try": 96,
         "catch": 0
       },
       "imports": [
@@ -39428,9 +39434,10 @@
         "InvalidQueryIdentity": 1,
         "InvalidSqlOperationReference": 1,
         "MissingCapturedQueryOutcome": 1,
+        "MissingResultObservation": 1,
         "QuerySourceUnavailable": 2,
         "QueryUploadIdentityConflict": 1,
-        "SourceChanged": 1,
+        "SourceChanged": 3,
         "SqlOperationBindingChanged": 4,
         "UnknownSqlSource": 2
       },
@@ -39462,7 +39469,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 93,
+        "try": 95,
         "catch": 1
       },
       "imports": [
@@ -39854,14 +39861,14 @@
     },
     "packages/zig/transit-sql-service/src/RegisteredCapture.zig": {
       "errors": {
-        "CapturedSourceRequired": 1,
+        "CapturedSourceRequired": 2,
         "Conflict": 1,
         "GatewayDatabaseDenied": 1,
         "IncompatibleDefinition": 1,
         "InvalidGatewayConfiguration": 1,
         "InvalidQueryRecord": 3,
         "NotFound": 1,
-        "QueryIdentityMismatch": 1,
+        "QueryIdentityMismatch": 2,
         "SqlOperationBindingChanged": 1
       },
       "outcomes": {},
@@ -39881,7 +39888,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 57,
+        "try": 59,
         "catch": 1
       },
       "imports": [

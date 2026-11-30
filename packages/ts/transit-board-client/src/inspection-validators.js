@@ -2050,7 +2050,7 @@ validate296.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema27 = {"anyOf":[{"$ref":"https://transit.invalid/generated-validator/67"},{"type":"null"}]};
 const schema28 = {"type":"object","additionalProperties":false,"properties":{"version":{"const":1},"definition":{"$ref":"https://transit.invalid/generated-validator/33"},"code":{"type":"string","maxLength":96},"category":{"$ref":"https://transit.invalid/generated-validator/34"},"stage":{"$ref":"https://transit.invalid/generated-validator/35"},"outcome":{"$ref":"https://transit.invalid/generated-validator/36"},"evidence":{"$ref":"https://transit.invalid/generated-validator/37"},"message":{"type":"string","maxLength":384},"cause":{"$ref":"https://transit.invalid/generated-validator/38"},"identity":{"$ref":"https://transit.invalid/generated-validator/43"},"location":{"$ref":"https://transit.invalid/generated-validator/47"},"facts":{"$ref":"https://transit.invalid/generated-validator/62"},"actions":{"$ref":"https://transit.invalid/generated-validator/66"}},"required":["version","definition","code","category","stage","outcome","evidence","message","cause","identity","location","facts","actions"]};
-const schema21 = {"type":"string","enum":["e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c"]};
+const schema21 = {"type":"string","enum":["0b343c994cce42ee3b8fccf599bfcb6c61edbeadd8872ac4e8ccf5a144f93219"]};
 
 function validate54(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -2066,7 +2066,7 @@ if(typeof data !== "string"){
 validate54.errors = [{}];
 return false;
 }
-if(!(data === "e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c")){
+if(!(data === "0b343c994cce42ee3b8fccf599bfcb6c61edbeadd8872ac4e8ccf5a144f93219")){
 validate54.errors = [{}];
 return false;
 }
