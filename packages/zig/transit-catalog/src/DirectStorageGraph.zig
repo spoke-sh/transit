@@ -1077,7 +1077,33 @@ noinline fn stepCatalog(allocator: std.mem.Allocator, index: *s.TreeStore, work:
     switch (work.*) {
         .catalog_root => |*value| {
             const root = value.root;
-            const directories = [_]?s.TreeStore.pages.Reference{ root.schemas, root.schema_names, root.namespace_claims, root.namespace_pending, root.objects, root.names, root.operations, root.pending, root.dependents, root.dependencies, root.client_tokens, root.client_operations, root.client_pending, root.client_accounts, root.branches, root.branch_names, root.branch_owners, root.history_transactions, root.descriptor_definitions, root.queue_transfer_sources, root.queue_transfer_pending, root.source_writers, root.transaction_records, root.native_bindings };
+            const Directory = struct { reference: ?s.TreeStore.pages.Reference, kind: enum { pages, objects, descriptors, transaction_records } = .pages };
+            const directories = [_]Directory{
+                .{ .reference = root.schemas },
+                .{ .reference = root.schema_names },
+                .{ .reference = root.namespace_claims },
+                .{ .reference = root.namespace_pending },
+                .{ .reference = root.objects, .kind = .objects },
+                .{ .reference = root.names },
+                .{ .reference = root.operations },
+                .{ .reference = root.pending },
+                .{ .reference = root.dependents },
+                .{ .reference = root.dependencies },
+                .{ .reference = root.client_tokens },
+                .{ .reference = root.client_operations },
+                .{ .reference = root.client_pending },
+                .{ .reference = root.client_accounts },
+                .{ .reference = root.branches },
+                .{ .reference = root.branch_names },
+                .{ .reference = root.branch_owners },
+                .{ .reference = root.history_transactions },
+                .{ .reference = root.descriptor_definitions, .kind = .descriptors },
+                .{ .reference = root.queue_transfer_sources },
+                .{ .reference = root.queue_transfer_pending },
+                .{ .reference = root.source_writers },
+                .{ .reference = root.transaction_records, .kind = .transaction_records },
+                .{ .reference = root.native_bindings },
+            };
             if (value.slot > directories.len) return error.InvalidDirectCatalogHistory;
             // An absent directory has no dependency or I/O. Skip it inside
             // this fixed-size list instead of persisting an empty GC step for
@@ -1085,10 +1111,17 @@ noinline fn stepCatalog(allocator: std.mem.Allocator, index: *s.TreeStore, work:
             while (value.slot < directories.len) {
                 const slot = value.slot;
                 value.slot += 1;
-                if (directories[slot]) |reference| {
-                    if (slot == directories.len - 2) {
-                        try workspace.enqueue(.{ .transaction_record_directories = .{ .root = root, .walk = try .init(root, .{ .reference = reference, .kind = .values }) } });
-                    } else try workspace.enqueue(.{ .catalog_walk = try .init(root, .{ .reference = reference, .kind = if (slot == 4) .objects else if (slot == 19) .values else .pages_only }) });
+                const directory = directories[slot];
+                if (directory.reference) |reference| {
+                    const kind: c.DirectCatalogWalk.Kind = switch (directory.kind) {
+                        .pages => .pages_only,
+                        .objects => .objects,
+                        .descriptors, .transaction_records => .values,
+                    };
+                    const walk = try c.DirectCatalogWalk.init(root, .{ .reference = reference, .kind = kind });
+                    if (directory.kind == .transaction_records) {
+                        try workspace.enqueue(.{ .transaction_record_directories = .{ .root = root, .walk = walk } });
+                    } else try workspace.enqueue(.{ .catalog_walk = walk });
                     return false;
                 }
             }
