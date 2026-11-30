@@ -130,6 +130,8 @@ else:
         config.update(pid=resident, principal=12, seed_file=str(resident_seed))
         assert scan().strip() == "idle" and s.inspect("process", resident)["processes"][0]["binding"] is None
         config["placement"] = "continuous"
+        scan("ResourceAlreadyBound")
+        config["provider"]["actor"] = "resident"
         assert scan().strip() == "intent"
         wanted = s.inspect("process", resident)["processes"][0]["binding"]
         assert wanted["desired"] == "running" and wanted["phase"] == "pending" and wanted["activation"] is None
