@@ -9,10 +9,9 @@ fn resolve(context: *const anyopaque, index: usize, allocator: std.mem.Allocator
     const source = sources[index];
     if (source.workspace.source.source != .table) return null;
     const key = try g.wire.readKey(allocator, io, source.key_file);
-    var caller: g.query.UnifiedClient = .{ .wire = transport, .connection = source.connection, .key = key };
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    var client = (try g.query.Workspace.directTables(arena.allocator(), &caller, source.workspace)) orelse return null;
-    client.allocator = allocator;
-    return client;
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    const definition = try source.workspace.source.native(scratch.allocator());
+    const connection = try definition.source.table.connectionFor(source.connection.realm, source.connection.principal, source.connection.role);
+    return .{ .allocator = allocator, .authority = transport, .service = transport, .connection = connection, .key = key };
 }

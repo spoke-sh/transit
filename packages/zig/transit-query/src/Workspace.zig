@@ -27,10 +27,7 @@ pub const Config = struct {
 pub fn directTables(allocator: std.mem.Allocator, client: *q.UnifiedClient, config: Config) !?q.catalog.DirectTableClient {
     const source = try config.source.native(allocator);
     if (source.source != .table) return null;
-    const table = source.source.table;
-    const connection: q.catalog.DirectTableProtocol.Connection = .{ .scope = table.scope, .branch = table.branch, .audience = table.owner, .principal = client.connection.principal, .role = client.connection.role };
-    try connection.validate();
-    if (connection.scope.realm != client.connection.realm) return error.QueryIdentityMismatch;
+    const connection = try source.source.table.connectionFor(client.connection.realm, client.connection.principal, client.connection.role);
     return .{ .allocator = allocator, .authority = client.wire, .service = client.wire, .connection = connection, .key = client.key };
 }
 pub const SqlCapabilities = struct {

@@ -23,8 +23,10 @@ pub fn init(host: *g.Session, configuration: *const g.Configuration.Source) !*Se
     if (definition.source != .table and definition.resource != configuration.connection.resource) return error.QueryIdentityMismatch;
     try (try configuration.workspace.limits.native()).validate();
     var caller: q.UnifiedClient = .{ .wire = &host.wire, .connection = configuration.connection, .key = key };
-    caller.tables = try q.Workspace.directTables(arena.allocator(), &caller, configuration.workspace);
-    if (caller.tables) |*tables| tables.allocator = host.allocator;
+    if (definition.source == .table) {
+        const connection = try definition.source.table.connectionFor(configuration.connection.realm, configuration.connection.principal, configuration.connection.role);
+        caller.tables = .{ .allocator = host.allocator, .authority = &host.wire, .service = &host.wire, .connection = connection, .key = key };
+    }
     self.* = .{ .host = host, .configuration = configuration, .arena = arena, .definition = definition, .client = caller, .fingerprint = undefined };
     self.fingerprint = try bindingFingerprint(host.allocator, configuration, key.public_key.toBytes());
     try self.current();

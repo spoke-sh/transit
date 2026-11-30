@@ -216,6 +216,14 @@ pub fn fingerprint(self: Self) ![32]u8 {
     digest.update(try self.encode(&buffer));
     return digest.finalResult();
 }
+/// Construct the signed data route from the declaration and the caller's
+/// current realm and role. Query process identities are absent from this route.
+pub fn connectionFor(self: Self, realm: u64, principal: u64, role: ?u64) !w.Connection {
+    const connection: w.Connection = .{ .scope = self.scope, .branch = self.branch, .audience = self.owner, .principal = principal, .role = role };
+    try connection.validate();
+    if (connection.scope.realm != realm) return error.QueryIdentityMismatch;
+    return connection;
+}
 pub fn requireConnection(self: Self, client: c.DirectTableClient) !void {
     try self.validate();
     if (!std.meta.eql(client.connection.scope, self.scope) or client.connection.branch != self.branch or client.connection.audience != self.owner) return error.CatalogScopeChanged;
