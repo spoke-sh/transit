@@ -198,8 +198,9 @@ pub fn openVector(allocator: std.mem.Allocator, io: std.Io, directory: std.Io.Di
         const values = try a.alloc(?f.Types.Values.Atom, request.operands.len);
         for (request.operands, parameters.slice(), values) |operand, kind, *value| {
             const bytes = try operand.decode(a, f.TableSchema.max_bytes);
-            const cell = try f.Types.Codec.decodeBoundInto(a, .{ .name = "", .type = kind, .nullable = true }, bytes);
-            value.* = switch (cell) {
+            const decoded = try f.Types.Codec.decodeInto(a, bytes);
+            if (!decoded.field.nullable or decoded.field.optional or !(try decoded.field.type.eql(kind))) return error.ParameterTypeMismatch;
+            value.* = switch (decoded.cell) {
                 .null => null,
                 .value => |v| if (v == .atom) v.atom else return error.ParameterTypeMismatch,
                 else => return error.ParameterTypeMismatch,
