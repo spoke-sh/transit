@@ -62,6 +62,37 @@ fn documentRelease(client: c.DirectTableClient, pin: sql.ReadCache.DocumentPin, 
     try t.expectEqual(expected, released.value.result.document_data.receipt != null);
 }
 
+// Interleave a foreground borrow and the bounded cleanup sweep while the first
+// signed release is in flight, then forward the original signed request to disk.
+const RetirementProbe = struct {
+    pins: *sql.ReadCache,
+    client: c.DirectTableClient,
+    declaration: c.protocol.DocumentDeclaration.Declaration,
+    current: sql.ReadCache.Record,
+    checked: bool = false,
+
+    fn invoke(raw: *anyopaque, invocation: *sql.wire.LocalEndpoint.Invocation) !void {
+        const self: *@This() = @ptrCast(@alignCast(raw));
+        const w = c.DirectTableProtocol;
+        const request = try invocation.requestPtr(w.Request);
+        if (!self.checked) {
+            try t.expect(request.action == .document_data);
+            try t.expect(self.pins.mutex.tryLock());
+            self.pins.mutex.unlock(self.pins.io);
+            try t.expectEqual(.idle, try self.pins.retireSuperseded(self.client));
+            try t.expect(!try self.pins.tick(self.client));
+            const borrowed = try self.pins.acquireDocument(self.client, self.declaration);
+            try t.expectEqualDeep(self.current, borrowed);
+            try self.pins.close(self.client, borrowed);
+            self.checked = true;
+        }
+        var response: std.json.Parsed(w.Response) = undefined;
+        try self.client.service.callOwnedInto(w.Response, "/table/v1", request, .{ .request_bytes = w.max_request_bytes, .response_bytes = w.max_response_bytes }, &response);
+        defer response.deinit();
+        try invocation.respond(try sql.wire.LocalEndpoint.clone(invocation.allocator, response.value));
+    }
+};
+
 pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir: std.Io.Dir) !void {
     (try client.call(.initialize)).deinit();
     var ddl = try c.DirectDocumentPreparedDdl.prepare(init.gpa, client, 1, "CREATE DOCUMENT refresh_test (id BIGINT PRIMARY KEY)", .transit, null);
@@ -98,7 +129,14 @@ pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir:
     try t.expectEqual(.idle, try pins.retireSuperseded(client));
     try pins.close(client, empty);
     try t.expect(pins.retirement_pending.load(.acquire));
-    try t.expectEqual(.released, try pins.retireSuperseded(client));
+    var probe: RetirementProbe = .{ .pins = &pins, .client = client, .declaration = declared, .current = fresh };
+    var forwarding = sql.wire.Client.init(init.gpa, init.io, client.service.url);
+    defer forwarding.deinit();
+    forwarding.local = .{ .context = &probe, .invoke = RetirementProbe.invoke };
+    var cleaner = client;
+    cleaner.service = &forwarding;
+    try t.expectEqual(.released, try pins.retireSuperseded(cleaner));
+    try t.expect(probe.checked);
     try t.expect(!pins.retirement_pending.load(.acquire));
     try t.expect(try pins.inspect(client, 0) == null);
     try documentRelease(client, fresh.document.?, false);

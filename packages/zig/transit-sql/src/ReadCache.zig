@@ -117,7 +117,11 @@ const Entry = struct {
     record: Record,
     state: c.DirectClientToken.Progress,
     users: u32,
-    superseded: bool = false,
+    status: enum { current, superseded, retiring } = .current,
+
+    fn evictable(self: *const Entry) bool {
+        return self.users == 0 and self.status != .retiring;
+    }
 };
 pub fn init(allocator: std.mem.Allocator, io: std.Io, parent: std.Io.Dir, gateway: Gateway, generation: u64) !Self {
     _ = parent;
@@ -302,13 +306,13 @@ noinline fn pinCurrentSnapshot(client: c.DirectTableClient, table: c.DirectTable
 noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: c.DirectTableBinding, selected: w.Definition) !Record {
     const index = for (self.entries, 0..) |slot, i| {
         if (slot) |entry| {
-            if (entry.users == 0 and entry.record.cachedTable() and std.meta.eql(entry.record.connection(), client.connection) and
+            if (entry.evictable() and entry.record.cachedTable() and std.meta.eql(entry.record.connection(), client.connection) and
                 std.meta.eql(entry.record.table.?.interpretation.interpretation.object, table.interpretation.interpretation.object)) break i;
         }
     } else for (self.entries, 0..) |slot, i| {
         if (slot == null) break i;
     } else for (self.entries, 0..) |slot, i| {
-        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
+        if (slot.?.evictable() and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
     } else return error.SqlReadLeaseCapacity;
     errdefer self.requireCleanup();
     const vacant = try self.vacate(client, index);
@@ -329,8 +333,9 @@ fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
     const index = replace orelse for (self.entries, 0..) |slot, i| {
         if (slot == null) break i;
     } else for (self.entries, 0..) |slot, i| {
-        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
+        if (slot.?.evictable() and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
     } else return error.SqlReadLeaseCapacity;
+    if (self.entries[index]) |entry| if (!entry.evictable()) return error.SqlReadCacheInUse;
     // An empty slot belongs to a particular route. If another writer has
     // reused it, the expected revision rejects before acquiring a new pin.
     if (self.entries[index] == null) if (self.vacant_receipt) |vacant| {
@@ -470,11 +475,11 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
         const retained = pin.receipt orelse return error.InvalidSqlReadRecovery;
         // Opening or closing another pin can advance the observed position
         // without changing the directory. Each result still names its original cut.
-        if (!entry.superseded and retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
+        if (entry.status == .current and retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
             entry.users = try std.math.add(u32, entry.users, 1);
             return entry.record;
         }
-        if (entry.users == 0) replace = i;
+        if (entry.evictable()) replace = i;
     }
     // Each slot already owns its original acquisition and release on disk.
     // Publish the new pin in a spare slot when possible. The cleanup worker
@@ -499,8 +504,8 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
     record.document.?.receipt = try pinDocument(client, request);
     for (&self.entries) |*slot| if (slot.*) |*entry| {
         const pin = entry.record.document orelse continue;
-        if (std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.target, target)) {
-            entry.superseded = true;
+        if (entry.status == .current and std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.target, target)) {
+            entry.status = .superseded;
             if (entry.users == 0) self.notifyRetirement();
         }
     };
@@ -518,7 +523,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
-        if (entry.superseded and entry.users == 0) self.notifyRetirement();
+        if (entry.status == .superseded and entry.users == 0) self.notifyRetirement();
         if (entry.record.stream != null and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;
@@ -538,7 +543,7 @@ pub fn drain(self: *Self, client: c.DirectTableClient) !void {
     try self.mutex.lock(self.io);
     defer self.mutex.unlock(self.io);
     for (self.entries) |slot| if (slot) |entry| {
-        if (std.meta.eql(entry.record.connection(), client.connection) and entry.users != 0) return error.SqlReadCacheInUse;
+        if (std.meta.eql(entry.record.connection(), client.connection) and !entry.evictable()) return error.SqlReadCacheInUse;
     };
     for (&self.entries) |*slot| if (slot.*) |entry| {
         if (std.meta.eql(entry.record.connection(), client.connection)) slot.* = null;
@@ -553,34 +558,41 @@ fn notifyRetirement(self: *Self) void {
     if (self.wake) |work| work.notify(self.io);
 }
 
-fn releaseSuperseded(self: *Self, client: c.DirectTableClient, index: usize) !void {
-    const entry = self.entries[index].?;
-    self.entries[index] = null;
-    // A lost release or slot-update reply can still be reconciled from the
-    // durable record, including after a change of gateway generation.
-    errdefer self.requireCleanup();
+fn settleRetirement(self: *Self, client: c.DirectTableClient, entry: Entry) !c.DirectClientToken.Progress {
     try releaseDocument(client, entry.record.document.?);
-    self.vacant_receipt = try self.write(client, entry.state, null);
+    return self.write(client, entry.state, null);
 }
 
-/// A live reader already knows which immutable pin it superseded. Retire at
-/// most one such pin per turn. Restart and uncertain writes still enumerate
-/// the durable slots. Never borrow a different route's credentials.
+fn finishRetirement(self: *Self, index: usize, result: anyerror!c.DirectClientToken.Progress) !void {
+    self.entries[index] = null;
+    // On a lost release or CAS reply, recovery inspects the durable slot.
+    errdefer self.requireCleanup();
+    self.vacant_receipt = try result;
+}
+
+/// Reserve one unused pin before releasing the mutex. Other readers can
+/// open and close their own slots during the signed release and durable CAS.
 pub fn retireSuperseded(self: *Self, client: c.DirectTableClient) !enum { idle, released, busy } {
     if (!self.mutex.tryLock()) return .busy;
     defer self.mutex.unlock(self.io);
+    var selected: ?usize = null;
     var remaining = false;
-    var released = false;
     for (self.entries, 0..) |slot, index| {
         const entry = slot orelse continue;
-        if (!entry.superseded or entry.users != 0) continue;
-        if (!released and std.meta.eql(entry.record.connection(), client.connection)) {
-            try self.releaseSuperseded(client, index);
-            released = true;
+        if (entry.status != .superseded or entry.users != 0) continue;
+        if (selected == null and std.meta.eql(entry.record.connection(), client.connection)) {
+            selected = index;
         } else remaining = true;
     }
     self.retirement_pending.store(remaining, .release);
-    return if (released) .released else .idle;
+    const index = selected orelse return .idle;
+    self.entries[index].?.status = .retiring;
+    const entry = self.entries[index].?;
+    self.mutex.unlock(self.io);
+    const result = self.settleRetirement(client, entry);
+    self.mutex.lockUncancelable(self.io);
+    try self.finishRetirement(index, result);
+    return .released;
 }
 /// Inspect one fixed recovery slot. Slots bound cache capacity, never durable
 /// collection cardinality; each overwrite preserves the previous WAL evidence.
@@ -595,8 +607,8 @@ fn tickLocked(self: *Self, client: c.DirectTableClient) !bool {
     if (index == 0) self.known_slots = null;
     errdefer self.known_slots = null;
     if (self.entries[index]) |entry| {
-        if (!entry.superseded or entry.users != 0 or !std.meta.eql(entry.record.connection(), client.connection)) return false;
-        try self.releaseSuperseded(client, index);
+        if (entry.status != .superseded or entry.users != 0 or !std.meta.eql(entry.record.connection(), client.connection)) return false;
+        try self.finishRetirement(index, self.settleRetirement(client, entry));
         return true;
     }
     if (self.known_slots == null or !std.meta.eql(self.known_slots.?.connection, client.connection)) {
