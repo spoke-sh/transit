@@ -26178,7 +26178,7 @@
         "InvalidQueryRecord": 1,
         "QueryDenied": 5,
         "Rejected": 1,
-        "SourceChanged": 3,
+        "SourceChanged": 2,
         "TableHistoryGap": 1
       },
       "outcomes": {},
