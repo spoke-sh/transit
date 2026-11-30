@@ -30,7 +30,8 @@ pub fn run(init: std.process.Init, path: []const u8, comptime access: enum { rea
             defer output.deinit();
             const observed = perform(&output, client, config) catch |err| {
                 if (attempt == 3 or err != error.AuthorityUnavailable or
-                    (transport.last_rejection != .HttpCapacity and transport.last_rejection != .ControlCapacity)) return err;
+                    (transport.last_rejection != .HttpCapacity and transport.last_rejection != .ControlCapacity))
+                    return if (wire.Client.unavailable(err) and err != error.AuthorityTransportDenied) error.LedgerObservationUnavailable else err;
                 try io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
                 attempt += 1;
                 continue;

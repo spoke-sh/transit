@@ -17,7 +17,7 @@ def ledger_command(binary, flag, path):
                             capture_output=True, text=True, timeout=180)
     if result.returncode:
         last = result.stderr.strip().split('\n')[-1]
-        if flag in ('--inspect', '--query-result') and last in ('error: AuthorityUnavailable', 'error: AuthorityTimeout', 'error: HttpConnectionClosing'):
+        if flag in ('--inspect', '--query-result') and last == 'error: LedgerObservationUnavailable':
             raise LedgerObservationUnavailable(f'Ledger {flag}: {last}')
         raise RuntimeError(f'Ledger {flag} failed: {result.stderr.strip()}')
     return json.loads(result.stdout)
