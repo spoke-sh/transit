@@ -2,6 +2,7 @@
 pub const data = @import("transit_data_client");
 pub const protocol = catalog.protocol;
 pub const catalog = @import("transit_catalog");
+pub const ResourceInstaller = @import("transactional/ResourceInstaller.zig");
 pub const Actor = @import("transactional/Actor.zig");
 pub const Turn = @import("transactional/Turn.zig");
 pub const Effect = @import("transactional/Effect.zig");

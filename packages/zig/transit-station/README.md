@@ -8,6 +8,9 @@ native execution condition.
 ## Transactional behavior composition
 
 Import `transit_station` to declare an actor and run its behavior.
+`ResourceInstaller` binds each requested Table, KV, Stream or Queue to an explicit
+namespace, object ID and creation operation. A repeat installation settles the
+original creation and returns the published definition and authorization object.
 Its installed behavior binding uses a catalog client handle to run a scoped
 callback against a declared actor. The [runner](src/transactional/Runner.zig)
 uses the [shared data transaction API](../transit-data-client/README.md#shared-transactions)
