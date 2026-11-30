@@ -7,7 +7,7 @@ pub const version = 1;
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
 /// Includes partitioned Document DDL, catalog recovery, and the Station behavior ABI.
 pub const Definition = enum {
-    @"e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c",
+    e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
