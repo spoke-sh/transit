@@ -2368,11 +2368,12 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 47,
+        "try": 48,
         "catch": 11
       },
       "imports": [
         "Files.zig",
+        "Hosts.zig",
         "QueryResults.zig",
         "station_behavior",
         "std",
@@ -2410,13 +2411,14 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 50,
+        "try": 51,
         "catch": 2
       },
       "imports": [
         "../RuntimeRole.zig",
         "../Signals.zig",
         "Files.zig",
+        "Hosts.zig",
         "Installation.zig",
         "Process.zig",
         "StationRole.zig",

@@ -30,7 +30,7 @@ pinned CLI's explicit not-found outcome permits creation for a first binding.
 
 The sequence is:
 
-1. Discover backlog and record `runtime_intent`, fencing the preceding owner.
+1. Observe native backlog or explicit continuous placement and record `runtime_intent`, fencing the preceding owner.
 2. Create the uniquely named Actor if absent, then yield. A controller can die
    here; the next scan discovers and validates that same resource.
 3. Establish and verify a default-deny egress policy allowing only the authority
@@ -41,7 +41,7 @@ The sequence is:
    generation. The worker learns and pins that generation only once.
 
 Subsequent scans compare the assigned worker UID with durable activation
-evidence. Worker loss with pending input triggers another recorded intent and
+evidence. Worker loss with pending input or continuous placement triggers another recorded intent and
 fresh activation for the same PID/Actor. Lost notifications do not strand work.
 Retirement prevents further activation; suspension is separate provider cleanup.
 A recorded handler failure also drives provider shutdown without retiring the

@@ -26,6 +26,7 @@ working configuration. [main.zig](main.zig) defines these top-level JSON fields:
 | `pid` | Single PID managed by this controller |
 | `worker` | Separately provisioned worker principal to activate |
 | `provider` | [Substrate adapter configuration](../../packages/zig/transit-runtime-substrate/README.md#configuration) |
+| `placement` | `native_backlog` (default) starts on pending native input. `continuous` maintains the declared worker while its native lifetime permits execution, including when its application Queue is idle. |
 
 The controller needs PID-scoped `admin` and `inspect`. A root operator first
 establishes the worker's PID-scoped `execute`/`inspect` grant. Provider credentials

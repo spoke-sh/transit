@@ -14,6 +14,7 @@ const Config = struct {
     seed_file: []const u8,
     pid: u64,
     worker: u64,
+    placement: enum { native_backlog, continuous } = .native_backlog,
     provider: substrate.Config,
 };
 const Controller = struct {
@@ -62,9 +63,11 @@ const Controller = struct {
         self.generation = p.generation;
         self.binding_revision = if (p.binding) |binding| binding.revision else null;
         const stopping = p.lifecycle != .running or p.failure != null or (if (p.control) |control| control.phase != .ready else false);
-        const backlog = p.admitted > p.consumed + p.cancelled;
+        // Queue-backed actors have independent native ownership and data
+        // progress. Their deployment explicitly requests a resident worker.
+        const demanded = self.config.placement == .continuous or p.admitted > p.consumed + p.cancelled;
         const b = p.binding orelse {
-            if (stopping or !backlog) return .idle;
+            if (stopping or !demanded) return .idle;
             try self.intent(view, false);
             return .intent;
         };
@@ -134,7 +137,7 @@ const Controller = struct {
             try self.intent(view, true);
             return .intent;
         }
-        if ((!backlog and b.activation != null) or b.desired == .stopped) return .idle;
+        if ((!demanded and b.activation != null) or b.desired == .stopped) return .idle;
         const actor = try self.provider.get();
         if (!std.meta.eql(b.incarnation, @as(?[16]u8, actor.uid))) return error.ProviderIncarnationMismatch;
         if (actor.state != .running or (if (b.activation) |a| !std.meta.eql(actor.worker, @as(?[16]u8, a.worker_incarnation)) else false)) {

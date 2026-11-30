@@ -88,7 +88,7 @@ class StationReference(Reference):
                 values["runtimeControllers"].append({"nameOverride": "runtime-" + role,
                     "existingSecret": "runtime-" + role + "-credentials",
                     "config": {"realm": i.load()["realm"], "principal": self.controllers[role], "pid": record["pid"],
-                               "worker": record["principal"], "provider": provider}})
+                               "worker": record["principal"], "placement": "continuous", "provider": provider}})
             values["workerPools"] = pools
         for role in ("board",): values[role]["enabled"] = True
         self.service_values(values, selection, images)
