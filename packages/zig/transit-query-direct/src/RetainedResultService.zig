@@ -20,6 +20,7 @@ pub const Request = struct {
             !std.meta.eql(reader.input.worker.connection, registration.connection)) return error.QueryDenied;
         reader.input.slot = self.slot;
         const outcome: Outcome = switch (self.action) {
+            .status => .{ .phase = try reader.statusSigned(self.access) },
             .cancel => .{ .phase = try R.cancelSigned(reader.input, self.access, arena) },
             .read => |cursor| page: {
                 reader.cursor = cursor;
@@ -43,8 +44,8 @@ pub const Request = struct {
         errdefer owned.deinit();
         const reply = owned.value;
         if (!std.mem.eql(u8, &reply.context, &self.access.guard.subject.signed.claim.context) or
-            (self.action == .cancel) != (reply.outcome == .phase) or
-            (reply.outcome == .phase and reply.outcome.phase == .running)) return error.InvalidQueryRecord;
+            (self.action == .read) != (reply.outcome == .page) or
+            (self.action == .cancel and reply.outcome.phase == .running)) return error.InvalidQueryRecord;
         return owned;
     }
 };

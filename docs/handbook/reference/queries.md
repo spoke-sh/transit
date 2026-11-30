@@ -265,6 +265,11 @@ both input revisions and the current read privileges on both objects. The two
 independently acquired cuts form an ordered source vector. A complete result
 records that vector with its Arrow schema and row count before releasing the pins.
 
+An installed requester can check whether a pinned job is running, complete or
+cancelled. The status request checks current read rights on every original
+source before returning the phase. Opening the result separately verifies its
+schema, pages and terminal count.
+
 An installed requester opens the registered result endpoint with its own
 credential and Catalog connection. It signs a read using the original job slot,
 source authority and last verified cursor. The service checks current access to

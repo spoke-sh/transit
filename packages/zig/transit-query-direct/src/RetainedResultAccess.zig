@@ -28,7 +28,7 @@ pub const Cursor = struct {
         } else if (self.source == null) return error.InvalidQueryCursor;
     }
 };
-pub const Action = union(enum) { read: Cursor, cancel };
+pub const Action = union(enum) { read: Cursor, status, cancel };
 
 fn context(connection: Connection, slot: Slot, action: Action) ![32]u8 {
     if (action == .read) try action.read.validate();
@@ -56,15 +56,27 @@ fn sign(viewer: c.DirectTableClient, guard: a.Guard) !Self {
 }
 
 pub fn read(viewer: c.DirectTableClient, slot: Slot, cursor: Cursor, authority: c.DirectReadAuthority, kind: c.DirectReadAuthority.Kind) !Self {
-    return sign(viewer, try authority.readGuard(try subject(viewer, slot, .{ .read = cursor }), kind));
+    return sourceAccess(viewer, slot, .{ .read = cursor }, &.{.{ .authority = authority, .kind = kind }});
 }
 
 pub const ReadSource = struct { authority: c.DirectReadAuthority, kind: c.DirectReadAuthority.Kind };
 
 pub fn readPair(viewer: c.DirectTableClient, slot: Slot, cursor: Cursor, sources: [2]ReadSource) !Self {
-    const signer = try subject(viewer, slot, .{ .read = cursor });
-    const first = try sources[0].authority.readGuard(signer, sources[0].kind);
-    return sign(viewer, try first.merge(try sources[1].authority.readGuard(signer, sources[1].kind)));
+    return sourceAccess(viewer, slot, .{ .read = cursor }, &sources);
+}
+
+/// Status never discloses data or counts. It requires the same current
+/// privileges on every original source as a result read.
+pub fn status(viewer: c.DirectTableClient, slot: Slot, sources: []const ReadSource) !Self {
+    return sourceAccess(viewer, slot, .status, sources);
+}
+
+fn sourceAccess(viewer: c.DirectTableClient, slot: Slot, action: Action, sources: []const ReadSource) !Self {
+    if (sources.len == 0 or sources.len > q.fuze.Relational.max_sources) return error.InvalidRelationalSources;
+    const signer = try subject(viewer, slot, action);
+    var guard = try sources[0].authority.readGuard(signer, sources[0].kind);
+    for (sources[1..]) |source| guard = try guard.merge(try source.authority.readGuard(signer, source.kind));
+    return sign(viewer, guard);
 }
 
 /// Sign the complete original source requirements for this read and cursor.

@@ -318,7 +318,11 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         try t.expectEqual(@as(usize, 6), pages);
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = 0 } });
         try t.expectError(error.AccessDenied, result.next(fresh, allocator));
+        const sources = [_]Result.Access.ReadSource{.{ .authority = auth, .kind = .table }};
+        const status = try Result.Access.status(fresh, input.slot, &sources);
+        try t.expectError(error.AccessDenied, result.statusSigned(status));
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(auth.table), .owner = role } });
+        try t.expectEqual(.complete, try result.statusSigned(try Result.Access.status(fresh, input.slot, &sources)));
         const repeated = try result.next(fresh, allocator);
         try t.expectEqual(@as(?u64, original_rows), repeated.total);
         try t.expectEqual(@as(usize, 0), repeated.arrow.len);
@@ -871,6 +875,14 @@ fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: [
     const grant = try Result.Access.read(viewer, original.slot, cursor, original.authority, .table);
     var request_value: API.Request = .{ .slot = original.slot, .access = grant, .action = .cancel };
     try t.expectError(error.AccessDenied, request_value.send(&service));
+    request_value.action = .status;
+    try t.expectError(error.AccessDenied, request_value.send(&service));
+    const status_proof = try Result.Access.status(viewer, original.slot, &.{.{ .authority = original.authority, .kind = .table }});
+    request_value.access = status_proof;
+    const observed = try request_value.send(&service);
+    defer observed.deinit();
+    try t.expectEqual(.complete, observed.value.outcome.phase);
+    request_value.access = grant;
     request_value.action = .{ .read = cursor };
     request_value.access.signature[0] ^= 1;
     if (request_value.send(&service)) |response| {

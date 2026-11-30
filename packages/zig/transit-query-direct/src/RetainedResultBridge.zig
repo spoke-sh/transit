@@ -13,6 +13,7 @@ pub const Config = struct { url: []const u8, connection: c.DirectTableValues.Con
 pub const Action = union(enum) {
     read: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), authority: h.Value(c.DirectReadAuthority), kind: c.DirectReadAuthority.Kind },
     read_pair: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), sources: [2]h.Value(Access.ReadSource) },
+    status: struct { slot: h.Value(Slot), sources: []const h.Value(Access.ReadSource) },
     cancel: struct { slot: h.Value(Slot), database: []const u8 },
     send: []const u8,
 };
@@ -53,6 +54,13 @@ pub fn apply(self: *Self, alloc: std.mem.Allocator, authority: *c.client.Client,
             var sources: [2]Access.ReadSource = undefined;
             for (value.sources, &sources) |source, *target| target.* = try h.native(Access.ReadSource, alloc, source);
             break :read .{ .slot = slot, .access = try Access.readPair(viewer, slot, cursor, sources), .action = .{ .read = cursor } };
+        },
+        .status => |value| status: {
+            if (value.sources.len == 0 or value.sources.len > q.fuze.Relational.max_sources) return error.InvalidRelationalSources;
+            const slot = try h.native(Slot, alloc, value.slot);
+            var sources: [q.fuze.Relational.max_sources]Access.ReadSource = undefined;
+            for (value.sources, sources[0..value.sources.len]) |source, *target| target.* = try h.native(Access.ReadSource, alloc, source);
+            break :status .{ .slot = slot, .access = try Access.status(viewer, slot, sources[0..value.sources.len]), .action = .status };
         },
         .cancel => |value| cancel: {
             const slot = try h.native(Slot, alloc, value.slot);

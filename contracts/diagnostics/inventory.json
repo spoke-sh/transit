@@ -26149,6 +26149,7 @@
         "openPreparedValidated()": "<inferred>",
         "openRetained()": "<inferred>",
         "openRetainedSource()": "<inferred>",
+        "openRetainedStatement()": "<inferred>",
         "prepareRow()": "<inferred>",
         "pullBatch()": "<inferred>",
         "qualify()": "<inferred>",
@@ -26163,6 +26164,7 @@
       },
       "imports": [
         "DirectTableScan.zig",
+        "RetainedStatement.zig",
         "root.zig",
         "std"
       ]
@@ -26605,6 +26607,7 @@
         "catch": 0
       },
       "imports": [
+        "RetainedStatement.zig",
         "root.zig",
         "std"
       ]
@@ -26612,11 +26615,13 @@
     "packages/zig/transit-query-direct/src/RetainedResultAccess.zig": {
       "errors": {
         "InvalidQueryCursor": 2,
+        "InvalidRelationalSources": 1,
         "QueryDenied": 5
       },
       "outcomes": {
         "Action": [
           "read",
+          "status",
           "cancel"
         ]
       },
@@ -26632,12 +26637,14 @@
         "readPair()": "<inferred>",
         "require()": "<inferred>",
         "sign()": "<inferred>",
+        "sourceAccess()": "<inferred>",
+        "status()": "<inferred>",
         "subject()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 19,
         "catch": 0
       },
       "imports": [
@@ -26647,12 +26654,14 @@
     },
     "packages/zig/transit-query-direct/src/RetainedResultBridge.zig": {
       "errors": {
-        "InvalidQueryRequest": 1
+        "InvalidQueryRequest": 1,
+        "InvalidRelationalSources": 1
       },
       "outcomes": {
         "Action": [
           "read",
           "read_pair",
+          "status",
           "cancel",
           "send"
         ],
@@ -26669,7 +26678,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 20,
+        "try": 23,
         "catch": 0
       },
       "imports": [
@@ -26704,7 +26713,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 17,
         "catch": 0
       },
       "imports": [
@@ -26752,8 +26761,34 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 50,
+        "try": 51,
         "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/RetainedStatement.zig": {
+      "errors": {
+        "QueryIdentityMismatch": 1,
+        "SourceChanged": 1
+      },
+      "outcomes": {
+        "Statement": [
+          "sql",
+          "plan"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Statement.basis()": "<inferred>",
+        "Statement.compile()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 7,
+        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -26931,7 +26966,7 @@
         "QueryClosed": 1,
         "QueryIdentityMismatch": 5,
         "QueryPageBudget": 1,
-        "SourceChanged": 4
+        "SourceChanged": 5
       },
       "outcomes": {
         "Phase": [
@@ -26947,9 +26982,11 @@
       "error_sets": {},
       "error_returns": {
         "Page.digest()": "<inferred>",
+        "Reader.authorize()": "<inferred>",
         "Reader.init()": "<inferred>",
         "Reader.next()": "<inferred>",
         "Reader.nextSigned()": "<inferred>",
+        "Reader.statusSigned()": "<inferred>",
         "VectorRows.fill()": "<inferred>",
         "Writer.commit()": "<inferred>",
         "Writer.init()": "<inferred>",
@@ -26966,7 +27003,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 82,
+        "try": 87,
         "catch": 4
       },
       "imports": [
@@ -26978,7 +27015,7 @@
     "packages/zig/transit-query-direct/src/RetainedTableSelect.zig": {
       "errors": {
         "InvalidQueryBudget": 1,
-        "InvalidQueryRequest": 4,
+        "InvalidQueryRequest": 6,
         "InvalidRelationalSources": 2,
         "QueryBatchPending": 1,
         "QueryBatchUnavailable": 1,
@@ -26996,6 +27033,8 @@
       "error_returns": {
         "Descriptor.commitment()": "<inferred>",
         "Descriptor.jsonStringify()": "<inferred>",
+        "Descriptor.sourceCommitment()": "<inferred>",
+        "Request.body()": "<inferred>",
         "Request.commitment()": "<inferred>",
         "Request.descriptor()": "<inferred>",
         "Request.requireSource()": "<inferred>",
@@ -27006,10 +27045,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 33,
+        "try": 39,
         "catch": 0
       },
       "imports": [
+        "RetainedStatement.zig",
         "root.zig",
         "std"
       ]

@@ -350,16 +350,31 @@ pub const Reader = struct {
         return self.nextSigned(access, output);
     }
 
-    pub fn nextSigned(self: *Reader, access: Access, output: std.mem.Allocator) !Batch {
+    fn authorize(self: *Reader, access: Access, action: Access.Action) !Evidence {
         const input = self.input;
-        const action: Access.Action = .{ .read = self.cursor };
         try access.check(input.worker.authority, input.slot, action);
         _ = self.scratch.reset(.retain_capacity);
-        const arena = &self.scratch;
-        const original = try evidence(input, try input.vectorOf(arena), arena, false);
+        const original = try evidence(input, try input.vectorOf(&self.scratch), &self.scratch, false);
         var required = original.guard;
         required.subject = access.guard.subject;
         try access.require(original.connection, required);
+        return original;
+    }
+
+    pub fn statusSigned(self: *Reader, access: Access) !Phase {
+        const original = try self.authorize(access, .status);
+        const input = self.input;
+        const head = try headOf(input, try load(input, &self.scratch, null), self.scratch.allocator());
+        if (head) |found| if (!std.meta.eql(found.basis, original.basis)) return error.SourceChanged;
+        try access.check(input.worker.authority, input.slot, .status);
+        return if (head) |found| found.phase else .running;
+    }
+
+    pub fn nextSigned(self: *Reader, access: Access, output: std.mem.Allocator) !Batch {
+        const input = self.input;
+        const action: Access.Action = .{ .read = self.cursor };
+        const original = try self.authorize(access, action);
+        const arena = &self.scratch;
         const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
         if (head.phase == .cancelled) return error.QueryCancelled;
         if (head.phase != .complete) return error.IncompleteQueryResult;
