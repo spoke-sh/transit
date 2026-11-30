@@ -108,10 +108,14 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012`.
+`0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c`.
 This definition binds each local installation to its original database audience
 and independently retained scope resource. The installation journal must carry
 both database receipts before it can publish a direct catalog.
+
+The installation records the maintenance and optional process delivery grant
+receipts. Registered finite queries retain ordered source commitments and
+bound relational operands under this same definition.
 
 Named Documents use the partitioned collection catalog,
 including their DDL originals, grant registration, partition genesis and data

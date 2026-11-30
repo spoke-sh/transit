@@ -1361,7 +1361,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 190,
+        "try": 191,
         "catch": 17
       },
       "imports": [
@@ -1720,13 +1720,12 @@
       "errors": {
         "AuthorityRollback": 2,
         "ExistingInstallationRequired": 1,
-        "FileNotFound": 1,
+        "FileNotFound": 2,
         "InstallationDirectoryExists": 1,
         "InstallationSyncFailed": 1,
         "InvalidInstallationAuthority": 7,
         "InvalidInstallationDirectory": 1,
-        "InvalidRegistration": 1,
-        "ServerStopped": 4,
+        "ServerStopped": 1,
         "StorageIdentityMismatch": 2,
         "UnresolvedProvisioning": 4,
         "UnsafeCourierPrincipal": 1,
@@ -1741,10 +1740,8 @@
         "Pending.effect": [
           "database_audience",
           "database_resource",
-          "provision",
-          "initialize",
-          "activation",
-          "worker_enrollment",
+          "delivery",
+          "maintenance",
           "installer",
           "board",
           "authority",
@@ -1753,21 +1750,19 @@
       },
       "error_sets": {},
       "error_returns": {
-        "activate()": "<inferred>",
         "checkCourier()": "<inferred>",
         "checkStorage()": "<inferred>",
         "create()": "<inferred>",
         "directoryState()": "<inferred>",
         "flush()": "<inferred>",
-        "initializeBehaviors()": "<inferred>",
         "ownsRoot()": "<inferred>",
         "path()": "<inferred>",
         "prepare()": "<inferred>",
         "provision()": "<inferred>",
         "provisionAuthorization()": "<inferred>",
         "provisionBoard()": "<inferred>",
-        "provisionExternal()": "<inferred>",
-        "provisionWorkers()": "<inferred>",
+        "provisionDelivery()": "<inferred>",
+        "provisionServices()": "<inferred>",
         "query()": "<inferred>",
         "releaseRoot()": "<inferred>",
         "reserveRoot()": "<inferred>",
@@ -1778,8 +1773,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 83,
-        "catch": 4
+        "try": 73,
+        "catch": 5
       },
       "imports": [
         "../Signals.zig",
@@ -1964,11 +1959,9 @@
         "InstallationSyncFailed": 1,
         "InvalidBoardResponse": 2,
         "InvalidChildEnvironment": 1,
-        "InvalidRegistration": 1,
         "InvalidStationManifest": 1,
         "MissingStationManifest": 1,
         "NoSpaceLeft": 1,
-        "ProcessUnavailable": 1,
         "RestartBudgetExhausted": 1,
         "RoleReadinessTimeout": 1,
         "ServerStopped": 9,
@@ -1981,18 +1974,12 @@
       "outcomes": {
         "Role": [
           "node",
-          "source",
-          "requester",
           "courier",
           "gateway",
           "board",
           "maintenance",
           "sql",
           "station"
-        ],
-        "worker().Common.role": [
-          "unified_source",
-          "unified_requester"
         ]
       },
       "error_sets": {},
@@ -2008,12 +1995,12 @@
         "run()": "<inferred>",
         "start()": "<inferred>",
         "startBoard()": "<inferred>",
-        "supervise()": "<inferred>",
-        "worker()": "<inferred>"
+        "startCourier()": "<inferred>",
+        "supervise()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 131,
+        "try": 116,
         "catch": 18
       },
       "imports": [
@@ -2269,7 +2256,6 @@
           "provisioning",
           "node_restart",
           "board_provisioning",
-          "workers",
           "table_readiness",
           "configuration_checkpoint",
           "gateway",
@@ -2289,8 +2275,6 @@
           "authorization_advance",
           "authorization_publish",
           "authorization_abandon",
-          "worker_spawn",
-          "worker_registration",
           "sql_administrator",
           "sql_account_prepare",
           "sql_account_provision",
@@ -23398,7 +23382,7 @@
           "deadline"
         ],
         "Definition": [
-          "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+          "@\"0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c\""
         ],
         "Effect.phase": [
           "pending",
@@ -25983,9 +25967,11 @@
         "Cancelled": 1,
         "FailedRelationalQuery": 2,
         "InvalidQueryBudget": 1,
-        "InvalidQueryRequest": 1,
+        "InvalidQueryRequest": 2,
         "InvalidRelationalSources": 4,
         "OutOfMemory": 1,
+        "ParameterCountMismatch": 1,
+        "ParameterTypeMismatch": 2,
         "QueryIdentityMismatch": 2,
         "QueryPageBudget": 1,
         "RelationalResidentBudget": 3,
@@ -26006,7 +25992,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 34,
+        "try": 39,
         "catch": 1
       },
       "imports": [
@@ -26703,14 +26689,14 @@
         "IncompleteQueryResult": 4,
         "InvalidQueryRecord": 1,
         "QueryDenied": 3,
-        "QueryIdentityMismatch": 4
+        "QueryIdentityMismatch": 6
       },
       "outcomes": {
         "Outcome": [
           "page",
           "phase"
         ],
-        "Reader.sources": [
+        "Reader.Sources": [
           "single",
           "pair"
         ]
@@ -26725,7 +26711,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 18,
         "catch": 0
       },
       "imports": [
@@ -26813,7 +26799,7 @@
         "IncompleteSource": 2,
         "InvalidQueryRecord": 8,
         "InvalidQueryRequest": 2,
-        "InvalidRelationalSources": 2,
+        "InvalidRelationalSources": 3,
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 4,
@@ -26846,12 +26832,14 @@
         "State.validate()": "<inferred>",
         "Vector.Access.check()": "<inferred>",
         "Vector.Access.sign()": "<inferred>",
+        "Vector.basisOf()": "<inferred>",
         "Vector.beginClose()": "<inferred>",
         "Vector.count()": "<inferred>",
         "Vector.evidence()": "<inferred>",
         "Vector.key()": "<inferred>",
         "Vector.manifestOf()": "<inferred>",
         "Vector.manifestRow()": "<inferred>",
+        "Vector.originalAccess()": "<inferred>",
         "Vector.prepare()": "<inferred>",
         "Vector.prepareClose()": "<inferred>",
         "Vector.publication()": "<inferred>",
@@ -26882,7 +26870,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 117,
+        "try": 118,
         "catch": 0
       },
       "imports": [
@@ -26902,11 +26890,12 @@
         "QueryPageBudget": 1,
         "QueryResultBudget": 1,
         "RelationalResidentBudget": 1,
-        "SourceChanged": 1
+        "SourceChanged": 2
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "VectorAdmission.requireSelection()": "<inferred>",
         "executeVector()": "<inferred>",
         "resolve()": "anyerror",
         "run()": "<inferred>",
@@ -26917,8 +26906,8 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 34,
-        "catch": 7
+        "try": 35,
+        "catch": 8
       },
       "imports": [
         "root.zig",
@@ -26930,12 +26919,15 @@
         "CatalogDefinitionChanged": 1,
         "InvalidQueryRecord": 4,
         "InvalidQueryRequest": 2,
-        "QueryIdentityMismatch": 11,
+        "ParameterCountMismatch": 1,
+        "QueryIdentityMismatch": 14,
+        "QueryNamespaceInUse": 1,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
         "QueueLeaseFenced": 1,
+        "SourceChanged": 1,
         "TableNotFound": 1,
-        "UnsupportedCapturedSource": 2
+        "UnsupportedCapturedSource": 4
       },
       "outcomes": {
         "Step": [
@@ -26958,6 +26950,7 @@
         "operation()": "<inferred>",
         "prepareBoundDocument()": "<inferred>",
         "prepareBoundTable()": "<inferred>",
+        "prepareBoundTables()": "<inferred>",
         "prepareTable()": "<inferred>",
         "save()": "<inferred>",
         "step()": "<inferred>",
@@ -26967,7 +26960,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 96,
+        "try": 118,
         "catch": 0
       },
       "imports": [
@@ -26981,12 +26974,12 @@
         "Conflict": 1,
         "IncompleteQueryResult": 7,
         "InvalidQueryBudget": 2,
-        "InvalidQueryRecord": 9,
+        "InvalidQueryRecord": 13,
         "InvalidTableResponse": 1,
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
         "QueryClosed": 1,
-        "QueryIdentityMismatch": 5,
+        "QueryIdentityMismatch": 6,
         "QueryPageBudget": 1,
         "QueryRejected": 3,
         "SourceChanged": 5
@@ -26999,7 +26992,8 @@
         ],
         "MissedPin": [
           "table",
-          "document"
+          "document",
+          "table_pair"
         ],
         "Phase": [
           "running",
@@ -27015,6 +27009,7 @@
       "error_sets": {},
       "error_returns": {
         "MissedPin.guard()": "<inferred>",
+        "MissedPin.pairGuard()": "<inferred>",
         "Page.digest()": "<inferred>",
         "Reader.authorizedHead()": "<inferred>",
         "Reader.init()": "<inferred>",
@@ -27036,12 +27031,14 @@
         "key()": "<inferred>",
         "load()": "<inferred>",
         "phase()": "<inferred>",
+        "recordMissed()": "<inferred>",
         "rejectBudget()": "<inferred>",
-        "rejectMissedPin()": "<inferred>"
+        "rejectMissedPin()": "<inferred>",
+        "rejectMissedTablePair()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 112,
+        "try": 128,
         "catch": 4
       },
       "imports": [
@@ -39445,10 +39442,10 @@
         "InvalidQueryIdentity": 1,
         "InvalidSqlOperationReference": 1,
         "MissingCapturedQueryOutcome": 1,
-        "MissingResultObservation": 1,
+        "MissingResultObservation": 2,
         "QuerySourceUnavailable": 2,
         "QueryUploadIdentityConflict": 1,
-        "SourceChanged": 3,
+        "SourceChanged": 5,
         "SqlOperationBindingChanged": 4,
         "UnknownSqlSource": 2
       },
@@ -39878,9 +39875,10 @@
         "IncompatibleDefinition": 1,
         "InvalidGatewayConfiguration": 1,
         "InvalidQueryRecord": 3,
+        "MissingResultObservation": 1,
         "NotFound": 1,
-        "QueryIdentityMismatch": 2,
-        "SqlOperationBindingChanged": 1
+        "QueryIdentityMismatch": 3,
+        "SqlOperationBindingChanged": 3
       },
       "outcomes": {},
       "error_sets": {},
@@ -39899,7 +39897,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 59,
+        "try": 62,
         "catch": 1
       },
       "imports": [
@@ -40281,7 +40279,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 174,
+        "try": 175,
         "catch": 9
       },
       "imports": [

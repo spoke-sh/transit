@@ -1,6 +1,6 @@
 {
   "$id": "urn:transit:sql-read:v1",
-  "definition": "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012",
+  "definition": "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c",
   "$defs": {
     "ReadRequest": {
       "$ref": "#/$defs/ReadRequest/$defs/T0",
@@ -29,7 +29,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           ]
         },
         "T2": {
@@ -253,7 +253,7 @@
             "lifetime_ms"
           ],
           "x-transit-defaults": {
-            "definition": "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012",
+            "definition": "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c",
             "readers": 4,
             "window_rows": 100,
             "window_bytes": 2097152,
@@ -263,7 +263,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           ]
         },
         "T3": {
@@ -382,7 +382,7 @@
             "stopped"
           ],
           "x-transit-defaults": {
-            "definition": "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "definition": "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           }
         },
         "T10": {
@@ -2139,7 +2139,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           ]
         },
         "T2": {
@@ -2520,7 +2520,7 @@
             "namespace"
           ],
           "x-transit-defaults": {
-            "definition": "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012",
+            "definition": "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c",
             "cells": 4,
             "rows": 10000,
             "value_bytes": 16777216,
@@ -2532,7 +2532,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           ]
         },
         "T3": {
@@ -2917,7 +2917,7 @@
             "stopped"
           ],
           "x-transit-defaults": {
-            "definition": "a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012"
+            "definition": "0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c"
           }
         },
         "T23": {

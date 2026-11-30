@@ -88,19 +88,6 @@ pub const Page = struct {
     total: ?u64,
     arrow: c.DirectTableProtocol.Binary,
 
-    pub fn jsonStringify(self: Page, out: anytype) !void {
-        try out.beginObject();
-        inline for (.{ "cursor", "basis", "schema", "rows", "total", "arrow" }) |field| {
-            try out.objectField(field);
-            try q.protocol.Json.write(@field(self, field), out);
-        }
-        if (self.commitments) |members| {
-            try out.objectField("commitments");
-            try q.protocol.Json.write(members, out);
-        }
-        try out.endObject();
-    }
-
     /// Verify row coverage, the schema of the actual IPC bytes and the page
     /// commitment before advancing the caller's cursor. A terminal repeat has
     /// no IPC and confirms the already verified count and chain.
