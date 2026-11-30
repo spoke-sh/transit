@@ -78,20 +78,21 @@ complete: bool = false,
 failed: bool = false,
 
 pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
-    const basis = try retained.fingerprint(client.delegation orelse return error.QueryDenied);
-    return openBound(client, retained, projection, name, statement, basis, limits, compute);
+    const grant = client.delegation orelse return error.QueryDenied;
+    try grant.allow(.{ .document_data = .{ .retained_source = retained.receipt } });
+    return openBound(client, retained.receipt, retained.authority, projection, name, statement, limits, compute);
 }
 
 /// The interactive requester already owns this pin. A bound plan must carry
 /// the same original operation, declaration and frontier as the signed receipt.
-pub fn openOriginal(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
-    const work = retained.receipt.work();
+pub fn openOriginal(client: c.DirectTableClient, receipt: c.DirectDocumentData.ReadReceipt, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
+    const work = receipt.work();
     try requireRequester(client, work);
     if (statement == .plan) {
-        const original = try Statement.basis(work.target().interpretation, retained.receipt.position(), work.identity());
+        const original = try Statement.basis(work.target().interpretation, receipt.position(), work.identity());
         if (!std.mem.eql(u8, &statement.plan.binding, &original)) return error.SourceChanged;
     }
-    return openBound(client, retained, projection, name, statement, try retained.sourceFingerprint(), limits, compute);
+    return openBound(client, receipt, null, projection, name, statement, limits, compute);
 }
 
 fn requireRequester(client: c.DirectTableClient, work: c.DirectDocumentData.Work) !void {
@@ -100,15 +101,17 @@ fn requireRequester(client: c.DirectTableClient, work: c.DirectDocumentData.Work
     try client.connection.object(work.target().interpretation.object);
 }
 
-fn openBound(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, basis: [32]u8, limits: Query.Limits, compute: Query.Compute) !Self {
+fn openBound(client: c.DirectTableClient, receipt: c.DirectDocumentData.ReadReceipt, expected: ?c.DirectReadAuthority, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
     try limits.validate();
-    const response = try Remote.call(client, .{ .retained_source = retained.receipt });
+    const response = try Remote.call(client, .{ .retained_source = receipt });
     defer response.deinit();
     const info = response.value.result.document_data.retained_source;
-    if (!std.meta.eql(info.authority, retained.authority)) return error.SourceChanged;
+    if (expected) |authority| if (!std.meta.eql(info.authority, authority)) return error.SourceChanged;
+    const retained: Remote.Retained = .{ .receipt = receipt, .authority = info.authority };
+    const basis = try retained.sourceFingerprint();
     const allocator = client.allocator;
-    var scan: Scan = .{ .allocator = allocator, .client = client, .receipt = retained.receipt, .data = undefined, .request_limit = limits.requests };
-    var compiled = switch (retained.receipt) {
+    var scan: Scan = .{ .allocator = allocator, .client = client, .receipt = receipt, .data = undefined, .request_limit = limits.requests };
+    var compiled = switch (receipt) {
         .collection => |r| rows: {
             if (projection != null) return error.InvalidDocumentProjection;
             var frozen = try info.decodeRows(allocator, r);

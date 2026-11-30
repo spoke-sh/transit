@@ -175,44 +175,18 @@ pub fn prepareBoundDocument(self: Self, output: std.mem.Allocator, publisher: c.
     return .{ .source_schema = try compiled.plan.schema.fingerprint(), .statement = statement, .prepared = .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority } };
 }
 
-pub const RevisionSelection = struct {
-    read: p.DocumentOperation.Read.Request,
-    expected: d.Position,
-    projection: q.DirectDocumentRetention.Projection,
-    dialect: q.fuze.Sql.Dialect = .transit,
-    job: d.Operation,
-    release: d.Operation,
-    name: []const u8,
-    sql: []const u8,
-    limits: q.DirectTableQuery.Limits,
-};
-
-/// Bind SQL operands and signed input eligibility to the caller's original
-/// revision. Preparation leaves the pin, upload and Queue publication to their
-/// ordinary owners. The returned request belongs to the output arena.
-pub fn prepareRevision(self: Self, output: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, selection: RevisionSelection, values: []const ?q.fuze.Types.Values.Atom) !BoundSelect {
+/// Freeze the projection, typed operands, source frontier and original operations
+/// before the requester publishes the upload and Queue append.
+pub fn prepareRevision(self: Self, output: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, prepared: *const q.DirectRevisionSelect, source: q.DirectRevisionSelect.Source, job: d.Operation, pin: d.Operation, release: d.Operation, values: []const ?q.fuze.Types.Values.Atom) !BoundSelect {
     try self.validate();
-    try selection.limits.validate();
     if (publisher.transaction != null) return error.UnsupportedCapturedSource;
-    const read = selection.read;
-    try read.validate();
-    const source = read.target.partition.interpretation;
-    try publisher.connection.object(source.object);
-    try publisher.connection.owner(selection.job);
-    try publisher.connection.owner(read.operation);
-    try publisher.connection.owner(selection.release);
-    if (read.through_revision != read.from_revision or std.meta.eql(selection.job, read.operation) or
-        std.meta.eql(selection.release, selection.job) or std.meta.eql(selection.release, read.operation)) return error.QueryIdentityMismatch;
-    _ = try c.TableAuthority.Name.init(selection.name);
-    const allocator = publisher.allocator;
-    var fields = try selection.projection.decode(allocator);
-    defer fields.deinit();
-    const basis = try Select.Statement.basis(source, selection.expected, read.operation);
-    var template = try q.fuze.LogicalPrepared.initDialect(allocator, selection.sql, selection.name, fields.type, basis, null, selection.dialect);
-    defer template.deinit();
-    var compiled = try template.bind(allocator, selection.name, fields.type, basis, values, null);
-    defer compiled.deinit();
-    const observed = try q.DirectDocumentRetention.call(publisher, .{ .read_eligibility = .{ .work = .{ .read = read }, .expected = selection.expected } });
+    try publisher.connection.owner(job);
+    try publisher.connection.owner(release);
+    if (std.meta.eql(job, pin) or std.meta.eql(release, pin) or std.meta.eql(release, job)) return error.QueryIdentityMismatch;
+    const read = try source.revision.bind(publisher, pin);
+    const statement = try prepared.statement(output, publisher, source, read, values, null);
+    const expected = read.expected.?;
+    const observed = try q.DirectDocumentRetention.call(publisher, .{ .read_eligibility = .{ .work = .{ .read = read }, .expected = expected } });
     defer observed.deinit();
     const eligibility = observed.value.result.document_data.read_eligibility;
     switch (eligibility.state) {
@@ -220,17 +194,9 @@ pub fn prepareRevision(self: Self, output: *std.heap.ArenaAllocator, publisher: 
         .waiting => return error.IncompleteSource,
         .eligible, .original => {},
     }
-    const a = output.allocator();
-    var buffer: [q.fuze.LogicalPlanCodec.max_bytes]u8 = undefined;
-    const statement: Select.Request = .{
-        .name = try a.dupe(u8, selection.name),
-        .plan = try c.DirectTableProtocol.Binary.encode(a, try q.fuze.LogicalPlanCodec.encode(compiled.plan, &buffer)),
-        .limits = selection.limits,
-        .document = .{ .acquisition = .{ .revision = read }, .projection = try c.client.LocalEndpoint.clone(a, selection.projection) },
-    };
-    const slot: q.RetainedTableInput.Slot = .{ .definition = p.Growth.current_definition, .store = self.store, .upload = self.upload, .job = selection.job, .source = 0, .request = try statement.commitment(allocator) };
-    const grant = try slot.admitSelect(publisher, statement, .{ .source = source, .position = selection.expected, .executor = self.connection.principal, .pin = read.operation, .document_release = selection.release.operation });
-    return .{ .source_schema = try fields.type.fingerprint(), .statement = statement, .prepared = .{ .request = .{ .slot = slot, .admission = grant }, .authority = eligibility.authority } };
+    const slot: q.RetainedTableInput.Slot = .{ .definition = p.Growth.current_definition, .store = self.store, .upload = self.upload, .job = job, .source = 0, .request = try statement.commitment(publisher.allocator) };
+    const grant = try slot.admitSelect(publisher, statement, .{ .source = read.target.partition.interpretation, .position = expected, .executor = self.connection.principal, .pin = pin, .document_release = release.operation });
+    return .{ .source_schema = try prepared.template.descriptor.type.fingerprint(), .statement = statement, .prepared = .{ .request = .{ .slot = slot, .admission = grant }, .authority = eligibility.authority } };
 }
 
 /// Each joined input has its own exact frontier and pin operation. The upload

@@ -823,7 +823,6 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = if (ordered) 1 else header.operations, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
     _ = try c.DirectDocumentClient.apply(arena, caller, .{ .apply = .{ .work = .{ .mutation = mutation }, .payload = try w.Binary.encode(allocator, bytes) } });
     const head = (try c.DirectDocumentClient.apply(arena, caller, .{ .head = target })).head.?.live.cut;
-    const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .revision = .{ .target = target, .operation = op(caller, object + 3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 262144 } };
     const fields = [_]f.Types.Field{
         .{ .name = "label", .type = .utf8 },     .{ .name = "enabled", .type = .boolean },
         .{ .name = "replica", .type = .binary }, .{ .name = "sequence", .type = .uint64 },
@@ -853,17 +852,19 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     invalid.selectors = invalid.selectors[0..1];
     try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
     const select = if (expands) "enabled, label, replica, sequence, ordinal" else "enabled, label";
-    const selection: QueryQueue.RevisionSelection = .{
-        .read = acquisition.revision,
-        .expected = head.accepted,
+    const selection: q.direct.DirectRevisionSelect.Source = .{
+        .revision = .{ .target = target, .revision = if (ordered) null else 1, .max_steps = 4096, .max_bytes = 262144 },
         .projection = projection,
-        .job = op(caller, object + 4),
-        .release = op(caller, object + 5),
         .name = name,
-        .sql = try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name }),
         .limits = .{ .requests = 256, .rows = if (kind == .expanded) 2 else 1, .result_bytes = 65536 },
     };
-    const bound = try registration.prepareRevision(arena, caller, selection, &.{.{ .boolean = true }});
+    const sql = try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name });
+    var prepared = try q.direct.DirectRevisionSelect.prepare(allocator, caller, selection, sql, .transit, null);
+    defer prepared.deinit();
+    const values = [_]?f.Types.Values.Atom{.{ .boolean = true }};
+    const bound = try registration.prepareRevision(arena, caller, &prepared, selection, op(caller, object + 4), op(caller, object + 3), op(caller, object + 5), &values);
+    const acquisition = bound.statement.document.?.acquisition;
+    try t.expectEqual(head.accepted, acquisition.revision.expected.?);
     const selected = bound.statement;
     const slot = bound.prepared.request.slot;
     const grant = bound.prepared.request.admission;
@@ -877,9 +878,9 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
         const statement: Select.Statement = .{ .plan = .{ .bytes = selected.plan.?, .binding = try Select.Statement.basis(target.partition.interpretation, head.accepted, acquisition.work().identity()) } };
         var foreign = statement;
         foreign.plan.binding[0] ^= 1;
-        try t.expectError(error.SourceChanged, Query.openOriginal(caller, original, projection, name, foreign, selection.limits, .{}));
-        try t.expectError(error.CatalogDenied, Query.openOriginal(worker, original, projection, name, statement, selection.limits, .{}));
-        var query = try Query.openOriginal(caller, original, projection, name, statement, selection.limits, .{});
+        try t.expectError(error.SourceChanged, Query.openOriginal(caller, original.receipt, projection, name, foreign, selection.limits, .{}));
+        try t.expectError(error.CatalogDenied, Query.openOriginal(worker, original.receipt, projection, name, statement, selection.limits, .{}));
+        var query = try prepared.open(caller, selection, original.receipt.revision, &values, .{});
         defer query.deinit();
         var output_fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
         const returned = try query.schemaCurrent(caller, &output_fields);
@@ -945,7 +946,7 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         defer writer.deinit();
         try writer.prepare();
         const original = acquired.source.document;
-        var interactive = try q.direct.RetainedDocumentQuery.openOriginal(caller, original, null, saved.request.name, .{ .sql = saved.request.sql }, saved.request.limits, .{});
+        var interactive = try q.direct.RetainedDocumentQuery.openOriginal(caller, original.receipt, null, saved.request.name, .{ .sql = saved.request.sql }, saved.request.limits, .{});
         defer interactive.deinit();
         var buffered = try interactive.nextBatch(1);
         defer buffered.deinit();
