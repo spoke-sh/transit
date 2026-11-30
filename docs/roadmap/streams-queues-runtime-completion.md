@@ -201,6 +201,30 @@ remaining Station and maintained-query hosts and final paired qualification.
 [Installed actor ring](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/station_examples.py)
 · [Rust lifetime schedule](https://github.com/spoke-sh/transit-sdks/blob/d69b7db8656b224a9dbd625fd9ea175769e8143d/tests/sdk/consumers/rust/rust_station_lifetime.py)
 
+### Installed supervision and query submission
+
+The signed Ledger schedule at `fffa781e2` dropped successful BEGIN and provisional
+batch replies and refused the first pinned registry read. The live worker
+recovered both original outcomes and completed the call. A replacement then
+read the original query balance of 12 after the current Table had changed to
+10. The expiry schedule separately exercised suspended ownership, expiry,
+reclamation and restart. [Ledger proof](../../tests/runtime/station/declared_ledger.py) · [Lifetime proof](../../tests/runtime/station/station_lifetime.py)
+
+The retained query schedule with the submission change in `b7eb3db42` saved a
+signed Table admission and the first 4 KiB of SQL, restarted the requester,
+rejected changed SQL at that offset and completed the original three-part
+upload. Repeated Queue publication returned the original receipt. The installed
+service recovered the result across settlement and release reply loss. The
+same run recovered row, causal and ordered Document results after replacement
+and pin reply loss. [Signed query schedule](../../tests/query/execution/retained_table_input.zig) · [Installed recovery driver](../../tests/storage/tables/direct_table_service.py)
+
+The installed supervision run exposed repeated serializable aborts while a
+service rotated between a child and an idle Timer Queue. Each immediate empty
+claim advanced the timer participant. The service now checks that Queue with
+a bounded wait. The signed service proof compares the accepted position before
+and after a full idle rotation. Installation, launcher and final paired
+qualification are tracked separately. [Service controller](../../packages/zig/transit-station/src/transactional/ServiceController.zig) · [Installation schedule](../../tests/runtime/station/station_local_services.py)
+
 ### Retained two-source query recovery
 
 At runtime `cae524ec9` and SDK `431cadbf`, an installed replacement
