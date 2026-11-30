@@ -128,7 +128,7 @@ remain M18 obligations, separate from Document mutation APIs.
 The [Station Document package](../../packages/zig/transit-station-document/README.md)
 now implements the selected merge model and bounded candidate/reader component.
 Its [neutral format](../../contracts/STATION_DOCUMENT_V1.md) owns exact fields and
-limits. [Authenticated call helpers](../../packages/zig/transit-station-document/docs/remote.md)
+limits. [Authenticated call helpers](https://github.com/spoke-sh/transit/blob/84d7d98db/packages/zig/transit-station-document/docs/remote.md)
 bind the caller's allowed replica, immutable request and original reply route.
 Their component tests supplement the existing disk, SDK and two-client local
 worker proofs; they do not complete Compose/reference placement qualification.

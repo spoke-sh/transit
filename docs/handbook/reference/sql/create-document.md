@@ -82,10 +82,10 @@ require a separate migration. The [Queue program profile](../queries.md#managed-
 uses the same Document partition for guarded application reads.
 
 The typed catalog also exposes [Document collection operations](../../../../packages/zig/transit-station-app/docs/named-resources.md).
-Station's [Document service](../../../../packages/zig/transit-station-document/docs/service.md)
-and [caller interface](../../../../packages/zig/transit-station-document/docs/remote.md) are used
-for replica-assigned collaborative resources. The
-[offline declaration contract](../../../../contracts/STATE_DECLARATION_V1.md)
+Collaborative editors use their replica identities and the catalogued collection's
+signed publication, observation and retained-read operations. [Editor example](../../../../examples/station-document/README.md)
+
+The [offline declaration contract](../../../../contracts/STATE_DECLARATION_V1.md)
 defines owned names, complete-input validation, canonical formatting and bounds
 for `Declaration.compile`.
 

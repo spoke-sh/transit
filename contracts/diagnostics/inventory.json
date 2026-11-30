@@ -43091,48 +43091,6 @@
         "station_abi"
       ]
     },
-    "packages/zig/transit-station-document/src/Caller.zig": {
-      "errors": {
-        "DocumentCallIdentityConflict": 1,
-        "DocumentReplyIdentityConflict": 1,
-        "InvalidDocumentCall": 4,
-        "UnexpectedDocumentReply": 3,
-        "UnknownDocumentCall": 1
-      },
-      "outcomes": {
-        "Progress": [
-          "progress",
-          "sent",
-          "waiting",
-          "complete"
-        ],
-        "key().tag": [
-          "call",
-          "outcome"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Call.decode()": "<inferred>",
-        "Call.encode()": "<inferred>",
-        "accept()": "<inferred>",
-        "outcome()": "<inferred>",
-        "pending()": "<inferred>",
-        "stage()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 35,
-        "catch": 1
-      },
-      "imports": [
-        "Remote.zig",
-        "Request.zig",
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
     "packages/zig/transit-station-document/src/Checkpoint.zig": {
       "errors": {
         "DocumentAlreadyAccepted": 1,
@@ -43234,123 +43192,6 @@
       "imports": [
         "root.zig",
         "std"
-      ]
-    },
-    "packages/zig/transit-station-document/src/Remote.zig": {
-      "errors": {
-        "AccessDenied": 1,
-        "DocumentBusy": 1,
-        "DocumentConflictCapacity": 1,
-        "DocumentDependencyMissing": 1,
-        "DocumentIdentityConflict": 1,
-        "DocumentIdentityMismatch": 1,
-        "DocumentRecordCapacity": 1,
-        "DocumentResyncRequired": 1,
-        "DocumentRetired": 2,
-        "DocumentRevisionCapacity": 1,
-        "DocumentTypeError": 1,
-        "DocumentWrongDependency": 1,
-        "ExpectedDocumentCall": 1,
-        "IndexCapacity": 1,
-        "InvalidDocumentCausality": 1,
-        "InvalidDocumentChange": 1,
-        "InvalidDocumentEncoding": 1,
-        "InvalidDocumentIdentity": 1,
-        "InvalidDocumentObserved": 1,
-        "InvalidDocumentReply": 6,
-        "InvalidDocumentRequest": 1,
-        "InvalidDocumentRoute": 7,
-        "InvalidDocumentScalar": 1,
-        "InvalidDocumentUnicode": 1
-      },
-      "outcomes": {
-        "Admission": [
-          "admitted",
-          "repeated",
-          "rejected"
-        ],
-        "Progress": [
-          "idle",
-          "progress",
-          "accepted",
-          "duplicate",
-          "rejected"
-        ],
-        "Reason": [
-          "none",
-          "invalid_request",
-          "denied",
-          "busy",
-          "invalid_change",
-          "dependency",
-          "identity_conflict",
-          "resynchronize",
-          "capacity",
-          "retired",
-          "type_mismatch"
-        ],
-        "Reply.status": [
-          "accepted",
-          "duplicate",
-          "rejected"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Reply.decode()": "<inferred>",
-        "Reply.encode()": "<inferred>",
-        "Route.decode()": "<inferred>",
-        "Route.encode()": "<inferred>",
-        "admit()": "<inferred>",
-        "advance()": "<inferred>",
-        "basis()": "<inferred>",
-        "decline()": "<inferred>",
-        "jobId()": "<inferred>",
-        "reject()": "<inferred>",
-        "route()": "<inferred>",
-        "send()": "<inferred>"
-      },
-      "open_error_set_uses": 2,
-      "propagation": {
-        "try": 72,
-        "catch": 5
-      },
-      "imports": [
-        "Client.zig",
-        "Request.zig",
-        "Service.zig",
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/Request.zig": {
-      "errors": {
-        "InvalidDocumentRequest": 7
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Reference.decode()": "<inferred>",
-        "Reference.encode()": "<inferred>",
-        "Reference.matches()": "<inferred>",
-        "Reference.validate()": "<inferred>",
-        "check()": "<inferred>",
-        "prepare()": "<inferred>",
-        "read()": "<inferred>",
-        "stage()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 40,
-        "catch": 1
-      },
-      "imports": [
-        "Service.zig",
-        "records.zig",
-        "std",
-        "transit_document",
-        "transit_station"
       ]
     },
     "packages/zig/transit-station-document/src/Service.zig": {
@@ -43475,12 +43316,9 @@
         "catch": 0
       },
       "imports": [
-        "Caller.zig",
         "Checkpoint.zig",
         "Client.zig",
         "JsonValues.zig",
-        "Remote.zig",
-        "Request.zig",
         "Service.zig",
         "transit_document",
         "transit_station"

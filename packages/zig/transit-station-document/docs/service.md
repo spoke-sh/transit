@@ -4,9 +4,7 @@
 Document ID. Reserve that namespace for this service. It stores its own records
 under a separate framework key prefix and never depends on a worker-local file.
 Current resource grants and fenced Transit ownership remain necessary for every
-turn. The application may compose routing directly or use the
-[remote call helpers](remote.md) to freeze authenticated routing and add acceptance
-outputs in the final turn.
+turn.
 
 Create the Document with a nonzero type revision and explicit Publication limits:
 records must allow 4096 bytes, with at least one record's staging capacity. Default

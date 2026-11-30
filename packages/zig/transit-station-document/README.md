@@ -44,20 +44,12 @@ reject stale edits and recycled counters, and reclaim rejected/retired intervals
 The disk-backed `just test::document` additionally qualifies real worker/node/
 store loss, exact retry, current-policy reads and bounded cleanup with a one-page
 authority cache. See [proof evidence](../../../docs/history/qualification/runtime.md#m17-qualification).
-All ten public SDKs now pass the installed Document change/read recovery schedule.
-The real two-client local remote-submission proof, Board API/browser checks and
-isolated Compose/reference placement proofs pass.
-
-`Request`, `Caller` and `Remote` now provide [authenticated submission and
-original reply routing](docs/remote.md). Component tests qualify admission,
-recovery and final acceptance within the unchanged four-mutation budget;
-the two-client disk proof additionally qualifies actual worker/node/store loss
-and original correlated replies. The placement guide records the additional
-[Compose/reference boundaries](../../../examples/station-document/docs/placement.md).
+Applications submit changes through the signed catalog client. An editor keeps the
+original proposal and operation identity across disconnects, then reads the
+recorded outcome after reconnecting. [Collaborative editor example](../../../examples/station-document/README.md)
 
 `Client` provides current-policy descriptions, typed path/sequence reads, accepted
 tail changes and resynchronization independently of writer ownership. Its SDR1
 reference fixes resource, Document, epoch, type revision and accepted revision.
 Each response names the actual resource cut; old references never bypass the
-current history floor or retirement. Public language wrappers expose these reads
-and scoped writer jobs through the shared Zig binding.
+current history floor or retirement. The unified resource-backed query adapter uses this reference to check its source.
