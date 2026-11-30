@@ -105,45 +105,82 @@ fn op(self: *Self, turn: u64, label: []const u8, ordinal: u64) d.Operation {
 fn unavailable(err: anyerror) bool {
     return c.client.Client.unavailable(err) and err != error.AuthorityTransportDenied;
 }
-// A full admission lane cannot drain during a tight burst of identical retries.
-fn pauseCapacity(self: *Self, attempt: usize) !void {
-    const service = self.client.service;
-    if (attempt < 3 and (service.last_rejection == .HttpCapacity or service.last_rejection == .ControlCapacity))
-        try service.http.io.sleep(.fromMilliseconds(@as(u32, 100) << @intCast(attempt)), .awake);
-}
+// A pinned read or an operation with its original identity may retry explicit
+// capacity refusals within the earlier client deadline. Transport uncertainty
+// keeps its existing four attempts. User callback dispatch stays outside.
+const RequestBudget = struct {
+    client: c.DirectTableClient,
+    service_parent: ?c.client.Deadline,
+    authority_parent: ?c.client.Deadline,
+    cap: c.client.Deadline,
+    attempts: u8 = 0,
+
+    fn begin(client: c.DirectTableClient) RequestBudget {
+        const service = client.service;
+        const authority = client.authority;
+        const cap = c.client.Deadline.init(service.http.io, service.timeout_ms, service.deadline)
+            .limit(c.client.Deadline.init(authority.http.io, authority.timeout_ms, authority.deadline));
+        const budget: RequestBudget = .{ .client = client, .service_parent = service.deadline, .authority_parent = authority.deadline, .cap = cap };
+        service.deadline = cap;
+        authority.deadline = cap;
+        budget.clearRejections();
+        return budget;
+    }
+    fn deinit(self: RequestBudget) void {
+        self.client.service.deadline = self.service_parent;
+        self.client.authority.deadline = self.authority_parent;
+    }
+    fn clearRejections(self: RequestBudget) void {
+        self.client.service.last_rejection = null;
+        self.client.authority.last_rejection = null;
+    }
+    fn capacity(client: *c.client.Client) bool {
+        return client.last_rejection == .HttpCapacity or client.last_rejection == .ControlCapacity;
+    }
+    fn retry(self: *RequestBudget, err: anyerror) !void {
+        if (!unavailable(err)) return err;
+        const io = self.client.service.http.io;
+        try self.cap.check(io);
+        const pressure = err == error.AuthorityUnavailable and (capacity(self.client.service) or capacity(self.client.authority));
+        if (!pressure and self.attempts >= 3) return err;
+        if (pressure) {
+            const ms = @as(u32, 100) << @intCast(@min(self.attempts, 2));
+            const wake = c.client.Deadline.init(io, ms, self.cap);
+            try wake.until.wait(io);
+            try self.cap.check(io);
+        }
+        self.clearRejections();
+        self.attempts +|= 1;
+    }
+};
 fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV.Result {
-    var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |attempt| {
+    var budget = RequestBudget.begin(self.tableClient());
+    defer budget.deinit();
+    while (true) {
         return KV.apply(output, self.tableClient(), action) catch |err| {
-            if (!unavailable(err)) return err;
-            last_err = err;
-            try self.pauseCapacity(attempt);
+            try budget.retry(err);
             continue;
         };
     }
-    return last_err;
 }
 fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
-    var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |attempt| {
+    var budget = RequestBudget.begin(self.tableClient());
+    defer budget.deinit();
+    while (true) {
         const response = if (action == .wait) c.DirectQueueClient.apply(output, self.tableClient(), action) else c.DirectQueueClient.applyAfterReplay(output, self.tableClient(), action);
         return response catch |err| {
-            if (!unavailable(err)) return err;
-            last_err = err;
-            try self.pauseCapacity(attempt);
+            try budget.retry(err);
             continue;
         };
     }
-    return last_err;
 }
 fn applyTx(self: *Self, tx: *Transaction, action: Transaction.Action) !Transaction.Result {
     var current = action;
-    var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |attempt| {
+    var budget = RequestBudget.begin(self.tableClient());
+    defer budget.deinit();
+    while (true) {
         return tx.apply(self.tableClient(), current) catch |err| {
-            if (!unavailable(err)) return err;
-            last_err = err;
-            try self.pauseCapacity(attempt);
+            try budget.retry(err);
             switch (current) {
                 .write, .write_batch, .savepoint, .settle => if (tx.state.hasPendingWork() or tx.state.command != null) {
                     current = .{ .advance = 64 };
@@ -153,7 +190,6 @@ fn applyTx(self: *Self, tx: *Transaction, action: Transaction.Action) !Transacti
             continue;
         };
     }
-    return last_err;
 }
 const Loaded = struct { head: Actor.Head, revision: ?c.fuze.TableRow.Identity };
 fn load(self: *Self) !Loaded {
@@ -525,58 +561,10 @@ const Reader = struct {
             self.cached_table = null;
         }
     }
-    // A signed read can encounter ordinary pre-dispatch lane pressure while
-    // the application callback is active. Spend one existing client budget on
-    // the same read basis. Re-entering the callback would repeat user code.
-    const ReadBudget = struct {
-        client: c.DirectTableClient,
-        service_parent: ?c.client.Deadline,
-        authority_parent: ?c.client.Deadline,
-        cap: c.client.Deadline,
-        attempts: u8 = 0,
-
-        fn begin(client: c.DirectTableClient) ReadBudget {
-            const service = client.service;
-            const authority = client.authority;
-            const cap = c.client.Deadline.init(service.http.io, service.timeout_ms, service.deadline)
-                .limit(c.client.Deadline.init(authority.http.io, authority.timeout_ms, authority.deadline));
-            const budget: ReadBudget = .{ .client = client, .service_parent = service.deadline, .authority_parent = authority.deadline, .cap = cap };
-            service.deadline = cap;
-            authority.deadline = cap;
-            budget.clearRejections();
-            return budget;
-        }
-        fn deinit(self: ReadBudget) void {
-            self.client.service.deadline = self.service_parent;
-            self.client.authority.deadline = self.authority_parent;
-        }
-        fn clearRejections(self: ReadBudget) void {
-            self.client.service.last_rejection = null;
-            self.client.authority.last_rejection = null;
-        }
-        fn capacity(client: *c.client.Client) bool {
-            return client.last_rejection == .HttpCapacity or client.last_rejection == .ControlCapacity;
-        }
-        fn retry(self: *ReadBudget, err: anyerror) !void {
-            if (!unavailable(err)) return err;
-            const io = self.client.service.http.io;
-            try self.cap.check(io);
-            const pressure = err == error.AuthorityUnavailable and (capacity(self.client.service) or capacity(self.client.authority));
-            if (!pressure and self.attempts >= 3) return err;
-            if (pressure) {
-                const ms = @as(u32, 100) << @intCast(@min(self.attempts, 2));
-                const wake = c.client.Deadline.init(io, ms, self.cap);
-                try wake.until.wait(io);
-                try self.cap.check(io);
-            }
-            self.clearRejections();
-            self.attempts +|= 1;
-        }
-    };
     fn pointRead(self: *@This(), action: Transaction.Read.Action) !Transaction.Read.Result {
         const runner = self.runner;
         const client = runner.tableClient();
-        var budget = ReadBudget.begin(client);
+        var budget = RequestBudget.begin(client);
         defer budget.deinit();
         while (true) {
             return self.transaction.read(client, &runner.output, action) catch |err| {
@@ -624,7 +612,7 @@ const Reader = struct {
         const client = try self.transaction.privateClient(runner.tableClient());
         // Preparation reads only the current transaction's bound metadata and grant.
         var prepared = prepare: {
-            var budget = ReadBudget.begin(client);
+            var budget = RequestBudget.begin(client);
             defer budget.deinit();
             while (true) {
                 break :prepare c.DirectTablePreparedDml.prepare(runner.memory.allocator(), client, runner.actor.namespace, statement.sql, .transit, null) catch |err| {

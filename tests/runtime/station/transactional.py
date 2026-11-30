@@ -805,18 +805,21 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
                         child.kill()
                         child.wait(timeout=15)
         elif case == "small":
-            remaining = 5
+            remaining = {"lookup": 5, "checkpoint": 5}
 
-            def refuse_lookup(request):
-                nonlocal remaining
-                if remaining and request.get("transaction") and "lookup" in request["action"]:
-                    remaining -= 1
+            def refuse_original(request):
+                action = request["action"]
+                if remaining["lookup"] and request.get("transaction") and "lookup" in action:
+                    remaining["lookup"] -= 1
+                    return True
+                if not remaining["lookup"] and remaining["checkpoint"] and "mutate" in action.get("kv", {}):
+                    remaining["checkpoint"] -= 1
                     return True
                 return False
 
-            with CapacityProxy(url, before_direct=refuse_lookup) as proxy:
+            with CapacityProxy(url, before_direct=refuse_original) as proxy:
                 subprocess.run(command("execute", proxy.url), check=True, timeout=180)
-                assert remaining == 0 and proxy.refusals == 5
+                assert not any(remaining.values()) and proxy.refusals == 10
         else:
             subprocess.run(command("execute"), check=True, timeout=180)
         restart()
