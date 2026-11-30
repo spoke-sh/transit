@@ -414,15 +414,16 @@ total, and repeating the terminal cursor authenticates that count again.
 After a lost reply, repeat the original request. Only the service opens the
 worker-owned result KV.
 
-`RegisteredRevision.prepare` accepts a declared Queue, a named Document
-projection, typed parameters and four caller-chosen operation identities for
-the job, pin, release and append. It returns an owned publication, result slot
-and source policy objects in the caller's result arena. Preparation reads
-current source metadata and signs the exact compiled statement and destination.
-Persist the publication before calling `publish`. An interrupted publisher can
-submit those bytes again and recover the original Queue receipt. The retained
-query bridge exposes these operations as `prepare_revision` and
-`publish_revision`. Wide identifiers in host values use decimal strings.
+Registered SELECT preparation accepts a declared Queue, a source, SQL, typed
+parameters and original job, pin and append operations. A Table source binds
+its namespace and immutable Table definition. A KV source binds its binary
+prefix and declared key/value schema. A Document source binds a logical
+revision, projection and a separate release identity.
+
+The requester calls `prepare_select` and persists the returned signed bytes,
+source kind, slot and authority. `publish_select` uploads and enqueues those
+exact bytes. After a lost reply, another caller with the same signer can
+recover the original append receipt. Wide identifiers use decimal strings.
 
 Use `RetainedTableResult.Access.status` with the original source references to observe the job.
 After the worker records the admission, a status request can report `running`

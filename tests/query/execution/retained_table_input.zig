@@ -370,9 +370,13 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
                 const declarations = .{
                     .queue = try c.DirectHostValues.foreign(QueryQueue, allocator, registration),
-                    .source = try c.DirectHostValues.foreign(q.direct.DirectRevisionSelect.Source, allocator, projection),
+                    .sources = .{
+                        .document_revision = try c.DirectHostValues.foreign(q.direct.DirectRevisionSelect.Source, allocator, projection),
+                        .kv_prefix = try c.DirectHostValues.foreign(q.direct.DirectKVSelect.Source, allocator, kv_source),
+                        .table = try c.DirectHostValues.foreign(q.direct.RegisteredSelect.Table, allocator, .{ .namespace = 1, .table = source.interpretation.interpretation, .limits = request.limits }),
+                    },
                 };
-                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.revision-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.select-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
                 const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(61));
                 _ = try admin.change(.{ .bind_credential = .{ .principal = 106, .role = role, .public_key = requester_key.public_key.toBytes() } });
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-projection", .{profile}), .data = try p.Json.valueAlloc(allocator, projection) });
@@ -938,11 +942,11 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     var job: DocumentJob = .{ .request = selected, .slot = slot, .grant = grant };
     if (kind == .expanded) {
         const h = c.DirectHostValues;
-        const producer = q.direct.RegisteredRevision;
+        const producer = q.direct.RegisteredSelect;
         const ids = f.NeutralEncoding.decimal;
         const original = try producer.prepare(allocator, caller, .{
             .queue = try h.foreign(QueryQueue, allocator, registration),
-            .source = try h.foreign(q.direct.DirectRevisionSelect.Source, allocator, selection),
+            .source = .{ .document_revision = try h.foreign(q.direct.DirectRevisionSelect.Source, allocator, selection) },
             .sql = sql,
             .parameters = &.{.{ .boolean = true }},
             .operations = .{ .job = try ids(allocator, slot.job.operation), .pin = try ids(allocator, object + 3), .release = try ids(allocator, object + 5), .append = try ids(allocator, append.operation) },
@@ -1094,7 +1098,7 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
     const jobs = &saved_jobs.jobs;
     const original = jobs[2].publication.?;
     var dispatched = false;
-    const repeated = try q.direct.RegisteredRevision.publish(allocator, caller, original.saved, &dispatched);
+    const repeated = try q.direct.RegisteredSelect.publish(allocator, caller, original.saved, &dispatched);
     try t.expect(dispatched);
     try t.expectEqualDeep(original.receipt, try c.DirectHostValues.native(p.StreamQueue.AppendReceipt, allocator, repeated));
     var settled: usize = 0;
