@@ -181,13 +181,13 @@ A terminal failure has no complete result. Correcting the query or its authorize
 budget requires a new submission. Infrastructure or transport failure without a
 recorded terminal outcome retains the original recovery obligation.
 
-A database can register a Queue executor for finite captures over a current
-Table. A native SQL client requests capture with its account token. Transit
-saves the prepared plan, typed parameter values and the original Table frontier
-before enqueue. After reconnecting, the client can look up the token, observe
-the job and open its Arrow result under its current grants. Each result records
-the Table cut and the logical input schema. The executor can recover the saved
-job after gateway or worker replacement.
+A database can register a Queue executor for a finite SELECT over a current
+Table, a join of two current Tables, or a single-partition SQL-row Document.
+A native SQL client requests capture with its account token. Before enqueue,
+Transit saves the prepared statement, its typed parameters and each original
+source frontier. After gateway or worker replacement the client can look up
+the same token, inspect progress and read the Arrow result under its current
+grants. A join records both independently acquired source cuts in query order.
 See the [SQL session contract](../../../contracts/SQL_SESSION_V1.md).
 
 Durable queries over an explicitly selected Query source use the query v1 captured-query path. The requester
@@ -275,11 +275,11 @@ independently acquired cuts form an ordered source vector. A complete result
 records that vector with its Arrow schema and row count before releasing the pins.
 
 An installed requester can check whether its job is running, complete,
-cancelled or rejected. A worker records rejection when the original Table pin or Document read can
-no longer acquire its signed frontier, or when execution exhausts the saved
-result or work budget. An unresolved acquisition remains pending. The status
-request checks current read rights on every original
-source before returning the phase. Opening the result separately verifies its
+cancelled or rejected. A worker records rejection when the original Table,
+KV prefix or Document can no longer supply its signed frontier, or when
+execution exhausts the saved result or work budget. An unresolved acquisition
+remains pending. From admission onward, each status request checks current
+read rights on every original source, including after cancellation. Opening the result separately verifies its
 schema, pages and terminal count.
 
 A native SQL account can submit a parameterized SELECT over one current Table or
