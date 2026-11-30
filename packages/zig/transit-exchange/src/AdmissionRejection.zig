@@ -1,7 +1,7 @@
 //! Bounded original admission evidence. This record can travel in a single
 //! correlated Station reply without borrowing request or policy memory.
 const std = @import("std");
-const x = @import("root.zig");
+const x = @import("Evidence.zig");
 pub const Reason = enum(u8) { denied = 1, invalid_request = 2, busy = 3 };
 pub const Check = enum(u8) { unrecorded, decode, equal, maximum, different, available, state, policy, occupied, mode, before };
 pub const Availability = enum(u8) { unrecorded, redacted, inapplicable, unsigned, text, digest };

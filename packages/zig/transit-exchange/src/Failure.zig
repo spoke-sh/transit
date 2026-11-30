@@ -1,7 +1,7 @@
 //! Owned first-failure evidence. The same bounded value is an authenticated
 //! worker input (input/owner/principal zero) and its atomically retained record.
 const std = @import("std");
-const x = @import("root.zig");
+const x = @import("Evidence.zig");
 const p = x.p;
 const Self = @This();
 pub const magic = "EXF1";
@@ -130,7 +130,7 @@ test "failure input owns the cause and fits one Station frame without becoming a
     request.resource = 1;
     request.exchange = std.math.maxInt(u64);
     const bytes = try request.encodeRequest();
-    try std.testing.expect(bytes.len <= x.station.Frame.max_payload);
+    try std.testing.expect(bytes.len <= @import("station_frame").max_payload);
     const owned = try decodeRequest(bytes);
     try std.testing.expectEqualStrings("ConnectionResetByPeer", owned.cause());
     try std.testing.expectError(error.InvalidExchangeFailure, decode(bytes));

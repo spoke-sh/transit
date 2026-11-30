@@ -1,7 +1,7 @@
 //! Original validation evidence for an accepted exchange that never acquired an
 //! intent. This is a capture closure, not an admission rejection or native result.
 const std = @import("std");
-const x = @import("root.zig");
+const x = @import("Evidence.zig");
 const a = x.AdmissionRejection;
 const Self = @This();
 pub const magic = "EXP1";
@@ -72,7 +72,7 @@ test "preparation evidence owns original fields without becoming input rejection
     field[0] = 'y';
     try t.expectEqual(@as(usize, 216), x.codec.size(Self));
     const encoded = try original.encode();
-    try t.expect(encoded.len <= x.station.Frame.max_payload);
+    try t.expect(encoded.len <= @import("station_frame").max_payload);
     const owned = try decode(encoded);
     try t.expectEqualDeep(original, owned);
     try t.expectEqualStrings("x", owned.field[0..owned.field_len]);

@@ -40,16 +40,8 @@ fn createRecord(turn: *Turn, id: u64, origin: root.Origin, limits: root.Limits, 
     try turn.write(key(id, 'd', 0), try initial.encode());
     return self;
 }
-pub const FollowupReason = enum(u8) { retry = 1, redirect = 2, reconcile = 3, cancel = 4 };
-pub const AttemptBudget = struct {
-    pub const magic = "EXB1";
-    limit: u32,
-    used: u32 = 1,
-    unsettled: u32 = 0,
-    pub fn validate(self: AttemptBudget) !void {
-        if (self.limit == 0 or self.used == 0 or self.used > self.limit or self.unsettled >= self.used) return error.InvalidExchangeBudget;
-    }
-};
+pub const FollowupReason = root.evidence.FollowupReason;
+pub const AttemptBudget = root.evidence.AttemptBudget;
 pub const Lineage = struct {
     pub const magic = "EXL1";
     root: u64,

@@ -1,6 +1,6 @@
 //! Fixed little-endian framework records. No native padding is serialized.
 const std = @import("std");
-const Value = @import("transit_station").protocol.Value;
+const Value = @import("transit_protocol").Value;
 fn width(comptime T: type) comptime_int {
     return switch (@typeInfo(T)) {
         .int => @bitSizeOf(T) / 8,

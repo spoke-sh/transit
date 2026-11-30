@@ -2,7 +2,7 @@
 //! status are distinct. A reply does not carry the separate capture-failure or
 //! native-closure record; absent original detail is explicit, never reconstructed.
 const std = @import("std");
-const x = @import("root.zig");
+const x = @import("Evidence.zig");
 const d = x.p.Diagnostic;
 pub const Protocol = enum { http, grpc };
 

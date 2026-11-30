@@ -1,7 +1,7 @@
 //! Private Exchange storage above declared KV and Stream owners. Each method
 //! handles at most one member. The caller resets its arena between steps.
 const std = @import("std");
-const x = @import("transit_exchange");
+const x = @import("exchange_evidence");
 const s = @import("station_behavior");
 pub const catalog = s.catalog;
 pub const Directory = s.EffectDirectory;
@@ -217,7 +217,7 @@ fn initial(self: Self) Head {
 /// A decision identifies the adapter policy and binds the exact routing context
 /// it approved. Credentials are resolved only when the child is dispatched.
 pub const Decision = struct {
-    reason: x.Exchange.FollowupReason,
+    reason: x.FollowupReason,
     policy: u64,
     revision: u64,
     context: Digest,
@@ -235,7 +235,7 @@ pub const Lineage = struct {
 };
 const Budget = struct {
     root_digest: Digest,
-    attempts: x.Exchange.AttemptBudget,
+    attempts: x.AttemptBudget,
     retired: bool,
 };
 const BudgetRow = struct { key: [21]u8, row: KV.Row, value: Budget };
