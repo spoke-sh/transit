@@ -753,7 +753,12 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
     try t.expectError(error.QueryRejected, rejected.next(caller, arena.allocator()));
 }
 
-const DocumentJob = struct { request: Select.Request, slot: Input.Slot, grant: c.DirectReadDelegation };
+const DocumentJob = struct {
+    request: Select.Request,
+    slot: Input.Slot,
+    grant: c.DirectReadDelegation,
+    publication: ?struct { saved: []const u8, receipt: p.StreamQueue.AppendReceipt } = null,
+};
 const LogicalJobs = struct { queue: QueryQueue, jobs: [5]DocumentJob };
 const proof_account: [32]u8 = @splat(47);
 
@@ -880,7 +885,34 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     const selected = bound.statement;
     const slot = bound.prepared.request.slot;
     const grant = bound.prepared.request.admission;
-    _ = try registration.submitSelect(arena, caller, op(caller, object + 6), bound.prepared.request, selected);
+    const append = op(caller, object + 6);
+    var job: DocumentJob = .{ .request = selected, .slot = slot, .grant = grant };
+    if (kind == .expanded) {
+        const h = c.DirectHostValues;
+        const producer = q.direct.RegisteredRevision;
+        const ids = f.NeutralEncoding.decimal;
+        const original = try producer.prepare(allocator, caller, .{
+            .queue = try h.foreign(QueryQueue, allocator, registration),
+            .source = try h.foreign(q.direct.DirectRevisionSelect.Source, allocator, selection),
+            .sql = sql,
+            .parameters = &.{.{ .boolean = true }},
+            .operations = .{ .job = try ids(allocator, slot.job.operation), .pin = try ids(allocator, object + 3), .release = try ids(allocator, object + 5), .append = try ids(allocator, append.operation) },
+        });
+        try t.expectEqualDeep(slot, try h.native(Input.Slot, allocator, original.slot));
+        try t.expectEqualDeep(bound.prepared.authority, try h.native(c.DirectReadAuthority, allocator, original.authority));
+        var dispatched = false;
+        try t.expectError(error.QueryIdentityMismatch, producer.publish(allocator, worker, original.saved, &dispatched));
+        try t.expect(!dispatched);
+        const changed = try allocator.dupe(u8, original.saved);
+        const source_name = std.mem.indexOf(u8, changed, selection.name) orelse return error.InvalidQueryRecord;
+        changed[source_name] ^= 1;
+        try t.expectError(error.QueryIdentityMismatch, producer.publish(allocator, caller, changed, &dispatched));
+        try t.expect(!dispatched);
+        const accepted = try h.native(p.StreamQueue.AppendReceipt, allocator, try producer.publish(allocator, caller, original.saved, &dispatched));
+        try t.expect(dispatched);
+        try t.expectEqualDeep(append, accepted.append.operation);
+        job.publication = .{ .saved = original.saved, .receipt = accepted };
+    } else _ = try registration.submitSelect(arena, caller, append, bound.prepared.request, selected);
     const input: Input = .{ .slot = slot, .worker = worker };
     _ = try input.prepareSource(arena, grant, acquisition);
     const acquired = try input.acquireSource(arena);
@@ -907,7 +939,7 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
         defer terminal.deinit();
         try t.expect(terminal.complete and terminal.len == 0);
     }
-    return .{ .slot = slot, .request = selected, .grant = grant };
+    return job;
 }
 
 fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, stage: []const u8) !void {
@@ -1011,6 +1043,11 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
     try t.expect(seen[0] and seen[1]);
     const saved_jobs = (try p.Json.parseFromSliceOwned(LogicalJobs, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
     const jobs = &saved_jobs.jobs;
+    const original = jobs[2].publication.?;
+    var dispatched = false;
+    const repeated = try q.direct.RegisteredRevision.publish(allocator, caller, original.saved, &dispatched);
+    try t.expect(dispatched);
+    try t.expectEqualDeep(original.receipt, try c.DirectHostValues.native(p.StreamQueue.AppendReceipt, allocator, repeated));
     var settled: usize = 0;
     for (0..1 + 2 * jobs.len) |_| {
         switch (try saved_jobs.queue.step(&arena, worker, 1)) {
