@@ -3997,7 +3997,8 @@
           "unified_v1",
           "catalog_v1",
           "configuration_v1",
-          "direct_table_v1"
+          "direct_table_v1",
+          "direct_document_v1"
         ]
       },
       "T170": {

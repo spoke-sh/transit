@@ -27543,7 +27543,8 @@
           "unified_v1",
           "catalog_v1",
           "configuration_v1",
-          "direct_table_v1"
+          "direct_table_v1",
+          "direct_document_v1"
         ],
         "Status": [
           "ready",
@@ -38947,7 +38948,8 @@
           "unified_v1",
           "catalog_v1",
           "configuration_v1",
-          "direct_table_v1"
+          "direct_table_v1",
+          "direct_document_v1"
         ],
         "Response.result.assistance.status": [
           "ready",
@@ -39485,6 +39487,7 @@
         "DocumentRecoveryRequired": 1,
         "InvalidReadBatch": 1,
         "TransactionReadChanged": 1,
+        "UnknownSqlSource": 1,
         "WorkloadResultConflict": 1
       },
       "outcomes": {
@@ -39506,7 +39509,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 14,
+        "try": 16,
         "catch": 0
       },
       "imports": [
@@ -39525,7 +39528,7 @@
         "QuerySourceUnavailable": 2,
         "QueryUploadIdentityConflict": 1,
         "SourceChanged": 4,
-        "SqlOperationBindingChanged": 4,
+        "SqlOperationBindingChanged": 5,
         "UnknownSqlSource": 2
       },
       "outcomes": {
@@ -39556,7 +39559,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 96,
+        "try": 104,
         "catch": 1
       },
       "imports": [
@@ -39612,6 +39615,10 @@
           "trust",
           "peer"
         ],
+        "Source.route": [
+          "workspace",
+          "document_revision"
+        ],
         "TlsMode": [
           "disabled",
           "optional",
@@ -39624,6 +39631,7 @@
         "Account.source()": "<inferred>",
         "Credential.checkIdentity()": "<inferred>",
         "Credential.validate()": "<inferred>",
+        "Source.validateRoute()": "<inferred>",
         "account()": "<inferred>",
         "path()": "<inferred>",
         "validate()": "<inferred>",
@@ -39631,7 +39639,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 23,
+        "try": 27,
         "catch": 1
       },
       "imports": [
@@ -39956,13 +39964,21 @@
         "InvalidQueryRecord": 3,
         "MissingResultObservation": 1,
         "NotFound": 1,
-        "QueryIdentityMismatch": 3,
-        "SqlOperationBindingChanged": 3
+        "QueryIdentityMismatch": 4,
+        "SqlOperationBindingChanged": 5,
+        "UnknownSqlSource": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "Statement": [
+          "native",
+          "document_revision"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Original.check()": "<inferred>",
+        "Original.requester()": "<inferred>",
+        "Original.routeFingerprint()": "<inferred>",
         "Original.statusProof()": "<inferred>",
         "Route.fingerprint()": "<inferred>",
         "admit()": "<inferred>",
@@ -39972,11 +39988,13 @@
         "itemFor()": "<inferred>",
         "original()": "<inferred>",
         "originalOperation()": "<inferred>",
-        "remote()": "<inferred>"
+        "readOriginal()": "<inferred>",
+        "remote()": "<inferred>",
+        "select()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 62,
+        "try": 80,
         "catch": 1
       },
       "imports": [
@@ -39986,11 +40004,11 @@
     },
     "packages/zig/transit-sql-service/src/Registry.zig": {
       "errors": {
-        "AccessDenied": 2,
+        "AccessDenied": 3,
         "AuthenticationFailed": 8,
         "AuthorityTimeout": 1,
         "CapturedSourceRequired": 1,
-        "CatalogDenied": 2,
+        "CatalogDenied": 3,
         "ConfigurationCancellationUnsupported": 1,
         "GatewayCatalogDenied": 1,
         "GatewayConnectionCapacity": 4,
@@ -40006,7 +40024,7 @@
         "ManagedControlCancellationUnsupported": 1,
         "MissingGatewayOperation": 1,
         "OutOfMemory": 1,
-        "QueryDenied": 3,
+        "QueryDenied": 4,
         "ResultIdentityChanged": 1,
         "SqlAdmissionTokenRequired": 8,
         "SqlInstanceChanged": 1,
@@ -40018,7 +40036,7 @@
         "SqlResultIncomplete": 4,
         "SqlSessionBusy": 4,
         "SqlSessionExpired": 3,
-        "SqlSourceIdentityMismatch": 1,
+        "SqlSourceIdentityMismatch": 2,
         "SqlStatementExpired": 1,
         "SqlTokenConflict": 1,
         "SqlTransactionActive": 2,
@@ -40061,8 +40079,8 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 146,
-        "catch": 15
+        "try": 145,
+        "catch": 16
       },
       "imports": [
         "SessionSettings.zig",
@@ -40358,7 +40376,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 175,
+        "try": 173,
         "catch": 9
       },
       "imports": [
@@ -40414,7 +40432,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 188,
+        "try": 187,
         "catch": 2
       },
       "imports": [
@@ -40577,36 +40595,60 @@
     },
     "packages/zig/transit-sql-service/src/SourceSession.zig": {
       "errors": {
-        "NullParameterUnsupported": 1,
-        "ParameterCountMismatch": 1,
-        "QueryIdentityMismatch": 1,
-        "QuerySourceChanged": 1,
-        "QuerySourceUnavailable": 1,
+        "SqlOperationBindingChanged": 4,
         "SqlSourceCredentialChanged": 1,
         "SqlSourceIdentityMismatch": 1,
-        "TableDefinitionChanged": 1,
-        "UnsupportedHistoricalKind": 1,
-        "UnsupportedHistoricalTransaction": 1
+        "UnknownSource": 1,
+        "UnsupportedCatalog": 1,
+        "UnsupportedStatement": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "Prepared": [
+          "workspace",
+          "document_revision"
+        ],
+        "Read": [
+          "workspace",
+          "document_revision"
+        ],
+        "inspection().Details": [
+          "description",
+          "tables",
+          "explanation"
+        ],
+        "route": [
+          "workspace",
+          "document_revision"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Read.init()": "<inferred>",
         "Read.next()": "<inferred>",
-        "bind()": "<inferred>",
-        "bindOnce()": "<inferred>",
+        "RevisionRead.next()": "<inferred>",
+        "assist()": "<inferred>",
         "bindingFingerprint()": "<inferred>",
+        "checkValues()": "<inferred>",
         "current()": "<inferred>",
+        "currentRequester()": "<inferred>",
+        "describe()": "<inferred>",
+        "documentPolicy()": "<inferred>",
         "init()": "<inferred>",
+        "inspection()": "<inferred>",
+        "metadata()": "<inferred>",
+        "originalRequester()": "<inferred>",
         "prepare()": "<inferred>",
-        "validate()": "<inferred>"
+        "requesterPolicy()": "<inferred>",
+        "validate()": "<inferred>",
+        "workspace()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 44,
-        "catch": 4
+        "try": 70,
+        "catch": 1
       },
       "imports": [
+        "WorkspaceSourceSession.zig",
         "root.zig",
         "std"
       ]
@@ -40666,6 +40708,41 @@
       "propagation": {
         "try": 36,
         "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-sql-service/src/WorkspaceSourceSession.zig": {
+      "errors": {
+        "NullParameterUnsupported": 1,
+        "ParameterCountMismatch": 1,
+        "QueryIdentityMismatch": 1,
+        "QuerySourceChanged": 1,
+        "QuerySourceUnavailable": 1,
+        "SqlSourceCredentialChanged": 1,
+        "SqlSourceIdentityMismatch": 1,
+        "TableDefinitionChanged": 1,
+        "UnsupportedHistoricalKind": 1,
+        "UnsupportedHistoricalTransaction": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Read.init()": "<inferred>",
+        "Read.next()": "<inferred>",
+        "bind()": "<inferred>",
+        "bindOnce()": "<inferred>",
+        "current()": "<inferred>",
+        "init()": "<inferred>",
+        "prepare()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 41,
+        "catch": 4
       },
       "imports": [
         "root.zig",

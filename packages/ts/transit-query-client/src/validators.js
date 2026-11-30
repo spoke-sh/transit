@@ -13886,7 +13886,7 @@ return errors === 0;
 }
 validate507.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
-const schema161 = {"type":"string","enum":["unified_v1","catalog_v1","configuration_v1","direct_table_v1"]};
+const schema161 = {"type":"string","enum":["unified_v1","catalog_v1","configuration_v1","direct_table_v1","direct_document_v1"]};
 
 function validate509(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -13902,7 +13902,7 @@ if(typeof data !== "string"){
 validate509.errors = [{}];
 return false;
 }
-if(!((((data === "unified_v1") || (data === "catalog_v1")) || (data === "configuration_v1")) || (data === "direct_table_v1"))){
+if(!(((((data === "unified_v1") || (data === "catalog_v1")) || (data === "configuration_v1")) || (data === "direct_table_v1")) || (data === "direct_document_v1"))){
 validate509.errors = [{}];
 return false;
 }
