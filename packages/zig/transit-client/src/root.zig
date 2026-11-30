@@ -295,7 +295,9 @@ pub const Client = struct {
 
     noinline fn performHttp(self: *Client, comptime T: type, path: []const u8, signed: anytype, comptime owned: bool, limits: OwnedLimits, destination: *ResponseSlot(T, owned)) anyerror!void {
         const Signed = @typeInfo(@TypeOf(signed)).pointer.child;
-        self.beginExchange();
+        // Free an already idle socket before allocating the outgoing body in a
+        // bounded caller workspace. Serialization may itself exceed the idle interval.
+        self.expireIdleConnection();
         const allocator = self.http.allocator;
         const url = try allocator.print("{s}{s}", .{ self.url, path });
         defer allocator.free(url);
@@ -344,6 +346,7 @@ pub const Client = struct {
             headers[header_count] = .{ .name = "x-transit-wait", .value = try hint.format(&wait_buffer) };
             header_count += 1;
         }
+        self.beginExchange();
         const response = @import("HttpPost.zig").send(&self.http, .{
             .url = url,
             .body = body,
@@ -409,7 +412,7 @@ pub const Client = struct {
         if (T == protocol.Growth.BlockRead.Response) protocol.Growth.BlockRead.verify(value, signed.query) catch return error.InvalidAuthorityResponse;
     }
 
-    /// Conservatively age a pooled connection from exchange start. Response
+    /// Age a pooled connection immediately before transmission. Response
     /// transfer/parsing and scheduling delays must not renew a server-idle socket.
     /// One borrower per Client; this never retries a transport attempt.
     pub fn beginExchange(self: *Client) void {
@@ -536,6 +539,17 @@ fn largestFields(comptime T: type) T {
         },
         else => @compileError("Extend the wire-bound fixture for this type"),
     };
+}
+
+test "local request encoding cannot renew an idle HTTP connection" {
+    var client = Client.init(std.testing.allocator, std.testing.io, "http://127.0.0.1:1");
+    defer client.deinit();
+    const prior = std.Io.Clock.awake.now(std.testing.io).toMilliseconds() - 500;
+    client.last_exchange_ms = prior;
+    const Payload = struct { body: []const u8 };
+    const Reply = struct { accepted: bool };
+    try std.testing.expectError(error.HttpRequestBudget, client.callOwned(Reply, "/v1/query", Payload{ .body = "oversized" }, .{ .request_bytes = 1 }));
+    try std.testing.expectEqual(prior, client.last_exchange_ms.?);
 }
 
 test "contention classification preserves fences and exact retry conflicts" {

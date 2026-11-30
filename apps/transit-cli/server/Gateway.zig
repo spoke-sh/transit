@@ -100,7 +100,6 @@ const Context = struct {
             };
             return http.respond(request, .ok, try @import("transit_query").protocol.Json.valueAlloc(arena.allocator(), response));
         }
-        slot.client.beginExchange();
         const output = try allocator.alloc(u8, response_limit);
         defer allocator.free(output);
         var writer: std.Io.Writer = .fixed(output);
@@ -113,6 +112,7 @@ const Context = struct {
             forwarded[0] = .{ .name = "x-transit-wait", .value = value };
             forwarded_count = 1;
         }
+        slot.client.beginExchange();
         const response = slot.client.http.fetch(.{ .location = .{ .url = url }, .method = if (health) .GET else .POST, .payload = if (health) null else body, .headers = .{ .content_type = .{ .override = "application/json" } }, .redirect_behavior = .not_allowed, .extra_headers = forwarded[0..forwarded_count], .keep_alive = true, .response_writer = &writer }) catch return http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}");
         try request.respond(writer.buffered(), .{ .status = response.status, .keep_alive = true, .extra_headers = &.{
             .{ .name = "content-type", .value = "application/json" },
