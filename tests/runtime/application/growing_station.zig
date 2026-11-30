@@ -7,14 +7,6 @@ const g = p.Growth;
 const Server = station.GenServer;
 const Turn = station.Turn;
 const t = std.testing;
-const f = station.fuze;
-const alloc = std.heap.page_allocator;
-const Table = station.TableReader;
-const schema: f.TableSchema.Schema = .{ .object = 1, .revision = 1, .next_column = 4, .columns = &.{
-    .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
-    .{ .id = 2, .name = "amount", .type = .int64 },
-    .{ .id = 3, .name = "label", .type = .utf8, .nullable = false },
-}, .primary_key = &.{1} };
 const Realm = 43;
 const Count = 40;
 const Expected = struct { requester: u64, writer: u64, requests: u64, rows: u64, retained_input: u64 = 0, after: u64 = 0, stale: ?client.Session.Pending = null };
@@ -46,21 +38,11 @@ const Handler = struct {
             }
             if (frame.kind == .cast and std.mem.eql(u8, frame.payload.slice(), "version-scan")) return scanVersion(turn);
             if (frame.kind == .cast and std.mem.eql(u8, frame.payload.slice(), "scan")) {
-                var table = try Table.open(alloc, turn, 1);
-                defer table.deinit();
-                var cursor: ?Table.Cursor = null;
                 var count: usize = 0;
                 var pages: usize = 0;
                 while (true) {
-                    var page = try table.page(alloc, turn, cursor, 8);
-                    defer page.deinit();
                     pages += 1;
-                    for (page.rows[0..page.len]) |slot| {
-                        try checkRow(slot.?.row(), count);
-                        count += 1;
-                    }
-                    cursor = page.next;
-                    if (cursor == null) break;
+                    if (!try scanPage(turn, &count)) break;
                 }
                 try t.expectEqual(@as(usize, Count + 1), count);
                 try t.expectEqual(@as(usize, 6), pages);
@@ -109,22 +91,10 @@ const Handler = struct {
         const key = try p.Value.init("pending-row");
         const saved = (try turn.read(key)) orelse return error.MissingPendingCall;
         if (saved.len != 32) return error.InvalidPendingCall;
-        const creation = try station.TableCreation.step(alloc, turn, schema, .{ .record_bytes = 65536, .staging_bytes = 8 * 1024 * 1024, .staging_records = 1024 });
-        if (creation.state == .building or creation.completed_input == turn.delivery.input.position) {
-            return turn.cast(turn.delivery.pid, try p.Value.init("advance"));
-        }
         const index = std.mem.readInt(i64, saved.data[24..32], .little);
-        const cells: [3]f.Types.Values.Cell = .{ .{ .value = .{ .atom = .{ .signed = index } } }, .{ .value = .{ .atom = .{ .signed = index * 2 } } }, .{ .value = .{ .atom = .{ .bytes = "retained" } } } };
-        var request: station.TableWrite.Request = .{ .resource = turn.view.resource, .principal = 0, .operation = std.mem.readInt(u64, saved.data[0..8], .little), .schema = schema, .change = undefined };
-        request.change = .{ .insert = .{ .identity = try request.insertIdentity(), .cells = &cells } };
-        const status = try station.TableWrite.step(alloc, turn, request);
-        var writes: usize = 0;
-        for (turn.decision.mutations) |slot| writes += @intFromBool(slot != null);
-        if (status.state == .building or writes == turn.decision.mutations.len) {
-            return turn.cast(turn.delivery.pid, try p.Value.init("advance"));
-        }
-        try t.expectEqual(.applied, status.state);
-        try t.expectEqual(@as(u64, 1), status.changed);
+        const row_key = rowKey(@intCast(index));
+        if (try turn.read(row_key) != null) return error.DuplicateApplicationRow;
+        try turn.put(row_key, p.Value.integer(index * 2));
         try turn.delete(key);
         try turn.send(std.mem.readInt(u64, saved.data[8..16], .little), .{ .kind = .reply, .correlation = std.mem.readInt(u64, saved.data[16..24], .little), .payload = p.Value.integer(index * 2) });
     }
@@ -134,31 +104,13 @@ const Handler = struct {
     fn scanVersion(turn: *Turn) !void {
         const input = try (try turn.read(try p.Value.init("retained"))).?.asInteger();
         var source = try turn.openVersion(.{ .pid = turn.delivery.pid, .input = @intCast(input), .index = 0 });
-        var table = try Table.open(alloc, &source, 1);
-        defer table.deinit();
         const progress_key = try p.Value.init("version-progress");
         const progress = try turn.read(progress_key);
-        var count: u64 = 0;
-        var after: f.TableRow.Identity = undefined;
-        if (progress) |value| {
-            if (value.len != 28) return error.InvalidScanProgress;
-            count = std.mem.readInt(u64, value.data[0..8], .little);
-            after = try f.TableRow.Identity.decode(value.data[8..28]);
-            try t.expectEqual(turn.delivery.pid, try station.Frame.source(turn.delivery.input));
-        }
-        const cursor: ?Table.Cursor = if (progress != null) .{ .basis = table.basis, .after = after } else null;
-        var page = try table.page(alloc, &source, cursor, 8);
-        defer page.deinit();
-        for (page.rows[0..page.len]) |slot| {
-            try checkRow(slot.?.row(), count);
-            count += 1;
-            after = slot.?.identity;
-        }
-        var saved: [28]u8 = undefined;
-        std.mem.writeInt(u64, saved[0..8], count, .little);
-        saved[8..28].* = try after.encode();
-        try turn.put(progress_key, try p.Value.init(&saved));
-        if (page.next != null) {
+        var count: usize = if (progress) |value| @intCast(try value.asInteger()) else 0;
+        if (progress != null) try t.expectEqual(turn.delivery.pid, try station.Frame.source(turn.delivery.input));
+        const more = try scanPage(&source, &count);
+        try turn.put(progress_key, p.Value.integer(@intCast(count)));
+        if (more) {
             try turn.cast(turn.delivery.pid, try p.Value.init("version-scan"));
         } else {
             try t.expectEqual(@as(u64, Count), count); // Excludes the later 41st row.
@@ -251,38 +203,42 @@ fn verify(admin: *Admin, expected: Expected, count: usize) !void {
     }
     try t.expectEqual(count, waits);
     const rows = (try admin.query(.{ .resource = expected.rows })).body.resource;
-    const Source = struct {
-        admin: *Admin,
-        view: struct { id: u64 = 0, resource: u64, revision: u64 },
-        pub fn prefetchBlocks(_: *@This(), _: []const p.Value) !void {}
-        pub fn readBlock(self: *@This(), key: p.Value, output: []u8) !?[]const u8 {
-            const query: p.Growth.BlockRead.Query = .{ .source = .{ .resource = .{ .id = self.view.resource, .revision = self.view.revision } }, .keys = .{ key, null, null, null, null, null, null, null } };
-            const response = try self.admin.wire.queryBlocks(.{ .realm = Realm, .principal = 0, .kind = .{ .block_entries = query } }, self.admin.key);
-            const block_batch = try client.BlockBatch.init(query.keys, response.response.body.block_entries.entries, response.blocks);
-            return block_batch.read(key, output);
-        }
-        pub fn read(self: *@This(), key: p.Value) !?p.Value {
-            const page = (try self.admin.query(.{ .entries = .{ .resource = self.view.resource, .revision = self.view.revision, .key = key } })).body.entries.page;
-            return if (page.entries[0]) |entry| entry.value else null;
-        }
-    };
-    var source: Source = .{ .admin = admin, .view = .{ .resource = rows.id, .revision = rows.revision } };
-    var table = try Table.open(alloc, &source, 1);
-    defer table.deinit();
-    try t.expectEqual(count, table.head.rows);
-    for (0..count) |i| {
-        var row = (try table.getKey(alloc, &source, &.{.{ .value = .{ .atom = .{ .signed = @intCast(i) } } }})).?;
-        defer row.deinit();
-        try checkRow(row.row(), i);
+    var seen: usize = 0;
+    var cursor: ?p.Value = try p.Value.init(&.{0xfe});
+    while (cursor) |position| {
+        const page = (try admin.query(.{ .entries = .{ .resource = rows.id, .revision = rows.revision, .after = position } })).body.entries.page;
+        for (page.entries) |entry| if (entry) |cell| {
+            try checkRow(cell, seen);
+            seen += 1;
+        };
+        cursor = page.next;
     }
+    try t.expectEqual(count, seen);
 }
 
-fn checkRow(row: f.TableRow.Row, index: u64) !void {
-    try t.expectEqual(3, row.cells.len);
-    try t.expectEqual(@as(i128, @intCast(index)), row.cells[0].value.atom.signed);
-    try t.expectEqual(@as(i128, @intCast(index * 2)), row.cells[1].value.atom.signed);
-    try t.expectEqualStrings("retained", row.cells[2].value.atom.bytes);
+fn rowKey(index: usize) p.Value {
+    var bytes: [9]u8 = undefined;
+    bytes[0] = 0xfe;
+    std.mem.writeInt(u64, bytes[1..9], index, .big);
+    return p.Value.init(&bytes) catch unreachable;
 }
+
+fn checkRow(entry: g.Entry, index: usize) !void {
+    try t.expect(entry.key.eql(rowKey(index)));
+    try t.expectEqual(@as(i64, @intCast(index * 2)), try entry.value.asInteger());
+}
+
+fn scanPage(source: anytype, count: *usize) !bool {
+    const after = if (count.* == 0) try p.Value.init(&.{0xfe}) else rowKey(count.* - 1);
+    const page = try source.page(after);
+    for (page.entries) |slot| {
+        const entry = slot orelse return false;
+        try checkRow(entry, count.*);
+        count.* += 1;
+    }
+    return true;
+}
+
 fn deliver(admin: *Admin, after: *u64) !g.Outbox {
     const position = (try admin.query(.{ .capabilities = {} })).position;
     const item = (try admin.query(.{ .outputs = .{ .after = if (after.* == 0) null else after.*, .position = position } })).body.outputs.entries[0] orelse return error.MissingOutput;
@@ -302,7 +258,7 @@ fn finishCall(io: std.Io, admin: *Admin, after: *u64, writer: *Server, writer_ha
         try t.expectEqual(writer.session.pid, item.destination);
         lost += try drive(io, writer, writer_handler, false);
     }
-    return error.TableContinuationBudgetExceeded;
+    return error.CallContinuationBudgetExceeded;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -342,7 +298,7 @@ pub fn main(init: std.process.Init) !void {
         try t.expectEqual(@as(usize, 2), request_handler.initialized); // first private attempt failed its read
         try t.expectEqual(@as(usize, 1), write_handler.initialized);
         try t.expectEqual(@as(usize, Count * 2 + 1), request_handler.handled);
-        try t.expect(write_handler.handled > Count); // Committed Table continuations.
+        try t.expect(write_handler.handled > Count); // Each writer durably admits the call before completing it.
         var expected: Expected = .{ .requester = requester.pid, .writer = writer.pid, .requests = requester.resource, .rows = writer.resource };
         try verify(&admin, expected, Count);
         expected.retained_input = try admin.submit(.{ .send = .{ .pid = writer.pid, .value = try (station.Frame{ .kind = .cast, .payload = try p.Value.init("retain") }).encode() } });
@@ -352,7 +308,7 @@ pub fn main(init: std.process.Init) !void {
         _ = try deliver(&admin, &after);
         _ = try drive(init.io, &write_server, &write_handler, false); // Original call admission.
         _ = try deliver(&admin, &after);
-        _ = try drive(init.io, &write_server, &write_handler, true); // Unsent native Table step.
+        _ = try drive(init.io, &write_server, &write_handler, true); // Unsent application row and reply.
         expected.after = after;
         expected.stale = write_server.pending.?;
         const bytes = try std.json.Stringify.valueAlloc(init.gpa, expected, .{});
@@ -401,7 +357,7 @@ pub fn main(init: std.process.Init) !void {
         _ = try finishCall(init.io, &admin, &expected.after, &write_server, &write_handler, &request_server, &request_handler);
         try t.expectEqual(@as(usize, 0), request_handler.initialized + write_handler.initialized);
         try t.expectEqual(@as(usize, 1), request_handler.handled);
-        // The unsent Table successor fits one bulk turn after recovery.
+        // Recovery commits the original row and reply together.
         try t.expectEqual(@as(usize, 1), write_handler.handled);
         try verify(&admin, expected, Count + 1);
         _ = try admin.submit(.{ .send = .{ .pid = expected.writer, .value = try (station.Frame{ .kind = .cast, .payload = try p.Value.init("scan") }).encode() } });
