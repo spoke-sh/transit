@@ -129,10 +129,18 @@ fn originalOperation(host: *g.Session, caller: c.DirectTableClient, nonce: [16]u
 
 pub const Statement = union(enum) { native: *const g.Statement, document_revision: *const g.direct.DirectRevisionSelect, kv_prefix: *const g.direct.DirectKVSelect };
 pub fn admit(host: *g.Session, statement: Statement, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !api.Operation {
+    defer host.runtime.notifyExternal();
+    return g.StatementOperations.status(host, try bindOperation(host, statement, values, token, fingerprint));
+}
+
+// The token's first binding selects random original operations. Serialize just
+// their selection and publication. Reading remote job status can wait on a
+// stopped worker and must not hold up an independent submission.
+fn bindOperation(host: *g.Session, statement: Statement, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !ops.Reference {
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     try host.current();
-    if (try g.ConfigurationOperations.find(host, token, fingerprint)) |ref| return g.StatementOperations.status(host, ref);
+    if (try g.ConfigurationOperations.find(host, token, fingerprint)) |ref| return ref;
     const selected = if (statement != .native) host.source orelse return error.UnknownSqlSource else null;
     const caller = if (selected) |source| try source.currentRequester() else host.table;
     const route = try configuration(host);
@@ -185,9 +193,7 @@ pub fn admit(host: *g.Session, statement: Statement, values: []const ?f.Types.Va
     const body = try c.DirectRecord.stage(host.table, host.account.execution.account, format, try p.Json.valueAllocBounded(a, data, max_bytes));
     try host.current();
     var reader = try host.observer.source();
-    defer host.runtime.notifyExternal();
-    const reference = try ops.begin(&reader, .{ .nonce = token, .fingerprint = fingerprint, .kind = .captured, .binding = try host.account.database(host.database), .original = identity, .source = try data.routeFingerprint(route), .expected_generation = host.account.generation, .reservation = max_bytes }, body);
-    return inspect(host, try itemFor(host, reference.id), false);
+    return ops.begin(&reader, .{ .nonce = token, .fingerprint = fingerprint, .kind = .captured, .binding = try host.account.database(host.database), .original = identity, .source = try data.routeFingerprint(route), .expected_generation = host.account.generation, .reservation = max_bytes }, body);
 }
 
 fn remote(host: *g.Session, caller: c.DirectTableClient, route: Route, value: Original, cancel: bool) !?Result.Phase {

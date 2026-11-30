@@ -137,10 +137,14 @@ fn settle(host: *g.Session, id: u64, local: recovery.State) !void {
 /// account lane, and bounded indexed recovery proceeds without an HTTP client.
 pub fn resumeOperation(host: *g.Session, id: u64) !api.Operation {
     defer if (!host.recovering) host.runtime.notifyExternal();
+    // Registered uploads and Queue appends use their saved operation identities.
+    // Each progress transition compares the original token revision. No shared
+    // submission lock is needed while a registered worker is unavailable.
+    const original = try host.fresh(load, .{ host, id });
+    if (Registered.matches(original)) return Registered.inspect(host, original, true);
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     const item = try host.fresh(load, .{ host, id });
-    if (Registered.matches(item)) return Registered.inspect(host, item, true);
     if (item.phase == .terminal) return status(host, id);
     const local = try host.fresh(state, .{ host, id });
     if (local.pending != 0) {
