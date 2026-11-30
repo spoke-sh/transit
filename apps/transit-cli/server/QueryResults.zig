@@ -62,10 +62,10 @@ fn failure(request: *std.http.Server.Request, err: anyerror) !void {
     };
 }
 
-pub fn serve(init: std.process.Init, port: u16, listener: *std.Io.net.Server, registration: q.direct.RetainedTableQueue, worker: Direct) !void {
+pub fn serve(init: std.process.Init, port: u16, allowed_hosts: []const []const u8, listener: *std.Io.net.Server, registration: q.direct.RetainedTableQueue, worker: Direct) !void {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
-    var ctx: Context = .{ .worker = worker, .registration = registration, .hosts = try Hosts.list(arena.allocator(), port, &.{}), .slots = undefined };
+    var ctx: Context = .{ .worker = worker, .registration = registration, .hosts = try Hosts.list(arena.allocator(), port, allowed_hosts), .slots = undefined };
     for (&ctx.slots) |*slot| {
         slot.* = .{ .wire = q.wire.Client.init(init.gpa, init.io, worker.authority.url), .scratch = .init(init.gpa) };
         slot.wire.timeout_ms = worker.authority.timeout_ms;

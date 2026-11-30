@@ -107,6 +107,7 @@ pub const Config = struct {
     query_queue: ?q.direct.RetainedTableQueue = null,
     query_result_port: ?u16 = null,
     query_result_container: bool = false,
+    query_result_hosts: []const []const u8 = &.{},
     transactional: []const TxController.Watch = &.{},
     lease_ms: u64 = 30000,
     interval_ms: u32 = 100,
@@ -160,7 +161,8 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         (config.mode == .query_queue) != (config.query_queue != null))
         return error.InvalidConfiguration;
 
-    if (config.query_result_container and config.query_result_port == null) return error.InvalidConfiguration;
+    try @import("Hosts.zig").validate(config.query_result_hosts);
+    if ((config.query_result_container or config.query_result_hosts.len != 0) and config.query_result_port == null) return error.InvalidConfiguration;
     if (config.query_result_port) |port| if (port == 0 or config.query_queue == null) return error.InvalidConfiguration;
 
     var client = q.wire.Client.init(init.gpa, init.io, config.url);
@@ -302,7 +304,7 @@ fn runQueue(init: std.process.Init, config: Config, worker: QueueWorker, client:
     var events: [3]Task = undefined;
     var tasks: std.Io.Select(Task) = .init(init.io, &events);
     defer tasks.cancelDiscard();
-    if (listener) |*opened| try tasks.concurrent(.results, @import("QueryResults.zig").serve, .{ init, config.query_result_port.?, opened, config.query_queue.?, client });
+    if (listener) |*opened| try tasks.concurrent(.results, @import("QueryResults.zig").serve, .{ init, config.query_result_port.?, config.query_result_hosts, opened, config.query_queue.?, client });
     try tasks.concurrent(.control, queueControl, .{ init, config, worker, reader, &progress, &scratch, &status });
     try tasks.concurrent(.work, queueWork, .{ init, config, worker, client, &progress });
     switch (try tasks.await()) {

@@ -167,3 +167,5 @@ resumes the original result and pin closure after replacement.
 [Server service configuration](../transit-cli/docs/server.md#station-services) Public
 captured query submissions continue to use the unified service.
 [Direct query storage and caller APIs](../../packages/zig/transit-query-direct/README.md)
+
+The server registration accepts up to eight additional exact HTTP authorities in `query_result_hosts` when it sets `query_result_port`. A container client can use its private service name and port. Each page still requires the original job reference and a current signed read.
