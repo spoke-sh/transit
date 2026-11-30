@@ -13,7 +13,7 @@ and recovery. Read the [storage reference](../../docs/handbook/reference/storage
 | Automatic native/direct collection scheduling, restart, revocation and idle convergence | [Node collection schedule](../../apps/transit-node/local_collection_test.zig); `just test::local-catalog` |
 | Local owner replacement and atomic state/block/version/intent recovery | [Recovery schedule](local/local_owner_recovery.py), [real-node fault wrapper](local/local_owner_fault_node.zig); `just test local-owner-recovery` |
 | Authenticated standalone payload lifecycle | [Local payload service](local/local_payload_service.py); `just test local-payload-service` |
-| Direct Table graph collection, expiry and retained pins | [Disk collection](local/direct_collection.zig), [collection process faults](local/local_native_collection_faults.py) |
+| Direct Table graph collection, expiry and retained pins | [Disk collection](local/direct_collection.zig), [collection process faults](local/local_native_collection_faults.py), [Station and Queue roots across collection](../runtime/station/collection.py) |
 | Historical acquisition, abandonment and release through real collection and cold owner reopen | [Signed and typed local lifecycle schedules](../../apps/transit-node/local_catalog_policy_test.zig); `just test::local-catalog` |
 | Direct Table service, slow body/response pressure, reserved original-outcome recovery and restart | [Direct Table schedule](tables/direct_table_service.py) |
 | Fault-proxy request joining after a failed caller, including response-error reporting | [Cleanup controls](tables/test_direct_table_service.py); included in the fast check |

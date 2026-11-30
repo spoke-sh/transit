@@ -78,29 +78,44 @@ fn stationCollection(init: std.process.Init, path: []const u8, phase: []const u8
     const orphan = "table-segments/station-unreferenced.tseg";
     const later = "table-segments/station-after-fence.tseg";
     if (std.mem.eql(u8, phase, "cut")) {
-        try owner.put(orphan, "pre-cut allocation", true);
+        try owner.put(orphan, "pre-cut allocation", false);
         const activity = (try owner.data_allocations.current()).source_activity;
         const fence = try submit(&engine, .{ .storage_fence = {} });
         try collector.startAtActivity(&engine, fence, activity);
-        try owner.put(later, "post-cut allocation", true);
+        try owner.put(later, "post-cut allocation", false);
         const cut = (try collector.current()).?;
         return emit(init, .{ .position = cut.cut.position, .grace_until_ms = cut.grace_until_ms });
     }
     const marking = std.mem.eql(u8, phase, "mark");
     if (!marking and !std.mem.eql(u8, phase, "sweep")) return error.InvalidArguments;
     const initial = (try collector.current()) orelse return error.NoStorageFence;
-    if (initial.phase != (if (marking) @as(@TypeOf(initial.phase), .mark) else .wait)) return error.WrongCollectionPhase;
-    if (!marking) _ = try submit(&engine, .{ .storage_fence = {} });
-    while (true) {
-        const state = (try collector.current()).?;
-        if (state.aborted) return error.CollectionAborted;
-        if (state.phase == (if (marking) @as(@TypeOf(state.phase), .wait) else .complete)) {
-            if (try owner.objects.objectStore().head(later) == null) return error.LostNewAllocation;
-            if ((try owner.objects.objectStore().head(orphan) != null) != marking) return error.WrongOrphanDisposition;
-            return emit(init, .{ .position = state.cut.position, .phase = state.phase, .reclaimed_objects = state.reclaimed_objects });
-        }
-        if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
+    switch (initial.phase) {
+        .mark => if (!marking) return error.WrongCollectionPhase,
+        .wait => if (!marking) {
+            _ = try submit(&engine, .{ .storage_fence = {} });
+        },
+        .sweep, .deleting, .complete => if (marking) return error.WrongCollectionPhase,
     }
+    const terminal: @TypeOf(initial.phase) = if (marking) .wait else .complete;
+    var state = initial;
+    for (0..256) |_| {
+        if (state.aborted) return error.CollectionAborted;
+        if (state.phase == terminal) break;
+        if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
+        state = (try collector.current()).?;
+    }
+    if (state.aborted) return error.CollectionAborted;
+    if (state.phase == terminal) {
+        if (try owner.objects.objectStore().head(later) == null) return error.LostNewAllocation;
+        if ((try owner.objects.objectStore().head(orphan) != null) != marking) return error.WrongOrphanDisposition;
+    }
+    return emit(init, .{
+        .position = state.cut.position,
+        .phase = state.phase,
+        .cursor = state.work.cursor,
+        .tail = state.work.tail,
+        .reclaimed_objects = state.reclaimed_objects,
+    });
 }
 
 fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) !void {

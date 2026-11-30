@@ -1875,6 +1875,7 @@
         "check::native",
         "test::native-blocks",
         "test::local-native-collection",
+        "test::station-collection",
         "test::growing",
         "test::s3",
         "test::tier-data-collection"

@@ -17,11 +17,20 @@ def main(node, caller, collector):
         def transfer(phase):
             subprocess.run([caller, url, f"automatic-queue-transfer-{phase}", str(profile)], check=True, timeout=180)
 
-        def collect(phase):
+        def collect(phase, cut=None):
             def offline(settings):
-                output = subprocess.check_output([collector, settings["local_directory"], "station", phase], timeout=1200)
-                observation = json.loads(output)
-                print(json.dumps(dict(collection=phase, **observation)), flush=True)
+                # Reopen the same exclusive owner for each bounded slice. The
+                # durable cursor and the original fence must survive each exit.
+                while True:
+                    output = subprocess.check_output(
+                        [collector, settings["local_directory"], "station", phase], timeout=180)
+                    observation = json.loads(output)
+                    print(json.dumps(dict(collection=phase, **observation)), flush=True)
+                    if phase == "cut":
+                        break
+                    assert observation["position"] == cut["position"]
+                    if observation["phase"] == {"mark": "wait", "sweep": "complete"}[phase]:
+                        break
                 if phase == "mark":
                     configure_queue_transfers(settings, Path(profile).parent)
                 return observation
@@ -33,14 +42,14 @@ def main(node, caller, collector):
             # Accept and settle independent work after the cut, with the
             # original staged actor and its input still waiting for recovery.
             exercise(node, caller, Path(profile).parent, profile, url, restart, scenarios=("small",))
-            mark = collect("mark")
+            mark = collect("mark", cut)
             assert mark["position"] == cut["position"] and mark["phase"] == "wait"
             # Resume the dead-letter worker from its first observed original,
             # and retain its single destination claim across the physical sweep.
             settle_queue_transfer(caller, url, profile, transfer_basis, lambda: restart(maintenance=True))
             pool("verify")
             time.sleep(max(0, (cut["grace_until_ms"] + 1) / 1000 - time.time()))
-            sweep = collect("sweep")
+            sweep = collect("sweep", cut)
             assert sweep["position"] == cut["position"] and sweep["phase"] == "complete"
             assert sweep["reclaimed_objects"] > 0
             transfer("reopen")
