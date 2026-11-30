@@ -221,7 +221,7 @@ in that ledger; this consolidation adds no new runtime proof.
 The data-level correspondence is challenged by stale prepared bindings, partial
 publication, lost receipts, revocation and incomplete query results. The
 [Table catalog](../../../packages/zig/transit-catalog/README.md),
-[Table history](state-model.md#complete-table-history-under-a-bounded-turn) and
+[Table observations and retained reads](state-model.md#table-observations-and-retained-reads) and
 [query evidence](query-engine.md#tradeoffs-and-evidence) link their contracts,
 implementation and executed schedules. A check that a worker is alive cannot
 substitute for those observations; no universal declaration health view is
