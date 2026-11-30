@@ -7747,9 +7747,10 @@
       "errors": {
         "DataIdentityConflict": 1,
         "IncompatibleDefinition": 1,
+        "IncompleteSource": 1,
         "InvalidKVKey": 1,
         "InvalidKVOperation": 3,
-        "InvalidKVResponse": 4,
+        "InvalidKVResponse": 9,
         "InvalidTransactionGuard": 2,
         "KVBatchTooLarge": 2,
         "KVReadUnresolved": 1,
@@ -7793,6 +7794,7 @@
         "Saved.validate()": "<inferred>",
         "apply()": "<inferred>",
         "applyObserved()": "<inferred>",
+        "closeOriginalPin()": "<inferred>",
         "commitBinaryRows()": "<inferred>",
         "commitGuardedBinaryRows()": "<inferred>",
         "load()": "<inferred>",
@@ -7806,7 +7808,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 43,
+        "try": 50,
         "catch": 0
       },
       "imports": [
@@ -10261,6 +10263,7 @@
         "HistoricalRetentionOwned": 1,
         "IncompleteSource": 1,
         "InvalidHistoricalResponse": 3,
+        "InvalidKVResponse": 1,
         "InvalidSchemaProjection": 1,
         "InvalidTableCursor": 5,
         "InvalidTableKey": 1,
@@ -10287,6 +10290,7 @@
         "Basis.jsonStringify()": "<inferred>",
         "catalogPage()": "<inferred>",
         "check()": "<inferred>",
+        "checkPrefix()": "<inferred>",
         "consume()": "<inferred>",
         "consumeFiltered()": "<inferred>",
         "cursorSource()": "<inferred>",
@@ -23390,7 +23394,7 @@
           "deadline"
         ],
         "Definition": [
-          "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
+          "@\"1619884454d8908ff5221b0d8df09e8ff654dcdfda1c2cc369e1ac34adb53292\""
         ],
         "Effect.phase": [
           "pending",
@@ -25948,6 +25952,35 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/DirectKVSelect.zig": {
+      "errors": {
+        "IncompleteSource": 1,
+        "QueryIdentityMismatch": 1,
+        "SourceChanged": 5,
+        "UnsupportedCapturedSource": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Source.fingerprint()": "<inferred>",
+        "Source.observe()": "<inferred>",
+        "bind()": "<inferred>",
+        "checkValues()": "<inferred>",
+        "open()": "<inferred>",
+        "prepare()": "<inferred>",
+        "statement()": "<inferred>",
+        "validateBinding()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 34,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/DirectRelationalCompilation.zig": {
       "errors": {
         "CatalogDefinitionChanged": 1,
@@ -26225,8 +26258,6 @@
         "AccessDenied": 1,
         "CatalogDenied": 1,
         "Conflict": 1,
-        "IncompleteSource": 1,
-        "InvalidKVResponse": 3,
         "InvalidQueryRecord": 1,
         "QueryDenied": 5,
         "Rejected": 1,
@@ -26250,7 +26281,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 19,
+        "try": 16,
         "catch": 2
       },
       "imports": [
@@ -26518,23 +26549,31 @@
         "std"
       ]
     },
-    "packages/zig/transit-query-direct/src/RegisteredRevision.zig": {
+    "packages/zig/transit-query-direct/src/RegisteredSelect.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
         "InvalidQueryRequest": 1,
         "ParameterCountMismatch": 1,
-        "QueryIdentityMismatch": 3
+        "QueryIdentityMismatch": 4
       },
-      "outcomes": {},
+      "outcomes": {
+        "Source": [
+          "table",
+          "kv_prefix",
+          "document_revision"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Publication.digest()": "<inferred>",
+        "operation()": "<inferred>",
+        "parameters()": "<inferred>",
         "prepare()": "<inferred>",
         "publish()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 34,
         "catch": 1
       },
       "imports": [
@@ -26739,8 +26778,8 @@
       },
       "outcomes": {
         "Action": [
-          "prepare_revision",
-          "publish_revision",
+          "prepare_select",
+          "publish_select",
           "read",
           "read_pair",
           "status",
@@ -26748,7 +26787,7 @@
           "send"
         ],
         "Result": [
-          "revision",
+          "selection",
           "enqueued",
           "prepared",
           "page",
@@ -27349,6 +27388,7 @@
         "DirectDocumentProjection.zig",
         "DirectDocumentRetention.zig",
         "DirectDocumentSelect.zig",
+        "DirectKVSelect.zig",
         "DirectRelationalCompilation.zig",
         "DirectRelationalQuery.zig",
         "DirectRelationalTables.zig",
@@ -27361,7 +27401,7 @@
         "ManagedInspection.zig",
         "ManagedRevision.zig",
         "ManagedTable.zig",
-        "RegisteredRevision.zig",
+        "RegisteredSelect.zig",
         "RelationalBridge.zig",
         "RelationalSpill.zig",
         "RetainedDocumentQuery.zig",
@@ -27573,7 +27613,8 @@
           "catalog_v1",
           "configuration_v1",
           "direct_table_v1",
-          "direct_document_v1"
+          "direct_document_v1",
+          "direct_kv_v1"
         ],
         "Status": [
           "ready",
@@ -38939,7 +38980,8 @@
           "catalog_v1",
           "configuration_v1",
           "direct_table_v1",
-          "direct_document_v1"
+          "direct_document_v1",
+          "direct_kv_v1"
         ],
         "Response.result.assistance.status": [
           "ready",
@@ -39080,6 +39122,7 @@
         "IncompatibleDefinition": 2,
         "InvalidDocumentRead": 1,
         "InvalidHistoricalObservation": 7,
+        "InvalidKVObservation": 1,
         "InvalidProjectionObservation": 4,
         "InvalidPublishedResourceObservation": 2,
         "InvalidTransactionObservation": 3,
@@ -39090,6 +39133,7 @@
           "workload",
           "source",
           "table",
+          "kv_prefix",
           "document",
           "document_revision",
           "transaction_document",
@@ -39136,7 +39180,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 24,
+        "try": 26,
         "catch": 0
       },
       "imports": [
@@ -39477,7 +39521,7 @@
         "DocumentRecoveryRequired": 1,
         "InvalidReadBatch": 1,
         "TransactionReadChanged": 1,
-        "UnknownSqlSource": 1,
+        "UnknownSqlSource": 2,
         "WorkloadResultConflict": 1
       },
       "outcomes": {
@@ -39499,7 +39543,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 18,
         "catch": 0
       },
       "imports": [
@@ -39607,6 +39651,7 @@
         ],
         "Source.route": [
           "workspace",
+          "kv_prefix",
           "document_revision"
         ],
         "TlsMode": [
@@ -39629,7 +39674,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 30,
         "catch": 1
       },
       "imports": [
@@ -39961,7 +40006,8 @@
       "outcomes": {
         "Statement": [
           "native",
-          "document_revision"
+          "document_revision",
+          "kv_prefix"
         ]
       },
       "error_sets": {},
@@ -39984,7 +40030,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 80,
+        "try": 81,
         "catch": 1
       },
       "imports": [
@@ -40069,7 +40115,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 145,
+        "try": 146,
         "catch": 16
       },
       "imports": [
@@ -40366,7 +40412,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 173,
+        "try": 175,
         "catch": 9
       },
       "imports": [
@@ -40585,7 +40631,7 @@
     },
     "packages/zig/transit-sql-service/src/SourceSession.zig": {
       "errors": {
-        "SqlOperationBindingChanged": 4,
+        "SqlOperationBindingChanged": 5,
         "SqlSourceCredentialChanged": 1,
         "SqlSourceIdentityMismatch": 1,
         "UnknownSource": 1,
@@ -40595,11 +40641,13 @@
       "outcomes": {
         "Prepared": [
           "workspace",
-          "document_revision"
+          "document_revision",
+          "kv_prefix"
         ],
         "Read": [
           "workspace",
-          "document_revision"
+          "document_revision",
+          "kv_prefix"
         ],
         "inspection().Details": [
           "description",
@@ -40608,21 +40656,22 @@
         ],
         "route": [
           "workspace",
-          "document_revision"
+          "direct"
         ]
       },
       "error_sets": {},
       "error_returns": {
+        "DirectRead().<return>.next()": "<inferred>",
         "Read.init()": "<inferred>",
         "Read.next()": "<inferred>",
-        "RevisionRead.next()": "<inferred>",
         "assist()": "<inferred>",
         "bindingFingerprint()": "<inferred>",
         "checkValues()": "<inferred>",
         "current()": "<inferred>",
         "currentRequester()": "<inferred>",
         "describe()": "<inferred>",
-        "documentPolicy()": "<inferred>",
+        "directPolicy()": "<inferred>",
+        "directSchema()": "<inferred>",
         "init()": "<inferred>",
         "inspection()": "<inferred>",
         "metadata()": "<inferred>",
@@ -40634,7 +40683,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 70,
+        "try": 88,
         "catch": 1
       },
       "imports": [
@@ -41085,18 +41134,19 @@
         "IncompatibleDefinition": 1,
         "IncompleteSource": 1,
         "InvalidDocumentResponse": 1,
-        "InvalidSqlReadRecovery": 18,
+        "InvalidSqlReadRecovery": 19,
         "InvalidStreamResponse": 11,
         "InvalidStreamSliceBounds": 1,
-        "InvalidTransactionRead": 2,
+        "InvalidTransactionRead": 3,
         "LogOffsetBeyondCut": 2,
+        "SourceChanged": 1,
         "SqlReadCacheInUse": 2,
         "SqlReadLeaseCapacity": 2,
         "StaleGatewayCoordinator": 1,
         "StreamOffsetTrimmed": 1,
         "StreamSliceNotPinned": 2,
         "TableDefinitionChanged": 1,
-        "TableSnapshotNotPinned": 1
+        "TableSnapshotNotPinned": 2
       },
       "outcomes": {
         "Entry.status": [
@@ -41125,6 +41175,7 @@
         "acquireCurrentMiss()": "<inferred>",
         "acquireCurrentWithMetadata()": "<inferred>",
         "acquireDocument()": "<inferred>",
+        "acquireKV()": "<inferred>",
         "acquireRevision()": "<inferred>",
         "acquireStreamSlice()": "<inferred>",
         "bindInitial()": "<inferred>",
@@ -41154,7 +41205,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 100,
+        "try": 114,
         "catch": 2
       },
       "imports": [

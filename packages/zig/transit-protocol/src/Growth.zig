@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// Binds workspace sources to KV and Table, with Document revisions owned by direct partitions.
+/// Binds registered SELECT publications to their source family and exact partition read.
 pub const Definition = enum {
-    fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894,
+    @"1619884454d8908ff5221b0d8df09e8ff654dcdfda1c2cc369e1ac34adb53292",
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
@@ -846,6 +846,8 @@ test "native responses require the current contract definition even with a v1 la
         "5b344a12e9434eb956ab8c6dd8d955c7d614c69943433985d1c9a6dcdc6b04bb",
         "675994384444f1bac263246c9abd8d580cbeccf5d02965be57bbfd728e57e7f5",
         "9c077a0fad2150f7e09647db000d606ae34175548e3b41bf9b765b789109e17a",
+        // Before signed Table, KV prefix and Document SELECT publications.
+        "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
         // Before exact-head Document revision pins and their SQL result observations.
         "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
         "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d",
