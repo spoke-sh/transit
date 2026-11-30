@@ -363,6 +363,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
+                try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
                 _ = try upload.begin(&arena, try request.descriptor());
                 _ = try upload.append(&arena, 0, request.sql[0..Upload.page_bytes]);
@@ -409,6 +410,28 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
 }
 
 const EmptyCase = enum(u8) { complete, cancel_pending, cancel_prepared };
+
+fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: q.direct.RetainedTableQueue, source: p.DataLifecycle.Definition) !void {
+    const allocator = arena.allocator();
+    var template = try q.direct.DirectTablePrepared.prepare(allocator, caller, 1, "SELECT id FROM samples WHERE id = $1", .transit, null);
+    defer template.deinit();
+    const selection: q.direct.RetainedTableQueue.TableSelection = .{ .definition = p.Growth.current_definition, .namespace = 1, .table = source, .job = op(caller, 92751), .pin = op(caller, 92752) };
+    const values = [_]?f.Types.Values.Atom{.{ .signed = 1 }};
+    const bound = try registration.prepareBoundTable(allocator, caller, selection, &template, &values, request.limits);
+    const job = bound.prepared.request;
+    const sealed: Upload = .{ .client = caller, .slot = job.slot, .store = registration.upload };
+    try sealed.storeRequest(bound.statement);
+    try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = job.slot, .connection = worker.connection }, job.admission));
+    var result = try Result.Reader.init(.{ .slot = job.slot, .worker = worker });
+    defer result.deinit();
+    const page = try result.next(caller, allocator);
+    try t.expectEqual(@as(u64, 1), page.total.?);
+    var schema = try f.LogicalInspect.infer(allocator, page.arrow, result.workspace);
+    defer schema.deinit();
+    var batch = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, 1, result.workspace);
+    defer batch.deinit();
+    try t.expectEqual(@as(i128, 1), batch.rows[0].cells[0].value.atom.signed);
+}
 
 fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.DirectReadDelegation.Binding, caller: c.DirectTableClient, admin: anytype, role: u64, selected: EmptyCase) !void {
     var empty_request = request;

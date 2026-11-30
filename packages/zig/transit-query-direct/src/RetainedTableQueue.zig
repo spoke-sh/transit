@@ -4,6 +4,7 @@ const std = @import("std");
 const q = @import("root.zig");
 const c = q.catalog;
 const p = q.protocol;
+const Select = q.RetainedTableSelect;
 const d = p.DataLifecycle;
 const Queue = c.DirectQueueClient;
 const KV = c.DirectKVClient;
@@ -88,12 +89,49 @@ pub const Prepared = struct { request: Request, authority: c.DirectReadAuthority
 pub fn prepareTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: q.RetainedTableSelect.Request) !Prepared {
     try self.validate();
     if (statement.vector != null or statement.prefix != null or statement.document != null or publisher.transaction != null) return error.InvalidQueryRequest;
-    const slot: q.RetainedTableInput.Slot = .{ .definition = selection.definition, .store = self.store, .upload = self.upload, .job = selection.job, .source = 0, .request = try statement.commitment(allocator) };
-    _ = try slot.purpose();
+    const observed = try publisher.call(.{ .observe = .{ .namespace = selection.namespace, .interpretation = selection.table, .rows = null } });
+    defer observed.deinit();
+    return self.admitTable(allocator, publisher, selection, statement, observed.value.result.observation);
+}
+
+pub const BoundTable = struct {
+    source_schema: [32]u8,
+    statement: Select.Request,
+    prepared: Prepared,
+};
+
+/// Bind the caller's prepared operands to the frontier used in the same
+/// admission. Returning this value performs no upload, enqueue or pin operation.
+/// The caller owns the encoded plan and name in output.
+pub fn prepareBoundTable(self: Self, output: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, template: *const q.DirectTablePrepared, values: []const ?q.fuze.Types.Values.Atom, limits: q.DirectTableQuery.Limits) !BoundTable {
+    try self.validate();
+    try limits.validate();
+    if (publisher.transaction != null or template.binding.catalog != null or template.view != null or template.projection != null) return error.UnsupportedCapturedSource;
+    if (!std.meta.eql(template.binding.connection, publisher.connection) or template.binding.namespace != selection.namespace or
+        !std.meta.eql(template.binding.interpretation.interpretation, selection.table)) return error.QueryIdentityMismatch;
     const observed = try publisher.call(.{ .observe = .{ .namespace = selection.namespace, .interpretation = selection.table, .rows = null } });
     defer observed.deinit();
     const current = observed.value.result.observation;
+    const allocator = publisher.allocator;
+    const bytes = try current.definition.schema.decode(allocator, q.fuze.TableSchema.max_bytes);
+    defer allocator.free(bytes);
+    var decoded = try q.fuze.TableSchema.decode(allocator, bytes);
+    defer decoded.deinit();
+    const basis = try Select.Statement.basis(selection.table, current.definition.position, selection.pin);
+    var compiled = try template.instantiate(allocator, publisher.connection, current.definition.interpretation, decoded.schema, basis, values, null);
+    defer compiled.deinit();
+    var buffer: [q.fuze.LogicalPlanCodec.max_bytes]u8 = undefined;
+    const plan = try c.DirectTableProtocol.Binary.encode(output, try q.fuze.LogicalPlanCodec.encode(compiled.plan, &buffer));
+    errdefer output.free(plan.base64);
+    const name = try output.dupe(u8, compiled.name);
+    errdefer output.free(name);
+    const statement: Select.Request = .{ .name = name, .plan = plan, .limits = limits };
+    return .{ .source_schema = try compiled.plan.schema.fingerprint(), .statement = statement, .prepared = try self.admitTable(allocator, publisher, selection, statement, current) };
+}
+
+fn admitTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: Select.Request, current: c.DirectTableProtocol.Current) !Prepared {
     if (!std.mem.eql(u8, current.definition.name.slice(), statement.name)) return error.QueryIdentityMismatch;
+    const slot: q.RetainedTableInput.Slot = .{ .definition = selection.definition, .store = self.store, .upload = self.upload, .job = selection.job, .source = 0, .request = try statement.commitment(allocator) };
     const grant = try slot.admitSelect(publisher, statement, .{ .source = selection.table, .position = current.definition.position, .executor = self.connection.principal, .pin = selection.pin });
     return .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority };
 }
