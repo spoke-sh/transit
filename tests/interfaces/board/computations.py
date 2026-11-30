@@ -37,8 +37,12 @@ def exercise(board, root, endpoint, profile, reads, browser=False):
                 client.request('POST', '/api/v1/computations', json.dumps(body), {'Origin': origin, 'Content-Type': 'application/json'})
                 response = client.getresponse()
                 value = json.loads(response.read())
-            if response.status == 429 and status != 429:
-                assert time.monotonic() < deadline
+            diagnostic = value.get('diagnostic') or {}
+            transient = (response.status == 429 or
+                         response.status == 503 and diagnostic.get('code') == 'inspection.authority_unavailable'
+                         and diagnostic.get('cause') == 'AuthorityTimeout')
+            if transient and response.status != status:
+                assert time.monotonic() < deadline, (response.status, value)
                 time.sleep(.15)
                 continue
             assert response.status == status, (response.status, value)
