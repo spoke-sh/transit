@@ -138,31 +138,6 @@ fn now(io: std.Io) u64 {
 fn query(client: c.DirectTableClient, state: State) q.UnifiedClient {
     return .{ .wire = client.authority, .tables = client, .connection = state.connection, .key = client.key };
 }
-/// Drive only workers/delivery while the separate example process owns its
-/// caller sequence. The example must compile, authorize, save and upload itself.
-pub fn example(init: std.process.Init, client: c.DirectTableClient, admin: anytype, saved: State) !void {
-    var state = saved;
-    for ([_]u64{ state.connection.source, state.connection.requester }, [_]u64{ 103, 104 }) |pid, principal| {
-        const generation = (try admin.client.query(.{ .realm = 42, .principal = 0, .kind = .{ .process = pid } }, try support.key(17))).body.process.process.generation;
-        _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = generation, .worker = principal } });
-        if (principal == 103) state.worker_generation = generation + 1 else state.requester_generation = generation + 1;
-    }
-    const cancellation = q.fuze.execution.Cancellation.init(false);
-    var hosts = try Hosts.create(init, client, state, &cancellation);
-    var caller = query(client, state);
-    for (0..10000) |_| {
-        try hosts.step(init.io, admin);
-        if (try caller.status(970)) |status| {
-            if (status.phase == .complete) {
-                _ = try result(init, client, state, 970, 20);
-                for (0..8) |_| try hosts.step(init.io, admin);
-                return;
-            }
-            if (status.phase == .denied or status.phase == .rejected or status.phase == .cancelled) return error.QueryCaptureFailed;
-        }
-    }
-    return error.QueryCapturePending;
-}
 fn mutate(init: std.process.Init, client: c.DirectTableClient, operation: u64, sql: []const u8) !void {
     const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = "follow_items" } });
     defer lookup.deinit();

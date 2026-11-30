@@ -1,104 +1,133 @@
-//! Non-trading finite SQL caller. The recovery file preserves intent and exact
-//! signed bytes across OS restarts; public Transit history remains authority.
+//! Finite SQL over an exact source cut. Only the signed requester can submit
+//! the saved upload. Each result page independently checks current read access.
 const std = @import("std");
-const q = @import("transit_query");
+const q = @import("transit_query_direct");
+const p = q.protocol;
+const c = q.catalog;
+const d = p.DataLifecycle;
+const Queue = q.RetainedTableQueue;
+const Client = c.DirectTableClient;
+
+const Intent = struct {
+    definition: p.Growth.Definition,
+    connection: c.DirectTableProtocol.Connection,
+    registration: Queue,
+    statement: q.RetainedTableSelect.Request,
+    source: d.Definition,
+    position: d.Position,
+    authority: c.DirectReadAuthority,
+    job: d.Operation,
+    pin: d.Operation,
+    enqueue: d.Operation,
+    document_release: ?u64 = null,
+
+    fn slot(self: Intent, allocator: std.mem.Allocator) !q.RetainedTableInput.Slot {
+        if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.registration.validate();
+        try self.authority.validate();
+        try self.connection.object(self.source.object);
+        try self.connection.object(self.registration.store.object);
+        try self.position.validate();
+        const ids = [_]d.Operation{ self.job, self.pin, self.enqueue };
+        for (ids, 0..) |id, index| {
+            try self.connection.owner(id);
+            for (ids[0..index]) |prior| if (id.operation == prior.operation) return error.QueryIdentityMismatch;
+            if (self.document_release == id.operation) return error.QueryIdentityMismatch;
+        }
+        return .{ .definition = self.definition, .store = self.registration.store, .upload = self.registration.upload, .job = self.job, .source = 0, .request = try self.statement.commitment(allocator) };
+    }
+};
+
 const Config = struct {
     url: []const u8,
+    endpoint: []const u8,
     seed_file: []const u8,
-    connection: q.UnifiedClient.Connection,
-    workspace: q.Workspace.Config,
-    namespace: u64,
-    sql: []const u8,
+    intent: Intent,
     recovery_file: []const u8,
     mode: enum { upload, read } = .upload,
 };
-const Recovery = struct { identity: [32]u8, bundle: []const u8, pending: ?q.UnifiedClient.Prepared = null };
-fn save(init: std.process.Init, path: []const u8, value: Recovery) !void {
-    var atomic = try std.Io.Dir.cwd().createFileAtomic(init.io, path, .{ .replace = true, .permissions = .fromMode(0o600) });
-    defer atomic.deinit(init.io);
-    var buffer: [4096]u8 = undefined;
-    var writer = atomic.file.writerStreaming(init.io, &buffer);
-    try std.json.Stringify.value(value, .{}, &writer.interface);
-    try writer.interface.flush();
-    try atomic.file.sync(init.io);
-    try atomic.replace(init.io);
-}
-fn print(init: std.process.Init, value: anytype) !void {
+const Recovery = struct { identity: [32]u8, request: Queue.Request };
+const max_config = 8 * q.fuze.Sql.max_statement_bytes + 65536;
+const max_recovery = 32768;
+
+fn output(init: std.process.Init, value: anytype) !void {
     var buffer: [4096]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(init.io, &buffer);
-    try std.json.Stringify.value(value, .{}, &writer.interface);
-    try writer.interface.writeByte('\n');
+    var json: std.json.Stringify = .{ .writer = &writer.interface };
+    try p.Json.write(value, &json);
+    try writer.interface.writeByte(10);
     try writer.interface.flush();
 }
-pub fn main(init: std.process.Init) !void {
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 2) return error.ExpectedConfiguration;
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.arena.allocator(), .limited(32768));
-    const config = (try std.json.parseFromSlice(Config, init.arena.allocator(), bytes, .{})).value;
-    if (config.namespace == 0 or config.sql.len > q.fuze.Sql.max_statement_bytes) return error.InvalidConfiguration;
-    var wire = q.wire.Client.init(init.gpa, init.io, config.url);
-    defer wire.deinit();
-    wire.timeout_ms = 10000;
-    var client: q.UnifiedClient = .{ .wire = &wire, .connection = config.connection, .key = try q.wire.readKey(init.gpa, init.io, config.seed_file) };
-    client.tables = try q.Workspace.directTables(init.arena.allocator(), &client, config.workspace);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&client));
-    if (config.mode == .read) {
-        var cursor: ?[]const u8 = null;
-        defer if (cursor) |value| init.gpa.free(value);
-        while (true) {
-            var arena = std.heap.ArenaAllocator.init(init.gpa);
-            defer arena.deinit();
-            const page = (try q.Workspace.apply(arena.allocator(), &client, config.workspace, .{ .page = .{ .namespace = try q.document.JsonValues.decimal(arena.allocator(), config.namespace), .cursor = cursor } })).page;
-            // No row survives the page arena. Output completion follows verified
-            // coverage, never an empty batch or local EOF.
-            try print(init, .{ .ordinal = page.evidence.ordinal, .manifest = page.evidence.manifest, .columns = page.evidence.columns, .cells = page.cells, .complete_coverage = page.evidence.next == null });
-            const next_cursor = if (page.evidence.next) |next| try init.gpa.dupe(u8, next) else null;
-            if (cursor) |old| init.gpa.free(old);
-            cursor = next_cursor;
-            if (cursor == null) return;
-        }
-    }
-    const identity_bytes = try std.json.Stringify.valueAlloc(init.arena.allocator(), .{ config.connection, config.workspace, config.namespace, config.sql }, .{});
-    var identity: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(identity_bytes, &identity, .{});
-    const saved = std.Io.Dir.cwd().readFileAlloc(init.io, config.recovery_file, init.arena.allocator(), .limited(65536)) catch |err| switch (err) {
+
+fn recover(init: std.process.Init, config: Config, client: Client, slot: q.RetainedTableInput.Slot) !Queue.Request {
+    const a = init.arena.allocator();
+    const identity = try p.Json.hashBounded("transit.example.state-query.intent.v1", config.intent, max_config);
+    var parent = try std.Io.Dir.cwd().openDir(init.io, std.fs.path.dirname(config.recovery_file) orelse ".", .{ .iterate = true });
+    defer parent.close(init.io);
+    const directory: std.Io.File = .{ .handle = parent.handle, .flags = .{ .nonblocking = false } };
+    const name = std.fs.path.basename(config.recovery_file);
+    const saved = parent.readFileAlloc(init.io, name, a, .limited(max_recovery)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
-    var recovery: Recovery = if (saved) |data| (try std.json.parseFromSlice(Recovery, init.arena.allocator(), data, .{})).value else fresh: {
-        if (try client.status(config.namespace) != null) return error.MissingOriginalIntent;
-        var compiled = (try q.Workspace.apply(init.arena.allocator(), &client, config.workspace, .{ .compile = .{ .sql = config.sql } })).compiled;
-        if (compiled.source.source == .table) compiled = (try q.Workspace.apply(init.arena.allocator(), &client, config.workspace, .{ .capture = .{ .bundle = compiled.bundle, .operation = try q.document.JsonValues.decimal(init.arena.allocator(), config.namespace) } })).compiled;
-        const value: Recovery = .{ .identity = identity, .bundle = compiled.bundle };
-        try save(init, config.recovery_file, value);
-        break :fresh value;
-    };
-    if (!std.mem.eql(u8, &identity, &recovery.identity)) return error.RecoveryConfigurationChanged;
-    // Validate the frozen source and budgets against current authority without
-    // substituting a newly compiled plan. A changed credential cannot use an old
-    // pending command; callers must preserve this principal's sequence ownership.
-    _ = try q.Workspace.apply(init.arena.allocator(), &client, config.workspace, .{ .next = .{ .namespace = try q.document.JsonValues.decimal(init.arena.allocator(), config.namespace), .bundle = recovery.bundle } });
-    for (0..132) |_| {
-        var arena = std.heap.ArenaAllocator.init(init.gpa);
-        defer arena.deinit();
-        if (recovery.pending == null) {
-            const bundle = try q.Bundle.decode(arena.allocator(), try q.Values.unhex(arena.allocator(), recovery.bundle, q.Bundle.max_bytes));
-            recovery.pending = try client.prepareNext(config.namespace, bundle);
-            try save(init, config.recovery_file, recovery);
-        }
-        const pending = recovery.pending orelse return print(init, .{ .status = try client.status(config.namespace) });
-        const receipt = try client.submit(pending);
-        const deadline = std.Io.Clock.boot.now(init.io).toMilliseconds() + 60000;
-        while (true) switch (try client.observe(receipt.position)) {
-            .committed => break,
-            .rejected => return error.QueryCommandRejected,
-            .pending => {
-                if (std.Io.Clock.boot.now(init.io).toMilliseconds() >= deadline) return error.QueryCommandPending;
-                try init.io.sleep(.fromMilliseconds(20), .awake);
-            },
-        };
-        recovery.pending = null;
-        try save(init, config.recovery_file, recovery);
+    if (saved) |bytes| {
+        const frozen = (try p.Json.parseFromSliceOwned(Recovery, a, bytes)).value;
+        if (!std.meta.eql(identity, frozen.identity) or !std.meta.eql(slot, frozen.request.slot)) return error.RecoveryConfigurationChanged;
+        try directory.sync(init.io);
+        return frozen.request;
     }
-    return error.UploadStepBudgetExceeded;
+    if (config.mode == .read) return error.MissingOriginalIntent;
+    const intent = config.intent;
+    const upload: q.RetainedSelectUpload = .{ .client = client, .slot = slot, .store = intent.registration.upload };
+    if (upload.inspect(init.arena)) |_| return error.MissingOriginalIntent else |err| if (err != error.QueryUploadNotFound) return err;
+    const request: Queue.Request = .{ .slot = slot, .admission = try slot.admitSelect(client, intent.statement, .{ .source = intent.source, .position = intent.position, .pin = intent.pin, .executor = intent.registration.connection.principal, .document_release = intent.document_release }) };
+    const bytes = try p.Json.valueAllocBounded(a, Recovery{ .identity = identity, .request = request }, max_recovery);
+    var staged = try parent.createFileAtomic(init.io, name, .{ .replace = false, .permissions = .fromMode(0o600) });
+    defer staged.deinit(init.io);
+    try staged.file.writeStreamingAll(init.io, bytes);
+    try staged.file.sync(init.io);
+    try q.storage.FilePublication.link(init.io, &staged);
+    try directory.sync(init.io);
+    return request;
+}
+
+pub fn main(init: std.process.Init) !void {
+    const a = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(a);
+    if (args.len != 2) return error.ExpectedConfiguration;
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], a, .limited(max_config));
+    const cfg = (try p.Json.parseFromSliceOwned(Config, a, bytes)).value;
+    const slot = try cfg.intent.slot(a);
+    var wire = c.client.Client.init(init.gpa, init.io, cfg.url);
+    defer wire.deinit();
+    wire.timeout_ms = 30000;
+    var caller: Client = .{ .allocator = init.gpa, .authority = &wire, .service = &wire, .connection = cfg.intent.connection, .key = try c.client.readKey(init.gpa, init.io, cfg.seed_file) };
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&caller.key));
+    const original = try recover(init, cfg, caller, slot);
+    if (cfg.mode == .upload) {
+        const receipt = try cfg.intent.registration.submitSelect(init.arena, caller, cfg.intent.enqueue, original, cfg.intent.statement);
+        return output(init, .{ .job = slot.job, .receipt = receipt });
+    }
+    var endpoint = c.client.Client.init(init.gpa, init.io, cfg.endpoint);
+    defer endpoint.deinit();
+    endpoint.timeout_ms = 30000;
+    const kind: c.DirectReadAuthority.Kind = if (cfg.intent.statement.document != null) .document else if (cfg.intent.statement.prefix != null) .kv else .table;
+    var reader: q.RetainedResultService.Reader = .{ .slot = slot, .sources = .{ .single = .{ .authority = cfg.intent.authority, .kind = kind } } };
+    const workspace = try a.alloc(u8, q.fuze.LogicalArrow.working_bytes);
+    var page_arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer page_arena.deinit();
+    while (!reader.cursor.done) {
+        _ = page_arena.reset(.retain_capacity);
+        const page = page_arena.allocator();
+        const ordinal = reader.cursor.index;
+        const batch = try reader.next(caller, &endpoint, page, workspace);
+        var inferred = try q.fuze.LogicalInspect.infer(page, batch.arrow, workspace);
+        defer inferred.deinit();
+        var decoded = try q.fuze.LogicalInspect.decode(page, inferred.descriptor.type, batch.arrow, batch.rows, workspace);
+        defer decoded.deinit();
+        const fields = decoded.descriptor.type.structure;
+        const columns = try page.alloc(q.fuze.QueryValues.Column, fields.len);
+        for (columns, fields) |*column, field| column.* = try q.fuze.QueryValues.Column.fromNative(page, field);
+        try output(init, .{ .ordinal = ordinal, .basis = batch.basis, .schema = batch.schema, .columns = columns, .cells = try q.fuze.QueryValues.rows(page, &decoded), .total = batch.total, .complete_coverage = reader.cursor.done });
+    }
 }

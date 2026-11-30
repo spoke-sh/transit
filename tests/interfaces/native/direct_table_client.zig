@@ -1022,8 +1022,6 @@ noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args
         try save(init, args[3], profile.*);
     } else if (std.mem.eql(u8, args[2], "follow-resume")) {
         try Follow.recover(init, client, admin, profile.follow.?);
-    } else if (std.mem.eql(u8, args[2], "follow-example")) {
-        try Follow.example(init, client, admin, profile.follow.?);
     } else if (std.mem.eql(u8, args[2], "installed-authorization")) {
         profile.selected_login = try @import("fixture_direct_table_authorization").installed(client, admin, profile.role);
         try save(init, args[3], profile.*);

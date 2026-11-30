@@ -225,6 +225,18 @@ a bounded wait. The signed service proof compares the accepted position before
 and after a full idle rotation. Installation, launcher and final paired
 qualification are tracked separately. [Service controller](../../packages/zig/transit-station/src/transactional/ServiceController.zig) · [Installation schedule](../../tests/runtime/station/station_local_services.py)
 
+### Finite requester cutover
+
+The [state query example](../../examples/state-query/README.md) now uses a
+signed, retained SELECT and a registered Queue worker. The local Table and KV
+schedules recovered 41 original rows in eleven verified batches. The Document
+schedule recovered twelve rows in four. Each schedule killed its requester
+after the first durable upload write, recovered the same Queue receipt before
+placing the worker, restarted the authority and compared the entire result.
+A changed intent, a missing local original and revoked source access were
+each rejected. The local results cover the signed external server profile.
+Compose and reference placement have their own physical recovery schedules.
+
 ### Retained two-source query recovery
 
 At runtime `cae524ec9` and SDK `431cadbf`, an installed replacement

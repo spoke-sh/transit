@@ -73,12 +73,10 @@ query source="table":
 
 # Separate query hosts, caller and private storage network.
 query-compose source="table":
-    zig build unified-query-proof example-state-query transit-query-host -Doptimize=ReleaseSafe
     python3 -B examples/state-query/run.py --profile compose --source {{quote(source)}}
 
-# Two Substrate query hosts; explicit operator grants and fresh ownership.
+# Registered direct query worker on retained Kubernetes storage.
 query-reference source="table":
-    zig build unified-query-proof example-state-query transit-query-host -Doptimize=ReleaseSafe
     python3 -B examples/state-query/run.py --profile reference --source {{quote(source)}}
 
 # Two private HTTP/TLS gateways and fenced workers recover owned Compose storage.

@@ -1428,7 +1428,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("examples/state-query/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
+        .imports = &.{.{ .name = "transit_query_direct", .module = b.dependency("transit_query_direct", .{ .target = target, .optimize = optimize }).module("transit_query_direct") }},
     }) });
     const install_query_example = b.addInstallArtifact(query_example, .{});
     build_test_step.dependOn(&query_example.step);
@@ -1439,10 +1439,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     unified_query_test.addFileArg(b.path("tests/runner/launch.py"));
     unified_query_test.addFileArg(b.path("tests/query/unified/unified_query.py"));
     for ([_]*std.Build.Step.Compile{ authority_fixture, query_host, unified_query, station_host, station_bindings.artifact("transit_station") }) |artifact| unified_query_test.addArtifactArg(artifact);
-    if (b.option(bool, "unified-example", "Run the finite SQL example and recover its original intent") orelse false) {
-        unified_query_test.addArg("--example");
-        unified_query_test.addArtifactArg(query_example);
-    }
     if (b.option(bool, "unified-shell", "Include the native query test driver in unified recovery") orelse false) {
         unified_query_test.addArg("--shell");
         unified_query_test.addArtifactArg(operations);
@@ -1843,10 +1839,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_captured_query.addFileArg(b.path("tests/query/execution/direct_captured_query.py"));
     direct_captured_query.addArtifactArg(authority_fixture);
     direct_captured_query.addArtifactArg(direct_table_client);
-    if (b.option(bool, "direct-query-example", "Run the finite SQL example through direct capture and restart recovery") orelse false) {
-        direct_captured_query.addArg("--example");
-        direct_captured_query.addArtifactArg(query_example);
-    }
     direct_captured_query.addPassthruArgs();
     direct_captured_query.has_side_effects = true;
     direct_captured_query.stdio = .inherit;

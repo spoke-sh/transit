@@ -17,10 +17,10 @@ from storage.providers.cold_storage import ColdStore
 from query.unified.unified_abi import Native, Port, Failure, upload, verify
 
 
-def run(node, host, proof, port_host, library, kinds=("kv", "table", "document"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, example=None, compound=False, counts=False, install_consumers=None):
+def run(node, host, proof, port_host, library, kinds=("kv", "table", "document"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, compound=False, counts=False, install_consumers=None):
     if compound and counts:
         raise ValueError('compound and value-count recovery use separate fixture profiles')
-    if compound and any((board, browser, lifecycle, example)):
+    if compound and any((board, browser, lifecycle)):
         raise ValueError('compound recovery selects installed SDKs and the SQL shell; other profiles have separate schedules')
     node, host, proof, port_host, library = (str(Path(path).resolve()) for path in (node, host, proof, port_host, library))
     for kind in kinds:
@@ -382,9 +382,6 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
                     uncertain_commands((native, port_client, *callers), native, fault)
                     from query.unified.unified_lifecycle import check
                     check(native, root, invoke, fault, kind)
-                if example:
-                    from query.unified.unified_example import check
-                    check(example, root, native, fault, kind)
                 for role in ('source', 'requester', 'courier'):
                     records = []
                     for line in (root / (role+'-recovered.log')).read_text().splitlines():
@@ -469,7 +466,6 @@ def main_with_callers(peers=None):
     parser.add_argument('--lifecycle', action='store_true')
     parser.add_argument('--counts', action='store_true')
     parser.add_argument('--expiry', action='store_true')
-    parser.add_argument('--example')
     args = parser.parse_args()
     if args.compound and args.expiry:
         parser.error('--compound and --expiry select separate schedules')
@@ -480,7 +476,7 @@ def main_with_callers(peers=None):
     install_consumers = peers.unified.install if peers is not None else None
     run(args.node, args.host, args.proof, args.port_host, args.library,
         kinds=args.kinds or ('kv', 'table', 'document'), sdks=args.sdk or (), shell=args.shell,
-        board=args.board, browser=args.browser, lifecycle=args.lifecycle, example=args.example, compound=args.compound, counts=args.counts, install_consumers=install_consumers)
+        board=args.board, browser=args.browser, lifecycle=args.lifecycle, compound=args.compound, counts=args.counts, install_consumers=install_consumers)
 
 
 if __name__ == "__main__":

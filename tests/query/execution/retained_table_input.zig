@@ -77,6 +77,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     var worker = client;
     worker.connection.principal = 102;
     worker.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
+    if (std.mem.startsWith(u8, stage, "example-")) return exampleSource(init, &arena, client, worker, admin, role, profile, stage["example-".len..], tables);
     if (std.mem.startsWith(u8, stage, "documents-")) return documentJob(init, client, worker, admin, role, profile, stage["documents-".len..]);
     if (std.mem.eql(u8, stage, "setup")) {
         (try client.call(.initialize)).deinit();
@@ -346,7 +347,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             binding.expected = source.position;
             binding.purpose = try job.slot.purpose();
             if (queued) {
-                const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot);
+                const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
                 _ = try upload.begin(&arena, try request.descriptor());
@@ -875,7 +876,7 @@ fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: [
     try t.expectEqual(.complete, already.value.outcome.phase);
 }
 
-fn declareQueryQueue(arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, slot: Input.Slot) !QueryQueue {
+fn declareQueryQueue(arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, store: d.Definition, upload: d.Definition) !QueryQueue {
     const object = 91705;
     const intent: c.DirectLog.Intent = .{ .kind = .queue, .namespace = 1, .name = try .init("retained_selects"), .action = .{ .create = .{
         .owner = role,
@@ -890,5 +891,79 @@ fn declareQueryQueue(arena: *std.heap.ArenaAllocator, publisher: c.DirectTableCl
     const resource = completed.resulting.?;
     const worker_role = (try admin.client.query(.{ .realm = worker.connection.scope.realm, .principal = worker.connection.principal, .kind = .{ .authorization = .{ .kind = .identity } } }, worker.key)).body.authorization.body.identity.login_role;
     _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(resource.properties.authorization), .grantee = worker_role, .privileges = c.LogAuthority.inspect | c.LogAuthority.read | c.LogAuthority.acquire | c.LogAuthority.settle } });
-    return .{ .connection = worker.connection, .queue = .{ .definition = p.Growth.current_definition, .interpretation = resource.stored.declaration.interpretation, .partition = 0 }, .store = slot.store, .upload = slot.upload.?, .lease_ms = 300000, .page_rows = 1 };
+    return .{ .connection = worker.connection, .queue = .{ .definition = p.Growth.current_definition, .interpretation = resource.stored.declaration.interpretation, .partition = 0 }, .store = store, .upload = upload, .lease_ms = 300000, .page_rows = 1 };
+}
+
+/// Provision an independent finite SQL requester and registered Queue worker.
+fn exampleSource(init: std.process.Init, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, worker: c.DirectTableClient, admin: anytype, role: u64, profile: []const u8, kind: []const u8, comptime tables: type) !void {
+    const a = arena.allocator();
+    const path = try std.fmt.allocPrint(a, "{s}.example-intent", .{profile});
+    if (std.mem.eql(u8, kind, "revoke")) {
+        const wire = try std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(65536));
+        const frozen = (try std.json.parseFromSlice(struct { authority: c.DirectReadAuthority }, a, wire, .{ .ignore_unknown_fields = true })).value;
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(frozen.authority.table), .owner = 0 } });
+        return;
+    }
+
+    (try client.call(.initialize)).deinit();
+    const store = try declare(arena, client, role, 91701, 91810, "query_inputs");
+    const upload = try declare(arena, client, role, 91703, 91840, "query_uploads");
+    const description = try client.call(.describe);
+    defer description.deinit();
+    const policy = description.value.result.description.authority;
+    const worker_role = (try admin.client.query(.{ .realm = worker.connection.scope.realm, .principal = worker.connection.principal, .kind = .{ .authorization = .{ .kind = .identity } } }, worker.key)).body.authorization.body.identity.login_role;
+    for ([_]u64{ policy.database, policy.initial_schema_authority, upload.authorization }, [_]u64{ c.TableAuthority.connect, c.TableAuthority.usage, c.KVAuthority.read }) |id, privilege|
+        _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(id), .grantee = worker_role, .privileges = privilege } });
+    _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
+    var registration = try declareQueryQueue(arena, client, worker, admin, role, store.interpretation.interpretation, upload.interpretation.interpretation);
+    registration.page_rows = 4;
+    const pin = op(client, 92301);
+    var selected: Select.Request = .{ .name = undefined, .sql = undefined, .limits = request.limits };
+    var source: d.Definition = undefined;
+    var position: d.Position = undefined;
+    var authority: c.DirectReadAuthority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = undefined };
+    var release: ?u64 = null;
+    if (std.mem.eql(u8, kind, "table")) {
+        try originalTable(a, client, role, tables);
+        const found = try client.call(.{ .lookup = .{ .namespace = 1, .name = "samples" } });
+        defer found.deinit();
+        source = found.value.result.lookup.?.interpretation.interpretation;
+        const observed = try client.call(.{ .observe = .{ .namespace = 1, .interpretation = source, .rows = null } });
+        defer observed.deinit();
+        authority = observed.value.result.observation.authority;
+        position = observed.value.result.observation.definition.position;
+        selected = request;
+    } else if (std.mem.eql(u8, kind, "kv")) {
+        const kv = try declare(arena, client, role, 91704, 91890, "sample_kv");
+        source = kv.interpretation.interpretation;
+        const empty: KV.BinaryRow = .{ .bytes = null, .revision = null };
+        for (0..41) |i| {
+            const key = try std.fmt.allocPrint(a, "sample/{d:0>2}", .{i});
+            try KV.commitBinaryRows(arena, client, source, "transit.example.prefix.v1", &.{empty.put(key, "東京")});
+        }
+        try KV.commitBinaryRows(arena, client, source, "transit.example.prefix.v1", &.{empty.put("outside", "excluded")});
+        const frozen = (try KV.apply(arena, client, .{ .observe = source.object })).definition;
+        authority.table = frozen.authorization;
+        position = frozen.position;
+        selected.name = "sample_kv";
+        selected.sql = "SELECT * FROM sample_kv";
+        selected.prefix = try w.Binary.encode(a, "sample/");
+    } else if (std.mem.eql(u8, kind, "document")) {
+        const creation = try documentDdl(a, client, "CREATE DOCUMENT items (id BIGINT PRIMARY KEY, word TEXT NOT NULL)", 92202, 92203);
+        for (0..12) |i| {
+            const statement = try std.fmt.allocPrint(a, "INSERT INTO items VALUES ({d}, '東京')", .{i});
+            try documentInsert(a, client, statement, 92400 + i, 1);
+        }
+        const declared = creation.stored.declaration;
+        source = declared.interpretation;
+        authority.table = creation.properties.authorization;
+        const partition: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = source, .partition = 0 };
+        position = (try c.DirectDocumentClient.apply(arena, client, .{ .guard = partition })).guard.source.observed;
+        selected.name = "items";
+        selected.sql = "SELECT id, word FROM items";
+        selected.document = .{ .acquisition = .{ .collection = .{ .target = partition, .operation = pin, .max_steps = declared.limits.read_steps, .max_bytes = declared.limits.read_bytes, .page_heads = 1, .page_bytes = @min(declared.limits.read_bytes, 65536) } }, .projection = null };
+        release = 92303;
+    } else return error.InvalidQuerySource;
+    const intent = .{ .definition = p.Growth.current_definition, .connection = client.connection, .registration = registration, .statement = selected, .source = source, .position = position, .authority = authority, .job = op(client, 92300), .pin = pin, .enqueue = op(client, 92302), .document_release = release };
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = path, .data = try p.Json.valueAlloc(a, intent) });
 }

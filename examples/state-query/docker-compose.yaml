@@ -14,42 +14,15 @@ services:
   node:
     <<: *runtime
     image: '${EXCHANGE_NODE_IMAGE:?}'
-    command: [/operator/node.json]
+    command: [server, --no-ui, --config, /operator/node.json]
     environment: {LOG_LEVEL: warn}
     volumes:
       - '${EXCHANGE_WORK:?}/operator:/operator:ro'
       - '${EXCHANGE_WORK:?}/authority:/authority'
     networks: [storage, client]
-  source:
-    <<: *runtime
-    image: '${EXCHANGE_CALLER_IMAGE:?}'
-    command: [/source/config.json]
-    environment: {LOG_LEVEL: warn}
-    volumes:
-      - '${EXCHANGE_WORK:?}/source:/source:ro'
-      - '${EXCHANGE_WORK:?}/source-data:/runtime-data'
-    networks: [client]
-  requester:
-    <<: *runtime
-    image: '${EXCHANGE_CALLER_IMAGE:?}'
-    command: [/requester/config.json]
-    environment: {LOG_LEVEL: warn}
-    volumes:
-      - '${EXCHANGE_WORK:?}/requester:/requester:ro'
-      - '${EXCHANGE_WORK:?}/requester-data:/runtime-data'
-    networks: [client]
-  courier:
-    <<: *runtime
-    image: '${EXCHANGE_CALLER_IMAGE:?}'
-    command: [/courier/config.json]
-    environment: {LOG_LEVEL: warn}
-    volumes:
-      - '${EXCHANGE_WORK:?}/courier:/courier:ro'
-      - '${EXCHANGE_WORK:?}/courier-data:/runtime-data'
-    networks: [client]
   client:
     <<: *runtime
-    image: '${EXCHANGE_CONNECTOR_IMAGE:?}'
+    image: '${EXCHANGE_CALLER_IMAGE:?}'
     command: [/client/config.json]
     environment: {LOG_LEVEL: warn}
     volumes:

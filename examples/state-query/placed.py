@@ -1,212 +1,253 @@
-"""Owned placement/recovery of the real query hosts and finite Zig SQL caller."""
-import json
+"""Exercise the registered query service on an isolated, retained installation."""
+from contextlib import ExitStack
+import base64
 import ipaddress
-import os
-import shutil
+import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/'tests'))
-from storage.providers.cold_storage import ColdStore
-from placement import Compose, Reference
+sys.path.insert(0, str(ROOT / "examples"))
+sys.path.insert(0, str(ROOT / "tests"))
+from harness.services import free_ports
+from server_config import configuration, ServerProcess, wait_started
 
 
-def run(profile, kind):
-    started = time.monotonic()
-    proof = ROOT/'zig-out/bin/transit-unified-query-proof'
-    example = ROOT/'zig-out/bin/example-state-query'
-    host = ROOT/'zig-out/bin/transit-query-host'
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('OTEL_',))} | {'LOG_LEVEL': 'warn'}
-    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with tempfile.TemporaryDirectory(prefix='transit-query-') as directory:
-        work = Path(directory)
-        for role in ('operator', 'source', 'requester', 'courier', 'client'):
-            (work/role).mkdir(mode=0o700)
-            (work/(role+'-data')).mkdir(mode=0o700)
-        (work/'wal').mkdir()
-        placement, cold = None, None
-        local, logs = [], []
-        url = ''
+def write(path, value):
+    path.write_text(json.dumps(value))
 
-        def write(path, value):
-            path = work/path
-            path.write_text(json.dumps(value)); path.chmod(0o600)
-            return path
 
-        def invoke(mode, *args, timeout=120):
-            result = subprocess.run([proof, url, mode, str(work), *map(str, args)], capture_output=True, env=env, timeout=timeout)
-            if result.returncode: raise RuntimeError((mode, result.stderr.decode()[-2000:]))
-            return json.loads(result.stdout) if result.stdout.strip() else None
+def seed(path, value):
+    path.touch(mode=0o600)
+    path.write_text(bytes([value] * 32).hex())
 
-        def ready(child, endpoint):
-            until = time.monotonic()+90
-            while child.poll() is None and time.monotonic() < until:
-                try:
-                    with http.open(endpoint, timeout=.5) as result:
-                        if result.status == 200: return
-                except (urllib.error.URLError, TimeoutError, ConnectionError): pass
-                time.sleep(.1)
-            raise RuntimeError('Query placement service did not become ready')
 
-        def start_local(name, command):
-            log = (work/(name+'.log')).open('w+')
-            logs.append(log)
-            process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
-            local.append(process)
-            return process
-
-        def activate(role, recovering=False):
-            config = json.loads((work/(role+'.json')).read_text())
-            if config.get('tables'):
-                config['tables']['url'] = placement.authority
-            if profile == 'reference':
-                config.pop('seed_file')
-                config.update(url=placement.authority, activation_directory='/runtime-data',
-                              generation=invoke('host-generation', role)['generation']+1)
-                handle, registration = placement.register_host(config)
-                assert registration['pid'] == config['pid'] and registration['generation'] == config['generation']
-                invoke('activate-host', role, write(role+'/registration.json', registration))
-                return handle
-            if recovering:
-                config['generation'] = invoke('fence' if role == 'source' else 'fence-requester')['generation']
-            config.update(url=placement.authority, seed_file='/'+role+'/seed.key', activation_directory='/runtime-data')
-            (work/role/'seed.key').write_bytes((work/(role+'.seed')).read_bytes())
-            (work/role/'seed.key').chmod(0o600)
-            write(role+'/config.json', config)
-            return placement.start(role)
-
-        def courier():
-            config = json.loads((work/'courier.json').read_text())
-            if profile == 'reference':
-                config['url'] = url
-                return start_local('courier-operator', [host, write('courier-local.json', config)])
-            config.update(url=placement.authority, seed_file='/courier/seed.key')
-            (work/'courier/seed.key').write_bytes((work/'courier.seed').read_bytes())
-            (work/'courier/seed.key').chmod(0o600)
-            write('courier/config.json', config)
-            return placement.start('courier')
-
-        def caller(mode='upload'):
-            config = json.loads((work/'shell.json').read_text())
-            config.update(namespace=1, sql='SELECT * FROM items', mode=mode)
-            if profile == 'compose':
-                config.update(url=placement.authority, seed_file='/client/seed.key', recovery_file='/runtime-data/recovery.json')
-                (work/'client/seed.key').write_bytes((work/'caller.seed').read_bytes())
-                (work/'client/seed.key').chmod(0o600)
-                write('client/config.json', config)
-                return placement.call('run', '--rm', '--no-deps', '-T', 'client', timeout=300)
-            config.update(url=url, recovery_file=str(work/'client-data/recovery.json'))
-            result = subprocess.run([example, write('client/config.json', config)], env=env, capture_output=True, text=True, timeout=300)
-            if result.returncode: raise RuntimeError(result.stderr[-3000:])
-            return result.stdout
-
-        try:
-            reference = Reference
-            if kind == 'table':
-                from table_placement import Reference as TableReference
-                reference = TableReference
-            placement = reference(work) if profile == 'reference' else Compose(work)
-            if profile == 'compose':
+def run(profile, kind, proof, example, transit):
+    placed = profile != "local"
+    reference = profile == "reference"
+    with ExitStack() as cleanup:
+        work = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="transit-state-query-")))
+        for name in ("operator", "client", "client-data"):
+            (work / name).mkdir(mode=0o700)
+        operator = work / "operator"
+        seed(operator / "root.seed", 17)
+        seed(operator / "worker.seed", 31)
+        seed(work / "client/requester.seed", 29)
+        # These deterministic credentials belong only to the disposable fixture.
+        placement = None
+        tier = None
+        if placed:
+            from placement import Compose, Reference
+            from storage.providers.cold_storage import ColdStore
+            placement = Reference(work) if reference else Compose(work)
+            cleanup.callback(placement.close)
+            if reference:
+                network = "kind"
+            else:
                 placement.prepare_storage_network()
-                network = placement.project+'_storage'
-            else:
-                network = 'kind'
-            addresses = json.loads(subprocess.check_output(['docker', 'network', 'inspect', network]))[0]['IPAM']['Config']
-            bridge = next((item['Gateway'] for item in addresses if 'Gateway' in item and ipaddress.ip_address(item['Gateway']).version == 4), None)
-            if bridge is None: raise RuntimeError('Query placement needs a private IPv4 bridge gateway')
-            cold = ColdStore(bind_address=bridge).__enter__()
+                network = placement.project + "_storage"
+            networks = json.loads(subprocess.check_output(["docker", "network", "inspect", network]))
+            bridge = next(entry["Gateway"] for entry in networks[0]["IPAM"]["Config"] if entry.get("Gateway") and ipaddress.ip_address(entry["Gateway"]).version == 4)
+            cold = cleanup.enter_context(ColdStore(bind_address=bridge))
             placement.cold_address, placement.cold_port = bridge, cold.port
-            public = json.loads(subprocess.check_output([proof, 'public']))
-            node_config = dict(profile='native_v1', genesis=dict(realm=46, root_key=public, max_clock_error_ms=10000),
-                port=8080, listen='0.0.0.0', resident_pages=64 if kind == 'document' else 8, request_timeout_ms=10000)
-            node_config.update(local_directory='/authority', storage=dict(object_storage=cold.placement_config(work)))
-            write('operator/node.json', node_config)
+            tier = cold.placement_config(work)
+        node_port, result_port = free_ports(2)
+        config = configuration(42, "/operator/root.seed" if placed else operator / "root.seed",
+                               installation="/authority/installation" if placed else str(work / "installation"),
+                               listen="0.0.0.0" if placed else "127.0.0.1", port=8080 if placed else node_port,
+                               object_storage=tier, request_timeout_ms=30000)
+        config["external"]["delivery"] = "actor_outboxes"
+        path = operator / "node.json"
+        write(path, config)
+        if placed:
             placement.initialize()
-            authority = placement.start('node'); url = placement.url('node'); ready(authority, url+'/health')
-            if kind == 'table':
-                invoke('catalog-bootstrap', timeout=300)
-                placement.stop_for_recovery('node', authority)
-                table = json.loads((work/'catalog-node.json').read_text())
-                table['registrar']['seed_file'] = '/operator/registrar.seed'
-                shutil.copyfile(work/'registrar.seed', work/'operator/registrar.seed')
-                (work/'operator/registrar.seed').chmod(0o600)
-                node_config['table'] = table
-                write('operator/node.json', node_config)
-                authority = placement.start('node'); url = placement.url('node'); ready(authority, url+'/health')
-            denied = [placement.cold_address+':'+str(cold.port), '1.1.1.1:443']
-            assert placement.invoke('caller-probe', 'probe', placement.authority, *denied) == dict(authority='reachable', denied=len(denied))
-            invoke('provision', kind, timeout=1800)
-            requester, source = activate('requester'), activate('source')
-            delivery = courier()
-            admission = json.loads(caller())['status']
-            assert admission['phase'] == 'admitted', admission
-            until = time.monotonic()+300
-            while True:
-                job = invoke('job', '1')
-                checkpoint = job.get('checkpoint')
-                if checkpoint and checkpoint['progress']['segments'] > 0:
-                    assert job['job']['phase'] == 'capturing', job
-                    break
-                assert time.monotonic() < until, 'no intermediate capture boundary'
-                time.sleep(.05)
-            # Stop actual application hosts and physical infrastructure. The
-            # operator records fresh ownership after the same disk WAL returns.
-            if profile == 'reference':
-                placement.kill_caller_worker()
-                for handle in (source, requester): placement.stop_host(handle)
+        server = None
+        generation = 0
+        url = None
+
+        def stop():
+            nonlocal server
+            if server is not None and server.poll() is None:
+                if placed:
+                    placement.stop_for_recovery("node", server)
+                else:
+                    server.kill()
+                    server.wait(timeout=15)
+            server = None
+
+        def start():
+            nonlocal server, generation, url
+            generation += 1
+            write(path, config)
+            if placed:
+                server = placement.start("node")
+                url = placement.url("node")
             else:
-                for process in (source, requester): process.kill(); process.wait(timeout=10)
-            delivery.kill(); delivery.wait(timeout=10)
-            placement.stop_for_recovery('node', authority)
-            authority = placement.start('node'); url = placement.url('node'); ready(authority, url+'/health')
-            requester, source = activate('requester', True), activate('source', True)
-            delivery = courier()
-            recovered = json.loads(caller())['status']
-            assert recovered['correlation'] == admission['correlation']
-            until = time.monotonic()+600
-            next_health = 0
+                log = work / f"server-{generation}.log"
+                output = cleanup.enter_context(log.open("w"))
+                server = ServerProcess([transit, "server", "--no-ui", "--config", path], stdout=output, stderr=output)
+                try:
+                    wait_started(server, log.read_text, timeout=120)
+                except (RuntimeError, TimeoutError):
+                    print(log.read_text()[-2000:], file=sys.stderr)
+                    raise
+                url = f"http://127.0.0.1:{node_port}"
+
+        cleanup.callback(stop)
+        start()
+        catalog = work / "profile.json"
+
+        def fixture(stage):
+            subprocess.run([proof, url, stage, catalog], check=True, timeout=240)
+
+        fixture("provision")
+        record = json.loads(catalog.read_bytes())
+        table = dict(catalog=record["catalog"], registrar=dict(principal=0, seed_file=config["external"]["root_seed_file"]))
+        if reference:
+            placement.table_config(table)
+        else:
+            stop()
+            write(operator / "table.json", table)
+            config["external"]["table_file"] = "/operator/table.json" if placed else str(operator / "table.json")
+        start()
+        fixture("retained-input-example-" + kind)
+        intent = json.loads(Path(str(catalog) + ".example-intent").read_bytes())
+        recovery = work / "client-data/recovery.json"
+        config_path = work / "client/config.json"
+
+        def caller(mode="upload", change=None, expect=None):
+            inside = placed and not reference
+            host = placement.authority if inside else url
+            endpoint = f"http://node:{result_port}" if inside else f"http://127.0.0.1:{result_port}"
+            data = dict(url=host, endpoint=endpoint, seed_file="/client/requester.seed" if inside else str(work / "client/requester.seed"),
+                        recovery_file="/runtime-data/recovery.json" if inside else str(recovery), mode=mode, intent=intent)
+            if change:
+                data["intent"] = dict(intent, **change)
+            write(config_path, data)
+            command = [*placement.command, "run", "--rm", "--no-deps", "-T", "client"] if inside else [example, config_path]
+            result = subprocess.run(command, env=placement.env if inside else None, capture_output=True, text=True, timeout=180)
+            if expect:
+                assert result.returncode and result.stderr.strip().splitlines()[-1] in expect, result.stderr[-1000:]
+                return
+            if result.returncode:
+                raise RuntimeError(result.stderr[-2000:])
+            return [json.loads(line) for line in result.stdout.splitlines()]
+
+        if not placed:
+            from runtime.station.transactional import CapacityProxy
+            # Stop the actual requester after the owner accepts its first upload
+            # write and before the HTTP response reaches that process.
+            def accepted_upload(request, response):
+                mutation = request["action"].get("kv", {}).get("mutate")
+                return mutation is not None and mutation["binding"]["target"] == intent["registration"]["upload"]["object"]
+
+            with CapacityProxy(url, hold_direct=accepted_upload) as proxy:
+                data = dict(url=proxy.url, endpoint=f"http://127.0.0.1:{result_port}",
+                            seed_file=str(work / "client/requester.seed"), recovery_file=str(recovery), intent=intent)
+                write(config_path, data)
+                with subprocess.Popen([example, config_path], stdout=subprocess.DEVNULL) as interrupted:
+                    try:
+                        assert proxy.stopped.wait(30), "No accepted upload reached the fault boundary"
+                        frozen = recovery.read_bytes()
+                    finally:
+                        interrupted.kill()
+                        interrupted.wait(timeout=10)
+                        proxy.resume.set()
+        admission, = caller()
+        if placed:
+            frozen = recovery.read_bytes()
+        assert recovery.read_bytes() == frozen and recovery.stat().st_mode & 0o777 == 0o600
+        assert admission["job"] == intent["job"] and admission["receipt"]["append"]["operation"] == intent["enqueue"]
+        caller(change=dict(statement=dict(intent["statement"], sql="SELECT 1")), expect={"error: RecoveryConfigurationChanged"})
+        saved = recovery.with_suffix(".original")
+        recovery.rename(saved)
+        caller(expect={"error: MissingOriginalIntent"})
+        saved.rename(recovery)
+        assert caller() == [admission] and recovery.read_bytes() == frozen
+        # The service starts only after a separate requester recovered the
+        # original Queue operation. Any fresh append at this point is a failure.
+        service = dict(name="query", mode="query_queue", principal=102, query_queue=intent["registration"],
+                       query_result_port=result_port, query_result_container=placed and not reference,
+                       request_timeout_ms=30000, interval_ms=100,
+                       seed_file="/secrets/worker.seed" if reference else "/operator/worker.seed" if placed else str(operator / "worker.seed"))
+        if placed and not reference:
+            service["query_result_hosts"] = [f"node:{result_port}"]
+        manifest = dict(version=1, realm=42, definition=intent["definition"], services=[service])
+        if reference:
+            secret = placement.get("secret", "server-root")
+            secret["data"].update({"services.json": base64.b64encode(json.dumps(manifest).encode()).decode(),
+                                   "worker.seed": base64.b64encode((operator / "worker.seed").read_bytes()).decode()})
+            placement.kube("replace", "-f", "-", input=json.dumps(secret))
+            placement.values["node"]["config"]["station"] = dict(file="/secrets/services.json")
+            placement.deploy()
+        else:
+            stop()
+            write(operator / "services.json", manifest)
+            config["station"] = dict(file="/operator/services.json" if placed else str(operator / "services.json"))
+        start()
+
+        def forward():
+            if reference:
+                log = cleanup.enter_context((work / f"results-{generation}.log").open("w"))
+                process = subprocess.Popen(["kubectl", *placement.context, "-n", placement.namespace, "port-forward",
+                                            "deployment/node", f"{result_port}:{result_port}"], stdout=log, stderr=log)
+                cleanup.callback(process.wait, 10)
+                cleanup.callback(process.terminate)
+                return process
+
+        def complete():
+            deadline = time.monotonic() + 180
             while True:
-                status = invoke('status')
-                if status['phase'] == 'complete': break
-                assert status['phase'] == 'admitted' and time.monotonic() < until, status
-                if profile == 'reference' and time.monotonic() >= next_health:
-                    placement.check_hosts((source, requester))
-                    next_health = time.monotonic()+5
-                time.sleep(.2)
-            pages = [json.loads(line) for line in caller('read').splitlines()]
-            assert sum(len(page['cells']) for page in pages) == (12 if kind == 'document' else 41)
-            assert all(page['manifest']['basis']['cut']['kind'] == kind for page in pages)
-            assert all(page['complete_coverage'] == (i+1 == len(pages)) for i, page in enumerate(pages))
-            versions = invoke('versions')
-            assert all(v['released_at'] is not None for v in versions['entries'] if v)
-            if kind == 'table':
-                assert invoke('released-pins')['released'] > 0
-            invoke('retire-source')
-            try:
-                caller('read')
-                raise AssertionError('retired source disclosed results')
-            except RuntimeError as error:
-                assert any(name in str(error) for name in ('QuerySourceUnavailable', 'ResourceUnavailable', 'Rejected', 'AccessDenied')), str(error)
-            print(f'Query {profile}/{kind}: same call/source identity, staged capture, physical worker/node/disk recovery, complete owned pages, released pin, retirement and network isolation passed in {time.monotonic()-started:.2f}s; native backend=local_directory + MinIO immutable tier, {cold.native_data_objects()} cold objects / {cold.file_bytes()} bytes.', flush=True)
-        except BaseException:
-            if placement:
-                print(placement.call('ps'), file=sys.stderr)
-                print(placement.call('logs'), file=sys.stderr)
-            for log in logs:
-                log.flush(); log.seek(0); print(log.read()[-3000:], file=sys.stderr)
-            raise
-        finally:
-            for process in local:
-                if process.poll() is None: process.kill()
-                process.wait(timeout=10)
-            for log in logs: log.close()
-            try:
-                if placement: placement.close()
-            finally:
-                if cold: cold.__exit__(None, None, None)
+                try:
+                    return caller("read")
+                except RuntimeError as error:
+                    last = str(error).strip().splitlines()[-1]
+                    if last not in {"error: NotFound", "error: Conflict", "error: ConnectionRefused", "error: AuthorityUnavailable",
+                                    "error: HttpConnectionClosing"} or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.1)
+
+        forwarding = forward()
+        pages = complete()
+        expected = 12 if kind == "document" else 41
+        assert len(pages) > 1 and pages[-1]["total"] == expected
+        assert sum(len(page["cells"]) for page in pages) == expected
+        for ordinal, page in enumerate(pages):
+            assert page["ordinal"] == ordinal and page["complete_coverage"] == (ordinal == len(pages) - 1)
+            assert page["schema"] == pages[0]["schema"] and page["basis"] == pages[0]["basis"]
+        verify_rows(kind, [row for page in pages for row in page["cells"]])
+        if forwarding:
+            forwarding.terminate()
+            forwarding.wait(timeout=10)
+        stop()
+        start()
+        forward()
+        assert complete() == pages and caller() == [admission] and recovery.read_bytes() == frozen
+        fixture("retained-input-example-revoke")
+        caller("read", expect={"error: AccessDenied", "error: Forbidden", "error: Rejected"})
+        if placed:
+            denied = [f"{bridge}:{cold.port}", "1.1.1.1:443"]
+            assert placement.invoke("caller-probe", "probe", placement.authority, *denied) == dict(authority="reachable", denied=2)
+        print(f"State query {profile}/{kind} recovered the same Queue receipt and {expected} rows in {len(pages)} verified batches. Revocation denied a repeat read.", flush=True)
+
+
+def verify_rows(kind, rows):
+    def atom(row, index):
+        return row[index]["value"]["atom"]
+
+    if kind == "table":
+        assert [int(atom(row, 0)["signed"]) for row in rows] == [-(2**63), *range(1, 41)]
+        assert int(atom(rows[1], 1)["signed"]) == 2**63 - 1
+        for i, row in enumerate(rows):
+            assert row[1] == ({"null": {}} if i % 5 == 0 else
+                              {"value": {"atom": {"signed": str(2**63 - 1 if i == 1 else 9007199254740993)}}})
+            assert atom(row, 2) == {"utf8": "query"}
+            assert [atom(row[3]["value"]["list"], j)["utf8"] for j in range(2)] == ["東京", "Ada"]
+    elif kind == "document":
+        assert sorted((int(atom(row, 0)["signed"]), atom(row, 1)["utf8"]) for row in rows) == [(i, "東京") for i in range(12)]
+    else:
+        assert [bytes.fromhex(atom(row, 0)["binary"]) for row in rows] == [f"sample/{i:02}".encode() for i in range(41)]
+        assert all(bytes.fromhex(atom(row, 1)["binary"]).decode() == "東京" for row in rows)
