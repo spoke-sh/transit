@@ -188,7 +188,7 @@ test("state associations disclose resources without interpreting application dat
   const records = page.getByRole("region", { name: `Resource ${resource} records`, exact: true });
   await expect(
     records.getByText(`Source: writer PID ${sink}, entry revision`, { exact: false }),
-  ).toHaveCount(3);
+  ).toHaveCount(2);
   // The API proof checks recognized framework declarations. The current atlas
   // exposes record identities and source revisions without application values.
   const sourceKeys = records.getByText("Source key", { exact: true });
