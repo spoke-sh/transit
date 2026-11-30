@@ -365,6 +365,10 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
                 _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
                 try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
+                const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
+                const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(61));
+                _ = try admin.change(.{ .bind_credential = .{ .principal = 106, .role = role, .public_key = requester_key.public_key.toBytes() } });
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-projection", .{profile}), .data = try p.Json.valueAlloc(allocator, projection) });
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
                 _ = try upload.begin(&arena, try request.descriptor());
@@ -776,7 +780,8 @@ fn documentInsert(allocator: std.mem.Allocator, client: c.DirectTableClient, sta
     try t.expectEqual(expected, decision.value.result.document_data.receipt.?.rows.changed);
 }
 
-fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, registration: QueryQueue, kind: enum { causal, ordered, expanded, empty, null_list }, object: u64) !DocumentJob {
+const LogicalCase = enum { causal, ordered, expanded, empty, null_list };
+fn declareLogicalSource(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, role: u64, kind: LogicalCase, object: u64) !q.direct.DirectRevisionSelect.Source {
     const allocator = arena.allocator();
     const ordered = kind == .ordered;
     const expands = kind == .expanded or kind == .empty or kind == .null_list;
@@ -822,7 +827,6 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     }, &raw);
     const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = if (ordered) 1 else header.operations, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
     _ = try c.DirectDocumentClient.apply(arena, caller, .{ .apply = .{ .work = .{ .mutation = mutation }, .payload = try w.Binary.encode(allocator, bytes) } });
-    const head = (try c.DirectDocumentClient.apply(arena, caller, .{ .head = target })).head.?.live.cut;
     const fields = [_]f.Types.Field{
         .{ .name = "label", .type = .utf8 },     .{ .name = "enabled", .type = .boolean },
         .{ .name = "replica", .type = .binary }, .{ .name = "sequence", .type = .uint64 },
@@ -851,13 +855,21 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     }
     invalid.selectors = invalid.selectors[0..1];
     try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
-    const select = if (expands) "enabled, label, replica, sequence, ordinal" else "enabled, label";
-    const selection: q.direct.DirectRevisionSelect.Source = .{
+    return .{
         .revision = .{ .target = target, .revision = if (ordered) null else 1, .max_steps = 4096, .max_bytes = 262144 },
         .projection = projection,
         .name = name,
         .limits = .{ .requests = 256, .rows = if (kind == .expanded) 2 else 1, .result_bytes = 65536 },
     };
+}
+fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, registration: QueryQueue, kind: LogicalCase, object: u64) !DocumentJob {
+    const allocator = arena.allocator();
+    const selection = try declareLogicalSource(arena, caller, role, kind, object);
+    const name = selection.name;
+    const target = selection.revision.target;
+    const projection = selection.projection;
+    const head = try selection.revision.observe(caller);
+    const select = if (projection.expand != null) "enabled, label, replica, sequence, ordinal" else "enabled, label";
     const sql = try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name });
     var prepared = try q.direct.DirectRevisionSelect.prepare(allocator, caller, selection, sql, .transit, null);
     defer prepared.deinit();

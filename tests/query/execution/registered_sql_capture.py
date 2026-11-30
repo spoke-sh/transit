@@ -42,6 +42,12 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
                                                 account=account, bindings=[binding], operation_quota=10000,
                                                 byte_quota=16*1024*1024),
                                  databases=[dict(name='transit', binding=binding, retained_queries=route)])])
+    source_key = sql / 'projection.seed'
+    source_key.touch(mode=0o600)
+    source_key.write_text('3d' * 32)
+    projection = json.loads(Path(f'{profile}.sql-projection').read_bytes())
+    config['accounts'][0]['sources'] = [dict(name='notes', database='transit', key_file=str(source_key),
+        route=dict(document_revision=dict(connection=dict(connection, principal=106), source=projection))))]
     config_file = sql / 'gateway.json'
     gateway = None
     client = None
@@ -57,7 +63,11 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         while not path.exists():
             assert gateway.poll() is None and time.monotonic() < until, ('gateway startup', generation, gateway.poll())
             time.sleep(.05)
-        return Local(SimpleNamespace(installation=root, console_config=lambda: dict(endpoint=f'unix:{path}', account='proof'))).open()
+        return connect()
+
+    def connect(source=None):
+        path = config['native']['socket']
+        return Local(SimpleNamespace(installation=root, console_config=lambda: dict(endpoint=f'unix:{path}', account='proof'))).open(source)
 
     def status(token):
         deadline = time.monotonic() + 60
@@ -90,6 +100,21 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
                            parameters=[parameter(2)], token=list(os.urandom(16)))
         doc_job = client.call(dict(execute=doc_request))['operation']
         assert doc_job['phase'] != 'terminal' and doc_job['identity'] != accepted['identity']
+        named = connect('notes')
+        boolean = descriptor('boolean')
+        parameter_true = (b'FVL1' + struct.pack('<H', len(boolean)) + boolean + bytes([1, 3, 1])).hex()
+        named_sql = 'SELECT count(*) FROM expanded_notes WHERE enabled = $1'
+        direct = dict(sql=named_sql, parameters=[parameter_true])
+        live = named.call(dict(execute=direct))['batch']
+        assert live['complete'] and live['rows'] == [[(bytes([3]) + struct.pack('<Q', 2)).hex()]], live
+        live_pin = live['observation']['data']['document_revision']
+        assert live_pin['request']['operation']['principal'] == 106 and live_pin['through_revision'] == 1
+        assert named.call(dict(fetch=dict(cursor=live['cursor'], batch=0)))['batch'] == live
+        named.call(dict(close_result=live['cursor']))
+        named_request = dict(direct, captured=True, token=list(os.urandom(16)))
+        named_job = named.call(dict(execute=named_request))['operation']
+        assert named_job['phase'] != 'terminal'
+        named.close()
         client.http.close()
         stop()
         client = start(2)
@@ -104,6 +129,18 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert batch['observation']['data']['source']['kind'] == 'table', batch['observation']
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
         client.call(dict(close_result=batch['cursor']))
+        named = connect('notes')
+        settled = named.terminal(status(named_request['token']), outcomes=('applied',))
+        assert settled['identity'] == named_job['identity']
+        assert named.call(dict(execute=named_request))['operation'] == settled
+        batch = client.call(dict(result=settled['identity']))['batch']
+        retained = batch['observation']['data']['document_revision']
+        assert batch['complete'] and batch['rows'] == live['rows']
+        assert retained['cut'] == live_pin['cut'] and retained['request']['operation']['principal'] == 106
+        assert retained['request']['operation'] != live_pin['request']['operation']
+        assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
+        client.call(dict(close_result=batch['cursor']))
+        named.close()
         doc_completed = client.terminal(status(doc_request['token']),
                                         outcomes=('applied',))
         assert doc_completed['identity'] == doc_job['identity']

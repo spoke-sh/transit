@@ -116,9 +116,9 @@ class Local(Client):
                 self.sock.connect(path)
         self.http = Unix('local')
 
-    def open(self):
+    def open(self, source=None):
         self.lease = self.call('hello')['hello']['session_lease_ms']
-        opened = self.call(dict(open=dict(account=self.connection['account'], database='transit', authentication='peer')))['opened']
+        opened = self.call(dict(open=dict(account=self.connection['account'], database='transit', authentication='peer', source=source)))['opened']
         self.session, self.account = opened['session'], opened['account']
         return self
 
