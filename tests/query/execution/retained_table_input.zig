@@ -750,6 +750,7 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
 }
 
 const DocumentJob = struct { request: Select.Request, slot: Input.Slot, grant: c.DirectReadDelegation };
+const LogicalJobs = struct { queue: QueryQueue, jobs: [5]DocumentJob };
 const proof_account: [32]u8 = @splat(47);
 
 fn documentDdl(allocator: std.mem.Allocator, client: c.DirectTableClient, sql: []const u8, original: u64, object: ?u64) !c.DirectDocumentTree.Definition {
@@ -775,7 +776,7 @@ fn documentInsert(allocator: std.mem.Allocator, client: c.DirectTableClient, sta
     try t.expectEqual(expected, decision.value.result.document_data.receipt.?.rows.changed);
 }
 
-fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, kind: enum { causal, ordered, expanded, empty, null_list }, object: u64) !DocumentJob {
+fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, registration: QueryQueue, kind: enum { causal, ordered, expanded, empty, null_list }, object: u64) !DocumentJob {
     const allocator = arena.allocator();
     const ordered = kind == .ordered;
     const expands = kind == .expanded or kind == .empty or kind == .null_list;
@@ -794,10 +795,10 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
         .configuration = .{ .partitioning = .{ .count = 1, .key_column = 1, .hash = .sha256_64 }, .profile = profile, .shredding = .{ .frequent_path_threshold = 8, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
         .limits = .{ .change_bytes = 65536, .operations_per_change = 32, .path_depth = 16, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
     } } };
-    const create: c.DirectDocumentTree.Request = .{ .intent = intent, .binding = .{ .definition = original.definition, .identity = op(caller, object + 1), .target = .{ .scope = caller.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(allocator) } };
+    const create: c.DirectDocumentTree.Request = .{ .intent = intent, .binding = .{ .definition = p.Growth.current_definition, .identity = op(caller, object + 1), .target = .{ .scope = caller.connection.scope, .branch = 1, .object = object }, .action = .create, .expected_definition = null, .expected_data = null, .intent = try intent.digest(allocator) } };
     _ = try c.DirectDocumentTreeClient.apply(arena, caller, .{ .admit = create });
     const created = (try c.DirectDocumentTreeClient.apply(arena, caller, .{ .operation = .{ .binding = create.binding, .command = .execute, .steps = 16 } })).operation.operation.resulting.?;
-    const target: p.DocumentOperation.Target = .{ .partition = .{ .definition = original.definition, .interpretation = created.stored.declaration.interpretation, .partition = 0 }, .document = @splat(9) };
+    const target: p.DocumentOperation.Target = .{ .partition = .{ .definition = p.Growth.current_definition, .interpretation = created.stored.declaration.interpretation, .partition = 0 }, .document = @splat(9) };
     var raw: [2048]u8 = undefined;
     const change = c.storage.LogicalDocumentChange;
     const header: change.Header = .{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = if (kind == .expanded) 6 else 2 };
@@ -851,20 +852,22 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     }
     invalid.selectors = invalid.selectors[0..1];
     try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
-    const source_basis = try Select.Statement.basis(target.partition.interpretation, head.accepted, acquisition.work().identity());
     const select = if (expands) "enabled, label, replica, sequence, ordinal" else "enabled, label";
-    var template = try f.LogicalPrepared.init(allocator, try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name }), name, schema, source_basis, null);
-    defer template.deinit();
-    var bound = try template.bind(allocator, name, schema, source_basis, &.{.{ .boolean = true }}, null);
-    defer bound.deinit();
-    var encoded: [f.LogicalPlanCodec.max_bytes]u8 = undefined;
-    const selected: Select.Request = .{ .name = name, .plan = try w.Binary.encode(allocator, try f.LogicalPlanCodec.encode(bound.plan, &encoded)), .limits = .{ .requests = 256, .rows = if (kind == .expanded) 2 else 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
-    var slot = original;
-    slot.job = op(caller, object + 4);
-    slot.request = try selected.commitment(allocator);
-    const grant = try slot.admitSelect(caller, selected, .{ .executor = worker.connection.principal, .pin = acquisition.work().identity(), .source = target.partition.interpretation, .position = head.accepted, .document_release = object + 5 });
-    const upload: Upload = .{ .slot = slot, .client = caller, .store = slot.upload.? };
-    try upload.storeRequest(selected);
+    const selection: QueryQueue.RevisionSelection = .{
+        .read = acquisition.revision,
+        .expected = head.accepted,
+        .projection = projection,
+        .job = op(caller, object + 4),
+        .release = op(caller, object + 5),
+        .name = name,
+        .sql = try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name }),
+        .limits = .{ .requests = 256, .rows = if (kind == .expanded) 2 else 1, .result_bytes = 65536 },
+    };
+    const bound = try registration.prepareRevision(arena, caller, selection, &.{.{ .boolean = true }});
+    const selected = bound.statement;
+    const slot = bound.prepared.request.slot;
+    const grant = bound.prepared.request.admission;
+    _ = try registration.submitSelect(arena, caller, op(caller, object + 6), bound.prepared.request, selected);
     const input: Input = .{ .slot = slot, .worker = worker };
     _ = try input.prepareSource(arena, grant, acquisition);
     _ = try input.acquireSource(arena);
@@ -923,14 +926,15 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         try t.expectError(error.AccessDenied, writer.commit());
         _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
         try t.expect(!try writer.commit());
+        const registration = try declareQueryQueue(&arena, caller, worker, admin, role, input.slot.store, input.slot.upload.?);
         const logical = [_]DocumentJob{
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .causal, 92300),
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .ordered, 92400),
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .expanded, 92500),
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .empty, 92600),
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .null_list, 92700),
+            try prepareLogicalJob(&arena, caller, worker, role, registration, .causal, 92300),
+            try prepareLogicalJob(&arena, caller, worker, role, registration, .ordered, 92400),
+            try prepareLogicalJob(&arena, caller, worker, role, registration, .expanded, 92500),
+            try prepareLogicalJob(&arena, caller, worker, role, registration, .empty, 92600),
+            try prepareLogicalJob(&arena, caller, worker, role, registration, .null_list, 92700),
         };
-        try dir.writeFile(init.io, .{ .sub_path = logical_file, .data = try p.Json.valueAlloc(allocator, logical) });
+        try dir.writeFile(init.io, .{ .sub_path = logical_file, .data = try p.Json.valueAlloc(allocator, LogicalJobs{ .queue = registration, .jobs = logical }) });
         return;
     }
     if (!std.mem.eql(u8, stage, "recover")) return error.UnexpectedStage;
@@ -960,28 +964,49 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         }
     }
     try t.expect(seen[0] and seen[1]);
-    const jobs = (try p.Json.parseFromSliceOwned([5]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
+    const saved_jobs = (try p.Json.parseFromSliceOwned(LogicalJobs, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
+    const jobs = &saved_jobs.jobs;
+    var settled: usize = 0;
+    for (0..1 + 2 * jobs.len) |_| {
+        switch (try saved_jobs.queue.step(&arena, worker, 0)) {
+            .idle => return error.IncompleteQueryResult,
+            .progressed => {},
+            .completed => settled += 1,
+        }
+    }
+    try t.expectEqual(jobs.len, settled);
+    try t.expectEqual(.idle, try saved_jobs.queue.step(&arena, worker, 0));
     for (jobs[0..4], [_][]const []const u8{ &.{"causal"}, &.{"ordered"}, &.{ "first", "second" }, &.{} }) |job, expected| {
-        try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = job.slot, .connection = worker.connection }, job.grant));
-        var logical = try Result.Reader.init(.{ .slot = job.slot, .worker = worker });
+        const completed: Input = .{ .slot = job.slot, .worker = worker };
+        try t.expectEqual(.closed, (try completed.inspect(&arena)).?);
+        var logical = try Result.Reader.init(completed);
         defer logical.deinit();
-        const page = try logical.next(caller, allocator);
-        try t.expectEqual(expected.len, page.total.?);
-        try t.expectEqual(expected.len, page.rows);
-        var schema = try f.LogicalInspect.infer(allocator, page.arrow, logical.workspace);
-        defer schema.deinit();
-        try t.expectEqualStrings("enabled", schema.descriptor.type.structure[0].name);
-        try t.expectEqualStrings("label", schema.descriptor.type.structure[1].name);
-        var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, page.rows, logical.workspace);
-        defer records.deinit();
-        for (records.rows, expected, 0..) |row, label, index| {
-            try t.expect(row.cells[0].value.atom.boolean);
-            try t.expectEqualStrings(label, row.cells[1].value.atom.bytes);
-            if (job.request.document.?.projection.?.expand != null) {
-                try t.expectEqualSlices(u8, &@as([16]u8, @splat(9)), row.cells[2].value.atom.bytes);
-                try t.expectEqual(1, row.cells[3].value.atom.unsigned);
-                try t.expectEqual(2 + index * 2, row.cells[4].value.atom.unsigned);
+        var seen_rows: usize = 0;
+        while (true) {
+            const page = try logical.next(caller, allocator);
+            try t.expect(page.arrow.len > 0 and page.rows <= 1);
+            var schema = try f.LogicalInspect.infer(allocator, page.arrow, logical.workspace);
+            defer schema.deinit();
+            try t.expectEqualStrings("enabled", schema.descriptor.type.structure[0].name);
+            try t.expectEqualStrings("label", schema.descriptor.type.structure[1].name);
+            var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, page.rows, logical.workspace);
+            defer records.deinit();
+            for (records.rows) |row| {
+                try t.expect(seen_rows < expected.len and row.cells[0].value.atom.boolean);
+                try t.expectEqualStrings(expected[seen_rows], row.cells[1].value.atom.bytes);
+                if (job.request.document.?.projection.?.expand != null) {
+                    try t.expectEqualSlices(u8, &@as([16]u8, @splat(9)), row.cells[2].value.atom.bytes);
+                    try t.expectEqual(1, row.cells[3].value.atom.unsigned);
+                    try t.expectEqual(2 + seen_rows * 2, row.cells[4].value.atom.unsigned);
+                }
+                seen_rows += 1;
             }
+            if (page.total) |total| {
+                try t.expectEqual(expected.len, total);
+                try t.expectEqual(expected.len, seen_rows);
+                break;
+            }
+            try t.expect(page.rows != 0);
         }
     }
     const rejected = jobs[4];
