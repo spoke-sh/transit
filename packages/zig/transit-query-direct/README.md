@@ -414,6 +414,16 @@ total, and repeating the terminal cursor authenticates that count again.
 After a lost reply, repeat the original request. Only the service opens the
 worker-owned result KV.
 
+`RegisteredRevision.prepare` accepts a declared Queue, a named Document
+projection, typed parameters and four caller-chosen operation identities for
+the job, pin, release and append. It returns an owned publication, result slot
+and source policy objects in the caller's result arena. Preparation reads
+current source metadata and signs the exact compiled statement and destination.
+Persist the publication before calling `publish`. An interrupted publisher can
+submit those bytes again and recover the original Queue receipt. The retained
+query bridge exposes these operations as `prepare_revision` and
+`publish_revision`. Wide identifiers in host values use decimal strings.
+
 Use `RetainedTableResult.Access.status` with the original source references to observe the job.
 After the worker records the admission, a status request can report `running`
 before it acquires a pin. The service checks the requester's current rights on

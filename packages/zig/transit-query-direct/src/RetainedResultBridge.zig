@@ -7,17 +7,20 @@ const h = c.DirectHostValues;
 const Service = q.RetainedResultService;
 const Access = q.RetainedTableResult.Access;
 const Slot = q.RetainedTableInput.Slot;
+const Revision = q.RegisteredRevision;
 const Self = @This();
 
 pub const Config = struct { url: []const u8, connection: c.DirectTableValues.Connection };
 pub const Action = union(enum) {
+    prepare_revision: Revision.Input,
+    publish_revision: []const u8,
     read: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), authority: h.Value(c.DirectReadAuthority), kind: c.DirectReadAuthority.Kind },
     read_pair: struct { slot: h.Value(Slot), cursor: h.Value(Access.Cursor), sources: [2]h.Value(Access.ReadSource) },
     status: struct { slot: h.Value(Slot), sources: []const h.Value(Access.ReadSource) },
     cancel: struct { slot: h.Value(Slot), database: []const u8 },
     send: []const u8,
 };
-pub const Result = union(enum) { prepared: []const u8, page: h.Value(Service.Page), phase: q.RetainedTableResult.Phase };
+pub const Result = union(enum) { revision: Revision.Prepared, enqueued: h.Value(q.protocol.StreamQueue.AppendReceipt), prepared: []const u8, page: h.Value(Service.Page), phase: q.RetainedTableResult.Phase };
 
 url: []u8,
 endpoint: c.client.Client,
@@ -39,9 +42,11 @@ pub fn deinit(self: *Self, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-pub fn apply(self: *Self, alloc: std.mem.Allocator, authority: *c.client.Client, key: q.protocol.Ed25519.KeyPair, action: Action, cancelling: *bool) !Result {
+pub fn apply(self: *Self, alloc: std.mem.Allocator, authority: *c.client.Client, key: q.protocol.Ed25519.KeyPair, action: Action, dispatched: *bool) !Result {
     const viewer: c.DirectTableClient = .{ .allocator = alloc, .authority = authority, .service = authority, .connection = self.connection, .key = key };
     const request: Service.Request = switch (action) {
+        .prepare_revision => |value| return .{ .revision = try Revision.prepare(alloc, viewer, value) },
+        .publish_revision => |saved| return .{ .enqueued = try Revision.publish(alloc, viewer, saved, dispatched) },
         .read => |value| read: {
             const slot = try h.native(Slot, alloc, value.slot);
             const cursor = try h.native(Access.Cursor, alloc, value.cursor);
@@ -70,7 +75,7 @@ pub fn apply(self: *Self, alloc: std.mem.Allocator, authority: *c.client.Client,
             if (bytes.len == 0 or bytes.len > Service.max_request) return error.InvalidQueryRequest;
             const req = (try q.protocol.Json.parseFromSliceOwned(Service.Request, alloc, bytes)).value;
             try req.requireRequester(self.connection);
-            cancelling.* = req.action == .cancel;
+            dispatched.* = req.action == .cancel;
             const reply = try req.send(&self.endpoint);
             defer reply.deinit();
             return switch (reply.value.outcome) {

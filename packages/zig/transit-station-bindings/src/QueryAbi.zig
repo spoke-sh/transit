@@ -143,16 +143,16 @@ pub fn call(pointer: *Client, json: [*]const u8, len: usize, out: *?*base.Buffer
     }
     if (action.value == .retained) {
         const retained = if (client.retained) |*value| value else return invalidEnvelope(error.QueryInterfaceUnavailable, out);
-        var cancelling = false;
+        var dispatched = false;
         retained.endpoint.last_rejection = null;
-        const reply = retained.apply(alloc, &client.wire, client.key, action.value.retained, &cancelling) catch |err| {
-            // A refusal after the guarded cancellation commit can race a
+        const reply = retained.apply(alloc, &client.wire, client.key, action.value.retained, &dispatched) catch |err| {
+            // A refusal after a publication or cancellation can race a
             // credential change or a lost reply. The original remains authoritative.
-            const diagnostic = q.ApiDiagnostic.attempt(@tagName(action.value.retained), if (cancelling) .submit else .read, null, if (cancelling) error.QueryOutcomeUnknown else err, .{}, cancelling, null) catch null;
+            const diagnostic = q.ApiDiagnostic.attempt(@tagName(action.value.retained), if (dispatched) .submit else .read, null, if (dispatched) error.QueryOutcomeUnknown else err, .{}, dispatched, null) catch null;
             base.output(.{ .err = @errorName(err), .protocol_error = retained.endpoint.last_rejection orelse client.wire.last_rejection, .diagnostic = diagnostic }, out) catch {};
-            return if (cancelling) .uncertain else if (err == error.QueryDenied or err == error.AccessDenied) .denied else base.status(err);
+            return if (dispatched) .uncertain else if (err == error.QueryDenied or err == error.AccessDenied) .denied else base.status(err);
         };
-        base.output(@as(bridge.Result, .{ .retained = reply }), out) catch return if (cancelling) .uncertain else .out_of_memory;
+        base.output(@as(bridge.Result, .{ .retained = reply }), out) catch return if (dispatched) .uncertain else .out_of_memory;
         return .ok;
     }
     var detail: q.fuze.Sql.Binding = .{};
