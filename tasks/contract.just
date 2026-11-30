@@ -21,6 +21,7 @@ generate:
     zig build index-lifecycle-contract > "$generated/index-lifecycle-v1.schema.json"
     mv "$generated/browser-v1.schema.json" contracts/browser-v1.schema.json
     mv "$generated/transit-v1.schema.json" contracts/transit-v1.schema.json
+    python3 -B tests/runner/launch.py tests/query/execution/named_relational_records.py --write
     mv "$generated/application-installation-v1.schema.json" contracts/application-installation-v1.schema.json
     mv "$generated/diagnostic-v1.schema.json" contracts/diagnostic-v1.schema.json
     mv "$generated/data-lifecycle-v1.schema.json" contracts/data-lifecycle-v1.schema.json
