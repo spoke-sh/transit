@@ -34,8 +34,9 @@ def exercise(profile, name=None, base=None, existing=False):
     def total():
         return installation.ledger_observation()['balance']
 
-    def answer():
-        return installation.ledger_observation()['answer']
+    def settled(expected):
+        observation = installation.ledger_observation()
+        return observation['balance'] == expected and observation['answer'] == str(expected)
 
     def await_value(predicate, description, seconds=60):
         deadline = time.monotonic() + seconds
@@ -97,7 +98,7 @@ def exercise(profile, name=None, base=None, existing=False):
                     "Registry lookup did not commit its fixed-PID route")
         invoke("send", "-2", "--request-id", "proof-delta")
         invoke("send", "-2", "--request-id", "proof-delta")
-        await_value(lambda: total() == 10 and answer() == "10", "Original delta/retry did not settle its audit and reply")
+        await_value(lambda: settled(10), "Original delta/retry did not settle its audit and reply")
         if profile == "local":
             from runtime.delivery.courier_readiness import ReadinessOutage
             fault = ReadinessOutage(installation, launcher)
@@ -167,7 +168,7 @@ def exercise(profile, name=None, base=None, existing=False):
                 assert current["binding"]["incarnation"] == previous["binding"]["incarnation"]
         assert "no changes" in invoke("update", "ledger", "--no-build")
         invoke("send", "1", "--request-id", "proof-after-upgrade")
-        await_value(lambda: total() == 14 and answer() == "14", "Upgraded workers did not preserve Tables/calls")
+        await_value(lambda: settled(14), "Upgraded workers did not preserve Tables/calls")
         recovered = installation.process("ledger")
         observed_actors = {role: actor(role) for role in records}
         for role, state in observed_actors.items():

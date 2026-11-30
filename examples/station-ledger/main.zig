@@ -108,7 +108,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
         file.close(init.io);
     }
     while (true) {
-        const result = runner.advanceWaiting(application.handler(), 250) catch |err| {
+        const result = runner.advanceWaiting(application.handler(), wire.WaitHint.max_ms) catch |err| {
             if (!retryable(&transport, err)) return err;
             try init.io.sleep(.fromMilliseconds(100), .awake);
             continue;
