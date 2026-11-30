@@ -2316,7 +2316,7 @@
     "apps/transit-cli/server/StationRole.zig": {
       "errors": {
         "ActorProgressUnresolved": 1,
-        "AuthorityTransportDenied": 2,
+        "AuthorityTransportDenied": 3,
         "AuthorityUnavailable": 2,
         "ExpectedConfig": 1,
         "FileNotFound": 1,
@@ -2368,7 +2368,7 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 48,
+        "try": 49,
         "catch": 11
       },
       "imports": [
