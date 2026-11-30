@@ -78,25 +78,20 @@ def current_definition():
 
 def logical_schema(kind):
     types = b'transit.fuze.types.v1.2026-11-29.causal-dots'
-    columns = [('key', 6, 3), ('value', 2, 3)] if kind == 'kv' else [('id', 1, 0), ('label', 5, 1)] if kind == 'table' else [('title', 5, 3), ('body', 5, 3)]
+    columns = [('key', 6, 3), ('value', 2, 3)] if kind == 'kv' else [('id', 1, 0), ('label', 5, 1)]
     return b'FTY1' + bytes([len(types)]) + types + bytes([22, len(columns)]) + b''.join(bytes([len(name)]) + name.encode() + bytes([flags, tag]) for name, tag, flags in columns)
 
 
 def sources():
     definition = current_definition()
     def source(tag, payload): return b'UQS1' + definition + struct.pack('<QB', 7, tag) + payload
-    def projection(name, mode):
-        field = name.encode()
-        return bytes((len(field),)) + field + bytes((5, 0, mode)) + struct.pack('<HH', 4096, 4096) + bytes((1, len(field))) + field
     descriptor = logical_schema('table')
     table = (b'TQS1' + definition + struct.pack('<QQQQQQQQ', 1, 7, 9, 3, 1, 1, 9, 1) +
              bytes([1])*32 + struct.pack('<Q', 200) + bytes([2])*32 +
              struct.pack('<H', len(descriptor)) + descriptor + b'\0\0\0\0\0')
-    reference = b'SDR1' + struct.pack('<QQQIQ', 7, 2**64-1, 3, 1, 42)
     variants = [
         ('kv', source(1, b'\5data/\1\6\1\2')),
         ('table', source(2, struct.pack('<H', len(table)) + table)),
-        ('document', source(3, reference + struct.pack('<IBB', 1, 0, 2) + projection('title', 0) + projection('body', 1))),
     ]
     return json.dumps([dict(kind=kind, wire_hex=wire.hex(), digest=hashlib.sha256(
         b'transit.table.query.declaration.v1\0'+table if kind == 'table' else b'transit.query.source.v1\0'+wire).hexdigest()) for kind, wire in variants], indent=2)+'\n'

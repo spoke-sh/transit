@@ -24,14 +24,6 @@ test "larger canonical request bundles use an independent immutable commitment" 
         const ref = try bundle.reference(8, std.math.maxInt(u64));
         try t.expectEqualDeep(expected, ref);
         if (bundle.source.source != .kv) try t.expect(bytes.len > q.station.Frame.max_payload);
-        if (bundle.source.source == .document) {
-            var changed = bundle.source;
-            changed.source.document.reference.revision += 1;
-            try t.expectEqualSlices(u8, &try q.Bundle.declaration(bundle.source), &try q.Bundle.declaration(changed));
-            try t.expect(!std.mem.eql(u8, &try bundle.source.fingerprint(), &try changed.fingerprint()));
-            changed.source.document.reference.epoch += 1;
-            try t.expect(!std.mem.eql(u8, &try q.Bundle.declaration(bundle.source), &try q.Bundle.declaration(changed)));
-        }
         for (0..@min(bytes.len, 40)) |len| {
             if (q.Bundle.decode(arena.allocator(), bytes[0..len])) |_| return error.AcceptedTruncatedBundle else |_| {}
         }
@@ -61,17 +53,16 @@ test "durable source records fit unchanged values and preserve all continuation 
     checkpoint.cursor.after = try p.Value.init(&@as([32]u8, @splat('a')));
     try t.expectEqual(@as(u16, 230), (try checkpoint.encode()).len);
     try t.expectEqualDeep(checkpoint, try r.Checkpoint.decode(try checkpoint.encode()));
-    for ([_]m.SourceKind{ .table, .document }) |kind| {
-        var changed = checkpoint;
-        changed.cut.kind = kind;
-        changed.cursor.after = null;
-        if (kind == .table) {
-            changed.cut.position = .{ .table = @splat(31) };
-            changed.cursor.table_scanned = 8;
-        }
-        if (kind == .table) changed.cursor.table_after = .{ .origin = 1, .operation = std.math.maxInt(u64), .ordinal = 0 } else changed.cursor.traversal = .{ .current = .{ .counter = std.math.maxInt(u64), .replica = std.math.maxInt(u64) }, .phase = .siblings };
-        try t.expectEqualDeep(changed, try r.Checkpoint.decode(try changed.encode()));
-    }
+    var table = checkpoint;
+    table.cut.kind = .table;
+    table.cut.position = .{ .table = @splat(31) };
+    table.cursor.after = null;
+    table.cursor.table_scanned = 8;
+    table.cursor.table_after = .{ .origin = 1, .operation = std.math.maxInt(u64), .ordinal = 0 };
+    try t.expectEqualDeep(table, try r.Checkpoint.decode(try table.encode()));
+    var retired = checkpoint;
+    retired.cut.kind = .document;
+    try t.expectError(error.InvalidQueryRecord, retired.encode());
     const segment: r.Segment = .{ .ordinal = 0, .row_start = 0, .rows = 1, .reference = .{ .domain = .query_result, .resource = 7, .namespace = job.namespace(), .record = 1, .spec = try q.station.Publication.Digest.of(r.arrow_format, "fixture") }, .arrow_digest = @splat(3) };
     try t.expectEqualDeep(segment, try r.Segment.decode(try segment.encode()));
     checkpoint.progress.pages = 1;

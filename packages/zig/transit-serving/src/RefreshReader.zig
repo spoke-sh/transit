@@ -136,7 +136,7 @@ pub fn result(self: Self, turn: *root.station.Turn, namespace: u64, source: root
         return err;
     };
     const basis = opened.table_basis orelse {
-        f.remember(self.diagnostic, .{ .source_kind = .{ .expected = .table, .actual = std.meta.activeTag(opened.bundle.source.source) } });
+        f.remember(self.diagnostic, .{ .source_kind = .{ .expected = .table, .actual = opened.bundle.source.kind() } });
         return error.InvalidRefreshTemplate;
     };
     return q.TablePosition.captured(basis);

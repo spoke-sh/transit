@@ -214,10 +214,7 @@ pub fn checkPublisher(ref: q.station.PublicationReference, source: anytype, peer
     const descriptor = try ref.publication().inspect(&reader, ref.record);
     if (descriptor.state != .published or !std.meta.eql(descriptor.spec, ref.spec) or descriptor.publisher != peer) return error.UnexpectedQueryPublisher;
 }
-/// The declaration permits changing only the accepted Document revision. Epoch,
-/// type, format, paths and decoders remain fenced by the durable source policy.
+/// Bind the complete declared source before admitting a workspace job.
 pub fn declaration(source: q.SourceDefinition) ![32]u8 {
-    var normalized = source;
-    if (normalized.source == .document) normalized.source.document.reference.revision = 1;
-    return normalized.fingerprint();
+    return source.fingerprint();
 }

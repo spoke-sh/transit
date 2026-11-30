@@ -748,32 +748,21 @@
       "literal_sql": "SELECT count(chosen.amount) AS present FROM (SELECT value AS amount FROM items WHERE id > 9007199254740993 LIMIT 2) AS chosen"
     },
     {
-      "name": "document",
+      "name": "owned-kv-value",
       "request": {
         "scope": {
           "name": "items",
           "source": {
             "resource": 7,
             "source": {
-              "document": {
-                "reference": {
-                  "resource": 7,
-                  "document": "13",
-                  "epoch": "3",
-                  "type_revision": 1,
-                  "revision": "42"
+              "kv": {
+                "prefix": "626f64792f",
+                "key": {
+                  "type": "binary"
                 },
-                "projections": [
-                  {
-                    "column": {
-                      "name": "value",
-                      "type": "utf8"
-                    },
-                    "path": [
-                      "body"
-                    ]
-                  }
-                ]
+                "value": {
+                  "type": "utf8"
+                }
               }
             }
           },
@@ -792,11 +781,11 @@
       },
       "plan": {
         "projection": [
-          0
+          1
         ],
         "predicate": {
           "compare": {
-            "column": 0,
+            "column": 1,
             "op": "eq",
             "value": {
               "utf8": "owned"

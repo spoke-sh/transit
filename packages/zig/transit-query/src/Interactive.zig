@@ -182,7 +182,6 @@ fn opening(client: *q.UnifiedClient, bundle: q.Bundle, nonce: [16]u8) !g.Snapsho
     if (bundle.plan.limit == 0) return request;
     switch (bundle.source.source) {
         .kv => |kv| request.range = .{ .prefix = if (kv.prefix.len == 0) null else kv.prefix },
-        .document => |document| request.points[0] = (try document.reference.identity().service()).key('v', document.reference.revision),
         .table => return error.QueryTableSnapshotRequired,
     }
     if (request.range != null and bundle.plan.predicate == .all) if (bundle.plan.limit) |limit| {

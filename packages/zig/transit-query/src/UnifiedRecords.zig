@@ -248,7 +248,7 @@ pub const Checkpoint = struct {
     pub fn encode(self: Checkpoint) !p.Value {
         try self.cut.validate();
         if (self.cursor.ordinal != self.progress.pages or (self.progress.segments == 0) != (self.bytes == 0)) return error.InvalidQueryRecord;
-        if (self.progress.pages == 0 and (self.cursor.after != null or self.cursor.table_after != null or self.cursor.table_scanned != 0 or self.cursor.done or !std.meta.eql(self.cursor.traversal, q.document.Document.SequenceCursor{}))) return error.InvalidQueryRecord;
+        if (self.progress.pages == 0 and (self.cursor.after != null or self.cursor.table_after != null or self.cursor.table_scanned != 0 or self.cursor.done)) return error.InvalidQueryRecord;
         if (self.progress.segments == 0 and !std.mem.eql(u8, &self.chain, &initialChain())) return error.InvalidQueryRecord;
         var bytes: [p.Value.max_bytes]u8 = undefined;
         var writer: std.Io.Writer = .fixed(&bytes);
@@ -264,7 +264,7 @@ pub const Checkpoint = struct {
                     try writer.writeByte(@intCast(after.len));
                     try writer.writeAll(after.slice());
                 }
-                if (self.cursor.table_after != null or self.cursor.table_scanned != 0 or !std.meta.eql(self.cursor.traversal, q.document.Document.SequenceCursor{})) return error.InvalidQueryRecord;
+                if (self.cursor.table_after != null or self.cursor.table_scanned != 0) return error.InvalidQueryRecord;
             },
             .table => {
                 try writer.writeByte(@intFromBool(self.cursor.table_after != null));
@@ -274,15 +274,9 @@ pub const Checkpoint = struct {
                 } else try writer.splatByteAll(0, 20);
                 try writer.writeInt(u64, self.cursor.table_scanned, .little);
                 if ((self.cursor.table_after == null) != (self.cursor.table_scanned == 0)) return error.InvalidQueryRecord;
-                if (self.cursor.after != null or !std.meta.eql(self.cursor.traversal, q.document.Document.SequenceCursor{})) return error.InvalidQueryRecord;
+                if (self.cursor.after != null) return error.InvalidQueryRecord;
             },
-            .document => {
-                try self.cursor.traversal.current.validate(true);
-                try writer.writeInt(u64, self.cursor.traversal.current.counter, .little);
-                try writer.writeInt(u64, self.cursor.traversal.current.replica, .little);
-                try writer.writeByte(@backingInt(self.cursor.traversal.phase));
-                if (self.cursor.after != null or self.cursor.table_after != null or self.cursor.table_scanned != 0) return error.InvalidQueryRecord;
-            },
+            .document => return error.InvalidQueryRecord,
         }
         try writer.writeInt(u64, self.bytes, .little);
         try writer.writeAll(&self.chain);
@@ -313,7 +307,7 @@ pub const Checkpoint = struct {
                 result.cursor.table_after = if (present == 1) try f.TableRow.Identity.decode(after) else null;
                 result.cursor.table_scanned = try reader.takeInt(u64, .little);
             },
-            .document => result.cursor.traversal = .{ .current = .{ .counter = try reader.takeInt(u64, .little), .replica = try reader.takeInt(u64, .little) }, .phase = std.enums.fromInt(@FieldType(q.document.Document.SequenceCursor, "phase"), try reader.takeByte()) orelse return error.InvalidQueryRecord },
+            .document => return error.InvalidQueryRecord,
         }
         result.bytes = try reader.takeInt(u64, .little);
         result.chain = (try reader.takeArray(32)).*;

@@ -26,7 +26,6 @@ pub const Capabilities = struct {
     columns: u8 = q.SourceDefinition.max_columns,
     kv: bool = true,
     table: bool = true,
-    document: bool = true,
 };
 pub const Description = struct {
     capabilities: Capabilities = .{},
@@ -154,16 +153,7 @@ pub fn inspectSql(self: *Self, allocator: std.mem.Allocator, request: q.SqlInspe
 fn sourceMetadata(self: *Self, definition: q.SourceDefinition, keys: *[3]p.Value) ![]const p.Value {
     if (definition.source != .table and definition.resource != self.connection.resource) return error.QueryIdentityMismatch;
     keys[0] = r.key('p', self.connection.requester, 0);
-    switch (definition.source) {
-        .kv => return keys[0..1],
-        .table => return keys[0..1],
-        .document => |document| {
-            const service = try document.reference.identity().service();
-            keys[1] = service.key('h', 0);
-            keys[2] = service.key('v', document.reference.revision);
-            return keys[0..3];
-        },
-    }
+    return keys[0..1];
 }
 /// Generic keys only: the native authority never interprets source policy,
 /// requester identity, Table descriptors or Document lifecycle records.

@@ -1,23 +1,12 @@
 const std = @import("std");
 const t = std.testing;
 const q = @import("root.zig");
-const m = q.fuze.Unified;
 const limits: q.Bundle.Limits = .{ .pages = 30, .segments = 40, .result_bytes = 8192 };
 const text = "SELECT value AS chosen FROM items WHERE value = $1 LIMIT $2";
-const document_path = [_]q.document.Model.Name{q.document.Model.Name.init("body") catch unreachable};
-const document_projections = [_]q.SourceDefinition.Projection{.{
-    .column = .{ .name = m.Name.init("value") catch unreachable, .type = .utf8 },
-    .path = &document_path,
-}};
-
-fn sources() ![3]q.SourceDefinition {
+fn sources() ![2]q.SourceDefinition {
     return .{
         .{ .resource = 7, .source = .{ .kv = .{ .prefix = try q.protocol.Value.init("data/"), .key = .{ .type = .int64 }, .value = .{ .type = .utf8 } } } },
         .{ .resource = 7, .source = .{ .table = .{ .scope = .{ .realm = 1, .resource = 7, .catalog = 9 }, .owner = 3, .branch = 1, .namespace = 1, .object = 9, .interpretation = .{ .kind = .table, .interpretation = .{ .object = .{ .scope = .{ .realm = 1, .resource = 7, .catalog = 9 }, .branch = 1, .object = 9 }, .revision = 1, .digest = @splat(1) }, .content = .{ .bytes = 200, .sha256 = @splat(1) }, .schema_fingerprint = @splat(2), .retired = false }, .row_type = .{ .structure = &.{ .{ .name = "id", .type = .int64 }, .{ .name = "value", .type = .utf8, .nullable = true } } } } } },
-        .{ .resource = 7, .source = .{ .document = .{
-            .reference = .{ .resource = 7, .document = 13, .epoch = 3, .type_revision = 1, .revision = 42 },
-            .projections = &document_projections,
-        } } },
     };
 }
 
@@ -39,7 +28,6 @@ test "templates bind complete source identity even when schemas are unchanged" {
         try t.expectEqualSlices(u8, saved, try restored.encode(&expected));
         var replacement = source;
         replacement.resource += 1;
-        if (replacement.source == .document) replacement.source.document.reference.resource = replacement.resource;
         if (replacement.source == .table) {
             replacement.source.table.scope.resource = replacement.resource;
             replacement.source.table.interpretation.interpretation.object.scope.resource = replacement.resource;
@@ -52,26 +40,17 @@ test "templates bind complete source identity even when schemas are unchanged" {
                 table.object += 1;
                 table.interpretation.interpretation.object.object = table.object;
             },
-            .document => |*document| document.reference.revision += 1,
         }
-        if (source.source == .document) try t.expectEqualSlices(u8, &try q.Bundle.declaration(source), &try q.Bundle.declaration(replacement));
         try t.expectError(error.QuerySourceChanged, prepared.bind(t.allocator, replacement, &.{ .{ .bytes = "owned" }, .{ .unsigned = 3 } }, limits));
-        if (source.source == .document) {
-            var alternate_path = [_]q.document.Model.Name{try .init("elsewhere")};
-            var alternate_projection = document_projections;
-            alternate_projection[0].path = &alternate_path;
-            replacement = source;
-            replacement.source.document.projections = &alternate_projection;
-            try t.expectError(error.QuerySourceChanged, prepared.bind(t.allocator, replacement, &.{ .{ .bytes = "owned" }, .{ .unsigned = 3 } }, limits));
-        }
     }
 }
 
 fn owned(allocator: std.mem.Allocator) !void {
-    var path = [_]q.document.Model.Name{try .init("body")};
-    var projection = [_]q.SourceDefinition.Projection{.{ .column = .{ .name = try .init("value"), .type = .utf8 }, .path = &path }};
-    var source = (try sources())[2];
-    source.source.document.projections = &projection;
+    var source = (try sources())[1];
+    var fields = source.source.table.row_type.structure[0..2].*;
+    var name = "value".*;
+    fields[1].name = &name;
+    source.source.table.row_type = .{ .structure = &fields };
     var prepared = try q.SqlTemplate.init(allocator, source, "items", text);
     var alive = true;
     defer if (alive) prepared.deinit();
@@ -81,15 +60,13 @@ fn owned(allocator: std.mem.Allocator) !void {
     prepared.deinit();
     alive = false;
     @memset(&value, 0);
-    path[0] = try .init("replaced");
-    projection[0].column.name = try .init("changed");
-    try t.expectEqualStrings("body", bound.bundle.source.source.document.projections[0].path[0].slice());
-    try t.expectEqualStrings("value", bound.bundle.source.source.document.projections[0].column.name.slice());
+    @memset(&name, 'x');
+    try t.expectEqualStrings("value", bound.bundle.source.source.table.row_type.structure[1].name);
     try t.expectEqualStrings("it's owned", bound.bundle.plan.predicate.compare.value.bytes);
     var bytes: [q.Bundle.max_bytes]u8 = undefined;
     _ = try bound.bundle.encode(&bytes);
 }
-test "bound bundles own source paths and values through released inputs and allocation failures" {
+test "bound bundles own source names and values through released inputs and allocation failures" {
     try owned(t.allocator);
     try t.checkAllAllocationFailures(t.allocator, owned, .{});
 }

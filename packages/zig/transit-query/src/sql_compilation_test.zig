@@ -88,10 +88,10 @@ fn owned(allocator: std.mem.Allocator) !void {
     const result = try q.SqlCompilation.apply(alloc, &client, fixtures.cases[fixtures.cases.len - 1].request);
     request_arena.deinit();
     request_alive = false;
-    try t.expectEqualStrings("body", result.source.source.document.projections[0].path[0]);
+    try t.expectEqualStrings("626f64792f", result.source.source.kv.prefix);
     try t.expectEqualStrings("owned", result.plan.predicate.compare.value.utf8);
     const restored = try q.Bundle.decode(alloc, try v.unhex(alloc, result.bundle, q.Bundle.max_bytes));
-    try t.expectEqualStrings("body", restored.source.source.document.projections[0].path[0].slice());
+    try t.expectEqualStrings("body/", restored.source.source.kv.prefix.slice());
     try t.expectEqualStrings("owned", restored.plan.predicate.compare.value.bytes);
     const foreign = try std.json.Stringify.valueAlloc(alloc, q.Bridge.Result{ .compiled = result }, .{});
     _ = try std.json.parseFromSlice(q.Bridge.Result, alloc, foreign, .{});

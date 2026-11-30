@@ -129,7 +129,7 @@ pub fn applyDiagnostic(allocator: Allocator, client: anytype, request: Request, 
     return .{
         .name = try allocator.dupe(u8, name),
         .resource = definition.resource,
-        .source_kind = std.meta.activeTag(definition.source),
+        .source_kind = definition.kind(),
         .contract = try definition.fingerprint(),
         .schema = try schema.fingerprint(),
         .resource_revision = current.resource_revision,

@@ -5,7 +5,6 @@ pub const station = @import("transit_station");
 pub const protocol = direct.protocol;
 pub const fuze = direct.fuze;
 pub const wire = catalog.client;
-pub const document = @import("transit_station_document");
 pub const catalog = @import("transit_catalog");
 pub const storage = catalog.storage;
 pub const TableChangeReader = direct.TableChangeReader;

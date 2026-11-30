@@ -348,38 +348,6 @@ test "bounded capture records local budgets while external and retained allocati
     try drive(&store, &requests, job, workspace);
     try verifyComplete(&store, &requests, job, 1, workspace);
 }
-test "accepted Document capture retains its manifest and cleanup" {
-    var test_arena: std.heap.ArenaAllocator = .init(t.allocator);
-    defer test_arena.deinit();
-    const workspace = try t.allocator.alloc(u8, m.Arrow.working_bytes);
-    defer t.allocator.free(workspace);
-    var store: Store = .{};
-    defer store.deinit();
-    var requests: Store = .{ .resource = 8, .pid = 9 };
-    defer requests.deinit();
-    var projections = [_]q.SourceDefinition.Projection{
-        .{ .column = .{ .name = try m.Name.init("item"), .type = .int64 }, .path = &.{}, .relative = true },
-        .{ .column = .{ .name = try m.Name.init("replica"), .type = .uint64 }, .path = &.{}, .relative = true, .mode = .element_replica },
-    };
-    const path = [_]q.document.Model.Name{try .init("items")};
-    const service: q.document.Service = .{ .resource = 7, .document = 17 };
-    var turn = try store.capture();
-    try service.create(&turn, 1, .{ .record_bytes = 4096, .staging_bytes = 4096, .staging_records = 1 });
-    try store.commit(turn);
-    const change = @import("source_test.zig").changeDocument;
-    try change(&store, service, 1, 1, 1, &.{.{ .assign = .{ .field = path[0], .value = .list } }});
-    for (0..12) |index| try change(&store, service, index + 2, 1, index + 2, &.{.{ .insert = .{ .object = .{ .counter = 1, .replica = 1 }, .after = if (index == 0) .root else .{ .counter = index + 1, .replica = 1 }, .value = .{ .signed = @intCast(index) } } }});
-    const definition: q.SourceDefinition = .{ .resource = 7, .source = .{ .document = .{ .reference = .{ .resource = 7, .document = 17, .epoch = 1, .type_revision = 1, .revision = 13 }, .expand = &path, .projections = &projections } } };
-    const bundle = try Store.signQuery(q.Bundle{ .source = definition, .plan = try plan(test_arena.allocator(), definition, &.{ 0, 1 }, .rows), .limits = limits }, 17, store.pid, requests.pid, requests.resource);
-    const job = try start(&store, &requests, bundle);
-    try drive(&store, &requests, job, workspace);
-    try verifyComplete(&store, &requests, job, 12, workspace);
-    turn = try store.capture();
-    try capture.close(&turn, job.id, .retired);
-    try store.commit(turn);
-    try finishCleanup(&store, &requests, job, workspace);
-}
-
 test "query budgets and cancellation discard candidates without leaking source pins" {
     var test_arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer test_arena.deinit();

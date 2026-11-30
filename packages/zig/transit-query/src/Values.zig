@@ -7,7 +7,6 @@ const q = query;
 const m = q.fuze.Unified;
 const f = q.fuze;
 const types = f.Types;
-const d = q.document.JsonValues;
 const a = f.QueryValues;
 const Allocator = std.mem.Allocator;
 pub const maximum_json_bytes = a.maximum_json_bytes;
@@ -69,37 +68,6 @@ pub const foreignColumns = a.foreignColumns;
 pub const Scalar = a.Scalar;
 pub const scalar = a.scalar;
 pub const foreignScalar = a.foreignScalar;
-/// KV/Document decoding remains explicitly limited to its six scalar decoders.
-pub const DecoderColumn = struct {
-    name: []const u8,
-    type: m.Type,
-    pub fn native(self: DecoderColumn) !m.Column {
-        return .{ .name = try m.Name.init(self.name), .type = self.type };
-    }
-    pub fn fromNative(alloc: Allocator, value: m.Column) !DecoderColumn {
-        return .{ .name = try alloc.dupe(u8, value.name.slice()), .type = value.type };
-    }
-};
-pub const Projection = struct {
-    pub const json_schema_sequence_bounds = .{ .path = 8 };
-    column: DecoderColumn,
-    path: []const []const u8,
-    relative: bool = false,
-    mode: @FieldType(q.SourceDefinition.Projection, "mode") = .scalar,
-    text_bytes: u16 = m.max_cell_bytes,
-    text_steps: u16 = 4096,
-};
-fn path(alloc: Allocator, names: []const []const u8) ![]const q.document.Model.Name {
-    if (names.len > 8) return error.InvalidQueryPath;
-    const result = try alloc.alloc(q.document.Model.Name, names.len);
-    for (result, names) |*out, in| out.* = try q.document.Model.Name.init(in);
-    return result;
-}
-fn foreignPath(alloc: Allocator, names: []const q.document.Model.Name) ![]const []const u8 {
-    const result = try alloc.alloc([]const u8, names.len);
-    for (result, names) |*out, in| out.* = try alloc.dupe(u8, in.slice());
-    return result;
-}
 pub const Source = struct {
     version: u8 = 1,
     resource: u64,
@@ -119,13 +87,6 @@ pub const Source = struct {
             historical: ?struct { selector: []const u8, accepted: q.catalog.DirectTableValues.Position, pin: q.catalog.DirectTableValues.Content } = null,
             projection: ?struct { declaration: q.catalog.DirectTableValues.Stored, accepted_lsn: []const u8, origins: ?q.catalog.storage.TreeStore.pages.Reference } = null,
         },
-        document: struct {
-            pub const json_schema_sequence_bounds = .{ .expand = 8, .projections = m.max_columns };
-            reference: d.Reference,
-            change_format: u32 = 1,
-            expand: ?[]const []const u8 = null,
-            projections: []const Projection,
-        },
     },
     pub fn native(self: Source, alloc: Allocator) !q.SourceDefinition {
         const source: @FieldType(q.SourceDefinition, "source") = switch (self.source) {
@@ -138,12 +99,6 @@ pub const Source = struct {
                 const semantics = try alloc.alloc(f.ColumnSemantics, v.semantics.len);
                 for (v.semantics, semantics) |in, *out| out.* = try f.ColumnSemantics.native(in, alloc);
                 break :table .{ .table = .{ .scope = scope, .owner = v.owner, .branch = branch, .namespace = v.namespace, .object = object, .interpretation = .{ .kind = .table, .interpretation = .{ .object = .{ .scope = scope, .branch = branch, .object = object }, .revision = try unsigned(v.interpretation.revision), .digest = v.interpretation.digest }, .content = .{ .bytes = try unsigned(v.interpretation.bytes), .sha256 = v.interpretation.digest }, .schema_fingerprint = v.interpretation.schema, .retired = false }, .semantics = semantics, .projection = if (v.projection) |target| .{ .declaration = try target.declaration.native(), .next_lsn = try unsigned(target.accepted_lsn), .origins = target.origins } else null, .historical = if (v.historical) |history| .{ .snapshot = try q.catalog.DirectHistory.Selector.decode(history.selector), .accepted = try history.accepted.native(), .pin = try history.pin.native() } else null, .row_type = try v.row_type.cloneInto(alloc), .collations = try f.QueryCollations.fromSlice(v.row_type, v.collations) } };
-            },
-            .document => |v| blk: {
-                if (v.projections.len == 0 or v.projections.len > m.max_columns) return error.InvalidProjection;
-                const projections = try alloc.alloc(q.SourceDefinition.Projection, v.projections.len);
-                for (projections, v.projections) |*out, in| out.* = .{ .column = try in.column.native(), .path = try path(alloc, in.path), .relative = in.relative, .mode = in.mode, .text_bytes = in.text_bytes, .text_steps = in.text_steps };
-                break :blk .{ .document = .{ .reference = try v.reference.native(), .change_format = v.change_format, .expand = if (v.expand) |names| try path(alloc, names) else null, .projections = projections } };
             },
         };
         const result: q.SourceDefinition = .{ .version = self.version, .resource = self.resource, .source = source };
@@ -165,11 +120,6 @@ pub const Source = struct {
         return .{ .version = value.version, .resource = value.resource, .source = switch (value.source) {
             .kv => |v| .{ .kv = .{ .prefix = try a.hex(alloc, v.prefix.slice()), .key = v.key, .value = v.value } },
             .table => |v| .{ .table = .{ .scope = try q.catalog.TableValues.Scope.foreign(alloc, v.scope), .owner = v.owner, .branch = try a.decimal(alloc, v.branch), .namespace = v.namespace, .object = try a.decimal(alloc, v.object), .interpretation = .{ .revision = try a.decimal(alloc, v.interpretation.interpretation.revision), .digest = v.interpretation.interpretation.digest, .bytes = try a.decimal(alloc, v.interpretation.content.bytes), .schema = v.interpretation.schema_fingerprint }, .semantics = try semanticValues(alloc, v), .historical = try historicalValues(alloc, v.historical), .projection = if (v.projection) |target| .{ .declaration = try q.catalog.DirectTableValues.Stored.foreign(alloc, target.declaration), .accepted_lsn = try a.decimal(alloc, target.next_lsn), .origins = target.origins } else null, .row_type = try v.row_type.cloneInto(alloc), .collations = try alloc.dupe(f.TableSchema.Collation, v.collations.columns[0..v.row_type.structure.len]) } },
-            .document => |v| blk: {
-                const projections = try alloc.alloc(Projection, v.projections.len);
-                for (projections, v.projections) |*out, in| out.* = .{ .column = try DecoderColumn.fromNative(alloc, in.column), .path = try foreignPath(alloc, in.path), .relative = in.relative, .mode = in.mode, .text_bytes = in.text_bytes, .text_steps = in.text_steps };
-                break :blk .{ .document = .{ .reference = try d.Reference.fromNative(alloc, v.reference), .change_format = v.change_format, .expand = if (v.expand) |names| try foreignPath(alloc, names) else null, .projections = projections } };
-            },
         } };
     }
 };

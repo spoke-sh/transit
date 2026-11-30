@@ -8,7 +8,7 @@ const d = p.Diagnostic;
 const Self = @This();
 pub const encoded_bytes = 104;
 pub const Operation = enum(u8) { validate = 1, predicate = 2, count = 3, sum = 4, projection = 5 };
-pub const KeyKind = enum(u8) { none = 0, kv = 1, table = 2, element = 3 };
+pub const KeyKind = enum(u8) { none = 0, kv = 1, table = 2 };
 pub const Decoding = enum(u8) { none = 0, invalid_utf8 = 1, invalid_length = 2, invalid_boolean = 3, nonfinite_float = 4 };
 resource: u64,
 revision: ?u64,
@@ -76,12 +76,6 @@ pub fn capture(bound: q.fuze.LogicalQuery.Plan, page: *const q.UnifiedSource.Bat
             value.key_length = 20;
             @memcpy(value.keyPrefixMut()[0..20], &try id.encode());
         },
-        .element => |id| {
-            value.key_kind = .element;
-            value.key_length = 16;
-            std.mem.writeInt(u64, value.keyPrefixMut()[0..8], id.counter, .little);
-            std.mem.writeInt(u64, value.keyPrefixMut()[8..16], id.replica, .little);
-        },
     };
     if (index < page.column_count) if (page.decoding[failed.page_row][index]) |decoder| {
         value.decoding = switch (decoder.reason) {
@@ -113,13 +107,12 @@ pub fn validate(self: Self) !void {
     if ((self.operation == .predicate or self.operation == .projection) != (self.instruction != null)) return error.InvalidRuntimeWitness;
     if (self.instruction) |index| if (index >= @as(usize, if (self.operation == .projection) q.fuze.ScalarProgram.max_instructions else m.PredicateProgram.max_instructions)) return error.InvalidRuntimeWitness;
     switch (self.key_kind) {
-        .none => if (self.key_length != 0 or self.kind != .document) return error.InvalidRuntimeWitness,
+        .none => return error.InvalidRuntimeWitness,
         .kv => if (self.kind != .kv or self.key_length > p.Value.max_bytes) return error.InvalidRuntimeWitness,
         .table => {
             if (self.kind != .table or self.key_length != 20) return error.InvalidRuntimeWitness;
             _ = try q.fuze.TableRow.Identity.decode(self.keyPrefix()[0..20]);
         },
-        .element => if (self.kind != .document or self.key_length != 16) return error.InvalidRuntimeWitness,
     }
     if (!std.mem.allEqual(u8, self.detail[self.column_length + self.keyPrefix().len ..], 0)) return error.InvalidRuntimeWitness;
     if (self.actual_bytes > p.Value.max_bytes or (self.decoding == .none and self.actual_bytes != 0) or (self.decoding != .none and self.kind != .kv)) return error.InvalidRuntimeWitness;
@@ -165,7 +158,7 @@ pub fn decode(bytes: []const u8) !Self {
     value.instruction = if (instruction == 255) null else instruction;
     const flags = try in.takeByte();
     if (flags & 0xe0 != 0) return error.InvalidRuntimeWitness;
-    value.key_kind = std.enums.fromInt(KeyKind, flags & 3).?;
+    value.key_kind = std.enums.fromInt(KeyKind, flags & 3) orelse return error.InvalidRuntimeWitness;
     value.decoding = std.enums.fromInt(Decoding, (flags >> 2) & 7) orelse return error.InvalidRuntimeWitness;
     value.expected = std.enums.fromInt(q.fuze.Types.Tag, try in.takeByte()) orelse return error.InvalidRuntimeWitness;
     const length = try in.takeByte();
@@ -194,7 +187,6 @@ pub fn enrich(self: Self, value: *d) !void {
     switch (self.key_kind) {
         .none => try value.absent(.source_key, .execution, .inapplicable),
         .table => try value.text(.source_key, .execution, try std.fmt.bufPrint(&buffer, "{x}", .{key})),
-        .element => try value.text(.source_key, .execution, try std.fmt.bufPrint(&buffer, "{d}:{d}", .{ std.mem.readInt(u64, key[0..8], .little), std.mem.readInt(u64, key[8..16], .little) })),
         .kv => try value.add(.{ .field = .source_key, .origin = .execution, .availability = if (key.len < self.key_length) .truncated else .provided, .value = .{ .text = try d.Text.init(try std.fmt.bufPrint(&buffer, "{x}", .{key})) } }),
     }
     if (self.decoding != .none) {
@@ -246,14 +238,14 @@ test "runtime column prefixes retain complete UTF-8 at each source boundary" {
     const t = std.testing;
     const name = "あいうえおかきくけこ";
     const schema: q.fuze.Types.Type = .{ .structure = &.{.{ .name = name, .type = .int64 }} };
-    for ([_]m.SourceKind{ .table, .kv, .document }) |kind| {
+    for ([_]m.SourceKind{ .table, .kv }) |kind| {
         const basis: q.Basis = .{ .cut = .{ .kind = kind, .resource = 7, .position = if (kind == .table) .{ .table = @splat(1) } else .{ .native_revision = 1 } }, .contract = @splat(7), .schema = try schema.fingerprint() };
         const bound: q.fuze.LogicalQuery.Plan = .{ .schema = schema, .source_basis = try basis.fingerprint(), .projection = &.{0} };
         var page: q.UnifiedSource.Batch = .{ .basis = basis, .count = 1, .column_count = 1 };
         page.keys[0] = switch (kind) {
             .table => .{ .table = .{ .origin = 1, .operation = 2, .ordinal = 3 } },
             .kv => .{ .kv = try p.Value.init("key") },
-            .document => null,
+            .document => unreachable,
         };
         const witness = try capture(bound, &page, .{ .operation = .validate, .row = 1, .page_row = 0, .column = 0 });
         try t.expect(witness.column_truncated);

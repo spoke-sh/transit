@@ -13,7 +13,6 @@ pub fn local(cause: anyerror, bound: q.fuze.LogicalQuery.Plan, page: *const q.Un
     if (page.keys[failed.page_row]) |key| switch (key) {
         .kv => if (page.basis.cut.kind != .kv) return error.InvalidExecutionDiagnostic,
         .table => if (page.basis.cut.kind != .table) return error.InvalidExecutionDiagnostic,
-        .element => if (page.basis.cut.kind != .document) return error.InvalidExecutionDiagnostic,
     };
     const failure = q.QueryFailure.fromError(cause, .execution) orelse return error.UnmappedQueryDiagnostic;
     const code = switch (failure.code) {
@@ -42,10 +41,6 @@ pub fn local(cause: anyerror, bound: q.fuze.LogicalQuery.Plan, page: *const q.Un
             const prefix = value.slice()[0..@min(value.len, buffer.len / 2)];
             const text = try std.fmt.bufPrint(&buffer, "{x}", .{prefix});
             try result.add(.{ .field = .source_key, .origin = .execution, .availability = if (prefix.len < value.len) .truncated else .provided, .value = .{ .text = try d.Text.init(text) } });
-        },
-        .element => |id| {
-            var buffer: [64]u8 = undefined;
-            try result.text(.source_key, .execution, try std.fmt.bufPrint(&buffer, "{d}:{d}", .{ id.counter, id.replica }));
         },
     } else try result.absent(.source_key, .execution, .inapplicable);
     if (page.decoding[failed.page_row][index]) |decoder| {

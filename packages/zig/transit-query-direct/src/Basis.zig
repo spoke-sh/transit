@@ -52,7 +52,7 @@ contract: [32]u8,
 schema: [32]u8,
 pub fn from(source: anytype, cut: Cut) !Self {
     try cut.validate();
-    if (cut.resource != source.resource or cut.kind != std.meta.activeTag(source.source)) return error.SourceChanged;
+    if (cut.resource != source.resource or @backingInt(cut.kind) != @backingInt(std.meta.activeTag(source.source))) return error.SourceChanged;
     var fields: [q.fuze.TableSchema.max_columns]q.fuze.Types.Field = undefined;
     return .{ .cut = cut, .contract = try source.fingerprint(), .schema = try (try source.schema(&fields)).fingerprint() };
 }
