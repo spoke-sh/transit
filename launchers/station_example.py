@@ -16,9 +16,10 @@ def ledger_command(binary, flag, path):
     result = subprocess.run([binary, flag, path],
                             capture_output=True, text=True, timeout=180)
     if result.returncode:
-        last = result.stderr.strip().split('\n')[-1]
-        if flag in ('--inspect', '--query-result') and last == 'error: LedgerObservationUnavailable':
-            raise LedgerObservationUnavailable(f'Ledger {flag}: {last}')
+        # Debug builds append stack frames after Zig's terminal error line.
+        terminal = next((line for line in result.stderr.splitlines() if line.startswith('error: ')), None)
+        if flag in ('--inspect', '--query-result') and terminal == 'error: LedgerObservationUnavailable':
+            raise LedgerObservationUnavailable(f'Ledger {flag}: {terminal}')
         raise RuntimeError(f'Ledger {flag} failed: {result.stderr.strip()}')
     return json.loads(result.stdout)
 
