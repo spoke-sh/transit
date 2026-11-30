@@ -37,9 +37,49 @@ pub const Authentication = enum { password, trust, peer };
 pub const Source = struct {
     name: []const u8,
     database: []const u8,
-    connection: g.query.UnifiedClient.Connection,
     key_file: []const u8,
-    workspace: g.query.Workspace.Config,
+    route: union(enum) {
+        workspace: struct { connection: g.query.UnifiedClient.Connection, workspace: g.query.Workspace.Config },
+        document_revision: struct { connection: g.catalog.DirectTableProtocol.Connection, source: g.direct.DirectRevisionSelect.Source },
+    },
+
+    pub fn principal(self: Source) u64 {
+        return switch (self.route) {
+            inline else => |r| r.connection.principal,
+        };
+    }
+    pub fn role(self: Source) ?u64 {
+        return switch (self.route) {
+            inline else => |r| r.connection.role,
+        };
+    }
+    pub fn realm(self: Source) u64 {
+        return switch (self.route) {
+            .workspace => |r| r.connection.realm,
+            .document_revision => |r| r.connection.scope.realm,
+        };
+    }
+    fn validateRoute(self: Source) !void {
+        switch (self.route) {
+            .document_revision => |r| {
+                try r.connection.validate();
+                try r.connection.object(r.source.revision.target.partition.interpretation.object);
+                _ = try r.source.fingerprint();
+            },
+            .workspace => |r| {
+                if (r.workspace.source.source == .table) {
+                    const table = r.workspace.source.source.table;
+                    const scope = try table.scope.native();
+                    const executor = r.workspace.executor orelse return error.InvalidGatewayConfiguration;
+                    if (scope.realm != r.connection.realm or scope.resource != r.workspace.source.resource or executor == 0 or executor > p.max_counter) return error.InvalidGatewayConfiguration;
+                } else if (r.workspace.source.resource != r.connection.resource) return error.InvalidGatewayConfiguration;
+                inline for (.{ "realm", "principal", "source", "resource", "requester", "requests" }) |field| {
+                    const id = @field(r.connection, field);
+                    if (id == 0 or id > p.max_counter) return error.InvalidGatewayConfiguration;
+                }
+            },
+        }
+    }
 };
 pub const Account = struct {
     name: []const u8,
@@ -142,25 +182,16 @@ pub fn validate(self: Self) !void {
             try validateName(source.name);
             try path(source.key_file);
             const binding = try value.database(source.database);
-            if (source.connection.realm != value.execution.realm or source.connection.role != binding.role) return error.InvalidGatewayConfiguration;
-            if (source.workspace.source.source == .table) {
-                const table = source.workspace.source.source.table;
-                const scope = try table.scope.native();
-                const executor = source.workspace.executor orelse return error.InvalidGatewayConfiguration;
-                if (scope.realm != source.connection.realm or scope.resource != source.workspace.source.resource or executor == 0 or executor > p.max_counter) return error.InvalidGatewayConfiguration;
-            } else if (source.workspace.source.resource != source.connection.resource) return error.InvalidGatewayConfiguration;
-            inline for (.{ "realm", "principal", "source", "resource", "requester", "requests" }) |field| {
-                const id = @field(source.connection, field);
-                if (id == 0 or id > p.max_counter) return error.InvalidGatewayConfiguration;
-            }
+            if (source.realm() != value.execution.realm or source.role() != binding.role) return error.InvalidGatewayConfiguration;
+            try source.validateRoute();
             for (value.sources[0..j]) |other| if (std.mem.eql(u8, source.name, other.name)) return error.InvalidGatewayConfiguration;
             // A source caller owns a separate durable submission sequence. It
             // cannot alias a Table coordinator, worker, or another source lane.
             for (self.accounts) |other| {
-                if (other.execution.realm != source.connection.realm) continue;
+                if (other.execution.realm != source.realm()) continue;
                 const l = other.execution;
-                if (l.table_principal == source.connection.principal) return error.InvalidGatewayConfiguration;
-                for (other.sources) |*candidate| if (candidate != &value.sources[j] and candidate.connection.principal == source.connection.principal) return error.InvalidGatewayConfiguration;
+                if (l.table_principal == source.principal()) return error.InvalidGatewayConfiguration;
+                for (other.sources) |*candidate| if (candidate != &value.sources[j] and candidate.principal() == source.principal()) return error.InvalidGatewayConfiguration;
             }
         }
     }
@@ -215,29 +246,31 @@ test "SQL mappings reject shared native sequence owners and mismatched catalogs"
         .name = "events",
         .database = "data",
         .key_file = "/private/source",
-        .connection = .{ .realm = 1, .principal = 12, .source = 13, .resource = 14, .requester = 15, .requests = 16, .role = null },
-        .workspace = .{
-            .name = "events",
-            .executor = 17,
-            .source = .{ .resource = 8, .source = .{ .table = .{
-                .scope = .{ .realm = 1, .resource = 8, .catalog = "1" },
-                .owner = 9,
-                .branch = "1",
-                .namespace = 1,
-                .object = "1",
-                .interpretation = .{ .revision = "1", .digest = @splat(1), .bytes = "1", .schema = @splat(2) },
-                .row_type = .{ .structure = &.{.{ .name = "id", .type = .int64 }} },
-                .collations = &.{.none},
-            } } },
-            .limits = .{ .pages = "100", .segments = "10", .result_bytes = "65536" },
-        },
+        .route = .{ .workspace = .{
+            .connection = .{ .realm = 1, .principal = 12, .source = 13, .resource = 14, .requester = 15, .requests = 16, .role = null },
+            .workspace = .{
+                .name = "events",
+                .executor = 17,
+                .source = .{ .resource = 8, .source = .{ .table = .{
+                    .scope = .{ .realm = 1, .resource = 8, .catalog = "1" },
+                    .owner = 9,
+                    .branch = "1",
+                    .namespace = 1,
+                    .object = "1",
+                    .interpretation = .{ .revision = "1", .digest = @splat(1), .bytes = "1", .schema = @splat(2) },
+                    .row_type = .{ .structure = &.{.{ .name = "id", .type = .int64 }} },
+                    .collations = &.{.none},
+                } } },
+                .limits = .{ .pages = "100", .segments = "10", .result_bytes = "65536" },
+            },
+        } },
     }};
     accounts[0].sources = &sources;
     try config.validate(); // Table data and native progress have different IDs.
-    sources[0].workspace.executor = null;
+    sources[0].route.workspace.workspace.executor = null;
     try t.expectError(error.InvalidGatewayConfiguration, config.validate());
-    sources[0].workspace.executor = 17;
-    sources[0].workspace.source.resource = 14;
+    sources[0].route.workspace.workspace.executor = 17;
+    sources[0].route.workspace.workspace.source.resource = 14;
     try t.expectError(error.InvalidGatewayConfiguration, config.validate());
     accounts[0].sources = &.{};
     var duplicated = [_]Account{ accounts[0], accounts[0] };

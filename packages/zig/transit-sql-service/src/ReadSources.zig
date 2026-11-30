@@ -7,11 +7,16 @@ pub fn attach(runtime: *g.DatabaseRuntime, directory: std.Io.Dir, sources: []con
 fn resolve(context: *const anyopaque, index: usize, allocator: std.mem.Allocator, io: std.Io, transport: *g.wire.Client) !?g.catalog.DirectTableClient {
     const sources: [*]const g.Configuration.Source = @ptrCast(@alignCast(context));
     const source = sources[index];
-    if (source.workspace.source.source != .table) return null;
+    const connection = switch (source.route) {
+        .document_revision => |r| r.connection,
+        .workspace => |r| workspace: {
+            if (r.workspace.source.source != .table) return null;
+            var scratch = std.heap.ArenaAllocator.init(allocator);
+            defer scratch.deinit();
+            const definition = try r.workspace.source.native(scratch.allocator());
+            break :workspace try definition.source.table.connectionFor(r.connection.realm, r.connection.principal, r.connection.role);
+        },
+    };
     const key = try g.wire.readKey(allocator, io, source.key_file);
-    var scratch: std.heap.ArenaAllocator = .init(allocator);
-    defer scratch.deinit();
-    const definition = try source.workspace.source.native(scratch.allocator());
-    const connection = try definition.source.table.connectionFor(source.connection.realm, source.connection.principal, source.connection.role);
     return .{ .allocator = allocator, .authority = transport, .service = transport, .connection = connection, .key = key };
 }

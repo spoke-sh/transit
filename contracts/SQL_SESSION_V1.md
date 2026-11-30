@@ -584,6 +584,23 @@ recorded domain evidence, distinct from a transport error or a pending status.
 `context` lists currently authorized service-owned source names for the selected
 database. Source bindings contain the server's connection, key reference, decoder
 or Table/Document definition, SQL alias and budgets. Clients supply only the name.
+A source entry selects either a `workspace` route or a `document_revision`
+route. The latter supplies a direct database connection and a named projection
+over one Document target, with an optional fixed revision and bounded Fuze
+execution limits. An interactive read journals its pin and release identities
+before acquisition. The `document_revision` observation identifies the signed
+request, original cut, selected revision and retained source. Repeated and
+terminal batches require current permission to disclose that pin.
+
+Capturing that same SELECT uses the database's registered Query Queue. SQL
+persists the source name and binding fingerprint, the compiled projection and
+its typed operands under the original token. A replacement resolves the
+recorded requester and checks its current identity, login role and source
+authorization before reporting status or reading retained pages. The account
+can inspect the token from a fresh session without selecting that source again.
+Changing the source binding prevents use of the old token through the new
+binding.
+
 The source caller has a dedicated principal sequence and the SQL account's login
 role and selected database role. A declaration alone grants no native access.
 

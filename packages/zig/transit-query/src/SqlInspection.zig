@@ -55,15 +55,18 @@ fn inspectPredicate(allocator: Allocator, predicate: @FieldType(f.LogicalQuery.P
         },
     };
 }
-pub const Explanation = struct {
-    operators: []const Operator,
-    predicate: Predicate,
-    projection: []const []const u8,
-    limit: ?[]const u8,
-    aggregate: m.Plan.Aggregate,
-    columns: []const v.Column,
-    budgets: v.Limits,
-};
+pub const Explanation = ExplanationFor(v.Limits);
+pub fn ExplanationFor(comptime Budgets: type) type {
+    return struct {
+        operators: []const Operator,
+        predicate: Predicate,
+        projection: []const []const u8,
+        limit: ?[]const u8,
+        aggregate: m.Plan.Aggregate,
+        columns: []const v.Column,
+        budgets: Budgets,
+    };
+}
 pub const Details = union(enum) {
     description: struct { columns: []const v.Column },
     tables: []const []const u8,
@@ -119,7 +122,7 @@ pub fn applyDiagnostic(allocator: Allocator, client: anytype, request: Request, 
             };
             return err;
         };
-        break :blk .{ .explanation = try explain(allocator, bundle.plan, bundle.plan.schema, limits) };
+        break :blk .{ .explanation = try explain(allocator, bundle.plan, bundle.plan.schema, try v.Limits.fromNative(allocator, limits)) };
     } else return error.UnsupportedStatement;
     const current = try client.describe(definition);
     if (details == .explanation and !current.limits.permits(limits)) return error.QueryBudgetExceeded;
@@ -134,7 +137,7 @@ pub fn applyDiagnostic(allocator: Allocator, client: anytype, request: Request, 
         .details = details,
     };
 }
-fn explain(allocator: Allocator, plan: f.LogicalQuery.Plan, schema: types.Type, limits: q.Bundle.Limits) !Explanation {
+pub fn explain(allocator: Allocator, plan: f.LogicalQuery.Plan, schema: types.Type, budgets: anytype) !ExplanationFor(@TypeOf(budgets)) {
     var output: [q.SourceDefinition.max_columns]types.Field = undefined;
     const output_schema = try plan.outputSchema(&output);
     var operators: [4]Operator = undefined;
@@ -164,7 +167,7 @@ fn explain(allocator: Allocator, plan: f.LogicalQuery.Plan, schema: types.Type, 
         .limit = if (plan.limit) |limit| try a.decimal(allocator, limit) else null,
         .aggregate = plan.aggregate,
         .columns = try v.foreignColumns(allocator, output_schema),
-        .budgets = try v.Limits.fromNative(allocator, limits),
+        .budgets = budgets,
     };
 }
 

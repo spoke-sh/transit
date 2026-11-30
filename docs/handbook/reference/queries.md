@@ -494,6 +494,15 @@ signed identity and selected role through both the retained data reader and the
 current metadata reader. Native SELECT remains required for empty results and
 `LIMIT 0`; raw-resource read permission does not replace that Table check.
 
+A named Document revision source exposes a typed projection in SQL. Its
+declaration identifies a Document and either a fixed revision or the head at
+admission. A query against that name can filter, aggregate or expand declared
+list elements. The result includes its revision receipt. Fetching the last
+batch again checks the source requester's current access. Capturing the same
+statement in the registered Queue preserves its bound values and revision
+across a SQL gateway restart. Status and result reads use the source requester
+recorded with the original account token.
+
 Interactive execution failures identify the first failing scan row, source column
 and operation. Predicate failures include the zero-based postfix instruction;
 eager evaluation reports a later failing atom even when an earlier atom would

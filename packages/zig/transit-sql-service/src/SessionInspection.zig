@@ -467,7 +467,7 @@ pub fn validate(self: *Self, host: *g.Session) !void {
     if (self.source) {
         const source = host.source orelse return error.UnknownSqlSource;
         try source.current();
-        _ = try source.client.describe(source.definition);
+        _ = try source.describe();
     }
     if (self.metadata) |binding| {
         if ((self.historical_namespace orelse self.inspected_namespace orelse host.namespace) != binding.namespace) return error.CatalogIdentityConflict;
@@ -505,10 +505,8 @@ fn prepareSource(host: *g.Session, source: *g.SourceSession, sql: []const u8) !?
         arena.deinit();
         return null;
     }
-    const workspace = source.configuration.workspace;
-    const result = try g.query.SqlInspection.apply(a, &source.client, .{ .scope = .{ .name = workspace.name, .source = workspace.source, .limits = workspace.limits }, .sql = sql });
     const rows = try a.alloc([]const f.Types.Values.Cell, 1);
-    rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try g.query.protocol.Json.valueAlloc(a, result))});
+    rows[0] = try a.dupe(f.Types.Values.Cell, &.{text(try source.inspection(a, sql))});
     return .{ .arena = arena, .source = true, .kind = if (explain) .plan else .catalog, .rows = rows, .output = &.{.{ .name = "source_inspection", .type = .utf8 }} };
 }
 pub fn deinit(self: *Self) void {

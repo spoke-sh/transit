@@ -116,14 +116,14 @@ pub const Prepared = union(enum) {
     pub fn parameters(self: *const Prepared) []const f.Types.Type {
         return switch (self.*) {
             .native => |*value| value.parameters(),
-            .source => |*value| value.template.parameterTypes(),
+            .source => |*value| value.parameters(),
             .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector, .catalog_view => &.{},
         };
     }
     pub fn fields(self: *const Prepared) []const f.Types.Field {
         return switch (self.*) {
             .native => |*value| value.fields(),
-            .source => |*value| value.output.type.structure,
+            .source => |*value| value.fields(),
             .captured => |*value| value.output.type.structure,
             .workload => |*value| value.output.type.structure,
             .transaction, .managed, .connector, .catalog_view => &.{},
@@ -243,10 +243,13 @@ pub const Read = struct {
                 };
                 break :blk .{ .independent_table_snapshots = try allocator.dupe(f.Relational.Cut, query.execution.bound.cuts) };
             },
-            .source => |source| if (source.query.bundle.source.source == .table and source.query.bundle.source.source.table.historical != null)
-                try historicalBasis(allocator, source.query.bundle.source.source.table.historical.?.snapshot, source.query.table.?, source.query.basis, source.query.bundle.source.source.table.projection)
-            else
-                sourceBasis(source.query.basis),
+            .source => |selected| switch (selected) {
+                .workspace => |source| if (source.query.bundle.source.source == .table and source.query.bundle.source.source.table.historical != null)
+                    try historicalBasis(allocator, source.query.bundle.source.source.table.historical.?.snapshot, source.query.table.?, source.query.basis, source.query.bundle.source.source.table.projection)
+                else
+                    sourceBasis(source.query.basis),
+                .document_revision => |r| .{ .document_revision = r.pin.document.?.receipt.?.revision },
+            },
             .captured => |captured| if (captured.pair_basis) |cuts| .{ .independent_table_snapshots = try allocator.dupe(f.Relational.Cut, &cuts) } else if (captured.document_basis) |receipt| switch (receipt) {
                 .collection => |collection| .{ .document = collection },
                 .revision => |revision| .{ .document_revision = revision },
@@ -328,12 +331,7 @@ pub const Read = struct {
                     for (declared.resources, definitions[extra..]) |resource, *definition| definition.* = resource.interpretation();
                     metadata.definitions = definitions;
                 }
-                if (prepared.source) {
-                    const definition = self.host.source.?.definition;
-                    var fields: [q.SourceDefinition.max_columns]f.Types.Field = undefined;
-                    const schema = try definition.schema(&fields);
-                    metadata.source = .{ .resource = definition.resource, .contract = try definition.fingerprint(), .schema = try schema.fingerprint() };
-                }
+                if (prepared.source) metadata.source = try self.host.source.?.metadata();
             },
             .settings => |settings| {
                 metadata.kind = if (settings.plan.statement == .catalog) .catalog else .settings;
@@ -397,6 +395,7 @@ pub const Read = struct {
         try self.builder.reset(maximum, g.results.BatchBuilder.max_bytes);
         self.disclosure = .{ .transaction = self.transaction, .transaction_context = self.transaction_context };
         if (self.value == .document) self.disclosure.document = self.value.document.engine.scan.pin;
+        if (self.value == .source and self.value.source == .document_revision) self.disclosure.document_revision = self.value.source.document_revision.pin.document.?.receipt.?.revision;
         if (self.value == .workload) self.disclosure.workload = self.value.workload.reference;
         var complete = false;
         while (self.builder.len < maximum) {
@@ -832,10 +831,7 @@ pub fn validate(self: *Self, prepared: *Prepared) !void {
 pub fn bind(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !void {
     switch (prepared.*) {
         .native => |*statement| try statement.checkValues(self.allocator, values),
-        .source => |*statement| {
-            var bound = try self.source.?.bind(statement, values);
-            bound.deinit();
-        },
+        .source => |*statement| try self.source.?.checkValues(statement, values),
         .probe, .settings, .inspection, .captured, .workload, .transaction, .managed, .connector, .catalog_view => if (values.len != 0) return error.WireParameterCountMismatch,
     }
 }

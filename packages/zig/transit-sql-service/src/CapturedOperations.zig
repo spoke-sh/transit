@@ -25,7 +25,7 @@ pub fn select(host: *g.Session, id: u64) !void {
     var reader = try host.observer.source();
     const item = try ops.external(host.runtime.execution, &reader, id);
     if (item.kind != .captured) return error.InvalidSqlOperationReference;
-    if (Registered.matches(item)) return host.selectSource(null);
+    if (Registered.matches(item)) return Registered.select(host, item);
     for (host.account.sources) |*source| {
         if (!std.mem.eql(u8, source.database, host.database)) continue;
         const key = try q.wire.readKey(host.allocator, host.io, source.key_file);
@@ -57,8 +57,10 @@ pub fn admit(host: *g.Session, prepared: *g.SourceSession.Prepared, values: []co
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     if (try host.fresh(g.ConfigurationOperations.find, .{ host, token, @as(?[32]u8, fingerprint) })) |ref| return status(host, ref.id);
-    const source = host.source orelse return error.UnknownSqlSource;
-    var bound = try source.bind(prepared, values);
+    const selected = host.source orelse return error.UnknownSqlSource;
+    const source = try selected.workspace();
+    if (prepared.* != .workspace) return error.SqlOperationBindingChanged;
+    var bound = try source.bind(&prepared.workspace, values);
     defer bound.deinit();
     var original: [16]u8 = @splat(0);
     for (0..8) |_| {
@@ -71,7 +73,7 @@ pub fn admit(host: *g.Session, prepared: *g.SourceSession.Prepared, values: []co
     // bundle. Authorization prepares a delegation; the source owns acquisition.
     // Recovery below reads these exact bytes and never captures current data.
     bound.bundle = if (bound.bundle.source.source == .table)
-        try source.client.authorizeCurrent(bound.bundle, source.configuration.workspace.executor orelse return error.QuerySourceUnavailable, std.mem.readInt(u64, original[0..8], .little))
+        try source.client.authorizeCurrent(bound.bundle, source.configuration.route.workspace.workspace.executor orelse return error.QuerySourceUnavailable, std.mem.readInt(u64, original[0..8], .little))
     else
         try source.client.authorizeBundle(bound.bundle);
     var buffer: [q.Bundle.max_bytes]u8 = undefined;
@@ -80,7 +82,7 @@ pub fn admit(host: *g.Session, prepared: *g.SourceSession.Prepared, values: []co
     const body = try g.catalog.DirectRecord.stage(host.table, host.account.execution.account, q.Bundle.format, compiled);
     // A lost bind response can leave work accepted without an observed ID.
     defer host.runtime.notifyExternal();
-    const reference = try ops.begin(&reader, .{ .nonce = token, .fingerprint = fingerprint, .kind = .captured, .binding = try host.account.database(host.database), .original = original, .source = source.fingerprint, .expected_generation = host.account.generation, .reservation = 1024 * 1024 }, body);
+    const reference = try ops.begin(&reader, .{ .nonce = token, .fingerprint = fingerprint, .kind = .captured, .binding = try host.account.database(host.database), .original = original, .source = selected.fingerprint, .expected_generation = host.account.generation, .reservation = 1024 * 1024 }, body);
     const item = try host.fresh(load, .{ host, reference.id });
     return status(host, item.id);
 }
@@ -96,7 +98,7 @@ pub fn status(host: *g.Session, id: u64) !api.Operation {
     // A transient capacity refusal can retry this read within the SQL deadline.
     if (Registered.matches(item)) return host.fresh(Registered.inspect, .{ host, item, false });
     const local = try host.fresh(state, .{ host, id });
-    const current = try host.fresh(q.UnifiedClient.status, .{ &host.source.?.client, try namespace(item) });
+    const current = try host.fresh(q.UnifiedClient.status, .{ &(try host.source.?.workspace()).client, try namespace(item) });
     const cancelled_before_admission = local.cancel == 1 and local.pending == 0 and local.staging == 0 and current == null;
     const complete = cancelled_before_admission or local.rejected == 1 or (current != null and terminal(current.?.phase));
     const outcome: @FieldType(api.Operation, "outcome") = if (cancelled_before_admission) .cancelled else if (local.rejected == 1) .rejected else if (complete) switch (current.?.phase) {
@@ -118,14 +120,14 @@ fn settle(host: *g.Session, id: u64, local: recovery.State) !void {
         const content = try host.fresh(bytes, .{ host, id, local.pending, @as(usize, saved.max_bytes) });
         defer host.allocator.free(content);
         const pending = try saved.decode(content);
-        const source = host.source.?;
+        const source = try host.source.?.workspace();
         try source.client.validate(pending);
         try q.protocol.Ed25519.Signature.fromBytes(pending.signed.signature).verify(&try q.protocol.Growth.digest(pending.signed.request), source.client.key.public_key);
         try host.current();
         input = (try source.client.submit(pending)).position;
         try recovery.receipt(&reader, id, local.pending, input);
     }
-    switch (try host.source.?.client.observe(input)) {
+    switch (try (try host.source.?.workspace()).client.observe(input)) {
         .pending => {},
         .committed => try recovery.processed(&reader, id, local.pending, 0),
         .rejected => try recovery.processed(&reader, id, local.pending, 1),
@@ -157,7 +159,7 @@ pub fn resumeOperation(host: *g.Session, id: u64) !api.Operation {
     }
     var reader = try host.observer.source();
     if (try recovery.busy(&reader, item)) return observed;
-    const source = host.source.?;
+    const source = try host.source.?.workspace();
     var arena: std.heap.ArenaAllocator = .init(host.allocator);
     defer arena.deinit();
     const content = try host.fresh(bytes, .{ host, id, @as(u64, 1), @as(usize, q.Bundle.max_bytes) });
@@ -215,7 +217,7 @@ pub fn prepareResult(host: *g.Session, id: u64) !Prepared {
 }
 pub fn validateResult(host: *g.Session, prepared: *Prepared) !void {
     _ = try host.fresh(load, .{ host, prepared.id });
-    if (prepared.source == .unified) _ = try host.fresh(q.UnifiedClient.authorize, .{ &host.source.?.client, prepared.source.unified.source });
+    if (prepared.source == .unified) _ = try host.fresh(q.UnifiedClient.authorize, .{ &(try host.source.?.workspace()).client, prepared.source.unified.source });
     const observed = try status(host, prepared.id);
     if (observed.phase != .terminal or observed.outcome != .applied) return error.IncompleteResult;
 }
@@ -255,7 +257,7 @@ pub const Read = struct {
         // and the same immutable page; publish progress only after validation.
         _ = self.page_arena.reset(.free_all);
         self.decoded = @as(f.LogicalInspect.Batch, undefined);
-        return self.host.source.?.client.page(self.prepared.namespace, self.cursor, self.page_arena.allocator(), self.workspace, self.arrow, &self.decoded.?) catch |err| {
+        return (try self.host.source.?.workspace()).client.page(self.prepared.namespace, self.cursor, self.page_arena.allocator(), self.workspace, self.arrow, &self.decoded.?) catch |err| {
             // page owns error cleanup; only a successful decode is live.
             self.decoded = null;
             return err;
@@ -266,12 +268,13 @@ pub const Read = struct {
         const host = self.host;
         const route = try Registered.configuration(host);
         const original = self.prepared.source.registered;
+        const caller = try original.requester(host);
         const job = original.plan.prepared;
         var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = original.sources(), .cursor = self.registered_cursor };
         var endpoint = q.wire.Client.init(host.allocator, host.io, route.url);
         defer endpoint.deinit();
         endpoint.timeout_ms = host.config.request_timeout_ms;
-        const acquired = try reader.next(host.table, &endpoint, self.page_arena.allocator(), self.workspace);
+        const acquired = try reader.next(caller, &endpoint, self.page_arena.allocator(), self.workspace);
         if (!std.meta.eql(try self.prepared.output.type.fingerprint(), acquired.schema)) return error.SourceChanged;
         if (job.request.vector) |vector| {
             const commitments = acquired.commitments orelse return error.MissingResultObservation;
@@ -287,7 +290,7 @@ pub const Read = struct {
         } else if (original.plan.statement.document) |document| {
             // Original-outcome lookup also works after release. Reopening a new
             // pin here could silently substitute a later Document cut.
-            const response = try q.direct.DirectDocumentRetention.call(host.table, .{ .original = document.acquisition.work() });
+            const response = try q.direct.DirectDocumentRetention.call(caller, .{ .original = document.acquisition.work() });
             defer response.deinit();
             const receipt = response.value.result.document_data.receipt orelse return error.MissingResultObservation;
             const retained: q.direct.DirectDocumentRetention.Retained = .{ .receipt = try g.catalog.DirectDocumentData.ReadReceipt.fromOriginal(document.acquisition.work(), receipt), .authority = job.authority };

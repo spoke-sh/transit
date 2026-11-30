@@ -392,7 +392,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
             # Fail another binding's first authority read inside context, not
             # the selected KV source's ordinary session authorization.
             bindings = json.loads((root / 'sql-gateway.json').read_text())['accounts'][0]['sources']
-            faults.fail_source_once = next(binding['connection']['principal'] for binding in bindings if binding['name'] == 'document')
+            faults.fail_source_once = next(binding['route']['workspace']['connection']['principal'] for binding in bindings if binding['name'] == 'document')
             metadata_fault = faults.failures
         context = selected.call('context')['context']
         if metadata_fault is not None:
@@ -420,7 +420,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
         selected.call(dict(close_result=batch['cursor']))
         if name == 'table':
             configured = next(source for source in json.loads((root/'sql-gateway.json').read_text())['accounts'][0]['sources'] if source['name'] == name)
-            assert configured['connection']['resource'] != configured['workspace']['source']['resource']
+            assert configured['route']['workspace']['connection']['resource'] != configured['route']['workspace']['workspace']['source']['resource']
             orphan = Client(root, port).open(name)
             held = orphan.concurrent_read('SELECT value FROM items')['batch']
             assert held['rows'] and not held['complete'] and held['observation']['data']['source']['kind'] == 'table'
@@ -476,7 +476,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
         if faults is not None and name == 'kv':
             configured = next(source for source in json.loads((root / 'sql-gateway.json').read_text())['accounts'][0]['sources'] if source['name'] == name)
             result_fault = faults.failures
-            faults.fail_result_once = (configured['connection']['principal'], configured['connection']['resource'])
+            faults.fail_result_once = (configured['route']['workspace']['connection']['principal'], configured['route']['workspace']['connection']['resource'])
         result = selected.call(dict(result=identity))['batch']
         if faults is not None and name == 'kv':
             assert faults.fail_result_once is None and faults.failures == result_fault + 1, (faults.fail_result_once, faults.failures, result_fault)

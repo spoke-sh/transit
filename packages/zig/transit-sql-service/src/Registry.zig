@@ -466,8 +466,11 @@ fn actionWithin(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: a
                     else => return err,
                 };
                 defer selected.deinit();
-                const description = try host.fresh(g.query.UnifiedClient.describe, .{ &selected.client, selected.definition });
-                try sources.append(allocator, .{ .name = configured.name, .sql_name = configured.workspace.name, .kind = std.meta.stringToEnum(@FieldType(std.meta.Elem(@FieldType(T, "sources")), "kind"), @tagName(selected.definition.source)).?, .resource = selected.definition.resource, .revision = description.resource_revision, .contract = try selected.definition.fingerprint() });
+                const description = host.fresh(g.SourceSession.describe, .{selected}) catch |err| switch (err) {
+                    error.QueryDenied, error.AccessDenied, error.CatalogDenied, error.SqlSourceIdentityMismatch => continue,
+                    else => return err,
+                };
+                try sources.append(allocator, description);
             }
             return .{ .context = .{ .account = host.account.execution.account, .database = host.database, .source = host.sourceName(), .transaction = host.transaction.handle, .sources = sources.items } };
         },
@@ -567,7 +570,7 @@ fn actionWithin(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: a
                 if (host.config.settings != null) {
                     if (try g.query.SettingsAssistance.complete(allocator, try @import("SessionSettings.zig").client(host), assistance_request, host.source == null)) |settings| break :result settings;
                 }
-                if (host.source) |source| break :result (try g.query.Workspace.apply(allocator, &source.client, source.configuration.workspace, .{ .assist = assistance_request })).assistance;
+                if (host.source) |source| break :result try source.assist(allocator, assistance_request);
                 break :result try g.query.DirectTableAssistance.complete(allocator, host.table, host.namespace, assistance_request);
             };
             const T = @FieldType(@FieldType(api.Response, "result"), "assistance");
@@ -653,12 +656,16 @@ fn execute(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: @Field
     }
     if (input.captured and prepared.* == .source) {
         slot.acceptance_possible = true;
-        return .{ .operation = try g.CapturedOperations.admit(host, &prepared.source, values, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
+        const token = input.token orelse return error.SqlAdmissionTokenRequired;
+        return .{ .operation = switch (prepared.source) {
+            .workspace => try g.CapturedOperations.admit(host, &prepared.source, values, token, digest.?),
+            .document_revision => |*revision| try g.RegisteredCapture.admit(host, .{ .document_revision = revision }, values, token, digest.?),
+        } };
     }
     if (input.captured and prepared.* == .native and !prepared.mutation()) {
         if ((prepared.native.plan != .select and prepared.native.plan != .document_select and prepared.native.plan != .relational) or host.transaction.active()) return error.CapturedSourceRequired;
         slot.acceptance_possible = true;
-        return .{ .operation = try g.RegisteredCapture.admit(host, &prepared.native, values, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
+        return .{ .operation = try g.RegisteredCapture.admit(host, .{ .native = &prepared.native }, values, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
     }
     if (prepared.* == .settings and prepared.settings.plan.statement == .reload) {
         slot.acceptance_possible = true;
@@ -734,7 +741,9 @@ fn batch(self: *Self, slot: *Slot, ordinal: u64) !api.Batch {
     }
     cursor.batch = .{ .instance = self.instance, .cursor = cursor.id, .ordinal = ordinal, .schema = cursor.schema_hash, .observation = cursor.observation_hash, .description = if (ordinal == 0) .{ .schema = cursor.schema.?, .observation = cursor.observation.? } else null, .rows = result.len, .columns = columns, .completion = if (result.complete) try cursor.read.?.completion(cursor.rows) else null };
     cursor.disclosure = cursor.read.?.disclosure;
-    if (result.complete) {
+    // A repeat of the terminal revision batch must still validate its original
+    // signed pin. Closing this cursor (or expiring its session) releases it.
+    if (result.complete and cursor.disclosure.document_revision == null) {
         host.closeRead(cursor.read.?);
         cursor.read = null;
     }

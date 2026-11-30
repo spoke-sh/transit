@@ -1,201 +1,264 @@
-//! Explicit service-owned source bindings. Selection grants no authority: the
-//! current SQL login, source caller role, policy and source identity are checked
-//! independently. One session owns its read transport and leased snapshot.
+//! A SQL source fixes its requester, route and projection. Each operation reads
+//! that caller's current identity and the owning source's authorization.
 const std = @import("std");
 const g = @import("root.zig");
-const q = g.query;
+const c = g.catalog;
 const f = g.fuze;
+const Workspace = @import("WorkspaceSourceSession.zig");
+const Revision = g.direct.DirectRevisionSelect;
 const Self = @This();
 host: *g.Session,
 configuration: *const g.Configuration.Source,
-arena: std.heap.ArenaAllocator,
-definition: q.SourceDefinition,
-client: q.UnifiedClient,
 fingerprint: [32]u8,
+route: union(enum) { workspace: *Workspace, document_revision: c.DirectTableClient },
 
-pub fn init(host: *g.Session, configuration: *const g.Configuration.Source) !*Self {
+pub fn bindingFingerprint(allocator: std.mem.Allocator, configured: *const g.Configuration.Source, key: [32]u8) ![32]u8 {
+    const encoded = try c.protocol.Json.valueAlloc(allocator, .{ configured.name, configured.database, configured.route, key });
+    defer allocator.free(encoded);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(encoded, &digest, .{});
+    return digest;
+}
+
+pub fn init(host: *g.Session, configured: *const g.Configuration.Source) !*Self {
+    const key = try g.wire.readKey(host.allocator, host.io, configured.key_file);
+    const fingerprint = try bindingFingerprint(host.allocator, configured, key.public_key.toBytes());
     const self = try host.allocator.create(Self);
     errdefer host.allocator.destroy(self);
-    var arena: std.heap.ArenaAllocator = .init(host.allocator);
-    errdefer arena.deinit();
-    const key = try q.wire.readKey(host.allocator, host.io, configuration.key_file);
-    const definition = try configuration.workspace.source.native(arena.allocator());
-    if (definition.source != .table and definition.resource != configuration.connection.resource) return error.QueryIdentityMismatch;
-    try (try configuration.workspace.limits.native()).validate();
-    var caller: q.UnifiedClient = .{ .wire = &host.wire, .connection = configuration.connection, .key = key };
-    if (definition.source == .table) {
-        const connection = try definition.source.table.connectionFor(configuration.connection.realm, configuration.connection.principal, configuration.connection.role);
-        caller.tables = .{ .allocator = host.allocator, .authority = &host.wire, .service = &host.wire, .connection = connection, .key = key };
-    }
-    self.* = .{ .host = host, .configuration = configuration, .arena = arena, .definition = definition, .client = caller, .fingerprint = undefined };
-    self.fingerprint = try bindingFingerprint(host.allocator, configuration, key.public_key.toBytes());
-    try self.current();
-    // A source configuration fixes a route and policy, not the current Table
-    // schema. Accepted historical work must be recoverable after live DDL.
+    self.* = .{ .host = host, .configuration = configured, .fingerprint = fingerprint, .route = switch (configured.route) {
+        .workspace => .{ .workspace = try Workspace.init(host, configured, key) },
+        .document_revision => |r| .{ .document_revision = .{ .allocator = host.allocator, .authority = &host.wire, .service = &host.wire, .connection = r.connection, .key = key } },
+    } };
+    errdefer std.crypto.secureZero(u8, std.mem.asBytes(self));
+    if (self.route == .document_revision) _ = try self.currentRequester();
     return self;
-}
-pub fn bindingFingerprint(allocator: std.mem.Allocator, configuration: *const g.Configuration.Source, public_key: [32]u8) ![32]u8 {
-    const identity = try q.protocol.Json.valueAlloc(allocator, .{ configuration.name, configuration.database, configuration.connection, public_key, configuration.workspace });
-    defer allocator.free(identity);
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(identity, &digest, .{});
-    return digest;
 }
 pub fn deinit(self: *Self) void {
     const allocator = self.host.allocator;
-    self.arena.deinit();
+    if (self.route == .workspace) self.route.workspace.deinit();
     std.crypto.secureZero(u8, std.mem.asBytes(self));
     allocator.destroy(self);
 }
-pub fn current(self: *Self) !void {
-    const key = try q.wire.readKey(self.host.allocator, self.host.io, self.configuration.key_file);
-    if (!std.mem.eql(u8, &key.public_key.toBytes(), &self.client.key.public_key.toBytes())) return error.SqlSourceCredentialChanged;
-    const identity = (try self.client.authorizationClient().read(.identity)).body.authorization.body.identity;
-    if (identity.principal != self.client.connection.principal or identity.login_role != self.host.credential.login_role) return error.SqlSourceIdentityMismatch;
-    _ = try self.client.authorize(self.definition);
+pub fn workspace(self: *Self) !*Workspace {
+    return if (self.route == .workspace) self.route.workspace else error.SqlOperationBindingChanged;
 }
-pub const Prepared = struct {
-    template: q.SqlTemplate,
-    output: f.Types.Decoded,
-    selected: ?q.TableSource.Owned = null,
+pub fn currentRequester(self: *Self) !c.DirectTableClient {
+    if (self.route != .document_revision) return error.SqlOperationBindingChanged;
+    _ = try self.documentPolicy();
+    return self.route.document_revision;
+}
+fn requesterPolicy(host: *g.Session, client: c.DirectTableClient) !u64 {
+    const auth: g.wire.AuthorizationClient = .{ .transport = client.authority, .realm = client.connection.scope.realm, .principal = client.connection.principal, .role = client.connection.role, .key = client.key };
+    const response = (try auth.read(.identity)).body.authorization;
+    const identity = response.body.identity;
+    if (identity.principal != client.connection.principal or identity.login_role != host.credential.login_role) return error.SqlSourceIdentityMismatch;
+    return response.revision;
+}
+/// Reopen a published source directly from the account binding. A status
+/// request does not change the selected source of another live result.
+pub fn originalRequester(host: *g.Session, name: []const u8, expected: [32]u8) !c.DirectTableClient {
+    const configured = try host.account.source(name, host.database);
+    if (configured.route != .document_revision) return error.SqlOperationBindingChanged;
+    const key = try g.wire.readKey(host.allocator, host.io, configured.key_file);
+    if (!std.meta.eql(expected, try bindingFingerprint(host.allocator, configured, key.public_key.toBytes()))) return error.SqlOperationBindingChanged;
+    const client: c.DirectTableClient = .{ .allocator = host.allocator, .authority = &host.wire, .service = &host.wire, .connection = configured.route.document_revision.connection, .key = key };
+    _ = try requesterPolicy(host, client);
+    return client;
+}
+pub fn current(self: *Self) !void {
+    switch (self.route) {
+        .workspace => |r| try r.current(),
+        .document_revision => _ = try self.currentRequester(),
+    }
+}
+const ContextSource = std.meta.Elem(@FieldType(@FieldType(@FieldType(g.session_protocol.Response, "result"), "context"), "sources"));
+pub fn describe(self: *Self) !ContextSource {
+    const name = self.configuration.name;
+    switch (self.route) {
+        .workspace => |r| {
+            const current_description = try r.client.describe(r.definition);
+            return .{ .name = name, .sql_name = self.configuration.route.workspace.workspace.name, .kind = std.meta.stringToEnum(@FieldType(ContextSource, "kind"), @tagName(r.definition.source)).?, .resource = r.definition.resource, .revision = current_description.resource_revision, .contract = try r.definition.fingerprint() };
+        },
+        .document_revision => {
+            const source = self.configuration.route.document_revision.source;
+            const cut = try source.revision.observe(try self.currentRequester());
+            return .{ .name = name, .sql_name = source.name, .kind = .document, .resource = cut.target.partition.interpretation.object.scope.resource, .revision = source.revision.revision orelse cut.accepted_revision, .contract = try source.fingerprint() };
+        },
+    }
+}
+pub fn metadata(self: *Self) !@typeInfo(@FieldType(g.results.Observation.Metadata, "source")).optional.child {
+    const observed = try self.describe();
+    const schema = switch (self.route) {
+        .workspace => |r| schema: {
+            var fields: [g.query.SourceDefinition.max_columns]f.Types.Field = undefined;
+            break :schema try (try r.definition.schema(&fields)).fingerprint();
+        },
+        .document_revision => schema: {
+            var decoded = try self.configuration.route.document_revision.source.projection.decode(self.host.allocator);
+            defer decoded.deinit();
+            break :schema try decoded.type.fingerprint();
+        },
+    };
+    return .{ .resource = observed.resource, .contract = observed.contract, .schema = schema };
+}
+fn documentPolicy(self: *Self) !u64 {
+    const key = try g.wire.readKey(self.host.allocator, self.host.io, self.configuration.key_file);
+    const client = self.route.document_revision;
+    if (!std.mem.eql(u8, &key.public_key.toBytes(), &client.key.public_key.toBytes())) return error.SqlSourceCredentialChanged;
+    return requesterPolicy(self.host, client);
+}
+pub fn assist(self: *Self, allocator: std.mem.Allocator, request: g.query.Assistance.Request) !g.query.Assistance.Response {
+    if (self.route == .workspace) return (try g.query.Workspace.apply(allocator, &self.route.workspace.client, self.configuration.route.workspace.workspace, .{ .assist = request })).assistance;
+    const source = self.configuration.route.document_revision.source;
+    _ = try self.describe();
+    var schema = try source.projection.decode(allocator);
+    defer schema.deinit();
+    const result = try g.query.Assistance.complete(allocator, source.name, schema.type, request);
+    errdefer result.deinit(allocator);
+    const policy = try self.documentPolicy();
+    const observed = try self.describe();
+    return .{ .generation = request.generation, .profile = .direct_document_v1, .coverage = result.coverage, .status = result.status, .resource = observed.resource, .resource_revision = observed.revision, .contract = observed.contract, .policy_revision = try f.NeutralEncoding.decimal(allocator, policy), .range = result.range, .items = result.items };
+}
+/// Metadata queries describe the declared projection without opening a pin.
+pub fn inspection(self: *Self, allocator: std.mem.Allocator, sql: []const u8) ![]const u8 {
+    if (self.route == .workspace) {
+        const configured = self.configuration.route.workspace.workspace;
+        const observed = try g.query.SqlInspection.apply(allocator, &self.route.workspace.client, .{ .scope = .{ .name = configured.name, .source = configured.source, .limits = configured.limits }, .sql = sql });
+        return c.protocol.Json.valueAlloc(allocator, observed);
+    }
+    const source = self.configuration.route.document_revision.source;
+    _ = try self.describe();
+    var schema = try source.projection.decode(allocator);
+    defer schema.deinit();
+    var parser = try f.SqlTyped.initDialect(allocator, sql, null, false, self.host.dialect);
+    const Details = union(enum) {
+        description: @FieldType(g.query.SqlInspection.Details, "description"),
+        tables: []const []const u8,
+        explanation: g.query.SqlInspection.ExplanationFor(g.direct.DirectTableQuery.Limits),
+    };
+    const details: Details = if (try parser.takeWord("DESCRIBE")) inspect: {
+        const target = try parser.named(.source);
+        try parser.finish();
+        if (!std.mem.eql(u8, source.name, target)) return error.UnknownSource;
+        break :inspect .{ .description = .{ .columns = try g.query.Values.foreignColumns(allocator, schema.type) } };
+    } else if (try parser.takeWord("SHOW")) tables: {
+        if (!try parser.takeWord("TABLES")) return error.UnsupportedCatalog;
+        try parser.finish();
+        break :tables .{ .tables = &.{} };
+    } else if (try parser.takeWord("EXPLAIN")) plan: {
+        const basis = try source.fingerprint();
+        var template = try f.LogicalPrepared.initDialect(allocator, sql[parser.lexer.start..], source.name, schema.type, basis, &self.host.compile_binding, self.host.dialect);
+        defer template.deinit();
+        var compiled = try template.bind(allocator, source.name, schema.type, basis, &.{}, &self.host.compile_binding);
+        defer compiled.deinit();
+        break :plan .{ .explanation = try g.query.SqlInspection.explain(allocator, compiled.plan, schema.type, source.limits) };
+    } else return error.UnsupportedStatement;
+    const policy = try self.documentPolicy();
+    const observed = try self.describe();
+    return c.protocol.Json.valueAlloc(allocator, .{ .version = 1, .scope = "configured_source", .name = observed.sql_name, .resource = observed.resource, .source_kind = "document", .contract = observed.contract, .schema = try schema.type.fingerprint(), .resource_revision = observed.revision, .policy_revision = try f.NeutralEncoding.decimal(allocator, policy), .details = details });
+}
+
+pub const Prepared = union(enum) {
+    workspace: Workspace.Prepared,
+    document_revision: Revision,
     pub fn deinit(self: *Prepared) void {
-        self.template.deinit();
-        self.output.deinit();
-        if (self.selected) |*selected| selected.deinit();
+        switch (self.*) {
+            inline else => |*r| r.deinit(),
+        }
+    }
+    pub fn parameters(self: *const Prepared) []const f.Types.Type {
+        return switch (self.*) {
+            inline else => |*r| r.template.parameterTypes(),
+        };
+    }
+    pub fn fields(self: *const Prepared) []const f.Types.Field {
+        return switch (self.*) {
+            inline else => |*r| r.output.type.structure,
+        };
     }
 };
 pub fn prepare(self: *Self, sql: []const u8) !Prepared {
-    try self.current();
-    const selection = try g.database.HistoricalSql.select(sql, self.host.dialect);
-    var selected: ?q.TableSource.Owned = null;
-    errdefer if (selected) |*owned| owned.deinit();
-    var scratch: std.heap.ArenaAllocator = .init(self.host.allocator);
-    defer scratch.deinit();
-    var name = self.configuration.workspace.name;
-    if (selection.snapshot) |snapshot| {
-        if (self.host.transaction.active()) return error.UnsupportedHistoricalTransaction;
-        if (self.definition.source != .table) return error.UnsupportedHistoricalKind;
-        const tables = self.client.tables orelse return error.QuerySourceUnavailable;
-        const namespace = try selection.resolveNamespace(tables, self.definition.source.table.namespace);
-        name = try f.TableSelect.targetDialect(scratch.allocator(), selection.statement, null, self.host.dialect);
-        const response = try g.catalog.DirectHistory.resolve(tables, snapshot, namespace, name, true);
-        defer response.deinit();
-        const historical = response.value.result.historical_catalog.source;
-        const projected = if (selection.projection) |target| try g.catalog.DirectSchemaProjection.resolve(tables, historical.binding.declaration, target) else null;
-        defer if (projected) |value| value.deinit();
-        selected = try q.TableSource.fromHistoricalProjected(self.host.allocator, tables.connection, historical, if (projected) |value| value.value.result.schema_projection.prepared else null);
-    }
-    const definition: q.SourceDefinition = if (selected) |owned| .{ .resource = owned.source.scope.resource, .source = .{ .table = owned.source } } else self.definition;
-    _ = try self.client.describe(definition);
-    var template = try q.SqlTemplate.initDiagnostic(self.host.allocator, definition, name, selection.statement, &self.host.compile_binding);
-    errdefer template.deinit();
-    _ = try self.client.describe(definition);
-    return .{ .template = template, .output = try template.template.outputSchema(self.host.allocator), .selected = selected };
-}
-pub fn boundDefinition(self: *Self, prepared: *const Prepared) q.SourceDefinition {
-    return if (prepared.selected) |selected| .{ .resource = selected.source.scope.resource, .source = .{ .table = selected.source } } else self.definition;
+    return switch (self.route) {
+        .workspace => |r| .{ .workspace = try r.prepare(sql) },
+        .document_revision => .{ .document_revision = try Revision.prepare(self.host.allocator, try self.currentRequester(), self.configuration.route.document_revision.source, sql, self.host.dialect, &self.host.compile_binding) },
+    };
 }
 pub fn validate(self: *Self, prepared: *Prepared) !void {
-    try self.current();
-    const definition = self.boundDefinition(prepared);
-    _ = try self.client.describe(definition);
-    if (!std.mem.eql(u8, &prepared.template.definition, &try definition.fingerprint())) return error.QuerySourceChanged;
-}
-pub fn bind(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !q.SqlTemplate.Bound {
-    return self.host.fresh(bindOnce, .{ self, prepared, values });
-}
-fn bindOnce(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !q.SqlTemplate.Bound {
-    try self.validate(prepared);
-    var atoms: [f.LogicalPrepared.max_parameters]f.Types.Values.Atom = undefined;
-    if (values.len > atoms.len) return error.ParameterCountMismatch;
-    for (values, atoms[0..values.len]) |value, *atom| atom.* = value orelse return error.NullParameterUnsupported;
-    return self.client.bindSql(self.host.allocator, &prepared.template, self.boundDefinition(prepared), atoms[0..values.len], try self.configuration.workspace.limits.native());
-}
-pub const Read = struct {
-    source: *Self,
-    bound: q.SqlTemplate.Bound,
-    query: q.Interactive,
-    arena: std.heap.ArenaAllocator,
-    page_arena: std.heap.ArenaAllocator,
-    workspace: []u8,
-    arrow: []u8,
-    adapter: []u8,
-    pin: ?g.ReadCache.Record = null,
-    decoded: ?f.LogicalInspect.Batch = null,
-    index: usize = 0,
-    pub fn init(source: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !Read {
-        var bound = try source.bind(prepared, values);
-        errdefer bound.deinit();
-        var pin: ?g.ReadCache.Record = null;
-        errdefer closePin(source, pin);
-        var query = if (source.client.tables) |tables| table: {
-            const declaration = bound.bundle.source.source.table;
-            if (declaration.historical) |history| break :table try q.Interactive.openTable(&source.client, bound.bundle, .{ .object = declaration.interpretation.interpretation.object, .handle = history.handle() }, source.host.allocator);
-            const response = try tables.call(.{ .observe = .{ .namespace = declaration.namespace, .interpretation = declaration.interpretation.interpretation, .rows = null } });
-            defer response.deinit();
-            const metadata = response.value.result.observation.definition;
-            const binding = try g.catalog.DirectTableBinding.init(tables.connection, metadata);
-            if (!std.meta.eql(binding.interpretation, declaration.interpretation)) return error.TableDefinitionChanged;
-            pin = try source.host.runtime.read_pins.?.acquireCurrent(tables, binding);
-            break :table try q.Interactive.openTable(&source.client, bound.bundle, try pin.?.snapshot(), source.host.allocator);
-        } else native: {
-            var nonce: [16]u8 = undefined;
-            try source.host.io.randomSecure(&nonce);
-            break :native try q.Interactive.open(&source.client, bound.bundle, nonce, source.host.allocator);
-        };
-        errdefer query.close() catch {};
-        var arena: std.heap.ArenaAllocator = .init(source.host.allocator);
-        errdefer arena.deinit();
-        const workspace = try arena.allocator().alloc(u8, f.LogicalArrow.working_bytes);
-        const arrow = try arena.allocator().alloc(u8, f.LogicalArrow.segment_bytes);
-        const adapter = try arena.allocator().alloc(u8, q.UnifiedBehavior.adapter_bytes);
-        return .{ .source = source, .bound = bound, .query = query, .arena = arena, .page_arena = .init(source.host.allocator), .workspace = workspace, .arrow = arrow, .adapter = adapter, .pin = pin };
+    switch (prepared.*) {
+        .workspace => |*r| try (try self.workspace()).validate(r),
+        .document_revision => |*r| {
+            const client = try self.currentRequester();
+            const source = self.configuration.route.document_revision.source;
+            try r.validateBinding(client, source);
+            const response = try g.direct.DirectDocumentRetention.call(client, .{ .guard = source.revision.target.partition });
+            response.deinit();
+        },
     }
-    fn closePin(source: *Self, pin: ?g.ReadCache.Record) void {
-        if (pin) |record| {
-            const rejection = source.host.wire.last_rejection;
-            defer source.host.wire.last_rejection = rejection;
-            source.host.runtime.read_pins.?.close(source.client.tables.?, record) catch |err| {
-                source.host.runtime.read_cleanup_failure.store(@intFromError(err), .release);
-            };
+}
+pub fn checkValues(self: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !void {
+    switch (prepared.*) {
+        .workspace => |*r| {
+            var bound = try (try self.workspace()).bind(r, values);
+            bound.deinit();
+        },
+        .document_revision => |*r| try r.checkValues(self.host.allocator, values, &self.host.compile_binding),
+    }
+}
+
+pub const RevisionRead = struct {
+    session: *Self,
+    pin: g.ReadCache.Record,
+    query: g.direct.RetainedDocumentQuery,
+    batch: ?g.direct.DirectTableQuery.Batch = null,
+
+    fn closePin(session: *Self, pin: g.ReadCache.Record) void {
+        const rejection = session.host.wire.last_rejection;
+        defer session.host.wire.last_rejection = rejection;
+        session.host.runtime.read_pins.?.close(session.route.document_revision, pin) catch |err| {
+            session.host.runtime.read_cleanup_failure.store(@intFromError(err), .release);
+        };
+    }
+    pub fn deinit(self: *RevisionRead) void {
+        if (self.batch) |*batch| batch.deinit();
+        self.query.deinit();
+        closePin(self.session, self.pin);
+    }
+    pub fn next(self: *RevisionRead, maximum: u8) !g.ReadBatch {
+        if (self.batch) |*batch| batch.deinit();
+        self.batch = null;
+        self.batch = try self.query.nextBatch(maximum);
+        const batch = &self.batch.?;
+        var output: g.ReadBatch = .{ .len = batch.len, .complete = batch.complete };
+        for (batch.rows[0..batch.len], output.rows[0..batch.len]) |row, *cells| cells.* = row.?.cells;
+        return output;
+    }
+};
+pub const Read = union(enum) {
+    workspace: Workspace.Read,
+    document_revision: RevisionRead,
+
+    pub fn init(session: *Self, prepared: *Prepared, values: []const ?f.Types.Values.Atom) !Read {
+        switch (prepared.*) {
+            .workspace => |*r| return .{ .workspace = try Workspace.Read.init(try session.workspace(), r, values) },
+            .document_revision => |*r| {
+                const client = try session.currentRequester();
+                const source = session.configuration.route.document_revision.source;
+                try r.validateBinding(client, source);
+                const pin = try session.host.runtime.read_pins.?.acquireRevision(client, source.revision);
+                errdefer RevisionRead.closePin(session, pin);
+                const query = try r.open(client, source, pin.document.?.receipt.?.revision, values, .{});
+                return .{ .document_revision = .{ .session = session, .query = query, .pin = pin } };
+            },
         }
     }
     pub fn deinit(self: *Read) void {
-        self.query.close() catch {};
-        closePin(self.source, self.pin);
-        if (self.decoded) |*decoded| decoded.deinit();
-        self.page_arena.deinit();
-        self.arena.deinit();
-        self.bound.deinit();
+        switch (self.*) {
+            inline else => |*r| r.deinit(),
+        }
     }
     pub fn next(self: *Read, maximum: u8) !g.ReadBatch {
-        try self.source.host.fresh(Self.current, .{self.source});
-        var result: g.ReadBatch = .{};
-        while (self.decoded == null or self.index == self.decoded.?.rows.len) {
-            if (self.decoded) |*decoded| decoded.deinit();
-            self.decoded = null;
-            self.index = 0;
-            _ = self.page_arena.reset(.free_all);
-            if (self.query.complete()) {
-                result.complete = true;
-                return result;
-            }
-            try self.source.host.deadline.check(self.source.host.io);
-            var memory: std.heap.FixedBufferAllocator = .init(self.adapter);
-            const segment = self.query.next(&self.source.client, memory.allocator(), self.workspace, self.arrow, self.source.host.cancellation) catch |err| {
-                self.source.host.execution_diagnostic = self.query.diagnostic;
-                return err;
-            };
-            if (segment) |part| {
-                var fields: [q.SourceDefinition.max_columns]f.Types.Field = undefined;
-                self.decoded = try f.LogicalInspect.decode(self.page_arena.allocator(), try self.query.schema(&fields), part.bytes, part.rows, self.workspace);
-            }
-        }
-        const count = @min(maximum, self.decoded.?.rows.len - self.index);
-        for (result.rows[0..count], self.decoded.?.rows[self.index..][0..count]) |*to, row| to.* = row.cells;
-        self.index += count;
-        result.len = @intCast(count);
-        result.complete = self.query.complete() and self.index == self.decoded.?.rows.len;
-        return result;
+        return switch (self.*) {
+            inline else => |*r| r.next(maximum),
+        };
     }
 };
