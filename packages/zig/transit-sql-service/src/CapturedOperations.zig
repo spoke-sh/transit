@@ -231,6 +231,7 @@ pub const Read = struct {
     complete: bool = false,
     basis: ?q.Basis = null,
     table_basis: ?q.TableSource.Basis = null,
+    document_basis: ?q.protocol.DocumentOperation.Read.Collection.Receipt = null,
     pub fn init(host: *g.Session, prepared: *Prepared) !Read {
         try validateResult(host, prepared);
         var arena: std.heap.ArenaAllocator = .init(host.allocator);
@@ -263,15 +264,27 @@ pub const Read = struct {
         const route = try Registered.configuration(host);
         const original = self.prepared.source.registered;
         const job = original.plan.prepared;
-        var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = .{ .single = .{ .authority = job.authority, .kind = .table } }, .cursor = self.registered_cursor };
+        var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = .{ .single = original.source() }, .cursor = self.registered_cursor };
         var endpoint = q.wire.Client.init(host.allocator, host.io, route.url);
         defer endpoint.deinit();
         endpoint.timeout_ms = host.config.request_timeout_ms;
         const acquired = try reader.next(host.table, &endpoint, self.page_arena.allocator(), self.workspace);
         if (!std.meta.eql(try self.prepared.output.type.fingerprint(), acquired.schema)) return error.SourceChanged;
+        if (original.plan.statement.document) |document| {
+            // Original-outcome lookup also works after release. Reopening a new
+            // collection here could silently substitute a later Document cut.
+            const response = try q.direct.DirectDocumentRetention.call(host.table, .{ .original = document.acquisition.work() });
+            defer response.deinit();
+            const receipt = response.value.result.document_data.receipt orelse return error.MissingResultObservation;
+            if (receipt != .collection_read) return error.SourceChanged;
+            const retained: q.direct.DirectDocumentRetention.Retained = .{ .receipt = .{ .collection = receipt.collection_read }, .authority = job.authority };
+            if (!std.meta.eql(try retained.fingerprint(job.request.admission), acquired.basis)) return error.SourceChanged;
+            self.document_basis = receipt.collection_read;
+        } else {
+            const grant = job.request.admission.binding;
+            self.basis = .{ .cut = .{ .kind = .table, .resource = grant.interpretation.object.scope.resource, .position = .{ .table = acquired.basis } }, .contract = grant.interpretation.digest, .schema = original.plan.source_schema };
+        }
         self.decoded = try f.LogicalInspect.decode(self.page_arena.allocator(), self.prepared.output.type, acquired.arrow, acquired.rows, self.workspace);
-        const grant = job.request.admission.binding;
-        self.basis = .{ .cut = .{ .kind = .table, .resource = grant.interpretation.object.scope.resource, .position = .{ .table = acquired.basis } }, .contract = grant.interpretation.digest, .schema = original.plan.source_schema };
         self.registered_cursor = reader.cursor;
         self.complete = reader.cursor.done;
     }

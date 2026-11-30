@@ -153,6 +153,7 @@ pub const Request = union(enum) {
     read_eligibility: struct { work: Work, expected: d.Position },
     head: doc.Target,
     guard: doc.Partition,
+    observe: doc.Partition,
     row: s.DocumentRow.Read,
     resynchronize: struct { target: doc.Target, replica: [16]u8 },
     accepted_change: doc.Read.Receipt,
@@ -178,7 +179,7 @@ pub const Request = union(enum) {
             .original => |v| v.target(),
             .retained_source => |r| r.work().target(),
             .read_eligibility => |v| v.work.target(),
-            inline .guard, .transaction_observation => |v| v,
+            inline .guard, .observe, .transaction_observation => |v| v,
             .head => |v| v.partition,
             .row => |v| v.target,
             .resynchronize => |v| v.target.partition,
@@ -203,7 +204,7 @@ pub const Request = union(enum) {
             .collection_page => |v| v.cursor.read.owner,
             inline .causal_cursor, .causal_page, .sequence_cursor, .sequence_page, .sequence_child, .ordered_cursor, .ordered_page, .ordered_node => |v| v.receipt.request.operation,
             .row => |v| if (v.source) |receipt| receipt.request.operation else null,
-            .head, .guard, .resynchronize, .transaction_view, .transaction_observation, .checkpoint_preview => null,
+            .head, .guard, .observe, .resynchronize, .transaction_view, .transaction_observation, .checkpoint_preview => null,
         };
     }
     pub fn control(self: Request) bool {
@@ -295,6 +296,7 @@ pub const Result = union(enum) {
     read_eligibility: enum { original, waiting, eligible, unavailable },
     head: ?collection.Head,
     guard: p.Transaction.DocumentGuard,
+    observation: struct { guard: p.Transaction.DocumentGuard, authority: c.DirectReadAuthority },
     row: s.DocumentRow.View,
     resynchronize: P.Resynchronization,
     accepted_change: union(enum) { checkpoint: doc.Cut, mutation: struct { receipt: doc.MutationReceipt, payload: w.Binary } },
@@ -338,6 +340,12 @@ pub const Result = union(enum) {
                     var owned = try self.retained_source.decodeRows(allocator, receipt.collection);
                     owned.deinit();
                 }
+            },
+            .observe => |target| {
+                if (self != .observation) return error.InvalidDocumentResponse;
+                try self.observation.guard.validate();
+                try self.observation.guard.source.target.requireSame(target);
+                try self.observation.authority.validate();
             },
             .guard => |target| {
                 if (self != .guard) return error.InvalidDocumentResponse;
@@ -626,10 +634,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             } };
         },
         .retained_source => |receipt| blk: {
-            const requirements = current.requirements;
-            const authority: c.DirectReadAuthority = .{ .database = requirements.requirements[0].?.object.id, .schema = requirements.requirements[1].?.object.id, .table = requirements.requirements[2].?.object.id };
-            if (!std.meta.eql(try authority.readGuard(requirements.subject, .document), requirements)) return error.InvalidDocumentAuthority;
-            var source: RetainedSource = .{ .authority = authority, .rows = null };
+            var source: RetainedSource = .{ .authority = try readAuthority(current.requirements), .rows = null };
             switch (receipt) {
                 .revision => |r| _ = try owner.readCursor(r, current.guard),
                 .collection => |r| {
@@ -689,6 +694,7 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
         },
         .transaction_view, .transaction_observation => unreachable,
         .guard => .{ .guard = try owner.transactionGuard(current.guard) },
+        .observe => .{ .observation = .{ .guard = try owner.transactionGuard(current.guard), .authority = try readAuthority(current.requirements) } },
         .head => |v| .{ .head = try owner.observeHead(v, current.guard) },
         .row => |v| .{ .row = try owner.readRow(output, v, policy.subject.principal(), current.guard) },
         .resynchronize => |v| .{ .resynchronize = try owner.resynchronize(v.target, v.replica, current.guard) },
@@ -724,4 +730,15 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
     _ = try current.guard.acquire(current.guard.context);
     current.guard.release(current.guard.context);
     return result;
+}
+
+fn readAuthority(requirements: p.Authorization.Guard) !c.DirectReadAuthority {
+    const slots = requirements.requirements;
+    const authority: c.DirectReadAuthority = .{
+        .database = (slots[0] orelse return error.InvalidDocumentAuthority).object.id,
+        .schema = (slots[1] orelse return error.InvalidDocumentAuthority).object.id,
+        .table = (slots[2] orelse return error.InvalidDocumentAuthority).object.id,
+    };
+    if (!std.meta.eql(try authority.readGuard(requirements.subject, .document), requirements)) return error.InvalidDocumentAuthority;
+    return authority;
 }

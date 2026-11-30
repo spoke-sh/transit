@@ -34,7 +34,7 @@ pub const Route = struct {
 pub const Original = struct {
     definition: p.Growth.Definition,
     append: d.Operation,
-    plan: Queue.BoundTable,
+    plan: Queue.BoundSelect,
     output_schema: c.DirectTableProtocol.Binary,
 
     fn check(self: Original, host: *g.Session, item: ops.External) !Route {
@@ -53,8 +53,12 @@ pub const Original = struct {
         return route;
     }
 
+    pub fn source(self: Original) Result.Access.ReadSource {
+        return .{ .authority = self.plan.prepared.authority, .kind = if (self.plan.statement.document != null) .document else .table };
+    }
+
     fn statusProof(self: Original, host: *g.Session) !Result.Access {
-        return Result.Access.status(host.table, self.plan.prepared.request.slot, &.{.{ .authority = self.plan.prepared.authority, .kind = .table }});
+        return Result.Access.status(host.table, self.plan.prepared.request.slot, &.{self.source()});
     }
 };
 
@@ -88,7 +92,7 @@ fn originalOperation(host: *g.Session, nonce: [16]u8, domain: []const u8) !d.Ope
     return .{ .scope = host.table.connection.scope, .principal = host.table.connection.principal, .operation = (std.mem.readInt(u64, digest[0..8], .little) & p.max_counter) | 1 };
 }
 
-pub fn admit(host: *g.Session, template: *const g.direct.DirectTablePrepared, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !api.Operation {
+pub fn admit(host: *g.Session, statement: *const g.Statement, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !api.Operation {
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     try host.current();
@@ -103,9 +107,21 @@ pub fn admit(host: *g.Session, template: *const g.direct.DirectTablePrepared, va
     const pin = try originalOperation(host, nonce, "pin");
     const append = try originalOperation(host, nonce, "enqueue");
     if (std.meta.eql(append, job) or std.meta.eql(append, pin)) return error.QueryIdentityMismatch;
-    const plan = try route.queue.prepareBoundTable(a, host.table, .{ .definition = p.Growth.current_definition, .namespace = template.binding.namespace, .table = template.binding.interpretation.interpretation, .job = job, .pin = pin }, template, values, route.limits);
+    const plan = switch (statement.plan) {
+        .select => |*template| try route.queue.prepareBoundTable(a, host.table, .{ .definition = p.Growth.current_definition, .namespace = template.binding.namespace, .table = template.binding.interpretation.interpretation, .job = job, .pin = pin }, template, values, route.limits),
+        .document_select => |*template| doc: {
+            const release = try originalOperation(host, nonce, "release");
+            if (std.meta.eql(append, release)) return error.QueryIdentityMismatch;
+            break :doc try route.queue.prepareBoundDocument(a, host.table, template, job, pin, release, values, route.limits);
+        },
+        else => return error.CapturedSourceRequired,
+    };
+    const output_type = switch (statement.plan) {
+        inline .select, .document_select => |*template| template.output.type,
+        else => unreachable,
+    };
     var buffer: [f.Types.max_encoding_bytes]u8 = undefined;
-    const data: Original = .{ .definition = p.Growth.current_definition, .append = append, .plan = plan, .output_schema = try .encode(a, try template.output.type.encode(&buffer)) };
+    const data: Original = .{ .definition = p.Growth.current_definition, .append = append, .plan = plan, .output_schema = try .encode(a, try output_type.encode(&buffer)) };
     var identity: [16]u8 = undefined;
     std.mem.writeInt(u64, identity[0..8], job.operation, .little);
     identity[8..].* = marker.*;

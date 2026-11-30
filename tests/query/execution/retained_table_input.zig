@@ -363,6 +363,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
+                _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
+                try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
                 _ = try upload.begin(&arena, try request.descriptor());

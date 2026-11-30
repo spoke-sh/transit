@@ -94,7 +94,7 @@ pub fn prepareTable(self: Self, allocator: std.mem.Allocator, publisher: c.Direc
     return self.admitTable(allocator, publisher, selection, statement, observed.value.result.observation);
 }
 
-pub const BoundTable = struct {
+pub const BoundSelect = struct {
     source_schema: [32]u8,
     statement: Select.Request,
     prepared: Prepared,
@@ -103,7 +103,7 @@ pub const BoundTable = struct {
 /// Bind the caller's prepared operands to the frontier used in the same
 /// admission. Returning this value performs no upload, enqueue or pin operation.
 /// The caller owns the encoded plan and name in output.
-pub fn prepareBoundTable(self: Self, output: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, template: *const q.DirectTablePrepared, values: []const ?q.fuze.Types.Values.Atom, limits: q.DirectTableQuery.Limits) !BoundTable {
+pub fn prepareBoundTable(self: Self, output: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, template: *const q.DirectTablePrepared, values: []const ?q.fuze.Types.Values.Atom, limits: q.DirectTableQuery.Limits) !BoundSelect {
     try self.validate();
     try limits.validate();
     if (publisher.transaction != null or template.binding.catalog != null or template.view != null or template.projection != null) return error.UnsupportedCapturedSource;
@@ -127,6 +127,46 @@ pub fn prepareBoundTable(self: Self, output: std.mem.Allocator, publisher: c.Dir
     errdefer output.free(name);
     const statement: Select.Request = .{ .name = name, .plan = plan, .limits = limits };
     return .{ .source_schema = try compiled.plan.schema.fingerprint(), .statement = statement, .prepared = try self.admitTable(allocator, publisher, selection, statement, current) };
+}
+
+/// Freeze the prepared row projection and its parameters before the worker
+/// acquires the original Document collection. The release has its own identity.
+pub fn prepareBoundDocument(self: Self, output: std.mem.Allocator, publisher: c.DirectTableClient, template: *const q.DirectDocumentSelect, job: d.Operation, pin: d.Operation, release: d.Operation, values: []const ?q.fuze.Types.Values.Atom, limits: q.DirectTableQuery.Limits) !BoundSelect {
+    try self.validate();
+    try limits.validate();
+    if (publisher.transaction != null) return error.UnsupportedCapturedSource;
+    if (!std.meta.eql(template.connection, publisher.connection)) return error.QueryIdentityMismatch;
+    try publisher.connection.owner(release);
+    if (std.meta.eql(release, job) or std.meta.eql(release, pin)) return error.QueryIdentityMismatch;
+    const metadata = try publisher.call(.{ .document_tree_lookup = .{ .namespace = template.namespace, .name = template.template.name } });
+    defer metadata.deinit();
+    const definition = metadata.value.result.document_tree_lookup orelse return error.TableNotFound;
+    if (!std.meta.eql(template.definition, definition.declaration)) return error.CatalogDefinitionChanged;
+    const allocator = publisher.allocator;
+    var owned = try c.DirectDocumentTreeProtocol.decodeMetadata(allocator, publisher.connection, definition);
+    defer owned.deinit();
+    const row_schema = owned.definition.schema;
+    const declared = definition.declaration.stored.declaration;
+    const target: p.DocumentOperation.Partition = .{ .definition = p.Growth.current_definition, .interpretation = declared.interpretation, .partition = 0 };
+    const observed = try q.DirectDocumentRetention.call(publisher, .{ .observe = target });
+    defer observed.deinit();
+    const current = observed.value.result.document_data.observation;
+    const position = current.guard.source.observed;
+    const basis = try Select.Statement.basis(declared.interpretation, position, pin);
+    var fields: [q.fuze.TableSchema.max_columns]q.fuze.Types.Field = undefined;
+    var compiled = try template.template.instantiate(allocator, template.template.name, try row_schema.rowType(&fields), declared.interpretation.digest, basis, values, null);
+    defer compiled.deinit();
+    compiled.plan.collations = .fromTable(row_schema);
+    var buffer: [q.fuze.LogicalPlanCodec.max_bytes]u8 = undefined;
+    const plan = try c.DirectTableProtocol.Binary.encode(output, try q.fuze.LogicalPlanCodec.encode(compiled.plan, &buffer));
+    errdefer output.free(plan.base64);
+    const name = try output.dupe(u8, template.template.name);
+    errdefer output.free(name);
+    const acquisition: q.DirectDocumentRetention.Acquisition = .{ .collection = .{ .target = target, .operation = pin, .max_steps = declared.limits.read_steps, .max_bytes = declared.limits.read_bytes, .page_heads = p.DocumentOperation.Read.Collection.max_page_heads, .page_bytes = @min(declared.limits.read_bytes, 65536) } };
+    const statement: Select.Request = .{ .name = name, .plan = plan, .limits = limits, .document = .{ .acquisition = acquisition, .projection = null } };
+    const slot: q.RetainedTableInput.Slot = .{ .definition = p.Growth.current_definition, .store = self.store, .upload = self.upload, .job = job, .source = 0, .request = try statement.commitment(allocator) };
+    const grant = try slot.admitSelect(publisher, statement, .{ .source = declared.interpretation, .position = position, .executor = self.connection.principal, .pin = pin, .document_release = release.operation });
+    return .{ .source_schema = try compiled.plan.schema.fingerprint(), .statement = statement, .prepared = .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority } };
 }
 
 fn admitTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: Select.Request, current: c.DirectTableProtocol.Current) !Prepared {

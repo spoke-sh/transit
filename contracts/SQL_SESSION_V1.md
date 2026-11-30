@@ -516,10 +516,10 @@ rejected and partial. Observation does not reload. Resume submits the original
 owner request; configuration cancellation is unsupported. This does not create a
 cross-domain transaction.
 
-A database with a registered finite-query Queue accepts native single-Table
-`execute` with `captured: true` and a caller token. The Table must be current
-and the session outside a transaction. Admission stores the exact Fuze plan
-with its typed operands, output schema, Table definition, observed frontier,
+A database with a registered finite-query Queue accepts a native SELECT over
+one current Table or one single-partition SQL-row Document using
+`execute` with `captured: true` and a caller token. The session must be outside a transaction. Admission stores the exact Fuze plan
+with its typed operands, output schema, source definition, observed frontier,
 signed pin request, Query job and enqueue operation. The SQL account's token
 binds all of them before upload. A replacement gateway resolves the same
 publication and Queue append. A pending cancellation can close before dispatch.
@@ -528,9 +528,12 @@ cancellation of that job. A missing reply leaves the outcome unresolved.
 
 The Queue executor retains the input and Arrow result in its registered KV.
 Status and result reads require the requester's current database, schema and
-Table grants. The result service verifies the original source and cursor before
+source grants. The result service verifies the original source and cursor before
 returning a page. The SQL result carries the Table cut commitment and logical
-source schema fingerprint. Empty and repeated terminal batches carry the same
+source schema fingerprint for a Table. For a Document, SQL retrieves the original
+collection receipt by its acquisition identity and verifies its commitment against
+the retained result. This lookup also works after the worker releases the pin.
+Empty and repeated terminal batches carry the same
 coverage and authorization obligations. The SQL account reserves 64 KiB for
 this operation's recovery record. The saved request supplies its execution
 budgets. The worker can record a rejected result when a signed observation

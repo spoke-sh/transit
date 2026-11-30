@@ -247,7 +247,7 @@ pub const Read = struct {
                 try historicalBasis(allocator, source.query.bundle.source.source.table.historical.?.snapshot, source.query.table.?, source.query.basis, source.query.bundle.source.source.table.projection)
             else
                 sourceBasis(source.query.basis),
-            .captured => |captured| if (captured.basis) |value| (if (captured.prepared.source == .unified and captured.prepared.source.unified.source.source == .table and captured.prepared.source.unified.source.source.table.historical != null)
+            .captured => |captured| if (captured.document_basis) |receipt| .{ .document = receipt } else if (captured.basis) |value| (if (captured.prepared.source == .unified and captured.prepared.source.unified.source.source == .table and captured.prepared.source.unified.source.source.table.historical != null)
                 try historicalBasis(allocator, captured.prepared.source.unified.source.source.table.historical.?.snapshot, (captured.table_basis orelse return error.MissingResultObservation).retained, value, captured.prepared.source.unified.source.source.table.projection)
             else
                 sourceBasis(value)) else null,

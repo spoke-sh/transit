@@ -77,6 +77,10 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         accepted = client.call(dict(execute=request))['operation']
         assert accepted['identity']['kind'] == 'captured' and accepted['phase'] != 'terminal', accepted
         client.call(dict(execute=dict(request, parameters=[parameter(0)])), error='SqlTokenConflict')
+        doc_request = dict(request, sql='SELECT value FROM captured_notes WHERE id = $1',
+                           parameters=[parameter(2)], token=list(os.urandom(16)))
+        doc_job = client.call(dict(execute=doc_request))['operation']
+        assert doc_job['phase'] != 'terminal' and doc_job['identity'] != accepted['identity']
         client.http.close()
         stop()
         client = start(2)
@@ -90,6 +94,18 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert batch['rows'] == [[(bytes([3]) + struct.pack('<q', 1)).hex()]], batch['rows']
         assert batch['observation']['data']['source']['kind'] == 'table', batch['observation']
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
+        client.call(dict(close_result=batch['cursor']))
+        doc_completed = client.terminal(client.call(dict(status=dict(token=doc_request['token'])))['operation'],
+                                        outcomes=('applied',))
+        assert doc_completed['identity'] == doc_job['identity']
+        assert client.call(dict(execute=doc_request))['operation'] == doc_completed
+        batch = client.call(dict(result=doc_completed['identity']))['batch']
+        assert batch['complete'] and batch['completion']['rows'] == 1
+        assert batch['rows'] == [[(bytes([3]) + struct.pack('<q', 73)).hex()]], batch['rows']
+        receipt = batch['observation']['data']['document']
+        assert receipt['request']['target'] == receipt['cut']['target']
+        assert receipt['accepted']['next_lsn'] == receipt['cut']['observed']['next_lsn'] + 1
+        assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
         client.close()
     finally:
         if worker.poll() is None:
@@ -98,4 +114,4 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
             client.http.close()
         stop()
     print('Native SQL recovered the original account token and bound SELECT across gateway replacement, '
-          'then returned its verified Table result.', flush=True)
+          'then returned the Table and Document rows with their original observations.', flush=True)
