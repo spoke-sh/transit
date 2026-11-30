@@ -968,14 +968,14 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
     const jobs = &saved_jobs.jobs;
     var settled: usize = 0;
     for (0..1 + 2 * jobs.len) |_| {
-        switch (try saved_jobs.queue.step(&arena, worker, 0)) {
+        switch (try saved_jobs.queue.step(&arena, worker, 1)) {
             .idle => return error.IncompleteQueryResult,
             .progressed => {},
             .completed => settled += 1,
         }
     }
     try t.expectEqual(jobs.len, settled);
-    try t.expectEqual(.idle, try saved_jobs.queue.step(&arena, worker, 0));
+    try t.expectEqual(.idle, try saved_jobs.queue.step(&arena, worker, 1));
     for (jobs[0..4], [_][]const []const u8{ &.{"causal"}, &.{"ordered"}, &.{ "first", "second" }, &.{} }) |job, expected| {
         const completed: Input = .{ .slot = job.slot, .worker = worker };
         try t.expectEqual(.closed, (try completed.inspect(&arena)).?);
