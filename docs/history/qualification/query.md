@@ -11,7 +11,7 @@ and [test index](../../../tests/README.md) for current navigation.
 
 ## Named Document projection and SQL gateway replacement — 2026-11-30
 
-The native gateway and proof caller built from `cb74b3d85` ran the
+The native gateway and proof caller built with the Zig changes at `d3ed51ea6` ran the
 `retained-host` schedule with the fixture construction correction in
 `60341ef99`. Principal 106 selected two list elements through the named
 `notes` source. The terminal aggregate was 2. Repeating the fetch returned the
