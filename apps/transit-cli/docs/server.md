@@ -85,15 +85,14 @@ At info level, `server.startup.phase.begin` names the current `operation` before
 work starts; `server.startup.phase` reports its monotonic `duration_ns` and
 outcome. Phases cover configuration, installation validation, storage checks,
 node readiness, journal/application recovery, provisioning, the initial node
-restart, worker activation, Table readiness, configuration publication, gateway,
+restart, Table readiness, configuration publication, gateway,
 SQL setup and local SQL readiness. UI-enabled starts also include Board phases.
 Installation validation includes executable identity hashing. Node readiness
 includes child startup and recovery; these supervisor timings do not separate
 the child's CPU, storage I/O and scheduling costs.
 
 At debug level, `server.startup.work` attributes executable validation,
-installation/SQL journal checkpoints, native queries and submissions, and worker
-spawn/registration. Authorization begin/advance/publish/abandon and capability
+installation and SQL journal checkpoints, native queries and native submissions. Authorization begin/advance/publish/abandon and capability
 reads have separate labels. SQL labels distinguish administrator and account
 provisioning, retained-account discovery, enrollment, initialization, activation,
 trust preparation and host startup. Work can nest inside another work span;
@@ -414,18 +413,15 @@ pending representation survives interruption. A receipt is recorded before its
 position supplies a PID or resource identity. An installation-record write
 failure stops management; it cannot authorize another operation from volatile
 progress. Ordinary startup resolves frozen operations before preparing fresh
-ones. Worker registration records contain public keys only; each physical
-replacement creates its own fresh in-memory key and conditionally rotates the
-recorded prior key and ownership generation. Each worker's credential and resource
-grants are enrolled once, with retained receipts; restart never restores revoked
-rights. Foreign resource access is granted separately from
-the source's optional requester association. Activation markers are never removed.
+ones. The database bootstrap records a native audience with no handler and a
+separate resource that identifies the catalog scope. SQL accounts bind their
+requests to that audience and scope.
 
-The server records two original bootstrap receipts for the database. Its native\nproof audience has no handler. The scope resource has an independent lifetime\nand requires its own explicit retirement. SQL accounts and direct callers bind\ntheir requests to these identities across restart. The server then configures the
-node's direct Table owner with those exact identities and a dedicated registrar.
-On a new installation it restarts its node once before starting query workers or
-opening SQL. The query source and requester have their own native lifetimes;
-they do not accept Table mutations. The courier delivers recorded process work.
+The supervisor journals the default catalog, its authorization domains and its
+Table registrar. It reopens the node with that exact profile before admitting
+SQL. A database-only installation starts the native authority and gateway.
+Registered query Queues and Station outboxes belong to their declared workers.
+A configured native application installer can also use process delivery.
 
 The server checks the direct catalog configuration and completion of the
 original default CREATE before gateway readiness. Complete declaration bytes
@@ -465,10 +461,8 @@ denials, rollback, local transport denial and exited children fail the stage.
 Exhausting the window retains the pending request and enters the same finite
 restart policy. An unavailable reply alone does not establish process death.
 
-Source, requester and courier idle intervals start at 100 ms and double up to
-one second, resetting on activity. Idle receives wait for bounded authorized
-process/output notifications, then revalidate current state. Timeouts reconcile
-missed and other-node publications; unavailable waits use the bounded interval.
+When native application delivery is configured, the courier waits on authorized
+output notifications and rechecks durable state after each wake or timeout.
 The shared SQL service executes interactive SELECT over native snapshots;
 consoles fetch bounded logical batches.
 
@@ -557,8 +551,8 @@ transit server --config transit.yaml
 
 For headless operation add `--no-ui`, including on first startup. The installation
 still pins Board's executable/settings and creates its private seed; first UI
-enablement records principal creation and the built-in source/requester resource
-grants using the retained exact-operation journal. Disabling UI preserves that
+enablement records the read-only principal through the installation journal.
+Each application declares the resources available to that principal. Disabling UI preserves that
 seed, realm, application history, accepted work and receipts. A pending accepted
 provisioning operation is reconciled even when restarting headlessly. Re-enabling
 never renews a completed grant. Revoked resources disappear from Board; revoking

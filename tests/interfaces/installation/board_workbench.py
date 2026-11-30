@@ -814,7 +814,7 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         history(dict(locations=coverage_request), 403)
         close(20)
         fixture.stop()
-        receipts = fixture.record()['board_receipts']
+        receipts = fixture.record()['board_receipt']
         retained_account = json.loads((account_dir / 'account.json').read_text())
         retained_key = hashlib.sha256((account_dir / 'table.seed').read_bytes()).digest()
         fixture.start()
@@ -834,7 +834,7 @@ def run(cli, node, host, board, gateway=None, browser=False, *, embedded=False, 
         assert restored_account.pop('generation') >= retained_account.pop('generation')
         assert restored_account == retained_account
         assert hashlib.sha256((account_dir / 'table.seed').read_bytes()).digest() == retained_key
-        assert fixture.record()['board_receipts'] == receipts
+        assert fixture.record()['board_receipt'] == receipts
         fixture.stop()
         success = True
         print('Board workbench: exact 145-row traversal, dependent relation closure/full-input counts, original evaluation identity, derived revocation, empty/metadata results, definition guards, read-only admission, capacity, retained definitions/placement automatic local access, disabled local SQL and revocation across restart passed.', flush=True)

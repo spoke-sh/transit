@@ -622,14 +622,14 @@ def external_delivery(cli):
                 fixture.ready()
                 root = ExistingKey(fixture.root, fixture.installation / 'root.seed')
                 port, realm = fixture.config['ports']['node'], fixture.config['realm']
-                receipt = fixture.record()['provision'][10]
+                receipt = fixture.record()['service_grants']['delivery']
                 current = post(port, '/v1/query', native(root, realm, 0, {'capabilities': {}}))
                 post(port, '/v1/command', native(root, realm, 0, {'revoke': 22}, current['principal_sequence'] + 1))
                 assert fixture.process.wait(timeout=45) != 0, 'Revoked delivery retained readiness'
                 fixture.stop()
                 fixture.start()
                 assert fixture.process.wait(timeout=45) != 0, 'Restart restored revoked delivery rights'
-                assert fixture.record()['provision'][10] == receipt, 'Completed courier grant was reissued'
+                assert fixture.record()['service_grants']['delivery'] == receipt, 'Completed courier grant was reissued'
                 assert 'AccessDenied' in Path(fixture.logs[-1].name).read_text()
                 if provider:
                     # A matching operator key is not a replacement for the
@@ -646,7 +646,7 @@ def external_delivery(cli):
                         assert foreign.process.wait(timeout=45) != 0, 'Fresh installation adopted retained remote namespace'
                         record = foreign.record()
                         assert not record['genesis_observed'] and record['position'] == 0
-                        assert record['provision'][10] is None
+                        assert record['service_grants']['delivery'] is None
                         assert 'TierNamespaceInUse' in Path(foreign.logs[-1].name).read_text()
                         refused = True
                     finally:
@@ -658,7 +658,7 @@ def external_delivery(cli):
                     fixture.start()
                     assert fixture.process.wait(timeout=45) != 0, 'Fresh-directory attempt restored revoked delivery rights'
                     assert 'AccessDenied' in Path(fixture.logs[-1].name).read_text()
-                    assert fixture.record()['provision'][10] == receipt
+                    assert fixture.record()['service_grants']['delivery'] == receipt
                 assert not (fixture.root / 'peer-failure').exists()
                 success = True
             finally:

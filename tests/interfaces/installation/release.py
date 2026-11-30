@@ -53,7 +53,7 @@ def run(prefix):
         assert len(after_restart) == 1 and records(after_restart[0]) == [{'id': '31'}], after_restart
         assert first[0]['complete']['rows'] == after_restart[0]['complete']['rows'] == '1'
         fixture.console('INSERT INTO release_probe VALUES (32);')
-        original = fixture.record()['registration']
+        original = fixture.record()['database_root']
         # The fixture is a subreaper; stop(kill=True) requires every owned
         # child to die and be joined before another manager can start.
         fixture.stop(kill=True)
@@ -63,8 +63,8 @@ def run(prefix):
         assert len(recovered) == 1 and sorted(records(recovered[0]), key=lambda row: row['id']) == [
             {'id': '31'}, {'id': '32'}], recovered
         assert recovered[0]['complete']['rows'] == '2'
-        replacement = fixture.record()['registration']
-        assert replacement['pid'] == original['pid'] and replacement['generation'] > original['generation']
+        replacement = fixture.record()['database_root']
+        assert replacement == original and replacement['resource'] > replacement['audience'] > 0
         passed = True
     finally:
         fixture.cleanup()

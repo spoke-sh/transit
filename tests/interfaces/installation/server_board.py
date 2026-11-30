@@ -96,7 +96,7 @@ def lifecycle(cli, node, host, board, worker, operator):
         fixture.start()
         fixture.ready()
         initial = fixture.record()
-        assert initial['board_receipts'] == [None] * 3
+        assert initial['board_receipt'] is None
         seed = (fixture.installation / 'board.seed').read_bytes()
         declaration = json.loads(subprocess.check_output([str(Path(operator).resolve()), 'manifest', str(Path(worker).resolve())], text=True))
         declaration.update(version=1, inspection=[{'resource': declaration['resources'][0]['name'], 'permissions': 3}])
@@ -177,8 +177,8 @@ def lifecycle(cli, node, host, board, worker, operator):
         for host_header in ('foreign.invalid', f'localhost:{port + 1}', f'localhost.evil:{port}',
                             f'localhost.:{port}', f'127.0.0.2:{port}', f'[::1]:{port}', 'localhost'):
             fixture.request('/health', {'Host': host_header}, expected=403)
-        board_record = fixture.record()['board_receipts']
-        assert all(board_record)
+        board_record = fixture.record()['board_receipt']
+        assert board_record is not None
         replacement = fixture.root / 'replacement.json'
         role = before['roles'][0]
         declared_role = declaration['roles'][0]
@@ -206,14 +206,14 @@ def lifecycle(cli, node, host, board, worker, operator):
         fixture.ready()
         fixture.active()
         assert not fixture.visible(resource)
-        assert fixture.record()['board_receipts'] == board_record
-        assert fixture.record()['provision'] == initial['provision']
+        assert fixture.record()['board_receipt'] == board_record
+        assert fixture.record()['service_grants'] == initial['service_grants']
         assert (fixture.installation / 'board.seed').read_bytes() == seed
         # Board, node and storage crashes share bounded restart and same history.
-        for match in ('/board.json', '__transit_role_v1 node ', '"unified_requester":'):
+        for match in ('/board.json', '__transit_role_v1 node ', '__transit_gateway_v1'):
             fixture.kill_role(match)
             fixture.ready()
-            assert fixture.record()['board_receipts'] == board_record
+            assert fixture.record()['board_receipt'] == board_record
             assert not fixture.visible(resource)
         fixture.stop(kill=True)
         fixture.start()
@@ -225,7 +225,7 @@ def lifecycle(cli, node, host, board, worker, operator):
         fixture.stop()
         fixture.start()
         assert fixture.process.wait(timeout=45) == 1
-        assert fixture.record()['board_receipts'] == board_record
+        assert fixture.record()['board_receipt'] == board_record
         fixture.stop()
         fixture.no_ui = True
         fixture.start()
@@ -284,7 +284,7 @@ def interrupted(cli, node, host, board, worker=None, operator=None):
         dropped = json.loads((fixture.root / f'dropped-{label}.json').read_text())
         accepted = json.loads(bytes.fromhex(dropped['receipt']))
         if worker is None:
-            assert fixture.record()['board_receipts'][0] == accepted['position']
+            assert fixture.record()['board_receipt'] == accepted['position']
         else:
             fixture.active()
             assert fixture.visible(resource)

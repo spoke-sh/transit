@@ -21,11 +21,6 @@ from interfaces.cli.table_console import TableConsole, atom, records, results as
 
 
 class Fixture(LocalInstallation):
-    def __init__(self, cli, node=None, host=None, parent="/var/tmp"):
-        super().__init__(cli, node, host, parent=parent)
-        self.activation = None
-        self.markers = set()
-
     @phase("readiness", "local-installation")
     def ready(self, timeout=180):
         deadline = time.monotonic() + timeout
@@ -44,14 +39,12 @@ class Fixture(LocalInstallation):
                 assert report["ui"] == ('disabled' if self.no_ui else 'ready'), report
                 board_url = None if self.no_ui else f"http://127.0.0.1:{self.config['board']['port']}"
                 assert report["board_url"] == board_url, report
-                activation = self.record()["registration"]
-                markers = {path.name for path in (self.installation / "activations").glob("*.activation")}
-                if self.activation is not None:
-                    assert activation["pid"] == self.activation["pid"]
-                    assert activation["generation"] > self.activation["generation"]
-                    assert activation["public_key"] != self.activation["public_key"]
-                    assert self.markers < markers, (self.markers, markers)
-                self.activation, self.markers = activation, markers
+                record = self.record()
+                assert record['database_root']['audience'] < record['database_root']['resource']
+                assert record['service_grants']['maintenance']
+                if self.config.get('applications') is None:
+                    assert record['service_grants']['delivery'] is None
+                    assert not (self.installation / 'courier.seed').exists()
                 self.ready_sql(deadline)
                 # SQL activation can reopen the physical owner after the core
                 # receipt. Observe all admission gates within the original
@@ -175,7 +168,6 @@ class Fixture(LocalInstallation):
         key = ExistingKey(self.root, self.installation / 'root.seed')
         port, realm = self.config['ports']['node'], self.config['realm']
         record = self.record()
-        done = record['provision']
 
         def query(kind):
             return post(port, '/v1/query', native(key, realm, 0, kind), retry_unavailable=True)
@@ -190,7 +182,7 @@ class Fixture(LocalInstallation):
             signed = native(key, realm, 0, dict(authorization=value), sequence)
             return post(port, '/v1/command', signed, retry_unavailable=True)['position']
 
-        binding = hashlib.sha256(b'transit.catalog.authorization.binding.v1\0' + bytes.fromhex(record['definition']) + struct.pack('<QQQBQ', realm, done[5], 1, 3, 1)).digest()
+        binding = hashlib.sha256(b'transit.catalog.authorization.binding.v1\0' + bytes.fromhex(record['definition']) + struct.pack('<QQQBQ', realm, record['database_root']['resource'], 1, 3, 1)).digest()
         table = authority(dict(binding=dict(domain=record['authorization_steps'][5], key=list(binding))))['body']['binding']
         assert table is not None and table['owner'] == record['authorization_steps'][0]
         action = dict(revoke_privileges=dict(object=table['reference'], grantee=table['owner'], privileges=14, grant_option_only=False, behavior='cascade'))
@@ -315,7 +307,7 @@ def run(cli, node, host):
                 rejected = fixture.console('SELECT COUNT(*) FROM items;\n', expected=1)
                 assert rejected.stderr and not rejected.stdout, rejected
                 assert record_path.read_bytes() == encoded
-            for missing in ('default_table', 'table_registrar_receipt', 'workers'):
+            for missing in ('default_table', 'table_registrar_receipt', 'service_grants'):
                 record = json.loads(saved)
                 del record[missing]
                 encoded = json.dumps(record).encode()
@@ -326,7 +318,7 @@ def run(cli, node, host):
             record_path.write_bytes(saved)
         fixture.start()
         fixture.ready()
-        assert fixture.record()["provision"] == original["provision"]
+        assert fixture.record()["service_grants"] == original["service_grants"]
         observed = fixture.sql_session(dict(status=dict(operation=identity)))['operation']
         assert observed['identity'] == identity and observed['phase'] == 'terminal', observed
         assert observed['outcome'] == 'applied' and observed['matched'] == observed['changed'] == 1, observed
@@ -335,19 +327,19 @@ def run(cli, node, host):
         fixture.stop(kill=True)
         fixture.start()
         fixture.ready()
-        assert fixture.record()["provision"] == original["provision"]
-        for role in ('"unified_source":', "/direct-node ", '"unified_requester":'):
+        assert fixture.record()["service_grants"] == original["service_grants"]
+        for role in ("/direct-node ", '__transit_gateway_v1', "/direct-node "):
             fixture.kill_role(role)
             fixture.ready()
-            assert fixture.record()["provision"] == original["provision"]
+            assert fixture.record()["service_grants"] == original["service_grants"]
             fixture.console(".schema\n.quit\n")
             assert atom(fixture.console("SELECT COUNT(*) FROM items;\n.quit\n")[-1], 'unsigned') == "2"
             assert fixture.console('UPDATE items SET value = 101 WHERE id = 1;\n')[-1]['completion']['counts']['changed'] == '0'
-        fixture.kill_role("/courier.json")
+        fixture.kill_role("__transit_gateway_v1")
         assert fixture.process.wait(timeout=30) == 1
         failure = Path(fixture.logs[-1].name).read_text().rsplit("server.failed ", 1)[-1]
         assert "restart budget exhausted" in failure and "ChildExited" in failure, failure
-        assert 'role="courier"' in failure and "retrying" not in failure, failure
+        assert 'role="gateway"' in failure and "retrying" not in failure, failure
         fixture.stop()
         for name in ("data",):
             old = fixture.installation / name
@@ -397,7 +389,7 @@ def run(cli, node, host):
         assert records(fixture.console('DESCRIBE items;\n')[-1]) == schema
         # A stopped child cannot process SIGTERM. Force the supervisor's timed
         # SIGKILL path and join its pipe drainers before closing their handles.
-        source = next(pid for pid in children(fixture.process.pid) if '"unified_source":' in command(pid))
+        source = next(pid for pid in children(fixture.process.pid) if '__transit_gateway_v1' in command(pid))
         os.kill(source, signal.SIGSTOP)
         fixture.stop()
         success = True

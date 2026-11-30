@@ -218,7 +218,7 @@ def run(cli, node, host, board, gateway):
         startup = [r for r in records if r['event']['name'] == 'server.startup.complete']
         assert len(startup) == 1 and startup[0]['event']['outcome'] == 'ok', startup
         phases = [r for r in records if r['event']['name'] == 'server.startup.phase']
-        assert {r['event']['operation'] for r in phases} >= {'installation', 'node', 'provisioning', 'workers', 'sql_setup', 'sql_readiness'}
+        assert {r['event']['operation'] for r in phases} >= {'installation', 'node', 'provisioning', 'table_readiness', 'sql_setup', 'sql_readiness'}
         assert all(r['duration_ns'] >= 0 and r['parent_span_id'] == startup[0]['span_id'] for r in phases), phases
         assert sum(r['duration_ns'] for r in phases) <= startup[0]['duration_ns']
         assert next(i for i, r in enumerate(records) if r['event']['name'] == 'server.startup.complete') < next(i for i, r in enumerate(records) if r['event']['name'] == 'server.ready')

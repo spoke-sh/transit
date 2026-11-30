@@ -65,7 +65,7 @@ def run(transit, caller):
         assert not (host.installation / "courier.json").exists()
         record = host.record()
         # Slots 10 and 11 record the courier and maintenance grants.
-        assert record["provision"][10] is None and record["provision"][11] is not None
+        assert record["service_grants"]['delivery'] is None and record["service_grants"]['maintenance'] is not None
         assert all("courier.json" not in command(pid) for pid in children(host.process.pid))
 
     def call(action):

@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -196,8 +195,8 @@ def run(cli, node, host, board, gateway):
         root = before['database_root']
         assert configuration['table']['catalog']['scope']['resource'] == root['resource']
         assert configuration['table']['catalog']['audience'] == root['audience']
-        assert root['resource'] not in (before['provision'][1], before['provision'][5])
-        assert root['audience'] not in (before['provision'][0], before['provision'][4])
+        assert root['resource'] > root['audience'] > 0
+        assert before['service_grants']['delivery'] is None
         assert configuration['table']['registrar']['principal'] == 26
         assert before['table_registrar_receipt'] and before['default_table_complete']
         assert before['default_table']['binding']['target']['object'] == 1
@@ -212,85 +211,75 @@ def run(cli, node, host, board, gateway):
             assert expected in [item['text'] for item in result['items']], (text, result)
             assert result['coverage'] in ('complete', 'limited') and len(result['items']) <= 8
         assert atom(fixture.console('SELECT COUNT(*) FROM items;\n')[-1], 'unsigned') == '0'
-        # The old query worker is unrelated to direct Table mutation acceptance.
-        source = next(pid for pid in children(fixture.process.pid) if '"unified_source":' in command(pid))
-        os.kill(source, signal.SIGSTOP)
+        children_at_ready = [command(pid) for pid in children(fixture.process.pid)]
+        assert not any('"unified_source":' in cmd or '"unified_requester":' in cmd or
+                       '/courier.json' in cmd for cmd in children_at_ready), children_at_ready
+        fixture.console('INSERT INTO items (id, value) VALUES (1, 10), (2, 20);\n')
+        pending = storage(fixture, before)
+        assert pending['pending']['complete'] and pending['pending']['rows'] == 2, pending
+        assert not list((fixture.installation / 'data/native').rglob('*.tseg'))
+        assert sorted(records(fixture.console('SELECT id, value FROM items;\n')[-1]), key=lambda row: int(row['id'])) == [
+            dict(id='1', value='10'), dict(id='2', value='20')]
+        values = fixture.console('UPDATE items SET value = 11 WHERE id = 1;\n'
+                                 'SELECT COUNT(*) FROM items;\n')
+        assert atom(values[-1], 'unsigned') == '2', values
+        lazy_schema(fixture, before)
         try:
-            fixture.console('INSERT INTO items (id, value) VALUES (1, 10), (2, 20);\n')
-            pending = storage(fixture, before)
-            assert pending['pending']['complete'] and pending['pending']['rows'] == 2, pending
-            assert not list((fixture.installation / 'data/native').rglob('*.tseg'))
-            assert sorted(records(fixture.console('SELECT id, value FROM items;\n')[-1]), key=lambda row: int(row['id'])) == [
-                dict(id='1', value='10'), dict(id='2', value='20')]
-            values = fixture.console('UPDATE items SET value = 11 WHERE id = 1;\n'
-                                     'SELECT COUNT(*) FROM items;\n')
-            assert atom(values[-1], 'unsigned') == '2', values
-            lazy_schema(fixture, before)
-            try:
-                for statement in (
-                        'CREATE TABLE IF NOT EXISTS items (ignored TEXT)',
-                        'DROP TABLE IF EXISTS absent_name',
-                        'CREATE TABLE other (id BIGINT PRIMARY KEY)',
-                        'ALTER TABLE other ADD COLUMN label TEXT',
-                        'ALTER TABLE other RENAME TO renamed',
-                        'DROP TABLE renamed'):
-                    print('Direct installed SQL statement:', statement, flush=True)
-                    fixture.console(statement + ';\n')
-                from interfaces.sql_sessions.local import Client
-                peer = Client(fixture.console_config(), before['definition']).open()
+            for statement in (
+                    'CREATE TABLE IF NOT EXISTS items (ignored TEXT)',
+                    'DROP TABLE IF EXISTS absent_name',
+                    'CREATE TABLE other (id BIGINT PRIMARY KEY)',
+                    'ALTER TABLE other ADD COLUMN label TEXT',
+                    'ALTER TABLE other RENAME TO renamed',
+                    'DROP TABLE renamed'):
+                print('Direct installed SQL statement:', statement, flush=True)
+                fixture.console(statement + ';\n')
+            from interfaces.sql_sessions.local import Client
+            peer = Client(fixture.console_config(), before['definition']).open()
 
-                def peer_console(statement, expected=0):
-                    # The prepared statement belongs to a separate session.
-                    # Renew its existing lease while the CLI waits on its own
-                    # operation; an idle session may expire after 30 seconds.
-                    with ThreadPoolExecutor(max_workers=1) as pool:
-                        result = pool.submit(fixture.console, statement, expected)
-                        while True:
-                            try:
-                                return result.result(timeout=5)
-                            except TimeoutError:
-                                peer.call('touch')
+            def peer_console(statement, expected=0):
+                # The prepared statement belongs to a separate session.
+                # Renew its existing lease while the CLI waits on its own
+                # operation; an idle session may expire after 30 seconds.
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    result = pool.submit(fixture.console, statement, expected)
+                    while True:
+                        try:
+                            return result.result(timeout=5)
+                        except TimeoutError:
+                            peer.call('touch')
 
-                try:
-                    existing_schemas = schemas()
-                    prepared = peer.call(dict(prepare=dict(sql='CREATE SCHEMA application_data')))['described']
-                    assert prepared['mutation'] and prepared['schema'] is None and prepared['parameters'] == []
-                    assert schemas() == existing_schemas
-                    created_schema = peer.execute('CREATE SCHEMA application_data', list(os.urandom(16)))['operation']
-                    peer.terminal(created_schema)
-                    assert schemas() == existing_schemas | {'application_data'}
-                    stale_drop = peer.call(dict(prepare=dict(sql='DROP SCHEMA application_data')))['described']
-                    peer_console('ALTER SCHEMA application_data RENAME TO application_archive;\n')
-                    peer.call(dict(describe=stale_drop['statement']), error='CatalogDefinitionChanged')
-                    assert schemas() == existing_schemas | {'application_archive'}
-                    peer_console('DROP SCHEMA application_archive;\nCREATE SCHEMA application_archive;\n')
-                    assert schemas() == existing_schemas | {'application_archive'}
-                    blocked = peer_console('DROP SCHEMA public;\n', expected=1)
-                    completion = json.loads(blocked.stdout)['completion']
-                    assert completion['kind'] == 'drop_schema' and completion['outcome'] == 'rejected', completion
-                    assert completion['counts'] == dict(matched='0', changed='0'), completion
-                    diagnostic = completion['diagnostic']
-                    assert diagnostic['code'] == 'schema.drop_restricted' and diagnostic['evidence'] == 'domain_status', diagnostic
-                    assert 'dependency' in diagnostic['message'], diagnostic
-                    progress = fixture.sql_progress(completion['operation'])
-                    accepted = progress['operation']['receipt']['binding']['intent']['namespace_change']['binding']
-                    assert int(diagnostic['identity']['id']) == accepted['operation'], completion
-                    assert progress['terminal']['operation'] == accepted['operation'], progress
-                finally:
-                    peer.close()
-            except subprocess.TimeoutExpired as error:
-                print('Timed-out DDL batch stdout:', error.stdout, file=sys.stderr)
-                print('Timed-out DDL batch stderr:', error.stderr, file=sys.stderr)
-                raise
-        finally:
-            failure = sys.exception()
             try:
-                os.kill(source, signal.SIGCONT)
-            except ProcessLookupError:
-                # Preserve the SQL failure if a supervisor restart already
-                # joined the stopped worker. Unexpected loss still fails.
-                if failure is None:
-                    raise
+                existing_schemas = schemas()
+                prepared = peer.call(dict(prepare=dict(sql='CREATE SCHEMA application_data')))['described']
+                assert prepared['mutation'] and prepared['schema'] is None and prepared['parameters'] == []
+                assert schemas() == existing_schemas
+                created_schema = peer.execute('CREATE SCHEMA application_data', list(os.urandom(16)))['operation']
+                peer.terminal(created_schema)
+                assert schemas() == existing_schemas | {'application_data'}
+                stale_drop = peer.call(dict(prepare=dict(sql='DROP SCHEMA application_data')))['described']
+                peer_console('ALTER SCHEMA application_data RENAME TO application_archive;\n')
+                peer.call(dict(describe=stale_drop['statement']), error='CatalogDefinitionChanged')
+                assert schemas() == existing_schemas | {'application_archive'}
+                peer_console('DROP SCHEMA application_archive;\nCREATE SCHEMA application_archive;\n')
+                assert schemas() == existing_schemas | {'application_archive'}
+                blocked = peer_console('DROP SCHEMA public;\n', expected=1)
+                completion = json.loads(blocked.stdout)['completion']
+                assert completion['kind'] == 'drop_schema' and completion['outcome'] == 'rejected', completion
+                assert completion['counts'] == dict(matched='0', changed='0'), completion
+                diagnostic = completion['diagnostic']
+                assert diagnostic['code'] == 'schema.drop_restricted' and diagnostic['evidence'] == 'domain_status', diagnostic
+                assert 'dependency' in diagnostic['message'], diagnostic
+                progress = fixture.sql_progress(completion['operation'])
+                accepted = progress['operation']['receipt']['binding']['intent']['namespace_change']['binding']
+                assert int(diagnostic['identity']['id']) == accepted['operation'], completion
+                assert progress['terminal']['operation'] == accepted['operation'], progress
+            finally:
+                peer.close()
+        except subprocess.TimeoutExpired as error:
+            print('Timed-out DDL batch stdout:', error.stdout, file=sys.stderr)
+            print('Timed-out DDL batch stderr:', error.stderr, file=sys.stderr)
+            raise
         document_row_statements(fixture)
         fixture.stop(kill=True)
         fixture.start()

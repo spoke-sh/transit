@@ -128,7 +128,7 @@ def exercise(cli, compose):
             fixture.start()
             fixture.ready()
             record = fixture.record()
-            identity = {name: record[name] for name in ('installation', 'root_public', 'identity', 'default_table', 'provision')}
+            identity = {name: record[name] for name in ('installation', 'root_public', 'identity', 'default_table', 'database_root', 'service_grants')}
             key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
 
             def tier():
