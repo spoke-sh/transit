@@ -214,7 +214,7 @@ test "escaped projected Table rows stream beyond the old fixed render buffer" {
 }
 pub fn write(allocator: std.mem.Allocator, out: *std.Io.Writer, page: q.UnifiedResult.Page, batch: *const q.fuze.LogicalInspect.Batch, ordinal: u64, as_json: bool) !void {
     if (as_json) {
-        try std.json.Stringify.value(.{ .manifest = try q.Bridge.Manifest.fromNative(allocator, page.manifest, page.basis), .ordinal = try q.document.JsonValues.decimal(allocator, ordinal), .columns = try q.Values.foreignColumns(allocator, page.schema), .cells = try q.Values.rows(allocator, batch), .complete_coverage = page.next == null }, .{ .escape_unicode = true }, out);
+        try std.json.Stringify.value(.{ .manifest = try q.Bridge.Manifest.fromNative(allocator, page.manifest, page.basis), .ordinal = try q.fuze.NeutralEncoding.decimal(allocator, ordinal), .columns = try q.Values.foreignColumns(allocator, page.schema), .cells = try q.Values.rows(allocator, batch), .complete_coverage = page.next == null }, .{ .escape_unicode = true }, out);
         return out.writeByte('\n');
     }
     try table(allocator, out, page.schema, batch);

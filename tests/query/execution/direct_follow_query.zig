@@ -115,7 +115,7 @@ const Hosts = struct {
                 const sequence = (try caller.authorizationClient().read(.identity)).principal_sequence;
                 const recovered = try q.Workspace.apply(init.arena.allocator(), &caller, state.workspace, .{ .recover_preparation = .{
                     .token = try std.json.Stringify.valueAlloc(init.arena.allocator(), token, .{}),
-                    .namespace = try q.document.JsonValues.decimal(init.arena.allocator(), namespace),
+                    .namespace = try q.fuze.NeutralEncoding.decimal(init.arena.allocator(), namespace),
                 } });
                 try t.expectEqualDeep(receipt, recovered.recovered_preparation.?);
                 try t.expectEqual(sequence, (try caller.authorizationClient().read(.identity)).principal_sequence);
@@ -236,7 +236,7 @@ pub fn prepare(init: std.process.Init, client: c.DirectTableClient, admin: anyty
     } else return error.QueryCapturePending;
     state.original = try result(init, client, state, 1, 10);
     for ([_]u64{ 2, 3 }) |namespace| {
-        const prepared = (try q.Workspace.apply(alloc, &caller, workspace, .{ .refresh = .{ .template = "1", .operation = try q.document.JsonValues.decimal(alloc, 962 + namespace) } })).compiled;
+        const prepared = (try q.Workspace.apply(alloc, &caller, workspace, .{ .refresh = .{ .template = "1", .operation = try q.fuze.NeutralEncoding.decimal(alloc, 962 + namespace) } })).compiled;
         const refresh = try q.Bundle.decode(alloc, try q.Values.unhex(alloc, prepared.bundle, q.Bundle.max_bytes));
         try t.expectEqual(.current, refresh.retention.?.binding.selection);
         try hosts.upload(init, client, admin, state, namespace, refresh, true);

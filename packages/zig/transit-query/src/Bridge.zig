@@ -3,7 +3,7 @@
 const std = @import("std");
 const c = @import("Values.zig");
 pub const q = c.query;
-const a = q.document.JsonValues;
+const a = q.fuze.NeutralEncoding;
 const m = q.fuze.Unified;
 const p = q.protocol;
 const Allocator = std.mem.Allocator;

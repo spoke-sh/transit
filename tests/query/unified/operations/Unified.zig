@@ -81,7 +81,7 @@ pub fn command(init: std.process.Init, session: *Session, client: *q.UnifiedClie
     if (std.mem.eql(u8, line, ".sources") or std.mem.eql(u8, line, ".schema")) return json(out, try w.apply(allocator, client, config, .describe));
     if (std.mem.eql(u8, line, ".info")) {
         _ = try client.describe(try config.source.native(allocator));
-        return json(out, .{ .connection = client.connection, .namespace = if (session.namespace) |id| try q.document.JsonValues.decimal(allocator, id) else null, .uncertain = session.pending != null, .input = session.input, .complete_coverage = session.complete });
+        return json(out, .{ .connection = client.connection, .namespace = if (session.namespace) |id| try q.fuze.NeutralEncoding.decimal(allocator, id) else null, .uncertain = session.pending != null, .input = session.input, .complete_coverage = session.complete });
     }
     if (std.mem.startsWith(u8, line, ".new ") or std.mem.startsWith(u8, line, ".resume ")) {
         if (session.pending != null or session.input != null) return error.UnresolvedSubmission;
@@ -93,17 +93,17 @@ pub fn command(init: std.process.Init, session: *Session, client: *q.UnifiedClie
         if (fresh and status != null) return error.QueryUploadIdentityConflict;
         session.clear();
         session.namespace = id;
-        return json(out, try w.apply(allocator, client, config, .{ .status = try q.document.JsonValues.decimal(allocator, id) }));
+        return json(out, try w.apply(allocator, client, config, .{ .status = try q.fuze.NeutralEncoding.decimal(allocator, id) }));
     }
     if (std.mem.eql(u8, line, ".pending")) return json(out, .{ .token = if (session.pending) |pending| try std.json.Stringify.valueAlloc(allocator, pending, .{}) else null });
-    if (std.mem.eql(u8, line, ".bundle")) return json(out, .{ .bundle = if (session.length != 0) try q.document.JsonValues.hex(allocator, session.bundle[0..session.length]) else null });
+    if (std.mem.eql(u8, line, ".bundle")) return json(out, .{ .bundle = if (session.length != 0) try q.fuze.NeutralEncoding.hex(allocator, session.bundle[0..session.length]) else null });
     if (std.mem.startsWith(u8, line, ".restore-bundle ")) {
         if (session.pending != null or session.input != null or session.length != 0) return error.UnresolvedSubmission;
         const id = session.namespace orelse return error.NamespaceRequired;
         const encoded = line[16..];
         // Validate current policy, the configured source, limits and durable
         // upload identity before retaining bytes. Preparation never submits.
-        _ = try w.apply(allocator, client, config, .{ .next = .{ .namespace = try q.document.JsonValues.decimal(allocator, id), .bundle = encoded } });
+        _ = try w.apply(allocator, client, config, .{ .next = .{ .namespace = try q.fuze.NeutralEncoding.decimal(allocator, id), .bundle = encoded } });
         const bytes = try q.Values.unhex(allocator, encoded, q.Bundle.max_bytes);
         @memcpy(session.bundle[0..bytes.len], bytes);
         session.length = bytes.len;
@@ -124,7 +124,7 @@ pub fn command(init: std.process.Init, session: *Session, client: *q.UnifiedClie
     }
     if (std.mem.eql(u8, line, ".advance")) return advance(init, session, client, allocator, out);
     const id = session.namespace orelse return error.NamespaceRequired;
-    const namespace = try q.document.JsonValues.decimal(allocator, id);
+    const namespace = try q.fuze.NeutralEncoding.decimal(allocator, id);
     if (std.mem.eql(u8, line, ".status")) return json(out, try w.apply(allocator, client, config, .{ .status = namespace }));
     if (std.mem.eql(u8, line, ".next")) {
         if (session.complete) return error.QueryComplete;
@@ -181,7 +181,7 @@ pub fn executeSql(init: std.process.Init, session: *Session, client: *q.UnifiedC
         if (session.diagnostic) |diagnostic| diagnostic.sql = q.fuze.SqlDiagnostic.bound(request.sql, err, true, binding);
         return err;
     }).compiled;
-    if (compiled.source.source == .table) compiled = (try w.apply(allocator, client, config, .{ .capture = .{ .bundle = compiled.bundle, .operation = try q.document.JsonValues.decimal(allocator, id) } })).compiled;
+    if (compiled.source.source == .table) compiled = (try w.apply(allocator, client, config, .{ .capture = .{ .bundle = compiled.bundle, .operation = try q.fuze.NeutralEncoding.decimal(allocator, id) } })).compiled;
     const bytes = try q.Values.unhex(allocator, compiled.bundle, q.Bundle.max_bytes);
     @memcpy(session.bundle[0..bytes.len], bytes);
     session.length = bytes.len;

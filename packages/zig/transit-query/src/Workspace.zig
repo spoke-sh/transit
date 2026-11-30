@@ -4,7 +4,7 @@ const std = @import("std");
 const q = @import("root.zig");
 const v = q.Values;
 const b = q.Bridge;
-const a = q.document.JsonValues;
+const a = q.fuze.NeutralEncoding;
 const m = q.fuze.Unified;
 pub const schema_options: q.protocol.Schema.Options = .{ .output = true, .safe_integers = true, .sequence_max_length = q.SourceDefinition.max_columns, .text_max_length = q.fuze.Sql.max_statement_bytes };
 pub const request_schema_options: q.protocol.Schema.Options = .{ .safe_integers = true, .sequence_max_length = q.SourceDefinition.max_columns, .text_max_length = q.fuze.Sql.max_statement_bytes };

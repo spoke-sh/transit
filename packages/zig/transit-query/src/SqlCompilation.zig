@@ -3,7 +3,7 @@
 const std = @import("std");
 const q = @import("root.zig");
 const v = q.Values;
-const a = q.document.JsonValues;
+const a = q.fuze.NeutralEncoding;
 
 pub const Capabilities = struct {
     version: u8 = 1,

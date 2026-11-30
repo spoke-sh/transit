@@ -17,7 +17,7 @@ const FixtureScalar = union(enum) {
     binary: []const u8,
 
     fn native(self: FixtureScalar, allocator: std.mem.Allocator) !m.Scalar {
-        const codec = q.document.JsonValues;
+        const codec = q.fuze.NeutralEncoding;
         const result: m.Scalar = switch (self) {
             .int64 => |text| blk: {
                 const negative = std.mem.startsWith(u8, text, "-");
