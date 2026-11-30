@@ -2,7 +2,7 @@
 import socket
 import time
 import urllib.error
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 
 
 def free_port():
@@ -11,8 +11,9 @@ def free_port():
         return listener.getsockname()[1]
 
 
-def free_ports(count):
-    """Discover distinct loopback ports together; these are not reservations."""
+@contextmanager
+def reserve_ports(count):
+    """Hold distinct loopback ports until their callers hand them to a service."""
     if count < 1:
         raise ValueError("At least one port is required")
     with ExitStack() as stack:
@@ -21,7 +22,13 @@ def free_ports(count):
             listener = stack.enter_context(socket.socket())
             listener.bind(("127.0.0.1", 0))
             listeners.append(listener)
-        return [listener.getsockname()[1] for listener in listeners]
+        yield {listener.getsockname()[1]: listener for listener in listeners}
+
+
+def free_ports(count):
+    """Discover distinct loopback ports together; these are not reservations."""
+    with reserve_ports(count) as ports:
+        return list(ports)
 
 
 def wait_ready(http, process, url):

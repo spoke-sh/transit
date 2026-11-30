@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from harness.services import free_port, free_ports, wait_ready
+from harness.services import reserve_ports, wait_ready
 from runner.capture import identity, provenance
 from runner.paths import ROOT
 import psycopg
@@ -70,7 +70,7 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                               native_request_timeout_ms=30000, instrumented=instrumented,
                               probe_scope='SQL gateway upstream only' if instrumented else None,
                               limits='TLS component control; not the default installed server. Small sequential samples; no isolated load or tail SLO.')), flush=True)
-    with directory(binaries) as root:
+    with directory(binaries) as root, reserve_ports(6) as reservations:
         def role_binary(path, name):
             if Path(path).name != 'transit':
                 return path
@@ -84,7 +84,7 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
         host = role_binary(host, 'transit-query-host')
         gateway = role_binary(gateway, 'transit-sql-gateway')
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        session_port, native_port, sql_port, mysql_port, health_port, settings_port = free_ports(6)
+        session_port, native_port, sql_port, mysql_port, health_port, settings_port = reservations
         url = f'http://127.0.0.1:{native_port}'
         public = json.loads(subprocess.check_output([catalog, 'public'], timeout=10))
         node_config = root / 'node.json'
@@ -95,6 +95,13 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
         session_faults = None
         settings_faults = None
         def start(binary, config, *before):
+            # Provisioning makes outbound connections and starts fault proxies.
+            # Keep later listeners out of the ephemeral pool until their launch.
+            ports = {node: (native_port,), configuration_host: (settings_port,),
+                     gateway: (session_port, sql_port, mysql_port, health_port)}
+            for port in ports.get(binary, ()):
+                if port in reservations:
+                    reservations.pop(port).close()
             log = (root / f'process-{len(logs)}.log').open('w+')
             logs.append(log)
             child = subprocess.Popen([binary, *before, str(config)], stdout=log, stderr=subprocess.STDOUT)
