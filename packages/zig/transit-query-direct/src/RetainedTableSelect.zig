@@ -184,17 +184,17 @@ pub fn disclose(self: *Self, viewer: c.DirectTableClient, fields: *[f.TableSchem
     var authenticated = viewer;
     authenticated.authority = self.input.worker.authority;
     authenticated.service = self.input.worker.service;
-    switch (self.query) {
-        .relational => |*query| {
+    const output_schema = switch (self.query) {
+        .relational => |*query| checked: {
             try query.execution.scan.validateCurrent();
             try query.execution.scan.reader.check(authenticated);
+            break :checked try query.schema(fields);
         },
-        .document => |*query| {
+        .document => |*query| checked: {
             try query.execution.scan.validateCurrent();
-            try query.execution.scan.check(authenticated);
+            break :checked try query.schemaCurrent(authenticated, fields);
         },
-    }
-    const output_schema = try self.schema(fields);
+    };
     self.disclosed = true;
     return .{ .schema = output_schema, .batch = batch, .total = if (batch.complete) self.rows else null };
 }

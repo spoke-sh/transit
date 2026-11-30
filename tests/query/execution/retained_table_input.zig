@@ -870,7 +870,30 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     _ = try registration.submitSelect(arena, caller, op(caller, object + 6), bound.prepared.request, selected);
     const input: Input = .{ .slot = slot, .worker = worker };
     _ = try input.prepareSource(arena, grant, acquisition);
-    _ = try input.acquireSource(arena);
+    const acquired = try input.acquireSource(arena);
+    if (kind == .expanded) {
+        const original = acquired.source.document;
+        const Query = q.direct.RetainedDocumentQuery;
+        const statement: Select.Statement = .{ .plan = .{ .bytes = selected.plan.?, .binding = try Select.Statement.basis(target.partition.interpretation, head.accepted, acquisition.work().identity()) } };
+        var foreign = statement;
+        foreign.plan.binding[0] ^= 1;
+        try t.expectError(error.SourceChanged, Query.openOriginal(caller, original, projection, name, foreign, selection.limits, .{}));
+        try t.expectError(error.CatalogDenied, Query.openOriginal(worker, original, projection, name, statement, selection.limits, .{}));
+        var query = try Query.openOriginal(caller, original, projection, name, statement, selection.limits, .{});
+        defer query.deinit();
+        var output_fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+        const returned = try query.schemaCurrent(caller, &output_fields);
+        try t.expectEqualStrings("ordinal", returned.structure[4].name);
+        for ([_][]const u8{ "first", "second" }) |expected| {
+            var batch = try query.nextBatch(1);
+            defer batch.deinit();
+            try t.expectEqual(@as(u8, 1), batch.len);
+            try t.expectEqualStrings(expected, batch.rows[0].?.cells[1].value.atom.bytes);
+        }
+        var terminal = try query.nextBatch(1);
+        defer terminal.deinit();
+        try t.expect(terminal.complete and terminal.len == 0);
+    }
     return .{ .slot = slot, .request = selected, .grant = grant };
 }
 
@@ -921,10 +944,19 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         var writer = try Result.Writer.open(input, saved.request, 1);
         defer writer.deinit();
         try writer.prepare();
-        const ref = c.TableAuthority.reference(acquired.source.document.authority.table);
+        const original = acquired.source.document;
+        var interactive = try q.direct.RetainedDocumentQuery.openOriginal(caller, original, null, saved.request.name, .{ .sql = saved.request.sql }, saved.request.limits, .{});
+        defer interactive.deinit();
+        var buffered = try interactive.nextBatch(1);
+        defer buffered.deinit();
+        try t.expectEqual(@as(u8, 1), buffered.len);
+        var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
+        const ref = c.TableAuthority.reference(original.authority.table);
         _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = 0 } });
+        try t.expectError(error.CatalogDenied, interactive.schemaCurrent(caller, &fields));
         try t.expectError(error.AccessDenied, writer.commit());
         _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
+        try t.expectEqualStrings("word", (try interactive.schemaCurrent(caller, &fields)).structure[1].name);
         try t.expect(!try writer.commit());
         const registration = try declareQueryQueue(&arena, caller, worker, admin, role, input.slot.store, input.slot.upload.?);
         const logical = [_]DocumentJob{

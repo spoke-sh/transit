@@ -66,9 +66,13 @@ pub const Retained = struct {
     authority: c.DirectReadAuthority,
 
     pub fn fingerprint(self: Retained, grant: Grant) ![32]u8 {
+        try grant.allow(.{ .document_data = .{ .retained_source = self.receipt } });
+        return self.sourceFingerprint();
+    }
+
+    pub fn sourceFingerprint(self: Retained) ![32]u8 {
         try self.receipt.validate();
         try self.authority.validate();
-        try grant.allow(.{ .document_data = .{ .retained_source = self.receipt } });
         return q.protocol.Json.hashBounded("transit.query.document.source.v1", self, 8192);
     }
 };

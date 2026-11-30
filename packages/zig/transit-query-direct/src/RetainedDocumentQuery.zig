@@ -6,6 +6,7 @@ const f = q.fuze;
 const Query = q.DirectTableQuery;
 const Remote = q.DirectDocumentRetention;
 const Self = @This();
+const Statement = @import("RetainedStatement.zig").Statement;
 
 const Scan = struct {
     allocator: std.mem.Allocator,
@@ -76,9 +77,31 @@ result_bytes: u64,
 complete: bool = false,
 failed: bool = false,
 
-pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: @import("RetainedStatement.zig").Statement, limits: Query.Limits, compute: Query.Compute) !Self {
-    try limits.validate();
+pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
     const basis = try retained.fingerprint(client.delegation orelse return error.QueryDenied);
+    return openBound(client, retained, projection, name, statement, basis, limits, compute);
+}
+
+/// The interactive requester already owns this pin. A bound plan must carry
+/// the same original operation, declaration and frontier as the signed receipt.
+pub fn openOriginal(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, limits: Query.Limits, compute: Query.Compute) !Self {
+    const work = retained.receipt.work();
+    try requireRequester(client, work);
+    if (statement == .plan) {
+        const original = try Statement.basis(work.target().interpretation, retained.receipt.position(), work.identity());
+        if (!std.mem.eql(u8, &statement.plan.binding, &original)) return error.SourceChanged;
+    }
+    return openBound(client, retained, projection, name, statement, try retained.sourceFingerprint(), limits, compute);
+}
+
+fn requireRequester(client: c.DirectTableClient, work: c.DirectDocumentData.Work) !void {
+    if (client.delegation != null or client.closure != null or client.borrow != null or client.transaction != null) return error.QueryDenied;
+    try client.connection.owner(work.identity());
+    try client.connection.object(work.target().interpretation.object);
+}
+
+fn openBound(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: Statement, basis: [32]u8, limits: Query.Limits, compute: Query.Compute) !Self {
+    try limits.validate();
     const response = try Remote.call(client, .{ .retained_source = retained.receipt });
     defer response.deinit();
     const info = response.value.result.document_data.retained_source;
@@ -148,6 +171,16 @@ pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: 
 pub fn schema(self: *const Self, fields: *[f.TableSchema.max_columns]f.Types.Field) !f.Types.Type {
     if (self.failed) return error.FailedQuery;
     return self.compiled.plan.outputSchema(fields);
+}
+
+/// Check the requester's current key, role and live pin before returning
+/// metadata or disclosing an already buffered batch.
+pub fn schemaCurrent(self: *Self, requester: c.DirectTableClient, fields: *[f.TableSchema.max_columns]f.Types.Field) !f.Types.Type {
+    const scan = &self.execution.scan;
+    try requireRequester(requester, scan.receipt.work());
+    if (!std.meta.eql(requester.connection, scan.client.connection)) return error.QueryDenied;
+    try scan.check(requester);
+    return self.schema(fields);
 }
 
 pub fn nextBatch(self: *Self, maximum: u8) !Query.Batch {

@@ -40,6 +40,12 @@ original signed delegation and fresh requester access before handing back
 schema, rows or a terminal count. A replacement can execute against the same
 cut from the beginning. For a KV source, its signed request binds the exact binary
 prefix and the reader resumes its original cut in key order. Its cursor and previously delivered prefix are local.
+An interactive Document requester can open its own signed receipt with
+`RetainedDocumentQuery.openOriginal`. A bound Fuze plan must match the
+receipt's declaration, frontier and acquisition identity. Every batch,
+including repeated completion, checks the live pin. Hosts that buffer rows
+use `schemaCurrent` to recheck the requester before sending rows or metadata.
+
 For a Document source, `RetainedDocumentQuery` executes against one exact
 SQL row collection or projects a typed row from a single revision. The projection pairs
 each schema field with its causal path or ordered node. The fields share one
