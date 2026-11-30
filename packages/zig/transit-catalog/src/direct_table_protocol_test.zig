@@ -38,7 +38,6 @@ test "private reader and staging mutations preserve uncertainty without waking c
     try t.expect(!request.publicationHint());
 }
 
-
 test "direct storage responses bind physical coverage to the original Table and flush cut" {
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
