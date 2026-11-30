@@ -108,8 +108,10 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d`.
-A single-revision Document read can bind its acquisition to an observed head.
+`095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b`.
+A requester can sign a registered Document SELECT and recover the original Queue
+append from its saved publication. A single-revision Document read can bind its
+acquisition to an observed head.
 SQL result observations carry the original revision receipt. Retained result
 heads record the execution failure on the original signed input
 basis, including an invalid list expansion. Retained Document jobs bind the list path and field selectors. Relative cursors authenticate the selected map assignment on the original revision.
