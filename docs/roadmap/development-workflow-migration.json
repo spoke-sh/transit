@@ -4408,13 +4408,20 @@
     },
     {
       "source": "tests/growing_query.zig",
-      "destination": "tests/query/execution/growing_query.zig",
-      "owner": "query",
+      "destination": null,
+      "owner": "evidence",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/growing_query.zig",
+        "sha256": "78710f6660a7bfa3024a44d0e76ddfa5408dd40a9ba9e0a5feaff26312a61dc8"
+      },
+      "retirement": "The retained database caller and independent Arrow reader now exercise capture and replacement in tests/query/execution/growing_query.py."
     },
     {
       "source": "tests/growing_quota.py",
