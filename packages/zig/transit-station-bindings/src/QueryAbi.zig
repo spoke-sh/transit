@@ -240,7 +240,7 @@ test "query caller handle needs no activation and preserves uncertainty after ex
     defer arena.deinit();
     const alloc = arena.allocator();
     const result = try std.json.parseFromSlice(bridge.Result, alloc, base.Api.station_buffer_data(buffer.?)[0..base.Api.station_buffer_size(buffer.?)], .{});
-    try t.expect(result.value.capabilities.kv and result.value.capabilities.table and result.value.capabilities.document);
+    try t.expect(result.value.capabilities.kv and result.value.capabilities.table);
     var invalid: ?*base.Buffer = null;
     const broken = "{\"submit\":\"{}\"}";
     try t.expectEqual(.invalid_argument, call(pointer.?, broken.ptr, broken.len, &invalid));

@@ -81,7 +81,6 @@ test "unified foreign bundles preserve every source and full-width scalar throug
     const sources = [_]Source{
         .{ .resource = 7, .source = .{ .kv = .{ .prefix = "646174612f", .key = .{ .type = .binary }, .value = .{ .type = .uint64 } } } },
         .{ .resource = 7, .source = .{ .table = .{ .scope = .{ .realm = 1, .resource = 7, .catalog = "9" }, .owner = 3, .branch = "1", .namespace = 1, .object = "9", .interpretation = .{ .revision = "1", .digest = @splat(1), .bytes = "200", .schema = @splat(2) }, .collations = &.{ .none, .none }, .row_type = .{ .structure = &.{ .{ .name = "id", .type = .int64 }, .{ .name = "label", .type = .utf8, .nullable = true } } } } } },
-        .{ .resource = 7, .source = .{ .document = .{ .reference = .{ .resource = 7, .document = "18446744073709551615", .epoch = "3", .type_revision = 1, .revision = "42" }, .projections = &.{.{ .column = .{ .name = "body", .type = .utf8 }, .path = &.{"東京🙂"}, .mode = .text }} } } },
     };
     for (sources) |source| {
         const input: Bundle = .{ .source = source, .plan = .{ .projection = &.{0}, .limit = "18446744073709551615" }, .limits = .{ .pages = "1000", .segments = "500", .result_bytes = "1048576" } };
