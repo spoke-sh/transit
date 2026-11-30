@@ -44432,12 +44432,8 @@
           "cast",
           "call",
           "reply",
-          "result_chunk",
-          "result_complete",
-          "result_ack",
           "cancel",
-          "timeout",
-          "result_failed"
+          "timeout"
         ]
       },
       "error_sets": {},
@@ -44472,8 +44468,7 @@
         "RequiredStateAssociation": 1,
         "StateViewBudgetExceeded": 1,
         "UninitializedBehavior": 1,
-        "UnsupportedBehavior": 1,
-        "UnsupportedQuery": 1
+        "UnsupportedBehavior": 1
       },
       "outcomes": {
         "PendingKind": [
@@ -44527,11 +44522,10 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 39,
+        "try": 38,
         "catch": 11
       },
       "imports": [
-        "QueryDelivery.zig",
         "Turn.zig",
         "Waiting.zig",
         "station_frame",
@@ -44656,7 +44650,6 @@
         "PublicationParts.zig",
         "PublicationReference.zig",
         "PublicationUpload.zig",
-        "Query.zig",
         "Registry.zig",
         "Supervisor.zig",
         "TableCandidate.zig",
@@ -44877,231 +44870,6 @@
         "transit_client"
       ]
     },
-    "packages/zig/transit-station/src/Query.zig": {
-      "errors": {
-        "ArrowWorkspaceExceeded": 1,
-        "ConflictingResultFragment": 1,
-        "CorrelationAlreadyUsed": 1,
-        "ExpectedCall": 1,
-        "IncompleteResult": 1,
-        "InvalidQueryContinuation": 2,
-        "InvalidQueryJob": 2,
-        "InvalidQueryOrdinal": 1,
-        "InvalidQueryPlan": 1,
-        "InvalidQueryStage": 1,
-        "InvalidResultDigest": 1,
-        "InvalidResultFragment": 1,
-        "InvalidResultSegment": 1,
-        "MissingQueryPlan": 1,
-        "MissingQueryProgress": 1,
-        "MissingResult": 1,
-        "MissingResultFragment": 1,
-        "MissingResultSegment": 1,
-        "Overflow": 1,
-        "QueryAfterMutation": 1,
-        "QueryDenied": 2,
-        "QueryPlanTooLarge": 1,
-        "QueryStageChanged": 1,
-        "ResultAlreadyExists": 1,
-        "ResultBufferTooSmall": 1,
-        "SourceChanged": 2,
-        "UnexpectedResultContinuation": 1,
-        "WriteFailed": 2
-      },
-      "outcomes": {
-        "Advance": [
-          "progress",
-          "captured",
-          "closed",
-          "duplicate"
-        ],
-        "close().phase": [
-          "cancelled",
-          "denied"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "advance()": "<inferred>",
-        "captured()": "<inferred>",
-        "capturedSegment()": "<inferred>",
-        "close()": "<inferred>",
-        "continueCapture()": "<inferred>",
-        "job()": "<inferred>",
-        "permitted()": "<inferred>",
-        "progress()": "<inferred>",
-        "readSegment()": "<inferred>",
-        "start()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 93,
-        "catch": 3
-      },
-      "imports": [
-        "QueryDelivery.zig",
-        "QueryPolicy.zig",
-        "QueryRecords.zig",
-        "TableReader.zig",
-        "Turn.zig",
-        "station_frame",
-        "std",
-        "transit_client",
-        "transit_fuze"
-      ]
-    },
-    "packages/zig/transit-station/src/QueryDelivery.zig": {
-      "errors": {
-        "Cancelled": 5,
-        "ConflictingResultFragment": 2,
-        "ConflictingResultIdentity": 1,
-        "ConflictingResultSegment": 1,
-        "IncompleteResult": 3,
-        "IncompleteResultSegment": 5,
-        "InvalidFrame": 1,
-        "InvalidQueryContinuation": 1,
-        "InvalidQueryJob": 2,
-        "InvalidQueryOrdinal": 1,
-        "InvalidResultAcknowledgement": 2,
-        "InvalidResultCredit": 1,
-        "InvalidResultDigest": 1,
-        "InvalidResultFragment": 1,
-        "InvalidResultManifest": 2,
-        "InvalidResultSegment": 1,
-        "InvalidResultTransfer": 2,
-        "ResultBufferTooSmall": 1,
-        "UnexpectedReplySource": 3,
-        "UnexpectedResultContinuation": 1,
-        "UnknownCorrelation": 2,
-        "UnorderedResultFragment": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "acknowledge()": "<inferred>",
-        "begin()": "<inferred>",
-        "bytes()": "<inferred>",
-        "completed()": "<inferred>",
-        "completedSegment()": "<inferred>",
-        "continuation()": "<inferred>",
-        "dispatch()": "<inferred>",
-        "publishing()": "<inferred>",
-        "receiveCredit()": "<inferred>",
-        "receiveTransfer()": "<inferred>",
-        "receiving()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 108,
-        "catch": 1
-      },
-      "imports": [
-        "Query.zig",
-        "Turn.zig",
-        "station_frame",
-        "std",
-        "transit_client",
-        "transit_fuze"
-      ]
-    },
-    "packages/zig/transit-station/src/QueryPolicy.zig": {
-      "errors": {
-        "InvalidQueryPolicy": 2,
-        "QueryPolicyConflict": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "policy()": "<inferred>",
-        "setPolicy()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 5,
-        "catch": 1
-      },
-      "imports": [
-        "std",
-        "transit_client"
-      ]
-    },
-    "packages/zig/transit-station/src/QueryRecords.zig": {
-      "errors": {
-        "IncompleteResult": 1,
-        "IncompleteResultSegment": 1,
-        "InvalidQueryContinuation": 3,
-        "InvalidQueryJob": 7,
-        "InvalidQueryStage": 2,
-        "InvalidResultCredit": 2,
-        "InvalidResultFailure": 3,
-        "InvalidResultFragment": 2,
-        "InvalidResultManifest": 2,
-        "InvalidResultSegment": 2,
-        "InvalidResultTransfer": 2,
-        "ResultSchemaChanged": 1
-      },
-      "outcomes": {
-        "Failure": [
-          "none",
-          "result_too_large",
-          "workspace_exceeded",
-          "overflow"
-        ],
-        "Phase": [
-          "capturing",
-          "captured",
-          "published",
-          "acknowledged",
-          "cancelled",
-          "denied",
-          "failed"
-        ],
-        "ResultFailure.Reason": [
-          "result_too_large",
-          "workspace_exceeded",
-          "overflow",
-          "cancelled",
-          "denied"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Continuation.decode()": "<inferred>",
-        "Continuation.encode()": "<inferred>",
-        "Credit.decode()": "<inferred>",
-        "Credit.encode()": "<inferred>",
-        "Fragment.decode()": "<inferred>",
-        "Fragment.encode()": "<inferred>",
-        "Job.decode()": "<inferred>",
-        "Job.encode()": "<inferred>",
-        "Manifest.check()": "<inferred>",
-        "Manifest.decode()": "<inferred>",
-        "Manifest.encode()": "<inferred>",
-        "Publication.decode()": "<inferred>",
-        "Publication.encode()": "<inferred>",
-        "ResultFailure.decode()": "<inferred>",
-        "ResultFailure.encode()": "<inferred>",
-        "Segment.decode()": "<inferred>",
-        "Segment.encode()": "<inferred>",
-        "Segment.extend()": "<inferred>",
-        "Stage.decode()": "<inferred>",
-        "Stage.encode()": "<inferred>",
-        "Transfer.decode()": "<inferred>",
-        "Transfer.encode()": "<inferred>",
-        "Transfer.seal()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 116,
-        "catch": 1
-      },
-      "imports": [
-        "station_frame",
-        "std",
-        "transit_client",
-        "transit_fuze"
-      ]
-    },
     "packages/zig/transit-station/src/Registry.zig": {
       "errors": {
         "ExpectedCall": 1,
@@ -45153,7 +44921,6 @@
         "catch": 3
       },
       "imports": [
-        "QueryPolicy.zig",
         "Turn.zig",
         "station_frame",
         "std",
@@ -45207,7 +44974,6 @@
         "catch": 1
       },
       "imports": [
-        "QueryPolicy.zig",
         "Turn.zig",
         "station_frame",
         "std",
@@ -45794,7 +45560,7 @@
       "open_error_set_uses": 9,
       "propagation": {
         "try": 73,
-        "catch": 15
+        "catch": 16
       },
       "imports": [
         "station_frame",

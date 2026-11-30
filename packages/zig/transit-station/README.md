@@ -129,7 +129,7 @@ collision-safe key indexes with bounded private overlays and resumable KV pages,
 without publishing a Table head.
 [Services](docs/services.md) provide scoped names, timed waits and supervision
 with a separately authorized controller. [Query capture](docs/queries.md) retains
-sources and publishes verified Arrow results across ordinary durable turns.
+source cuts and publishes verifiable Arrow pages in the query worker’s declared KV.
 The [lifetime guide](docs/lifetimes.md) explains suspension and permanent retirement.
 
 The [behavior and paging guide](docs/growing.md) owns the execution loop, captured

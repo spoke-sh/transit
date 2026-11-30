@@ -167,8 +167,8 @@ and reads register commit dependencies. The [retained-version contract](READ_VER
 owns exact validation and release semantics. Native readers borrow the current
 turn; applications persist identities and progress, never native pointers.
 
-The [Table capture contract](STATION_QUERY_V1.md) defines bounded capture and
-verified result delivery through an explicit host `QueryDelivery.Context`.
+The [retained query contract](RETAINED_QUERY_V1.md) defines source acquisition,
+bounded Arrow publication and requester-verified delivery.
 The [query contract](UNIFIED_QUERY_V1.md) defines general KV/Table/Document
 requests and immutable result publications. [Publication](STATION_PUBLICATION_V1.md)
 provides larger immutable records without changing turn budgets.

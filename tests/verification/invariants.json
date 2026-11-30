@@ -260,24 +260,21 @@
     {
       "id": "ARROW-03",
       "claim": "Incremental result staging cannot advance sealed source progress or expose a partial job as captured",
-      "owner": "contracts/STATION_QUERY_V1.md",
+      "owner": "contracts/RETAINED_QUERY_V1.md",
       "implementation": [
-        "packages/zig/transit-station/src/Query.zig",
-        "packages/zig/transit-station/src/QueryRecords.zig"
+        "packages/zig/transit-query-direct/src/RetainedTableInput.zig",
+        "packages/zig/transit-query-direct/src/RetainedTableResult.zig"
       ],
-      "profile": "transit-v1/station-growing/query capture development",
+      "profile": "Durable direct database source, staged request and requester-verified Arrow pages",
       "tasks": [
-        "check::native",
-        "test::growing-service",
         "test::query"
       ],
       "scenarios": [
-        "70-row private capture with fresh turns, lost private proposals, duplicate/future continuations and corruption",
-        "41-row real capture, lost stage/seal replies, two caller/node/provider replacements; one-page first recovery and selectable final cache",
-        "Independent PyArrow bytes and ordered segment digest-chain validation",
-        "Policy change and poisoned source read cannot publish; explicit fresh closure retains evidence"
+        "Recover the original upload, exact source acquisition, result publication and release after losing each response.",
+        "Reopen a six-batch result after name reuse and credential rotation and verify every typed row with PyArrow.",
+        "Recheck current source grants during publication and after buffering a result page."
       ],
-      "limits": "Capture slice only. Result delivery, consumer completeness and acknowledgement remain integration work; no full-store, GC or production throughput claim. Job and source share a resource.",
+      "limits": "An explicit retained input and declared worker store are required. Partial pages cannot establish completion.",
       "model": null,
       "qualification": "Required current-v1 scenarios; historical results do not establish this cutover. See docs/history/qualification/README.md for executed evidence."
     },
@@ -714,14 +711,12 @@
     {
       "id": "DELIVERY-01",
       "claim": "Growing result segments are accepted strictly in order, receiver-issued credit never exceeds durably stored segments, the sender never exceeds its observed credit window, and acknowledgement never precedes full receipt",
-      "owner": "contracts/STATION_QUERY_V1.md",
+      "owner": "tests/verification/models/README.md",
       "implementation": [
-        "packages/zig/transit-station/src/QueryDelivery.zig",
-        "packages/zig/transit-station/src/QueryRecords.zig"
+        "tests/verification/models/Delivery.tla"
       ],
-      "profile": "growing Station result delivery; publication is disabled unless a host supplies QueryDelivery.Context",
+      "profile": "Abstract receiver-credit model for the retired Station push protocol",
       "tasks": [
-        "check::native",
         "test::model-delivery"
       ],
       "scenarios": [
@@ -729,7 +724,7 @@
         "Sender blocked at the credit window until a grant is observed",
         "Acknowledgement only reachable once every segment is durably received"
       ],
-      "limits": "Type/safety-only TLC check of the abstract credit protocol; no guard mutants or Zig trace replay yet, unlike Authority.tla. Fragmentation below one segment, digest/schema verification and durable KV encoding are exercised by check::native, not this model.",
+      "limits": "TLC checks the finite historical credit protocol. Current retained readers pull signed pages and have a separate runtime proof under ARROW-03.",
       "model": "tests/verification/models/Delivery.tla",
       "qualification": "Required current-v1 scenarios; historical results do not establish this cutover. See docs/history/qualification/README.md for executed evidence."
     },

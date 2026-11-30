@@ -206,20 +206,6 @@
       "meaning": "Current canonical FZP1 plan ceiling. Atomic Station Table starts use the separate 512-byte FQP1 profile; other clients upload plans explicitly."
     },
     {
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "symbol": "segment_bytes",
-      "expression": "std.math.maxInt(u16)",
-      "classification": "operation",
-      "meaning": "One independently encoded/captured Arrow segment; a query has a growing segment catalog."
-    },
-    {
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "symbol": "fragment_bytes",
-      "expression": "Frame.max_payload - 22",
-      "classification": "encoding",
-      "meaning": "221 raw bytes per stored/result-message fragment after framing; fragments stage across bounded turns."
-    },
-    {
       "source": "packages/zig/transit-sql-frontend/src/Sql.zig",
       "symbol": "max_statement_bytes",
       "expression": "1024 * 1024",
@@ -393,13 +379,6 @@
       "expression": "p.Growth.page_size",
       "classification": "operation",
       "meaning": "One general handler read owns at most eight individually bounded decoded rows; neither Table cardinality nor query execution vectors are bounded by this storage page."
-    },
-    {
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "symbol": "max_plan_bytes",
-      "expression": "2 * p.Value.max_bytes",
-      "classification": "operation",
-      "meaning": "Frozen logical plan in at most two cells; job plus correlation index preserves four native admission writes. Larger accepted logical plans require a different explicit upload protocol."
     },
     {
       "source": "packages/zig/transit-protocol/src/Blocks.zig",
@@ -732,9 +711,9 @@
     },
     {
       "status": "segmented",
-      "meaning": "Result ordinals and fragments use durable keys and a verified completion manifest; receiver credit bounds active delivery.",
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "anchor": "pub const Manifest = struct",
+      "meaning": "The result KV stores individually committed Arrow batches by ordinal. Its terminal head binds the ordered digest chain and total count. A requester advances one verified cursor at a time.",
+      "source": "packages/zig/transit-query-direct/src/RetainedTableResult.zig",
+      "anchor": "pub const Page = struct",
       "replaces": {
         "source": "packages/zig/transit-station/src/Query.zig",
         "symbol": "max_chunks"
@@ -742,9 +721,9 @@
     },
     {
       "status": "segmented",
-      "meaning": "A 65535-byte segment buffer is an operation budget, not a total-result bound; result ordinals and total bytes are retained.",
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "anchor": "pub const segment_bytes = std.math.maxInt(u16);",
+      "meaning": "The result KV stores individually committed Arrow batches by ordinal. Its terminal head binds the ordered digest chain and total count. A requester advances one verified cursor at a time.",
+      "source": "packages/zig/transit-query-direct/src/RetainedTableResult.zig",
+      "anchor": "pub const Page = struct",
       "replaces": {
         "source": "packages/zig/transit-station/src/Query.zig",
         "symbol": "max_bytes"
@@ -813,9 +792,9 @@
         "symbol": "chunk_bytes"
       },
       "status": "segmented",
-      "source": "packages/zig/transit-station/src/QueryRecords.zig",
-      "anchor": "pub const fragment_bytes = Frame.max_payload - 22;",
-      "meaning": "Current paged Table capture uses bounded fragments and complete-result manifests."
+      "source": "packages/zig/transit-query-direct/src/RetainedTableResult.zig",
+      "anchor": "pub const Page = struct",
+      "meaning": "The result KV stores individually committed Arrow batches by ordinal. Its terminal head binds the ordered digest chain and total count. A requester advances one verified cursor at a time."
     },
     {
       "replaces": {

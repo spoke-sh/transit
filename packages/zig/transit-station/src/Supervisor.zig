@@ -84,7 +84,7 @@ pub const Child = struct {
     }
 };
 pub fn key(pid: u64) p.Value {
-    return @import("QueryPolicy.zig").key('c', pid, 0);
+    return Turn.recordKey('c', pid);
 }
 pub fn get(turn: anytype, pid: u64) !Child {
     return Child.decode((try turn.read(key(pid))) orelse return error.ChildNotFound);

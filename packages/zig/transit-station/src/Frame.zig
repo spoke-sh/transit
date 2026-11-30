@@ -5,7 +5,7 @@ const Frame = @This();
 pub const version = 1;
 pub const header_bytes = 13;
 pub const max_payload = p.Value.max_bytes - header_bytes;
-pub const Kind = enum(u8) { cast = 1, call = 2, reply = 3, result_chunk = 4, result_complete = 5, result_ack = 6, cancel = 7, timeout = 8, result_failed = 9 };
+pub const Kind = enum(u8) { cast = 1, call = 2, reply = 3, cancel = 7, timeout = 8 };
 kind: Kind,
 correlation: u64 = 0,
 payload: p.Value = .{},
@@ -48,6 +48,8 @@ test "frames preserve full correlation width and reject ambiguous shapes" {
     try std.testing.expectError(error.InvalidCorrelation, (Frame{ .kind = .reply }).encode());
     try std.testing.expectError(error.MessageTooLarge, (Frame{ .kind = .cast, .payload = try p.Value.init(&@as([max_payload + 1]u8, @splat(0))) }).encode());
     var malformed = try original.encode();
-    malformed.data[4] = 255;
-    try std.testing.expectError(error.UnsupportedFrame, decode(malformed));
+    for ([_]u8{ 4, 5, 6, 9, 255 }) |tag| {
+        malformed.data[4] = tag;
+        try std.testing.expectError(error.UnsupportedFrame, decode(malformed));
+    }
 }

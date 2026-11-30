@@ -340,7 +340,7 @@ does not erase accepted queries. Refresh is a new finite query under the
 
 Use the [SQL reference](sql.md), [query compatibility matrix](../../../packages/zig/transit-query/docs/compatibility.md)
 and [Fuze package](../../../packages/zig/transit-fuze/README.md) for exact types,
-operators and errors. The [delivery contract](../../../contracts/STATION_QUERY_V1.md) and
+operators and errors. The [retained query contract](../../../contracts/RETAINED_QUERY_V1.md) and
 [query v1 contract](../../../contracts/UNIFIED_QUERY_V1.md) own wire details.
 General sorting, arbitrary writes and continuous SQL remain unsupported.
 
@@ -568,19 +568,6 @@ new session starts new statements. The native session API separately supports
 service-owned captured queries against an explicit source binding.
 [Workload priorities](workloads.md) and [measured costs](performance.md) explain
 the rationale and the shared storage work needed alongside this lifecycle.
-
-
-### Handler query failures
-
-Station handler queries deliver deterministic output/workspace exhaustion and
-arithmetic overflow as typed negative results. Explicit cancellation and policy
-denial also carry a reason. The framework authenticates the recorded source and
-correlation, preserves any received prefix as incomplete evidence, and invokes
-only the first terminal callback. Application message codecs do not decode these
-frames. Storage, allocation and local cancellation failures still abort private
-work; they do not manufacture a terminal result. See the
-[handler query contract](../../../contracts/STATION_QUERY_V1.md) for framing,
-wait closure, retained evidence and duplicate handling.
 
 
 ## Managed Queue programs

@@ -631,6 +631,15 @@ pub fn send(self: *Turn, destination: u64, frame: Frame) !void {
 pub fn cast(self: *Turn, destination: u64, value: p.Value) !void {
     try self.send(destination, .{ .kind = .cast, .payload = value });
 }
+pub fn recordKey(tag: u8, identity: u64) p.Value {
+    var bytes: [11]u8 = undefined;
+    bytes[0] = 0;
+    bytes[1] = tag;
+    std.mem.writeInt(u64, bytes[2..10], identity, .little);
+    bytes[10] = 0;
+    return p.Value.init(&bytes) catch unreachable;
+}
+
 pub fn waitKey(correlation: u64) p.Value {
     var bytes: [10]u8 = undefined;
     bytes[0..2].* = "\x00w".*;

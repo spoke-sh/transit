@@ -234,7 +234,7 @@ binds the version to durable progress, with current access and lifetime checks
 across later turns and worker replacement. Retaining a root cannot extend hard
 expiry or imply a complete query result. Explicit Station/Fuze capture and
 delivery use a separate verified completion manifest and bounded receiver credit;
-see the [query profile](../../contracts/STATION_QUERY_V1.md).
+see the [query profile](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/contracts/STATION_QUERY_V1.md).
 
 Recovery applies committed mutations and protocol transitions without executing
 application handlers. Historical re-execution, where supported by the caller,

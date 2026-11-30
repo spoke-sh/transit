@@ -160,7 +160,7 @@ pub fn route(turn: anytype, registry_pid: u64, frame: Frame, payload: p.Value) !
     var bytes: [32]u8 = undefined;
     std.mem.writeInt(u64, bytes[0..8], registry_pid, .little);
     @memcpy(bytes[8..32], binding.encode().slice());
-    try turn.write(@import("QueryPolicy.zig").key('r', frame.correlation, 0), try p.Value.init(&bytes));
+    try turn.write(Turn.recordKey('r', frame.correlation), try p.Value.init(&bytes));
     try turn.cast(destination, payload);
     return destination;
 }

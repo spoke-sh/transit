@@ -1660,7 +1660,7 @@ segments against a two-segment credit window means the sender genuinely blocks
 and resumes under real cross-process delay here, not just in the in-memory
 proof below; these are finite shared-host proof timings, not service SLOs.
 
-Receiver-issued credit (`GQG1`, [`contracts/STATION_QUERY_V1.md`](../../../contracts/STATION_QUERY_V1.md#flow-control))
+Receiver-issued credit (`GQG1`, [`contracts/STATION_QUERY_V1.md`](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/contracts/STATION_QUERY_V1.md#flow-control))
 is implemented, not just designed: the sender will not start a segment more
 than `credit_window` (2) ordinals past the last credit it has observed, the
 destination grants credit only for segments it has itself durably sealed, and

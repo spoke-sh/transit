@@ -34,9 +34,6 @@ blocked: bool = false,
 handler_error: ?anyerror = null,
 ready: ?Turn = null,
 initializing: bool = false,
-/// Growing result work borrows this bounded workspace and cancellation
-/// flag. Neither may move or be released while the host can poll it.
-query: ?@import("QueryDelivery.zig").Context = null,
 
 pub const Step = enum { idle, progress, committed, blocked };
 pub const Poll = enum { idle, progress, ready, committed, blocked };
@@ -273,16 +270,6 @@ fn preprocess(self: *GenServer, turn: *Turn) !bool {
     if (self.input_guard) |guard| if (try guard.reject(guard.context, turn)) return true;
     const frame = try Frame.decode(turn.delivery.input.value);
     if (try @import("Waiting.zig").dispatch(turn, frame)) return true;
-    {
-        if (self.query) |context| {
-            if (try @import("QueryDelivery.zig").dispatch(turn, frame, context)) return true;
-        } else {
-            switch (frame.kind) {
-                .result_chunk, .result_complete, .result_ack, .result_failed => return error.UnsupportedQuery,
-                else => {},
-            }
-        }
-    }
     if (frame.kind == .reply) switch (try turn.acceptReply()) {
         .accepted => {},
         .closed => {

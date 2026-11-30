@@ -75,10 +75,8 @@ identity, then acquire new ownership and create a replacement host. The old host
 does not clear its own block, and retry does not skip or acknowledge the input.
 
 Growing call/reply and timed-wait preprocessing use shared framework logic.
-Result fragment/completion/acknowledgement frames require an explicit host
-`query` context; otherwise they fail with `UnsupportedQuery`. The
-[query guide](queries.md) covers implemented capture, publication, receiver
-verification, bounded credit and acknowledgement. Station also provides paged registry and supervision helpers and a separate
+Applications read a retained Arrow result through the [query reader](queries.md).
+Station also provides paged registry and supervision helpers and a separate
 controller. See [services](services.md) for authority and retry boundaries.
 
 ## Private turns
@@ -153,9 +151,7 @@ point/page failures poison the original proposal. Current native read and commit
 authority still apply to the captured view.
 
 These methods expose bounded iteration; existing view lifetime and turn budgets
-still apply. The [query capture helper](queries.md) supplies owned Fuze progress
-and retained Arrow segments across handlers. A Table cursor alone does not
-preserve a native stack across a worker restart or extend its view's lifetime.
+still apply. Persist the source identity and cursor when work continues across handlers.
 
 ## Retained sources across handlers
 
@@ -191,9 +187,7 @@ inside one proposal does not consume additional slots.
 
 This supplies source access and dependency wiring. The application still owns
 durable continuation scheduling and the interpretation of its progress records.
-`Query` now composes those primitives for resumable capture. Complete
-result publication and receiver verification use the separate `QueryDelivery`
-helper and explicit host context described in the query guide.
+For database result capture, use the [retained query owner](queries.md).
 
 Durable wait v1 records full-width timer principal identities. `Waiting` checks
 cancellation, timeout and authenticated source identities. Resource interpretation

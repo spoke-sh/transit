@@ -340,14 +340,11 @@ bytes. See [retention](retention.md) and [storage](storage.md).
 
 ## Flow control
 
-Transport writes and TCP/HTTP2 credit only describe wire progress. They do not
-establish durable application admission. Growing query result delivery uses
-receiver-issued, authenticated segment credit with a fixed two-segment window;
-the sender advances from credit it actually observed. Completion requires the
-whole verified result, not a successful socket write.
+Transport writes and TCP/HTTP2 credit describe wire progress. A retained query
+requester reads one signed Arrow page at its saved cursor. It verifies the
+ordered digest chain and terminal row count. An interrupted connection leaves
+the original cursor available for replay. [Retained query contract](../../../contracts/RETAINED_QUERY_V1.md)
 
-See the [query flow-control contract](../../../contracts/STATION_QUERY_V1.md#flow-control)
-for exact frame and recovery rules. This credit API belongs to query delivery.
 Connector byte/message/concurrency budgets remain
 independent of transport flow control and of retained-history size.
 

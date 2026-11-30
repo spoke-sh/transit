@@ -1,12 +1,9 @@
 -------------------------- MODULE Delivery ---------------------------
 EXTENDS Naturals
 
-\* Growing result delivery: bounded ordered segment transfer from a captured
-\* Station job to its destination, with receiver-driven credit-based flow
-\* control. This models the wire contract in
-\* packages/zig/transit-station/src/QueryDelivery.zig and
-\* contracts/STATION_QUERY_V1.md, not Zig execution; see the file header in
-\* both for what remains an integration premise.
+\* Historical Station result delivery. The model checks ordered segment
+\* transfer, receiver-issued credit and acknowledgement across message loss.
+\* Current retained query results use signed cursor reads.
 
 CONSTANTS NumSegments, Window
 VARIABLES sent, received, granted, seen, complete

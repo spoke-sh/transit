@@ -1,8 +1,8 @@
 # Retained read versions v1
 
 Retained read versions preserve a source revision across turns through the native v1
-core/node and Zig client. Station/Fuze resumable result capture has a separate
-[delivery contract](STATION_QUERY_V1.md).
+core/node and Zig client. Database-owned resumable result capture has a separate
+[delivery contract](RETAINED_QUERY_V1.md).
 [Transit v1](TRANSIT_V1.md) owns the enclosing definition shared by callers,
 launchers and foreign bindings.
 
@@ -125,5 +125,5 @@ root checkpoint publication, authority-prefix trim and provider restart with one
 resident page. Immutable page storage is preserved; this is not page-GC proof.
 
 Configure admission and control reserves using the [capacity guide](../docs/handbook/reference/retention.md).
-Station/Fuze result capture, delivery and recovery follow the separate
-[query contract](STATION_QUERY_V1.md).
+Database result capture, delivery and recovery follow the separate
+[query contract](RETAINED_QUERY_V1.md).
