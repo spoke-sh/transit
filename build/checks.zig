@@ -1548,13 +1548,15 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const station_turn_build = b.step("station-turn-baseline-build", "Build installed Station handler baseline artifacts");
     station_turn_build.dependOn(&station_turn.step);
     station_turn_build.dependOn(&authority_fixture.step);
-    const growing_query = b.addExecutable(.{ .name = "transit-query-proof", .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/query/execution/growing_query.zig"),
+    const direct_table_client = b.addExecutable(.{ .name = "transit-direct-table-proof", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/interfaces/native/direct_table_client.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
+        .imports = &.{ .{ .name = "transit_data_client", .module = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_serving", .module = serving.module("transit_serving") }, .{ .name = "transit_sql_service", .module = sql_gateway.module("transit_sql_service") }, .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "fixture_direct_captured_query", .module = test_modules.get(.direct_captured_query) }, .{ .name = "fixture_direct_dependencies", .module = test_modules.get(.direct_dependencies) }, .{ .name = "fixture_direct_exchange_workers", .module = test_modules.get(.direct_exchange_workers) }, .{ .name = "fixture_direct_follow_query", .module = test_modules.get(.direct_follow_query) }, .{ .name = "fixture_direct_maintained_query", .module = test_modules.get(.direct_maintained_query) }, .{ .name = "fixture_direct_named_resources", .module = test_modules.get(.direct_named_resources) }, .{ .name = "fixture_direct_relational_capacity", .module = test_modules.get(.direct_relational_capacity) }, .{ .name = "fixture_direct_relational_exchanges", .module = test_modules.get(.direct_relational_exchanges) }, .{ .name = "fixture_direct_relational_failures", .module = test_modules.get(.direct_relational_failures) }, .{ .name = "fixture_direct_sql_conditions", .module = test_modules.get(.direct_sql_conditions) }, .{ .name = "fixture_direct_sql_read_recovery", .module = test_modules.get(.direct_sql_read_recovery) }, .{ .name = "fixture_direct_table_authorization", .module = test_modules.get(.direct_table_authorization) }, .{ .name = "fixture_direct_table_collations", .module = test_modules.get(.direct_table_collations) }, .{ .name = "fixture_direct_table_count_ranges", .module = test_modules.get(.direct_table_count_ranges) }, .{ .name = "fixture_direct_table_delegation", .module = test_modules.get(.direct_table_delegation) }, .{ .name = "fixture_direct_table_growth", .module = test_modules.get(.direct_table_growth) }, .{ .name = "fixture_direct_table_history", .module = test_modules.get(.direct_table_history) }, .{ .name = "fixture_direct_table_lifecycle", .module = test_modules.get(.direct_table_lifecycle) }, .{ .name = "fixture_direct_table_maintenance", .module = test_modules.get(.direct_table_maintenance) }, .{ .name = "fixture_direct_table_predicates", .module = test_modules.get(.direct_table_predicates) }, .{ .name = "fixture_direct_table_prepared", .module = test_modules.get(.direct_table_prepared) }, .{ .name = "fixture_direct_table_projection", .module = test_modules.get(.direct_table_projection) }, .{ .name = "fixture_direct_unified_boundaries", .module = test_modules.get(.direct_unified_boundaries) } },
     }) });
-    growing_service.addArtifactArg(growing_query);
+    direct_table_client.root_module.addImport("fixture_direct_client_admin", test_modules.get(.direct_client_admin));
+    direct_table_client.root_module.addImport("fixture_transactional_station", test_modules.get(.transactional_station));
+    growing_service.addArtifactArg(direct_table_client);
     const growing_quota = b.addExecutable(.{ .name = "transit-growing-quota-proof", .root_module = b.createModule(.{
         .root_source_file = b.path("tests/runtime/station/growing_quota.zig"),
         .target = target,
@@ -1563,7 +1565,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     }) });
     growing_service.addArtifactArg(growing_quota);
     const growing_build = b.step("test-growing-service-build", "Compile growing service proof binaries without executing scenarios");
-    for ([_]*std.Build.Step.Compile{ authority_fixture, growing_client, growing_station, growing_query, growing_quota }) |artifact| growing_build.dependOn(&artifact.step);
+    for ([_]*std.Build.Step.Compile{ authority_fixture, growing_client, growing_station, direct_table_client, growing_quota }) |artifact| growing_build.dependOn(&artifact.step);
     growing_service.has_side_effects = true;
     growing_service.stdio = .inherit;
     b.step("test-growing-service", "Prove the explicit growing node/client profile over signed HTTP").dependOn(&growing_service.step);
@@ -1597,14 +1599,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     local_payload_service.has_side_effects = true;
     local_payload_service.stdio = .inherit;
     b.step("test-local-payload-service", "Qualify authenticated local standalone payload lifecycle").dependOn(&local_payload_service.step);
-    const direct_table_client = b.addExecutable(.{ .name = "transit-direct-table-proof", .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/interfaces/native/direct_table_client.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_data_client", .module = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client") }, .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "transit_query", .module = query.module("transit_query") }, .{ .name = "transit_serving", .module = serving.module("transit_serving") }, .{ .name = "transit_sql_service", .module = sql_gateway.module("transit_sql_service") }, .{ .name = "transit_station_app", .module = application.module("transit_station_app") }, .{ .name = "fixture_direct_captured_query", .module = test_modules.get(.direct_captured_query) }, .{ .name = "fixture_direct_dependencies", .module = test_modules.get(.direct_dependencies) }, .{ .name = "fixture_direct_exchange_workers", .module = test_modules.get(.direct_exchange_workers) }, .{ .name = "fixture_direct_follow_query", .module = test_modules.get(.direct_follow_query) }, .{ .name = "fixture_direct_maintained_query", .module = test_modules.get(.direct_maintained_query) }, .{ .name = "fixture_direct_named_resources", .module = test_modules.get(.direct_named_resources) }, .{ .name = "fixture_direct_relational_capacity", .module = test_modules.get(.direct_relational_capacity) }, .{ .name = "fixture_direct_relational_exchanges", .module = test_modules.get(.direct_relational_exchanges) }, .{ .name = "fixture_direct_relational_failures", .module = test_modules.get(.direct_relational_failures) }, .{ .name = "fixture_direct_sql_conditions", .module = test_modules.get(.direct_sql_conditions) }, .{ .name = "fixture_direct_sql_read_recovery", .module = test_modules.get(.direct_sql_read_recovery) }, .{ .name = "fixture_direct_table_authorization", .module = test_modules.get(.direct_table_authorization) }, .{ .name = "fixture_direct_table_collations", .module = test_modules.get(.direct_table_collations) }, .{ .name = "fixture_direct_table_count_ranges", .module = test_modules.get(.direct_table_count_ranges) }, .{ .name = "fixture_direct_table_delegation", .module = test_modules.get(.direct_table_delegation) }, .{ .name = "fixture_direct_table_growth", .module = test_modules.get(.direct_table_growth) }, .{ .name = "fixture_direct_table_history", .module = test_modules.get(.direct_table_history) }, .{ .name = "fixture_direct_table_lifecycle", .module = test_modules.get(.direct_table_lifecycle) }, .{ .name = "fixture_direct_table_maintenance", .module = test_modules.get(.direct_table_maintenance) }, .{ .name = "fixture_direct_table_predicates", .module = test_modules.get(.direct_table_predicates) }, .{ .name = "fixture_direct_table_prepared", .module = test_modules.get(.direct_table_prepared) }, .{ .name = "fixture_direct_table_projection", .module = test_modules.get(.direct_table_projection) }, .{ .name = "fixture_direct_unified_boundaries", .module = test_modules.get(.direct_unified_boundaries) } },
-    }) });
-    direct_table_client.root_module.addImport("fixture_direct_client_admin", test_modules.get(.direct_client_admin));
-    direct_table_client.root_module.addImport("fixture_transactional_station", test_modules.get(.transactional_station));
     const server_outbox = b.addSystemCommand(&.{ "python3", "-B" });
     server_outbox.addFileArg(b.path("tests/runner/launch.py"));
     server_outbox.addFileArg(b.path("tests/runtime/station/server_outbox.py"));
@@ -1909,11 +1903,11 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     query_capture.addFileArg(b.path("tests/runner/launch.py"));
     query_capture.addFileArg(b.path("tests/query/execution/growing_query.py"));
     query_capture.addArtifactArg(authority_fixture);
-    query_capture.addArtifactArg(growing_query);
+    query_capture.addArtifactArg(direct_table_client);
     query_capture.addPassthruArgs();
     query_capture.has_side_effects = true;
     query_capture.stdio = .inherit;
-    b.step("test-query", "Prove bounded query capture and recovery through native disk storage").dependOn(&query_capture.step);
+    b.step("test-query", "Prove retained database query recovery over disk with an independent Arrow reader").dependOn(&query_capture.step);
     const document_proof = b.addExecutable(.{ .name = "transit-document-proof", .root_module = b.createModule(.{
         .root_source_file = b.path("tests/runtime/document/document.zig"),
         .target = target,

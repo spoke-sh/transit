@@ -217,7 +217,7 @@ class ApplicationFaults:
         return None
 
 
-def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None, station_storage=None):
+def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None, station_storage=None, retained_finish_pages=None):
     retained_host = mode == "retained-host"
     if retained_host:
         if len(artifacts) != 2:
@@ -1419,6 +1419,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                         drained = drain_tier()
                         if drained:
                             assert drained["uploads_completed"] > 0, (stage, drained)
+                        if stage == "resultcut" and retained_finish_pages is not None:
+                            settings["resident_pages"] = retained_finish_pages
+                            config.write_text(json.dumps(settings))
                         assert fault[{"setup": "upload_reply", "uploaded": "delegated_pin", "resultcut": "result_reply", "recover": "delegated_release"}[stage]]
                         authority.kill()
                         authority.wait(timeout=15)

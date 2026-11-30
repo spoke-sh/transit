@@ -232,7 +232,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::node-recovery` | Qualifies read-only retained startup through provider connection loss and unavailability, finite exhaustion, and denied/missing/genesis rejection |
 | `just test::node-concurrency` | Uses provider barriers to check overlapping signed reads/commits, revocation during a read and one receipt for concurrent exact retries |
 | `just test::native-blocks` | Atomic native bulk publication, retained bytes, exact retry and current authority through disk faults |
-| `just test::query [--finish-pages N]` | Focuses query capture, sealing, publication and partial-consumption recovery using ReleaseSafe binaries; included in the growing service proof |
+| `just test::query [--finish-pages N]` | Exercises retained Table and KV input, result publication, partial reads and closure across four lost replies on one CPU. The replacement node uses one resident page by default. |
 | `just test::growing-station` | Focuses growing Station calls, retained Table sources and recovery; also included in the full growing service proof |
 | `just ci::select BASE [HEAD]` | Previews conservative PR qualification selection |
 | `just ci::complete`, `just ci clean --complete` | Includes installed Chromium in ordinary local or clean-checkout qualification |
