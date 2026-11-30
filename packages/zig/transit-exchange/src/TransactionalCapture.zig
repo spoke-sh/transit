@@ -269,18 +269,23 @@ pub fn requireRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.Dir
 }
 /// Bind every request member, including the final member count, before staging
 /// the first byte. Replacement cannot splice two independently valid proposals.
-pub fn bindRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, context: Digest, members: u32) !void {
+/// Return the original coverage when a caller resumes after its turn has
+/// frozen the request. Reopening that binding never stages response members.
+pub fn bindRequest(self: Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, context: Digest, members: u32) !?Coverage {
     try self.requireRequest(arena, client, context);
     var loaded = try self.load(arena, client);
+    if (loaded.head.phase == .retired or loaded.head.disposition == .abandoned or loaded.head.refusal != null) return error.InvalidExchangePhase;
     const plan: RequestPlan = .{ .context = context, .members = members };
     if (loaded.head.plan) |prior| {
         if (!std.meta.eql(prior, plan)) return error.ExchangeMemberConflict;
-        return;
+        if (loaded.head.request) |frozen| if (frozen.members != members) return error.InvalidExchangeRecord;
+        return loaded.head.request;
     }
     if (members == 0 or members > self.limits.segments or loaded.head.phase != .preparing or loaded.head.refusal != null or
         loaded.head.pending != null or loaded.head.coverage.members != 0) return error.InvalidExchangePhase;
     loaded.head.plan = plan;
     try self.save(arena, client, loaded);
+    return null;
 }
 
 /// Only the deterministic validator for an admitted root may attach evidence.

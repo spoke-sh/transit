@@ -76,6 +76,16 @@ def public_capture(library, host, file, url, *, complete=False):
                     break
                 result = host_call({'open': 'block_input'})['result']
             assert result == 'committed'
+            if not complete:
+                # A replacement starts at ordinal zero with the exact original
+                # envelope. The previous turn has already frozen these members.
+                for ordinal in range(capture['limits']['segments']):
+                    part = command({'prepare': dict(proposal, ordinal=ordinal)})['prepared']
+                    assert part['ordinal'] == ordinal
+                    if part['last']:
+                        break
+                else:
+                    raise AssertionError('Frozen request lost its last member')
         finally:
             port.close()
     finally:

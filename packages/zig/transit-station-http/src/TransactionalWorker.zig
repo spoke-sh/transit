@@ -252,7 +252,7 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
     if (ordinal >= members.count) return error.InvalidHttpRequest;
     const width = capture.limits.segment_bytes;
     try capture.create(arena, client);
-    try capture.bindRequest(arena, client, proposal, @intCast(members.count));
+    if (try capture.bindRequest(arena, client, proposal, @intCast(members.count)) != null) return ordinal + 1 == members.count;
     const kind: http.Kind, const bytes: []const u8 = switch (ordinal) {
         0 => .{ .request_template, members.template },
         1 => .{ .request_head, members.rendered },

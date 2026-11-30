@@ -167,7 +167,7 @@ pub fn prepareDeclaredMember(arena: *std.heap.ArenaAllocator, client: c.DirectTa
         .request_batch => batch[(ordinal - 1) * width ..][0..@min(width, batch.len - (ordinal - 1) * width)],
         else => unreachable,
     };
-    try capture.bindRequest(arena, client, proposal, @intCast(pieces + 2));
+    if (try capture.bindRequest(arena, client, proposal, @intCast(pieces + 2)) != null) return last;
     try capture.stage(arena, client, ordinal, @backingInt(kind), member);
     try capture.publishMember(arena, client);
     return last;
