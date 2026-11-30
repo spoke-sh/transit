@@ -99,15 +99,47 @@ pub fn install(init: std.process.Init, path: []const u8) !void {
     var metadata: [http.http.Request.maximum_head_bytes]u8 = undefined;
     var metadata_writer: std.Io.Writer = .fixed(&metadata);
     try plan.request.provenance(&metadata_writer);
+    const trust = if (plan.route.endpoint.tls) blk: {
+        var anchors = try http.http.Transport.Trust.load(a, init.io, plan.route.endpoint.ca_file orelse return error.HttpExplicitTrustRequired);
+        defer anchors.deinit(a);
+        break :blk anchors.digest();
+    } else null;
+    const endpoint = try http.endpointCommitment(plan.route.endpoint, plan.route.revision, trust);
+    var key = try c.client.readKey(init.gpa, init.io, plan.seed_file);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    var owner: ?u64 = null;
+    for (0..2) |attempt| {
+        var arena = std.heap.ArenaAllocator.init(init.gpa);
+        defer arena.deinit();
+        const installed = installOnce(init, &arena, plan, key, &owner, endpoint, trust, metadata_writer.buffered(), body) catch |err| {
+            if (attempt == 0 and c.client.Client.connectionClosed(err)) continue;
+            return err;
+        };
+        return emit(init, installed);
+    }
+    unreachable;
+}
+
+const Installed = struct {
+    requester: Caller.Binding,
+    connector: Caller.Binding,
+    resources: struct { requester: Installer.Resources, connector: Installer.Resources, members: Installer.Log },
+    route: h.Value(Handoff.Route),
+    proposal: Caller.Proposal,
+};
+
+// All declarations and the inbox append use original operation identities.
+// Freeze the inputs once, including the trust roots and the resolved owner.
+fn installOnce(init: std.process.Init, arena: *std.heap.ArenaAllocator, plan: Plan, key: p.Ed25519.KeyPair, owner: *?u64, endpoint: [32]u8, trust: ?[32]u8, metadata: []const u8, body: []const u8) !Installed {
+    const a = arena.allocator();
     var wire = c.client.Client.init(init.gpa, init.io, plan.url);
     defer wire.deinit();
     wire.timeout_ms = 30000;
-    var key = try c.client.readKey(init.gpa, init.io, plan.seed_file);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
     const client: c.DirectTableClient = .{ .allocator = init.gpa, .authority = &wire, .service = &wire, .key = key, .connection = plan.connection };
-    var arena = std.heap.ArenaAllocator.init(init.gpa);
-    defer arena.deinit();
-    const installer = try Installer.init(&arena, client, plan.namespace, plan.first_object, plan.first_operation);
+    const installer = try Installer.init(arena, client, plan.namespace, plan.first_object, plan.first_operation);
+    if (owner.*) |original| {
+        if (installer.owner != original) return error.ActorResourceDefinitionChanged;
+    } else owner.* = installer.owner;
     const req_name = try std.fmt.allocPrint(a, "exchange_{d}_requester", .{plan.first_object});
     const con_name = try std.fmt.allocPrint(a, "exchange_{d}_connector", .{plan.first_object});
     const requester = try resources(installer, 0, req_name, plan.requester);
@@ -116,18 +148,13 @@ pub fn install(init: std.process.Init, path: []const u8) !void {
     const members = try installer.log(16, name, .stream, null);
     const original: p.StreamQueue.RecordIdentity = .{ .target = requester.inbox.target, .ordinal = 0, .operation = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = plan.first_operation + 17 } };
     const route: Handoff.Route = .{ .original = original, .requester = .{ .pid = plan.requester.pid, .inbox = requester.inbox.target }, .connector = .{ .pid = plan.connector.pid, .inbox = connector.inbox.target } };
-    const capture: Capture = .{ .definition = plan.definition, .namespace = plan.namespace, .state = connector.state.definition, .stream = members.target, .stream_name = try .init(name), .id = plan.first_object, .writer = plan.connector.principal, .pid = plan.connector.pid, .protocol = http.http.protocol_format, .caller_protocol = .envelope, .input = .{ .target = connector.inbox.target, .ordinal = 0, .operation = .{ .scope = client.connection.scope, .principal = plan.connector.principal, .operation = plan.first_operation + 18 } }, .endpoint = try http.endpointDigest(a, init.io, plan.route.endpoint, plan.route.revision), .policy = try plan.route.policy(), .deadline_ms = plan.deadline_ms, .limits = .{ .segment_bytes = 8192, .capture_bytes = 262144, .segments = 256 } };
+    const capture: Capture = .{ .definition = plan.definition, .namespace = plan.namespace, .state = connector.state.definition, .stream = members.target, .stream_name = try .init(name), .id = plan.first_object, .writer = plan.connector.principal, .pid = plan.connector.pid, .protocol = http.http.protocol_format, .caller_protocol = .envelope, .input = .{ .target = connector.inbox.target, .ordinal = 0, .operation = .{ .scope = client.connection.scope, .principal = plan.connector.principal, .operation = plan.first_operation + 18 } }, .endpoint = endpoint, .policy = try plan.route.policy(), .deadline_ms = plan.deadline_ms, .limits = .{ .segment_bytes = 8192, .capture_bytes = 262144, .segments = 256 } };
     try capture.validate();
-    const trust = if (plan.route.endpoint.tls) blk: {
-        var anchors = try http.http.Transport.Trust.load(a, init.io, plan.route.endpoint.ca_file orelse return error.HttpExplicitTrustRequired);
-        defer anchors.deinit(a);
-        break :blk anchors.digest();
-    } else null;
     var public_route = plan.route;
     public_route.endpoint.ca_file = null;
-    const proposal: Caller.Proposal = .{ .capture = try h.foreign(Capture, a, capture), .trust_digest = try h.foreign(?[32]u8, a, trust), .request = .{ .http = .{ .route = try h.foreign(http.Route, a, public_route), .metadata = try c.DirectTableProtocol.Binary.encode(a, metadata_writer.buffered()), .body = try c.DirectTableProtocol.Binary.encode(a, body) } } };
+    const proposal: Caller.Proposal = .{ .capture = try h.foreign(Capture, a, capture), .trust_digest = try h.foreign(?[32]u8, a, trust), .request = .{ .http = .{ .route = try h.foreign(http.Route, a, public_route), .metadata = try c.DirectTableProtocol.Binary.encode(a, metadata), .body = try c.DirectTableProtocol.Binary.encode(a, body) } } };
     const call = try Caller.callBinding(a, capture, proposal, try h.foreign(Handoff.Route, a, route), .http);
     const commitment = try call.commitment();
-    try Handoff.enqueueCast(&arena, client, original, plan.requester.pid, &commitment);
-    try emit(init, .{ .requester = try binding(a, plan, plan.requester, requester, req_name, connector.inbox.target), .connector = try binding(a, plan, plan.connector, connector, con_name, requester.inbox.target), .resources = .{ .requester = requester, .connector = connector, .members = members }, .route = try h.foreign(Handoff.Route, a, route), .proposal = proposal });
+    try Handoff.enqueueCast(arena, client, original, plan.requester.pid, &commitment);
+    return .{ .requester = try binding(a, plan, plan.requester, requester, req_name, connector.inbox.target), .connector = try binding(a, plan, plan.connector, connector, con_name, requester.inbox.target), .resources = .{ .requester = requester, .connector = connector, .members = members }, .route = try h.foreign(Handoff.Route, a, route), .proposal = proposal };
 }

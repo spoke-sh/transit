@@ -108,7 +108,7 @@ pub fn endpointDigest(allocator: std.mem.Allocator, io: std.Io, endpoint: http.T
 fn digestWithTrust(endpoint: http.Transport.Endpoint, revision: u64, bundle: *const http.Transport.Trust) ![32]u8 {
     return endpointCommitment(endpoint, revision, if (endpoint.tls) bundle.digest() else null);
 }
-fn endpointCommitment(endpoint: http.Transport.Endpoint, revision: u64, trust: ?[32]u8) ![32]u8 {
+pub fn endpointCommitment(endpoint: http.Transport.Endpoint, revision: u64, trust: ?[32]u8) ![32]u8 {
     try endpoint.validate();
     if (endpoint.tls != (trust != null)) return error.InvalidHttpEndpoint;
     return p.Json.hashBounded("transit.station.http.transactional.endpoint.v1", .{
