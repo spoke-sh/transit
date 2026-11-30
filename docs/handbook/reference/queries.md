@@ -274,10 +274,18 @@ both input revisions and the current read privileges on both objects. The two
 independently acquired cuts form an ordered source vector. A complete result
 records that vector with its Arrow schema and row count before releasing the pins.
 
-An installed requester can check whether a pinned job is running, complete or
-cancelled. The status request checks current read rights on every original
+An installed requester can check whether its job is running, complete,
+cancelled or rejected. A worker can reject a request whose exact Table frontier
+is no longer available or whose execution exhausts the saved result or work budget. The status request checks current read rights on every original
 source before returning the phase. Opening the result separately verifies its
 schema, pages and terminal count.
+
+A native SQL account can submit a parameterized SELECT over one current Table or
+single-partition SQL-row Document to its database's registered worker. The SQL
+token identifies the accepted plan across gateway replacement. A completed Table
+result names its pinned cut. A Document result carries the original collection
+receipt, including the declaration, partition and observed position.
+[SQL session contract](../../../contracts/SQL_SESSION_V1.md)
 
 An installed requester opens the registered result endpoint with its own
 credential and Catalog connection. It signs a read using the original job slot,

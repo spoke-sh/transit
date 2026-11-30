@@ -169,14 +169,15 @@ uses `/health`; liveness uses `/live`. A failed activation must be repaired
 through Catalog activation and retained operation evidence, not by removing its
 activation marker or repeatedly restarting the same generation.
 
-## Register a finite Table query worker
+## Register a finite query worker
 
 A database entry may include `retained_queries` with the worker's
 `RetainedTableQueue` registration in `queue`, its trusted result endpoint in
 `url`, and explicit `requests`, `rows` and `result_bytes` in `limits`.
 Use the Queue, upload KV and result KV definitions from the worker deployment.
 The worker and database must share the same catalog, resource and audience.
-The SQL account signs each capture with its existing Table credential.
+The SQL account uses its existing data credential to sign captures for a current
+Table or single-partition SQL-row Document. Read access is checked on the selected object.
 The installed server accepts this registration in the account's sources file,
 beside `sources`. An empty `sources` array is valid for a database that only
 uses the registered worker.

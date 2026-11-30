@@ -9375,6 +9375,12 @@
         "Work.queue_timer_index.kind": [
           "pending",
           "levels"
+        ],
+        "stepCatalog().Directory.kind": [
+          "pages",
+          "objects",
+          "descriptors",
+          "transaction_records"
         ]
       },
       "error_sets": {},
@@ -9413,7 +9419,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 728,
+        "try": 727,
         "catch": 1
       },
       "imports": [
