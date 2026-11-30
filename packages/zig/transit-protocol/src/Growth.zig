@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// Binds retained Document list projections and map-relative cursors to their accepted revision.
+/// Binds retained query failure evidence to the pinned sources and sealed request.
 pub const Definition = enum {
-    e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b,
+    a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
@@ -846,6 +846,8 @@ test "native responses require the current contract definition even with a v1 la
         "5b344a12e9434eb956ab8c6dd8d955c7d614c69943433985d1c9a6dcdc6b04bb",
         "675994384444f1bac263246c9abd8d580cbeccf5d02965be57bbfd728e57e7f5",
         "9c077a0fad2150f7e09647db000d606ae34175548e3b41bf9b765b789109e17a",
+        // Before retained execution failures and their authenticated inspection.
+        "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b",
         // Before list-relative Document cursors and expanded retained jobs.
         "bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce",
         // Before historical catalog retention and catalog-bound read fingerprints.

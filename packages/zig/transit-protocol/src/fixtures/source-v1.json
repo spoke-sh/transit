@@ -1,6 +1,6 @@
 {
   "connection": {
-    "definition": "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b",
+    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831",
     "interpretation": {
       "object": {
         "scope": {
@@ -50,7 +50,7 @@
     "endpoint": "https://earthquake.usgs.gov"
   },
   "declaration": {
-    "definition": "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b",
+    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831",
     "interpretation": {
       "object": {
         "scope": {
@@ -212,7 +212,7 @@
     "epoch": 3
   },
   "poll": {
-    "definition": "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b",
+    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831",
     "source": {
       "object": {
         "scope": {
@@ -292,7 +292,7 @@
     "state": "captured"
   },
   "capture": {
-    "definition": "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b",
+    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831",
     "source": {
       "object": {
         "scope": {
