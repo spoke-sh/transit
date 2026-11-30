@@ -33,6 +33,10 @@ def main(node, caller, collector):
                         break
                 if phase == "mark":
                     configure_queue_transfers(settings, Path(profile).parent)
+                elif phase == "sweep":
+                    # The transfer has settled. Reopen its recorded outcome with
+                    # both the maintenance owner and its worker stopped.
+                    del settings["table"]["queue_transfers"]
                 return observation
 
             return restart(maintenance=(phase == "mark"), offline=offline)
