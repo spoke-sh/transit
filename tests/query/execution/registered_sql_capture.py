@@ -46,8 +46,10 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
     source_key.touch(mode=0o600)
     source_key.write_text('3d' * 32)
     projection = json.loads(Path(f'{profile}.sql-projection').read_bytes())
-    config['accounts'][0]['sources'] = [dict(name='notes', database='transit', key_file=str(source_key),
-        route=dict(document_revision=dict(connection=dict(connection, principal=106), source=projection))))]
+    revision_route = dict(connection=dict(connection, principal=106), source=projection)
+    config['accounts'][0]['sources'] = [
+        dict(name='notes', database='transit', key_file=str(source_key), route=dict(document_revision=revision_route))
+    ]
     config_file = sql / 'gateway.json'
     gateway = None
     client = None
