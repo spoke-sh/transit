@@ -17,9 +17,7 @@ pub fn key(tag: u8, first: u64, second: u64) p.Value {
     std.mem.writeInt(u64, bytes[11..19], second, .big);
     return p.Value.init(&bytes) catch unreachable;
 }
-pub fn identity(value: u64) !void {
-    if (value == 0 or value > p.max_counter) return error.InvalidQueryIdentity;
-}
+pub const identity = q.Basis.identity;
 fn finish(reader: *std.Io.Reader) !void {
     if (reader.bufferedLen() != 0) return error.InvalidQueryRecord;
 }

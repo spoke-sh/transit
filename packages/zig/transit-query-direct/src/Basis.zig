@@ -3,6 +3,10 @@
 const std = @import("std");
 const q = @import("root.zig");
 const Self = @This();
+
+pub fn identity(value: u64) !void {
+    if (value == 0 or value > q.protocol.max_counter) return error.InvalidQueryIdentity;
+}
 pub const Cut = struct {
     kind: q.fuze.Unified.SourceKind,
     resource: u64,
@@ -13,7 +17,7 @@ pub const Cut = struct {
         return result;
     }
     pub fn validate(self: Cut) !void {
-        try q.UnifiedRecords.identity(self.resource);
+        try identity(self.resource);
         switch (self.position) {
             .native_revision => |revision| if (self.kind == .table or revision > q.protocol.max_counter) return error.SourceChanged,
             .table => |commitment| if (self.kind != .table or std.mem.allEqual(u8, &commitment, 0)) return error.SourceChanged,
@@ -46,10 +50,10 @@ pub const Cut = struct {
 cut: Cut,
 contract: [32]u8,
 schema: [32]u8,
-pub fn from(source: q.SourceDefinition, cut: Cut) !Self {
+pub fn from(source: anytype, cut: Cut) !Self {
     try cut.validate();
     if (cut.resource != source.resource or cut.kind != std.meta.activeTag(source.source)) return error.SourceChanged;
-    var fields: [q.SourceDefinition.max_columns]q.fuze.Types.Field = undefined;
+    var fields: [q.fuze.TableSchema.max_columns]q.fuze.Types.Field = undefined;
     return .{ .cut = cut, .contract = try source.fingerprint(), .schema = try (try source.schema(&fields)).fingerprint() };
 }
 pub fn fingerprint(self: Self) ![32]u8 {

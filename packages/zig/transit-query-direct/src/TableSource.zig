@@ -1,5 +1,5 @@
 //! An exact direct Table declaration and bounded retained-source traversal.
-//! The computation owns pin admission/closure and native publication guards.
+//! The caller supplies the retained snapshot and its current read authority.
 const std = @import("std");
 const q = @import("root.zig");
 const c = q.catalog;
@@ -74,7 +74,7 @@ pub fn from(allocator: std.mem.Allocator, connection: w.Connection, definition: 
     var schema = try f.TableSchema.decode(allocator, bytes);
     defer schema.deinit();
     if (!std.mem.eql(u8, &try schema.schema.fingerprint(), &definition.interpretation.schema_fingerprint)) return error.TableSchemaChanged;
-    try q.direct.DirectTableQuery.qualify(schema.schema);
+    try q.DirectTableQuery.qualify(schema.schema);
     var fields: [f.TableSchema.max_columns]t.Field = undefined;
     var descriptor = try (try schema.schema.rowType(&fields)).clone(allocator);
     errdefer descriptor.deinit();
@@ -267,7 +267,7 @@ pub fn basis(self: Self, retained: c.DirectTableReader.Basis, schema: f.TableSch
     try self.validate();
     if (self.historical) |history| if (!std.meta.eql(retained.accepted, history.accepted)) return error.SourceChanged;
     if (!std.meta.eql(retained.interpretation, self.interpretation) or !std.mem.eql(u8, &try schema.fingerprint(), &(if (self.projection) |target| target.declaration.schema_fingerprint else self.interpretation.schema_fingerprint))) return error.SourceChanged;
-    try q.direct.DirectTableQuery.qualify(schema);
+    try q.DirectTableQuery.qualify(schema);
     if (!std.meta.eql(self.collations, f.QueryCollations.fromTable(schema))) return error.TableSchemaChanged;
     for (schema.columns, 0..) |column, i| {
         const declared: f.ColumnSemantics = if (self.semantics.len == 0) .{} else self.semantics[i];
@@ -296,7 +296,7 @@ fn readerAt(self: Self, allocator: std.mem.Allocator, client: c.DirectTableClien
 }
 pub fn capture(self: Self, allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: w.Snapshot) !Basis {
     try self.requireConnection(client);
-    var reader = self.readerAt(allocator, client, snapshot) catch |err| return q.CapturedTablePin.readFailure(client, err);
+    var reader = self.readerAt(allocator, client, snapshot) catch |err| return q.DirectTableRetention.readFailure(client, err);
     defer reader.deinit();
     return self.basis(reader.basis, reader.schema.schema);
 }
@@ -335,7 +335,7 @@ pub fn page(self: Self, allocator: std.mem.Allocator, captured: Basis, cursor: C
     if (cursor.done) return error.QueryComplete;
     if (cursor.scanned > captured.retained.row_count or (cursor.scanned == 0) != (cursor.after == null)) return error.InvalidQueryCursor;
     try plan.validate();
-    var reader = self.readerAt(allocator, client, captured.retained.snapshot) catch |err| return q.CapturedTablePin.readFailure(client, err);
+    var reader = self.readerAt(allocator, client, captured.retained.snapshot) catch |err| return q.DirectTableRetention.readFailure(client, err);
     defer reader.deinit();
     if (!std.meta.eql(try self.basis(reader.basis, reader.schema.schema), captured)) return error.SourceChanged;
     // Only a complete conjunction over the declared primary key qualifies.
@@ -357,7 +357,7 @@ pub fn page(self: Self, allocator: std.mem.Allocator, captured: Basis, cursor: C
         var encoded: [f.Collation.max_sort_key_bytes]u8 = undefined;
         var result: Page = .{ .basis = captured, .ordinal = 0, .next = cursor };
         errdefer result.deinit();
-        result.owned[0] = reader.readKey(client, try f.Collation.encodePrimaryKeySortKey(schema, values, false, &encoded)) catch |err| return q.CapturedTablePin.readFailure(client, err);
+        result.owned[0] = reader.readKey(client, try f.Collation.encodePrimaryKeySortKey(schema, values, false, &encoded)) catch |err| return q.DirectTableRetention.readFailure(client, err);
         if (result.owned[0]) |row| {
             result.count = 1;
             result.next.scanned = 1;
@@ -365,12 +365,12 @@ pub fn page(self: Self, allocator: std.mem.Allocator, captured: Basis, cursor: C
         }
         result.next.ordinal = 1;
         result.next.done = true;
-        reader.check(client) catch |err| return q.CapturedTablePin.readFailure(client, err);
+        reader.check(client) catch |err| return q.DirectTableRetention.readFailure(client, err);
         return result;
     }
     reader.consumed = cursor.scanned;
     reader.after = if (cursor.after) |after| .{ .source = if (self.projection) |target| try c.storage.TablePartition.projectionCursorSource(captured.retained.snapshot.handle, target) else captured.retained.snapshot.handle.content, .after = try after.encode() } else null;
-    var batch = (reader.next(client, .{ .rows = f.LogicalArrow.max_rows }) catch |err| return q.CapturedTablePin.readFailure(client, err)) orelse return error.IncompleteSource;
+    var batch = (reader.next(client, .{ .rows = f.LogicalArrow.max_rows }) catch |err| return q.DirectTableRetention.readFailure(client, err)) orelse return error.IncompleteSource;
     defer batch.deinit();
     var result: Page = .{ .basis = captured, .ordinal = cursor.ordinal, .next = cursor, .count = @intCast(batch.count) };
     errdefer result.deinit();
@@ -382,6 +382,6 @@ pub fn page(self: Self, allocator: std.mem.Allocator, captured: Basis, cursor: C
     result.next.ordinal = try std.math.add(u64, cursor.ordinal, 1);
     result.next.scanned = reader.consumed;
     result.next.done = batch.complete;
-    reader.check(client) catch |err| return q.CapturedTablePin.readFailure(client, err);
+    reader.check(client) catch |err| return q.DirectTableRetention.readFailure(client, err);
     return result;
 }

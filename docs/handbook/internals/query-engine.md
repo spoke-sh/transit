@@ -341,7 +341,7 @@ establish garbage collection or automatic computation scheduling.
 
 The model has three separate identities: the immutable query bundle, the
 worker-owned native job, and the original caller's Table pin operation. The
-[source declaration](../../../packages/zig/transit-query/src/TableSource.zig)
+[source declaration](../../../packages/zig/transit-query-direct/src/TableSource.zig)
 binds the direct service audience and immutable interpretation. The
 [bundle](../../../packages/zig/transit-query/src/Bundle.zig) binds a signed Table
 grant to that description and the native execution route. A native resource

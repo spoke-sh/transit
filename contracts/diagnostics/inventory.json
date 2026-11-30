@@ -25912,6 +25912,40 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/Basis.zig": {
+      "errors": {
+        "InvalidQueryIdentity": 1,
+        "InvalidQueryRecord": 1,
+        "SourceChanged": 3,
+        "TableBasisRequired": 1
+      },
+      "outcomes": {
+        "Cut.position": [
+          "native_revision",
+          "table"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Cut.native()": "<inferred>",
+        "Cut.nativeRevision()": "<inferred>",
+        "Cut.read()": "<inferred>",
+        "Cut.validate()": "<inferred>",
+        "Cut.write()": "<inferred>",
+        "fingerprint()": "<inferred>",
+        "from()": "<inferred>",
+        "identity()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 18,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/ComputePool.zig": {
       "errors": {
         "Cancelled": 3,
@@ -27179,6 +27213,82 @@
         "std"
       ]
     },
+    "packages/zig/transit-query-direct/src/TablePosition.zig": {
+      "errors": {
+        "InvalidNumber": 1,
+        "InvalidQuerySource": 1,
+        "SourceChanged": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Counter.jsonParse()": "<inferred>",
+        "Counter.jsonSchema()": "std . Io . Writer . Error",
+        "Counter.jsonStringify()": "<inferred>",
+        "captured()": "<inferred>",
+        "current()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 10,
+        "catch": 4
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-query-direct/src/TableSource.zig": {
+      "errors": {
+        "CatalogScopeChanged": 1,
+        "HistoricalIdentityConflict": 1,
+        "IncompatibleDefinition": 2,
+        "IncompleteSource": 1,
+        "InvalidColumnSemantics": 2,
+        "InvalidQueryCursor": 2,
+        "InvalidQuerySource": 3,
+        "InvalidSchemaProjection": 2,
+        "InvalidSourceEncoding": 5,
+        "QueryComplete": 1,
+        "SourceChanged": 11,
+        "SourceDefinitionTooLarge": 2,
+        "TableSchemaChanged": 6,
+        "WriteFailed": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Basis.fingerprint()": "<inferred>",
+        "Basis.record()": "<inferred>",
+        "Cursor.start()": "<inferred>",
+        "basis()": "<inferred>",
+        "capture()": "<inferred>",
+        "checkDefinition()": "<inferred>",
+        "decode()": "<inferred>",
+        "decodeInto()": "<inferred>",
+        "encode()": "<inferred>",
+        "encodeInner()": "<inferred>",
+        "fingerprint()": "<inferred>",
+        "from()": "<inferred>",
+        "fromHistorical()": "<inferred>",
+        "fromHistoricalProjected()": "<inferred>",
+        "page()": "<inferred>",
+        "readerAt()": "<inferred>",
+        "requireConnection()": "<inferred>",
+        "requireGrant()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 121,
+        "catch": 7
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-query-direct/src/root.zig": {
       "errors": {},
       "outcomes": {},
@@ -27203,6 +27313,7 @@
         "ApplicationRecovery.zig",
         "ApplicationSql.zig",
         "ApplicationTransaction.zig",
+        "Basis.zig",
         "ComputePool.zig",
         "DirectDocumentProjection.zig",
         "DirectDocumentRetention.zig",
@@ -27230,6 +27341,8 @@
         "RetainedTableResult.zig",
         "RetainedTableSelect.zig",
         "TableChangeReader.zig",
+        "TablePosition.zig",
+        "TableSource.zig",
         "transit_catalog",
         "transit_fuze",
         "transit_protocol"
@@ -27452,38 +27565,6 @@
       "propagation": {
         "try": 49,
         "catch": 2
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
-    "packages/zig/transit-query/src/Basis.zig": {
-      "errors": {
-        "InvalidQueryRecord": 1,
-        "SourceChanged": 3,
-        "TableBasisRequired": 1
-      },
-      "outcomes": {
-        "Cut.position": [
-          "native_revision",
-          "table"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Cut.native()": "<inferred>",
-        "Cut.nativeRevision()": "<inferred>",
-        "Cut.read()": "<inferred>",
-        "Cut.validate()": "<inferred>",
-        "Cut.write()": "<inferred>",
-        "fingerprint()": "<inferred>",
-        "from()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 18,
-        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -29475,82 +29556,6 @@
         "std"
       ]
     },
-    "packages/zig/transit-query/src/TablePosition.zig": {
-      "errors": {
-        "InvalidNumber": 1,
-        "InvalidQuerySource": 1,
-        "SourceChanged": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Counter.jsonParse()": "<inferred>",
-        "Counter.jsonSchema()": "std . Io . Writer . Error",
-        "Counter.jsonStringify()": "<inferred>",
-        "captured()": "<inferred>",
-        "current()": "<inferred>",
-        "validate()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 10,
-        "catch": 4
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
-    "packages/zig/transit-query/src/TableSource.zig": {
-      "errors": {
-        "CatalogScopeChanged": 1,
-        "HistoricalIdentityConflict": 1,
-        "IncompatibleDefinition": 2,
-        "IncompleteSource": 1,
-        "InvalidColumnSemantics": 2,
-        "InvalidQueryCursor": 2,
-        "InvalidQuerySource": 3,
-        "InvalidSchemaProjection": 2,
-        "InvalidSourceEncoding": 5,
-        "QueryComplete": 1,
-        "SourceChanged": 11,
-        "SourceDefinitionTooLarge": 2,
-        "TableSchemaChanged": 6,
-        "WriteFailed": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Basis.fingerprint()": "<inferred>",
-        "Basis.record()": "<inferred>",
-        "Cursor.start()": "<inferred>",
-        "basis()": "<inferred>",
-        "capture()": "<inferred>",
-        "checkDefinition()": "<inferred>",
-        "decode()": "<inferred>",
-        "decodeInto()": "<inferred>",
-        "encode()": "<inferred>",
-        "encodeInner()": "<inferred>",
-        "fingerprint()": "<inferred>",
-        "from()": "<inferred>",
-        "fromHistorical()": "<inferred>",
-        "fromHistoricalProjected()": "<inferred>",
-        "page()": "<inferred>",
-        "readerAt()": "<inferred>",
-        "requireConnection()": "<inferred>",
-        "requireGrant()": "<inferred>",
-        "validate()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 121,
-        "catch": 7
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-query/src/UnifiedBehavior.zig": {
       "errors": {
         "CatalogDenied": 1,
@@ -29796,7 +29801,7 @@
         "IncompatibleDefinition": 1,
         "IncompleteResult": 1,
         "InvalidQueryContinuation": 1,
-        "InvalidQueryIdentity": 3,
+        "InvalidQueryIdentity": 2,
         "InvalidQueryManifest": 3,
         "InvalidQueryPolicy": 3,
         "InvalidQueryRecord": 22,
@@ -29848,7 +29853,6 @@
         "Segment.encode()": "<inferred>",
         "Segment.extend()": "<inferred>",
         "finish()": "<inferred>",
-        "identity()": "<inferred>",
         "magic()": "<inferred>",
         "readIdentity()": "<inferred>"
       },
@@ -30204,7 +30208,6 @@
       "imports": [
         "ApiDiagnostic.zig",
         "Assistance.zig",
-        "Basis.zig",
         "Bridge.zig",
         "Bundle.zig",
         "CapturedTablePin.zig",
@@ -30249,8 +30252,6 @@
         "SqlInspection.zig",
         "SqlTemplate.zig",
         "TableCompletionGrammar.zig",
-        "TablePosition.zig",
-        "TableSource.zig",
         "UnifiedBehavior.zig",
         "UnifiedCapture.zig",
         "UnifiedClient.zig",
@@ -46530,7 +46531,7 @@
       "open_error_set_uses": 6,
       "propagation": {
         "try": 168,
-        "catch": 9
+        "catch": 10
       },
       "imports": [
         "Actor.zig",

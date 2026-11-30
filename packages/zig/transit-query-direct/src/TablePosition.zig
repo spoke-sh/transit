@@ -14,7 +14,7 @@ pub const Counter = struct {
     }
     pub fn jsonParse(allocator: std.mem.Allocator, input: anytype, options: std.json.ParseOptions) !Counter {
         const text = try std.json.innerParse([]const u8, allocator, input, options);
-        return .{ .value = q.Values.unsigned(text) catch return error.InvalidNumber };
+        return .{ .value = q.fuze.QueryValues.unsigned(text) catch return error.InvalidNumber };
     }
     pub fn jsonSchema(out: *std.json.Stringify) std.Io.Writer.Error!void {
         try out.write(.{ .type = "string", .pattern = "^(0|[1-9][0-9]*)$", .maxLength = 20, .@"x-transit-encoding" = "unsigned-decimal-u64" });
@@ -27,7 +27,7 @@ contract: [32]u8,
 schema: [32]u8,
 
 pub fn validate(self: Self) !void {
-    try q.UnifiedRecords.identity(self.resource);
+    try q.Basis.identity(self.resource);
     if (self.partition.value == 0 or self.accepted.value == 0 or std.mem.allEqual(u8, &self.contract, 0) or std.mem.allEqual(u8, &self.schema, 0)) return error.InvalidQuerySource;
 }
 pub fn current(source: q.TableSource, definition: q.catalog.DirectTableProtocol.Definition) !Self {
