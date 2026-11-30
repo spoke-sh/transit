@@ -721,7 +721,13 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     var invalid = projection;
     invalid.selectors = invalid.selectors[0..1];
     try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
-    const selected: Select.Request = .{ .name = name, .sql = try std.fmt.allocPrint(allocator, "SELECT enabled, label FROM {s} WHERE enabled = TRUE", .{name}), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
+    const source_basis = try Select.Statement.basis(target.partition.interpretation, head.accepted, acquisition.work().identity());
+    var template = try f.LogicalPrepared.init(allocator, try std.fmt.allocPrint(allocator, "SELECT enabled, label FROM {s} WHERE enabled = $1", .{name}), name, schema, source_basis, null);
+    defer template.deinit();
+    var bound = try template.bind(allocator, name, schema, source_basis, &.{.{ .boolean = true }}, null);
+    defer bound.deinit();
+    var encoded: [f.LogicalPlanCodec.max_bytes]u8 = undefined;
+    const selected: Select.Request = .{ .name = name, .plan = try w.Binary.encode(allocator, try f.LogicalPlanCodec.encode(bound.plan, &encoded)), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
     var slot = original;
     slot.job = op(caller, object + 4);
     slot.request = try selected.commitment(allocator);

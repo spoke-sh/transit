@@ -85,11 +85,12 @@ pub fn storeRequest(self: Self, request_value: Select.Request) !void {
     const progress = try self.begin(&page, try request_value.descriptor());
     if (progress.phase == .abandoned) return error.QueryUploadClosed;
     if (progress.phase == .sealed) return;
+    const bytes = try request_value.body();
     var index = progress.parts;
     var offset: usize = @as(usize, index) * page_bytes;
-    while (offset < request_value.sql.len) {
+    while (offset < bytes.len) {
         _ = page.reset(.retain_capacity);
-        const part = request_value.sql[offset..][0..@min(page_bytes, request_value.sql.len - offset)];
+        const part = bytes[offset..][0..@min(page_bytes, bytes.len - offset)];
         _ = try self.append(&page, index, part);
         index += 1;
         offset += part.len;
@@ -176,9 +177,9 @@ pub fn request(self: Self, output: *std.heap.ArenaAllocator) !Select.Request {
     if (loaded.head.progress.phase != .sealed) return error.QueryUploadNotSealed;
     const descriptor = loaded.head.descriptor;
     const allocator = output.allocator();
-    const sql = try allocator.alloc(u8, @intCast(descriptor.statement.bytes));
-    try self.verify(loaded.head, sql);
+    const body = try allocator.alloc(u8, @intCast(descriptor.statement.bytes));
+    try self.verify(loaded.head, body);
     const current = try self.load(&scratch);
     if (!std.meta.eql(current.row.revision, loaded.row.revision)) return error.QueryUploadIdentityConflict;
-    return .{ .name = try allocator.dupe(u8, descriptor.name.slice()), .sql = sql, .limits = descriptor.limits, .vector = if (descriptor.vector) |selection| try q.catalog.client.LocalEndpoint.clone(allocator, selection) else null, .document = if (descriptor.document) |selection| (try q.protocol.Json.parseFromSliceOwned(q.DirectDocumentRetention.Selection, allocator, try q.protocol.Json.valueAllocBounded(scratch.allocator(), selection, max_head_bytes))).value else null, .prefix = if (descriptor.prefix) |prefix| .{ .base64 = try allocator.dupe(u8, prefix.base64) } else null };
+    return .{ .name = try allocator.dupe(u8, descriptor.name.slice()), .sql = if (descriptor.bound_plan) "" else body, .plan = if (descriptor.bound_plan) .{ .base64 = body } else null, .limits = descriptor.limits, .vector = if (descriptor.vector) |selection| try q.catalog.client.LocalEndpoint.clone(allocator, selection) else null, .document = if (descriptor.document) |selection| (try q.protocol.Json.parseFromSliceOwned(q.DirectDocumentRetention.Selection, allocator, try q.protocol.Json.valueAllocBounded(scratch.allocator(), selection, max_head_bytes))).value else null, .prefix = if (descriptor.prefix) |prefix| .{ .base64 = try allocator.dupe(u8, prefix.base64) } else null };
 }

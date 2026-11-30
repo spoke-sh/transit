@@ -251,7 +251,10 @@ order. For Documents, select a declared SQL row collection or project typed fiel
 causal path or an ordered node. All fields use the same revision pin and share
 the request, byte and traversal budgets. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
-budgets. A row collection retains the original SQL schema.
+budgets. A row collection retains the original SQL schema. An explicitly bound
+single-source SELECT seals its Fuze plan and typed operands in the upload.
+A replacement verifies those bytes against the original source declaration,
+frontier, pin operation and schema before reading rows.
 
 A retained relational job can also join a Table to an exact KV prefix. The
 request seals the SQL text, ordered source names and execution limits. The

@@ -43,7 +43,10 @@ prefix and the reader resumes its original cut in key order. Its cursor and prev
 For a Document source, `RetainedDocumentQuery` executes against one exact
 SQL row collection or projects a typed row from a single revision. The projection pairs
 each schema field with its causal path or ordered node. The fields share one
-revision pin and one traversal budget. The worker recovers the signed request and original cut after
+revision pin and one traversal budget. A single-source job can also seal a bound
+Fuze plan. Its typed parameter values, source declaration, frontier and pin
+identity survive worker replacement. The executor checks the retained schema
+and column collations before executing the plan. The worker recovers the signed request and original cut after
 replacement. The source authority supplies the collection’s original row
 schema and validates its read receipt before disclosure.
 A host can persist this traversal with `RetainedTableResult.Writer`. Each

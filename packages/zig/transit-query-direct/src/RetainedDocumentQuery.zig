@@ -68,7 +68,7 @@ result_bytes: u64,
 complete: bool = false,
 failed: bool = false,
 
-pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, text: []const u8, limits: Query.Limits, compute: Query.Compute) !Self {
+pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: ?Remote.Projection, name: []const u8, statement: @import("RetainedStatement.zig").Statement, limits: Query.Limits, compute: Query.Compute) !Self {
     try limits.validate();
     const basis = try retained.fingerprint(client.delegation orelse return error.QueryDenied);
     const response = try Remote.call(client, .{ .retained_source = retained.receipt });
@@ -86,9 +86,8 @@ pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: 
             var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
             var semantics: [f.TableSchema.max_columns]f.ColumnSemantics = undefined;
             for (table.columns, 0..) |column, i| semantics[i] = column.semantics;
-            var plan = try f.TableSelect.compileSemantics(allocator, text, name, try table.rowType(&fields), basis, null, null, semantics[0..table.columns.len]);
+            var plan = try statement.compile(allocator, name, try table.rowType(&fields), basis, semantics[0..table.columns.len], .fromTable(table), null);
             errdefer plan.deinit();
-            plan.plan.collations = .fromTable(table);
             // Reserve both exchanges already spent reading the frozen declaration.
             scan.data = .{ .rows = try c.DirectDocumentRows.openSchema(client, (try frozen.stored()).declaration, table, r, limits.requests - 2) };
             scan.data.rows.requests += 2;
@@ -99,7 +98,7 @@ pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: 
             const selection = projection orelse return error.InvalidDocumentProjection;
             var descriptor = try selection.decode(allocator);
             defer descriptor.deinit();
-            var plan = try f.TableSelect.compile(allocator, text, name, descriptor.type, basis, null);
+            var plan = try statement.compile(allocator, name, descriptor.type, basis, &.{}, .{}, null);
             errdefer plan.deinit();
             var output = std.heap.ArenaAllocator.init(allocator);
             errdefer output.deinit();

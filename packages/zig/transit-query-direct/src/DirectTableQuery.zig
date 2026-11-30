@@ -53,6 +53,10 @@ pub fn openRetained(allocator: std.mem.Allocator, client: c.DirectTableClient, s
 }
 
 pub fn openRetainedSource(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: c.DirectTableProtocol.Snapshot, prefix: ?c.DirectTableProtocol.Binary, name: []const u8, text: []const u8, limits: Limits, cancellation: ?*const std.atomic.Value(bool), location: ?*f.Sql.Location, compute: Compute) !Self {
+    return openRetainedStatement(allocator, client, snapshot, prefix, name, .{ .sql = text }, limits, cancellation, location, compute);
+}
+
+pub fn openRetainedStatement(allocator: std.mem.Allocator, client: c.DirectTableClient, snapshot: c.DirectTableProtocol.Snapshot, prefix: ?c.DirectTableProtocol.Binary, name: []const u8, statement: @import("RetainedStatement.zig").Statement, limits: Limits, cancellation: ?*const std.atomic.Value(bool), location: ?*f.Sql.Location, compute: Compute) !Self {
     try limits.validate();
     try client.connection.validate();
     var scan = if (prefix) |value| blk: {
@@ -66,9 +70,8 @@ pub fn openRetainedSource(allocator: std.mem.Allocator, client: c.DirectTableCli
     var fields: [f.TableSchema.max_columns]f.Types.Field = undefined;
     var semantics: [f.TableSchema.max_columns]f.ColumnSemantics = undefined;
     for (table_schema.columns, semantics[0..table_schema.columns.len]) |column, *value| value.* = column.semantics;
-    var compiled = try f.TableSelect.compileSemantics(allocator, text, name, try table_schema.rowType(&fields), try scan.fingerprint(), location, null, semantics[0..table_schema.columns.len]);
+    var compiled = try statement.compile(allocator, name, try table_schema.rowType(&fields), try scan.fingerprint(), semantics[0..table_schema.columns.len], .fromTable(table_schema), location);
     errdefer compiled.deinit();
-    compiled.plan.collations = .fromTable(table_schema);
     return start(&scan, &compiled, limits, compute);
 }
 pub fn qualify(table_schema: f.TableSchema.Schema) !void {

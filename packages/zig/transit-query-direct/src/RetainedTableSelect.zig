@@ -7,10 +7,12 @@ const f = q.fuze;
 const Input = q.RetainedTableInput;
 const Query = q.DirectTableQuery;
 const Self = @This();
+pub const Statement = @import("RetainedStatement.zig").Statement;
 
 pub const Descriptor = struct {
     name: c.TableAuthority.Name,
     statement: q.protocol.DataLifecycle.Content,
+    bound_plan: bool = false,
     limits: Query.Limits,
     prefix: ?c.DirectTableProtocol.Binary = null,
     document: ?q.DirectDocumentRetention.Selection = null,
@@ -22,6 +24,10 @@ pub const Descriptor = struct {
             try out.objectField(field);
             try q.protocol.Json.write(@field(self, field), out);
         }
+        if (self.bound_plan) {
+            try out.objectField("bound_plan");
+            try out.write(true);
+        }
         if (self.vector) |vector| {
             try out.objectField("vector");
             try q.protocol.Json.write(vector, out);
@@ -30,6 +36,15 @@ pub const Descriptor = struct {
     }
 
     pub fn commitment(self: Descriptor, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
+        const selection = try self.sourceCommitment(allocator);
+        if (!self.bound_plan) return selection;
+        if (self.vector != null or self.statement.bytes > std.base64.standard.Encoder.calcSize(f.LogicalPlanCodec.max_bytes)) return error.InvalidQueryRequest;
+        const bytes = try q.protocol.Json.valueAllocBounded(allocator, .{ .format = "retained-bound-select-v1", .selection = selection }, 512);
+        defer allocator.free(bytes);
+        return c.storage.LogBatch.content(bytes);
+    }
+
+    fn sourceCommitment(self: Descriptor, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
         try self.name.validate();
         try self.limits.validate();
         try self.statement.validate();
@@ -64,7 +79,8 @@ pub const Descriptor = struct {
 };
 pub const Request = struct {
     name: []const u8,
-    sql: []const u8,
+    sql: []const u8 = "",
+    plan: ?c.DirectTableProtocol.Binary = null,
     limits: Query.Limits,
     prefix: ?c.DirectTableProtocol.Binary = null,
     document: ?q.DirectDocumentRetention.Selection = null,
@@ -78,9 +94,18 @@ pub const Request = struct {
         if (!std.meta.eql(prefix, grant.binding.kv_prefix)) return error.QueryIdentityMismatch;
     }
 
-    pub fn descriptor(self: Request) !Descriptor {
+    pub fn body(self: Request) ![]const u8 {
+        if (self.plan) |plan| {
+            if (self.sql.len != 0 or self.vector != null or plan.base64.len == 0 or
+                plan.base64.len > std.base64.standard.Encoder.calcSize(f.LogicalPlanCodec.max_bytes)) return error.InvalidQueryRequest;
+            return plan.base64;
+        }
         if (self.sql.len == 0 or self.sql.len > f.Sql.max_statement_bytes) return error.InvalidQueryRequest;
-        return .{ .name = try c.TableAuthority.Name.init(self.name), .statement = c.storage.LogBatch.content(self.sql), .limits = self.limits, .prefix = self.prefix, .document = self.document, .vector = self.vector };
+        return self.sql;
+    }
+
+    pub fn descriptor(self: Request) !Descriptor {
+        return .{ .name = try c.TableAuthority.Name.init(self.name), .bound_plan = self.plan != null, .statement = c.storage.LogBatch.content(try self.body()), .limits = self.limits, .prefix = self.prefix, .document = self.document, .vector = self.vector };
     }
 
     pub fn commitment(self: Request, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
@@ -114,15 +139,16 @@ pub fn open(input: Input, request: Request, compute: Query.Compute) !Self {
     const grant = active.client.delegation.?;
     try request.requireSource(grant);
     const fingerprint = try active.source.fingerprint(grant);
+    const statement: Statement = if (request.plan) |plan| .{ .plan = .{ .bytes = plan, .binding = try Statement.basis(grant.binding.interpretation, grant.binding.expected, grant.binding.owner) } } else .{ .sql = request.sql };
     const query: @FieldType(Self, "query") = switch (active.source) {
         .relational => |r| blk: {
             const basis = try r.basis(grant);
-            var query = try Query.openRetainedSource(allocator, active.client, basis.snapshot, request.prefix, request.name, request.sql, request.limits, null, null, compute);
+            var query = try Query.openRetainedStatement(allocator, active.client, basis.snapshot, request.prefix, request.name, statement, request.limits, null, null, compute);
             errdefer query.deinit();
             if (!std.meta.eql(basis, query.source())) return error.SourceChanged;
             break :blk .{ .relational = query };
         },
-        .document => |r| .{ .document = try q.RetainedDocumentQuery.open(active.client, r, request.document.?.projection, request.name, request.sql, request.limits, compute) },
+        .document => |r| .{ .document = try q.RetainedDocumentQuery.open(active.client, r, request.document.?.projection, request.name, statement, request.limits, compute) },
     };
     return .{ .input = input, .query = query, .fingerprint = fingerprint, .scratch = scratch };
 }
