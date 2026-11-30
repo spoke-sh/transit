@@ -209,6 +209,8 @@ pub const Hold = union(enum) {
     released,
 };
 
+pub const HoldObservation = struct { state: Hold, authority: c.DirectReadAuthority };
+
 pub const Result = union(enum) {
     prefix: Prefix.Page,
     retained: w.Source,
@@ -217,7 +219,7 @@ pub const Result = union(enum) {
     value: Read,
     pin: s.TablePartition.SnapshotHandle,
     pin_status: s.TablePartition.PinState,
-    hold: Hold,
+    hold: HoldObservation,
     released,
     pub fn deinit(self: Result, allocator: std.mem.Allocator) void {
         switch (self) {
@@ -318,9 +320,7 @@ pub fn applyBound(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             var frozen = try owner.storage.inspectSnapshot(scratch, value.source, guard);
             defer frozen.deinit();
             if (frozen.root.kind != .kv) return error.CatalogKindMismatch;
-            const required = selected.requirements;
-            const authority: c.DirectReadAuthority = .{ .database = required.requirements[0].?.object.id, .schema = required.requirements[1].?.object.id, .table = required.requirements[2].?.object.id };
-            try authority.validate();
+            const authority = try readAuthority(selected.requirements);
             const buffer = try scratch.alloc(u8, c.fuze.TableSchema.max_bytes);
             break :blk .{ .retained = .{ .snapshot = .{ .object = value.object, .handle = value.source }, .interpretation = frozen.root.declared(), .accepted = frozen.position(), .changed_lsn = frozen.changedLsn(), .row_count = frozen.root.live_rows, .schema = try w.Binary.encode(output, try frozen.schema.schema.encode(buffer)), .authority = authority } };
         },
@@ -336,7 +336,7 @@ pub fn applyBound(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             }
             break :blk .{ .pin = try owner.pin(value.owner, value.expected, guard) };
         },
-        .hold => |value| .{ .hold = try exactHold(scratch, &owner, value.interpretation, value.expected, value.owner, guard) },
+        .hold => |value| .{ .hold = .{ .state = try exactHold(scratch, &owner, value.interpretation, value.expected, value.owner, guard), .authority = try readAuthority(selected.requirements) } },
         .pin_status => |value| .{ .pin_status = try owner.storage.pinState(value.owner, guard) },
         .release => |value| blk: {
             if (delegation) |grant| {
@@ -358,6 +358,12 @@ pub fn applyBound(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
     };
     try authorize(guard);
     return result;
+}
+
+fn readAuthority(required: c.protocol.Authorization.Guard) !c.DirectReadAuthority {
+    const authority: c.DirectReadAuthority = .{ .database = required.requirements[0].?.object.id, .schema = required.requirements[1].?.object.id, .table = required.requirements[2].?.object.id };
+    try authority.validate();
+    return authority;
 }
 
 fn exactHold(scratch: std.mem.Allocator, partition: *KV, interpretation: d.Definition, expected: d.Position, owner: d.Operation, guard: s.PublicationGuard) !Hold {

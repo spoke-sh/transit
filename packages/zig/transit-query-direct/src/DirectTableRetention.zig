@@ -120,7 +120,7 @@ fn closePin(client: c.DirectTableClient, grant: Grant, known: ?Handle) !void {
     }
     const observed = try client.call(statusAction(grant));
     defer observed.deinit();
-    const handle = switch (observed.value.result.kv.hold) {
+    const handle = switch (observed.value.result.kv.hold.state) {
         .unavailable => return if (known == null) {} else error.InvalidKVResponse,
         .released => known orelse return,
         .waiting => return error.IncompleteSource,

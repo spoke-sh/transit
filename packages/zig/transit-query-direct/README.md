@@ -397,6 +397,15 @@ total, and repeating the terminal cursor authenticates that count again.
 After a lost reply, repeat the original request. Only the service opens the
 worker-owned result KV.
 
+Use `RetainedTableResult.Access.status` with the original source references to observe the job.
+After the worker records the admission, a status request can report `running`
+before it acquires a pin. The service checks the requester's current rights on
+every admitted source, including after cancellation. If an exact source cut
+became unavailable before acquisition, the worker records the failed source
+ordinal and closes all the job's inputs in the same decision. A later status
+request reports `rejected`. An eligible cut or a pending source does not
+establish that outcome.
+
 A temporarily contended authority read or a result with outstanding pages
 returns HTTP 409. A transport outage returns HTTP 503. A caller can repeat
 its signed read at the same cursor after either response.

@@ -128,12 +128,13 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
                 if (!std.meta.eql(handle.owner, request.pin_status.owner)) return error.InvalidKVResponse;
             }
         },
-        .hold => |status| switch (status) {
-            .held => |handle| {
+        .hold => |observation| {
+            try observation.authority.validate();
+            if (observation.state == .held) {
+                const handle = observation.state.held;
                 try handle.content.validate();
                 if (!std.meta.eql(handle.owner, request.hold.owner)) return error.InvalidKVResponse;
-            },
-            else => {},
+            }
         },
         .released => {},
     }

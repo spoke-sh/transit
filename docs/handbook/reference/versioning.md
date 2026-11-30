@@ -108,7 +108,9 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c`.
+`bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce`.
+Query admission records each source's policy objects before acquiring its pin.
+The KV hold response binds its eligibility observation to those objects.
 This definition binds each local installation to its original database audience
 and independently retained scope resource. The installation journal must carry
 both database receipts before it can publish a direct catalog.

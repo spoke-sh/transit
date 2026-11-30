@@ -494,7 +494,15 @@ fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.Dire
     const grant = try c.DirectReadDelegation.prepare(caller, binding);
     _ = try input.prepare(arena, grant);
     if (selected == .cancel_pending) {
+        const state = try caller.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
+        defer state.deinit();
+        const authority = state.value.result.pin_state.authority;
+        const status_access = try Result.Access.status(caller, input.slot, &.{.{ .authority = authority, .kind = .table }});
+        var observer = try Result.Reader.init(input);
+        defer observer.deinit();
+        try t.expectEqual(.running, try observer.statusSigned(status_access));
         try t.expectEqual(.cancelled, try Result.cancel(input, caller, arena));
+        try t.expectEqual(.cancelled, try observer.statusSigned(status_access));
         try t.expectError(error.QueryClosed, input.acquire(arena));
         try input.settle(arena);
         const status = try caller.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
@@ -700,7 +708,7 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
     try input.settle(arena);
     const held = try caller.call(q.direct.DirectTableRetention.statusAction(grant));
     defer held.deinit();
-    try t.expect(held.value.result.kv.hold == .released);
+    try t.expect(held.value.result.kv.hold.state == .released);
     var result = try Result.Reader.init(input);
     defer result.deinit();
     _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = 0 } });
@@ -726,6 +734,19 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
         }
     }
     try t.expectEqual(expected.len, count);
+
+    var stale = input;
+    stale.slot.job.operation = 91914;
+    const unavailable = try stale.slot.admitSelect(caller, selected, .{ .executor = stale.worker.connection.principal, .pin = op(caller, 91915), .source = definition, .position = frozen.position });
+    _ = try stale.prepare(arena, unavailable);
+    try t.expectError(error.SourceChanged, stale.acquire(arena));
+    try t.expectEqual(.rejected, (try Result.rejectMissedPin(stale, null, 0, arena)).?);
+    try stale.settle(arena);
+    var rejected = try Result.Reader.init(stale);
+    defer rejected.deinit();
+    const status_access = try Result.Access.status(caller, stale.slot, &.{.{ .authority = held.value.result.kv.hold.authority, .kind = .kv }});
+    try t.expectEqual(.rejected, try rejected.statusSigned(status_access));
+    try t.expectError(error.QueryRejected, rejected.next(caller, arena.allocator()));
 }
 
 const DocumentJob = struct { request: Select.Request, slot: Input.Slot, grant: c.DirectReadDelegation };

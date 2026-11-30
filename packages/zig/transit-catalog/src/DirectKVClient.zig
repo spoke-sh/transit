@@ -112,7 +112,7 @@ pub const Result = union(enum) {
     retained: w.Source,
     pin: c.storage.TablePartition.SnapshotHandle,
     pin_status: c.storage.TablePartition.PinState,
-    hold: K.Hold,
+    hold: K.HoldObservation,
     released,
 };
 

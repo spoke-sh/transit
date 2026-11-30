@@ -76,7 +76,10 @@ planned cutover.
 The installed database now opens the catalog and runs SQL before any query
 actor or native delivery principal exists. Its restart proof checks the same
 maintenance receipt, Table data and schema changes after abrupt replacement.
-The registered SQL fixture races two Document jobs at one frontier. It verifies
+The registered SQL fixture also binds a parameterized two-Table join, replaces
+the gateway, checks both snapshot coordinates and verifies rejection when the
+second Table advances before its pin is acquired. It races two Document jobs at
+one frontier. It verifies
 both original outcomes after restart, including the rejection, and decodes the
 winning Arrow result. The independent native KV proof pages 41 entries across
 six pages after replacement. Board inspects Tables through the signed catalog.

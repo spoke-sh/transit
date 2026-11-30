@@ -89,6 +89,7 @@ pub const Source = union(enum) {
 
 const State = struct {
     slot: Slot,
+    authority: c.DirectReadAuthority,
     grant: Grant,
     document: ?Document.Acquisition = null,
     phase: Phase,
@@ -100,12 +101,19 @@ const State = struct {
             self.grant.binding.connection.principal != slot.job.principal or
             !std.meta.eql(slot.job.scope, self.grant.binding.connection.scope) or
             self.grant.binding.connection.branch != slot.store.object.branch or self.grant.binding.retention != .snapshot) return error.QueryIdentityMismatch;
+        try self.authority.validate();
         try self.grant.validate(allocator);
         if ((self.phase == .acquiring and self.retained != null) or (self.phase == .pinned and self.retained == null) or
             (self.cleanup != null and self.phase != .closing and self.phase != .closed)) return error.InvalidQueryRecord;
         if ((self.document != null) != (self.grant.binding.document != null)) return error.InvalidQueryRecord;
         if (self.document) |acquisition| try acquisition.require(self.grant);
-        if (self.retained) |retained| _ = try retained.fingerprint(self.grant);
+        if (self.retained) |retained| {
+            _ = try retained.fingerprint(self.grant);
+            const authority = switch (retained) {
+                inline else => |source| source.authority,
+            };
+            if (!std.meta.eql(authority, self.authority)) return error.QueryIdentityMismatch;
+        }
         if (self.cleanup) |cleanup| _ = try cleanup.proof(self.grant, allocator);
     }
 };
@@ -149,9 +157,21 @@ pub fn prepareSource(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant,
 pub const Admission = struct { grant: Grant, document: ?Document.Acquisition = null };
 
 fn validateAdmission(self: Input, arena: *std.heap.ArenaAllocator, original: Admission) !State {
-    const state: State = .{ .slot = self.slot, .grant = original.grant, .document = original.document, .phase = .acquiring };
+    const grant = original.grant;
+    try grant.validate(arena.allocator());
+    const client = try self.requireWorker(grant);
+    const authority = if (original.document) |document| doc: {
+        try document.require(grant);
+        const reply = try Document.call(client, .{ .read_eligibility = .{ .work = document.work(), .expected = grant.binding.expected } });
+        defer reply.deinit();
+        break :doc reply.value.result.document_data.read_eligibility.authority;
+    } else relational: {
+        const reply = try client.call(Remote.statusAction(grant));
+        defer reply.deinit();
+        break :relational if (grant.binding.kv_prefix != null) reply.value.result.kv.hold.authority else reply.value.result.pin_state.authority;
+    };
+    const state: State = .{ .slot = self.slot, .authority = authority, .grant = grant, .document = original.document, .phase = .acquiring };
     try state.validate(arena.allocator(), self.slot);
-    try checkCurrent(try self.requireWorker(original.grant), original.grant, original.document);
     return state;
 }
 
@@ -376,6 +396,39 @@ pub fn inspect(self: Input, arena: *std.heap.ArenaAllocator) !?Phase {
 
 pub fn admission(self: Input, arena: *std.heap.ArenaAllocator) !Grant {
     return (try self.require(arena)).state.grant;
+}
+
+/// The admitted policy objects remain available before acquisition and after
+/// cancellation. They carry no rights. Disclosure rechecks a fresh signed guard.
+pub const AdmissionPolicy = struct {
+    connection: c.DirectTableProtocol.Connection,
+    guard: q.protocol.Authorization.Guard,
+};
+
+pub const SourcePolicy = struct { grant: Grant, authority: c.DirectReadAuthority };
+
+pub fn sourcePolicy(self: Input, arena: *std.heap.ArenaAllocator) !SourcePolicy {
+    const state = (try self.require(arena)).state;
+    return .{ .grant = state.grant, .authority = state.authority };
+}
+
+pub fn admissionPolicy(self: Input, arena: *std.heap.ArenaAllocator) !AdmissionPolicy {
+    const state = try self.sourcePolicy(arena);
+    const subject: q.protocol.Authorization.Subject = .{ .signed = state.grant.proof };
+    const first = try state.authority.readGuard(subject, kind(state.grant));
+    const vector = (try self.vectorOf(arena)) orelse return .{ .connection = state.grant.binding.connection, .guard = first };
+    var combined = first;
+    for (1..try vector.count(arena)) |i| {
+        const other = try vector.member(i).sourcePolicy(arena);
+        if (!std.meta.eql(state.grant.binding.connection, other.grant.binding.connection)) return error.QueryIdentityMismatch;
+        combined = try combined.merge(try other.authority.readGuard(subject, kind(other.grant)));
+    }
+    if (!std.meta.eql(combined, (try vector.originalAccess(arena)).guard)) return error.QueryIdentityMismatch;
+    return .{ .connection = state.grant.binding.connection, .guard = combined };
+}
+
+fn kind(grant: Grant) c.DirectReadAuthority.Kind {
+    return if (grant.binding.document != null) .document else if (grant.binding.kv_prefix != null) .kv else .table;
 }
 
 pub fn requireAdmission(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant) !void {

@@ -75,7 +75,7 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
     }
     if (phase == .acquiring) _ = input.acquireSource(&arena) catch |err| {
         if (err == error.SourceChanged) {
-            if (try Result.rejectMissedPin(input, &arena)) |terminal| return settle(input, &arena, terminal);
+            if (try Result.rejectMissedPin(input, null, 0, &arena)) |terminal| return settle(input, &arena, terminal);
         }
         return resolve(input, &arena, err);
     };
@@ -134,7 +134,7 @@ fn executeVector(vector: Input.Vector, arena: *std.heap.ArenaAllocator, io: std.
     for (0..try vector.count(arena)) |i| {
         _ = vector.member(i).acquireSource(arena) catch |err| {
             if (err == error.SourceChanged) {
-                if (try Result.rejectMissedTablePair(vector, arena, i)) |terminal| return terminal;
+                if (try Result.rejectMissedPin(vector.first, vector, i, arena)) |terminal| return terminal;
             }
             return err;
         };

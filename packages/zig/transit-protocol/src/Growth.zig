@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// Binds database service grant receipts and ordered retained query source evidence.
+/// Binds retained job admissions and KV hold observations to their source policy objects.
 pub const Definition = enum {
-    @"0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c",
+    bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;

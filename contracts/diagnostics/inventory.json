@@ -7727,11 +7727,12 @@
         "authorize()": "<inferred>",
         "definition()": "<inferred>",
         "exactHold()": "<inferred>",
-        "keyBytes()": "<inferred>"
+        "keyBytes()": "<inferred>",
+        "readAuthority()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 73,
+        "try": 75,
         "catch": 2
       },
       "imports": [
@@ -7981,7 +7982,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 38,
+        "try": 39,
         "catch": 0
       },
       "imports": [
@@ -23382,7 +23383,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"0d21961eb7807854fb7eb5979f4ee1fe82fd11d25d64f8f555c02108efb78c6c\""
+          "bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce"
         ],
         "Effect.phase": [
           "pending",
@@ -26803,7 +26804,7 @@
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 4,
-        "QueryIdentityMismatch": 14,
+        "QueryIdentityMismatch": 17,
         "QueryNamespaceInUse": 4,
         "QueryNotFound": 2,
         "SourceChanged": 1
@@ -26849,6 +26850,7 @@
         "activeSource()": "<inferred>",
         "admission()": "<inferred>",
         "admissionChanges()": "<inferred>",
+        "admissionPolicy()": "<inferred>",
         "authorizeCleanup()": "<inferred>",
         "beginClose()": "<inferred>",
         "checkCurrent()": "<inferred>",
@@ -26865,12 +26867,13 @@
         "requireWorker()": "<inferred>",
         "save()": "<inferred>",
         "settle()": "<inferred>",
+        "sourcePolicy()": "<inferred>",
         "validateAdmission()": "<inferred>",
         "vectorOf()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 118,
+        "try": 131,
         "catch": 0
       },
       "imports": [
@@ -26974,12 +26977,12 @@
         "Conflict": 1,
         "IncompleteQueryResult": 7,
         "InvalidQueryBudget": 2,
-        "InvalidQueryRecord": 13,
+        "InvalidQueryRecord": 14,
         "InvalidTableResponse": 1,
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
         "QueryClosed": 1,
-        "QueryIdentityMismatch": 6,
+        "QueryIdentityMismatch": 5,
         "QueryPageBudget": 1,
         "QueryRejected": 3,
         "SourceChanged": 5
@@ -26990,10 +26993,10 @@
           "result",
           "resident"
         ],
-        "MissedPin": [
+        "MissedPin.observation": [
           "table",
           "document",
-          "table_pair"
+          "kv"
         ],
         "Phase": [
           "running",
@@ -27008,8 +27011,8 @@
       },
       "error_sets": {},
       "error_returns": {
-        "MissedPin.guard()": "<inferred>",
-        "MissedPin.pairGuard()": "<inferred>",
+        "MissedPin.policy()": "<inferred>",
+        "MissedPin.validate()": "<inferred>",
         "Page.digest()": "<inferred>",
         "Reader.authorizedHead()": "<inferred>",
         "Reader.init()": "<inferred>",
@@ -27033,12 +27036,11 @@
         "phase()": "<inferred>",
         "recordMissed()": "<inferred>",
         "rejectBudget()": "<inferred>",
-        "rejectMissedPin()": "<inferred>",
-        "rejectMissedTablePair()": "<inferred>"
+        "rejectMissedPin()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 129,
+        "try": 123,
         "catch": 4
       },
       "imports": [
