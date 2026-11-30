@@ -25971,7 +25971,7 @@
         "InvalidRelationalSources": 4,
         "OutOfMemory": 1,
         "ParameterCountMismatch": 1,
-        "ParameterTypeMismatch": 2,
+        "ParameterTypeMismatch": 3,
         "QueryIdentityMismatch": 2,
         "QueryPageBudget": 1,
         "RelationalResidentBudget": 3,
@@ -25992,7 +25992,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 39,
+        "try": 40,
         "catch": 1
       },
       "imports": [
@@ -27038,7 +27038,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 128,
+        "try": 129,
         "catch": 4
       },
       "imports": [

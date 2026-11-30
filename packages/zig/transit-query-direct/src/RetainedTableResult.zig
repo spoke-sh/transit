@@ -103,17 +103,16 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
             },
             .table => |observed| {
                 if (observed.handle != null or observed.released) return error.InvalidQueryRecord;
+                try observed.authority.validate();
                 try observed.interpretation.validate();
                 try observed.position.validate();
             },
             .document => |observed| {
                 if (observed.state != .unavailable) return error.InvalidQueryRecord;
+                try observed.authority.validate();
                 try observed.operation.validate();
                 try observed.expected.validate();
             },
-        }
-        switch (pin) {
-            inline else => |observed| try observed.authority.validate(),
         }
     }
     return head;
