@@ -75,11 +75,28 @@ pub fn enqueue(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, con
     const buffer = try arena.allocator().alloc(u8, c.storage.LogBatch.header_bytes + c.storage.LogBatch.row_header_bytes + c.fuze.TableRow.max_bytes);
     const payload = try c.storage.LogBatch.encode(station.Runner.logSchema(destination.inbox.interpretation.object.object), operation, .queue, &.{.{ .cells = &cells }}, buffer);
     const append: p.StreamQueue.Append = .{ .target = destination.inbox, .operation = operation, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
-    const result = try c.DirectQueueClient.applyAfterReplay(arena, client, .{ .mutate = .{ .work = .{ .enqueue = append }, .payload = payload } });
-    if (result != .operation or result.operation == null or result.operation.? != .enqueue) return error.LedgerEnqueueUnresolved;
-    const receipt = result.operation.?.enqueue;
-    try receipt.requireAppend(append);
-    return receipt;
+    const work: c.DirectQueueMutation.Request = .{ .enqueue = append };
+    const submit: c.DirectQueueClient.Action = .{ .mutate = .{ .work = work, .payload = payload } };
+    var action = submit;
+    var attempt: u2 = 0;
+    while (true) {
+        const result = c.DirectQueueClient.applyAfterReplay(arena, client, action) catch |err| {
+            if (attempt == 3 or !wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
+            try client.service.http.io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
+            attempt += 1;
+            action = .{ .operation = work };
+            continue;
+        };
+        if (result != .operation) return error.LedgerEnqueueUnresolved;
+        const original = result.operation orelse {
+            if (action != .operation) return error.LedgerEnqueueUnresolved;
+            action = submit;
+            continue;
+        };
+        if (original != .enqueue) return error.LedgerEnqueueUnresolved;
+        try original.enqueue.requireAppend(append);
+        return original.enqueue;
+    }
 }
 
 pub const Inspect = struct {
