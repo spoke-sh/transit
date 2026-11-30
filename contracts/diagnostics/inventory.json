@@ -26828,7 +26828,7 @@
         "MissingQueryUpload": 1,
         "QueryDenied": 1,
         "QueryIdentityMismatch": 3,
-        "QueryUploadClosed": 3,
+        "QueryUploadClosed": 4,
         "QueryUploadIdentityConflict": 3,
         "QueryUploadNotFound": 1,
         "QueryUploadNotSealed": 1
@@ -26856,11 +26856,12 @@
         "request()": "<inferred>",
         "save()": "<inferred>",
         "seal()": "<inferred>",
+        "storeRequest()": "<inferred>",
         "verify()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 46,
+        "try": 50,
         "catch": 1
       },
       "imports": [
@@ -26984,8 +26985,8 @@
     "packages/zig/transit-query-direct/src/RetainedTableQueue.zig": {
       "errors": {
         "InvalidQueryRecord": 4,
-        "InvalidQueryRequest": 1,
-        "QueryIdentityMismatch": 6,
+        "InvalidQueryRequest": 2,
+        "QueryIdentityMismatch": 8,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
         "QueueLeaseFenced": 1
@@ -27001,20 +27002,23 @@
       "error_returns": {
         "Request.jsonStringify()": "<inferred>",
         "Request.validate()": "<inferred>",
+        "appendValidated()": "<inferred>",
         "check()": "<inferred>",
         "claimFor()": "<inferred>",
         "cursorKey()": "<inferred>",
         "enqueue()": "<inferred>",
         "load()": "<inferred>",
         "operation()": "<inferred>",
+        "prepareTable()": "<inferred>",
         "save()": "<inferred>",
         "step()": "<inferred>",
         "stepIn()": "<inferred>",
+        "submitTable()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 58,
+        "try": 73,
         "catch": 0
       },
       "imports": [

@@ -36,33 +36,18 @@ pub const Saved = struct {
 };
 
 pub fn prepare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Prepare) !Saved {
-    try cfg.registration.validate();
-    if (cfg.operation == 0 or cfg.operation > p.max_counter - 2) return error.InvalidLedgerBinding;
-    const lookup = try client.call(.{ .lookup = .{ .namespace = cfg.namespace, .name = statement.name } });
-    defer lookup.deinit();
-    const table = lookup.value.result.lookup orelse return error.LedgerDefinitionChanged;
-    if (!std.meta.eql(table.interpretation.interpretation, cfg.table)) return error.LedgerDefinitionChanged;
+    if (!std.meta.eql(cfg.connection, client.connection) or cfg.operation == 0 or cfg.operation > p.max_counter - 2) return error.InvalidLedgerBinding;
     const job: d.Operation = .{ .scope = cfg.connection.scope, .principal = cfg.connection.principal, .operation = cfg.operation };
-    const slot: q.RetainedTableInput.Slot = .{ .definition = cfg.definition, .store = cfg.registration.store, .upload = cfg.registration.upload, .job = job, .source = 0, .request = try statement.commitment(arena.allocator()) };
-    var pin_owner = job;
-    pin_owner.operation += 1;
-    const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = cfg.definition, .connection = client.connection, .executor = cfg.registration.connection.principal, .interpretation = cfg.table, .expected = table.position, .selection = .exact, .owner = pin_owner, .retention = .snapshot, .purpose = try slot.purpose() });
-    const description = try client.call(.describe);
-    defer description.deinit();
-    const policy = description.value.result.description.authority;
+    var pin = job;
+    pin.operation += 1;
     var append = job;
     append.operation += 2;
-    return .{ .definition = cfg.definition, .connection = cfg.connection, .url = cfg.url, .seed_file = cfg.seed_file, .endpoint = cfg.endpoint, .registration = cfg.registration, .request = .{ .slot = slot, .admission = grant }, .enqueue = append, .authority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = table.authorization } };
+    const prepared = try cfg.registration.prepareTable(arena.allocator(), client, .{ .definition = cfg.definition, .namespace = cfg.namespace, .table = cfg.table, .job = job, .pin = pin }, statement);
+    return .{ .definition = cfg.definition, .connection = cfg.connection, .url = cfg.url, .seed_file = cfg.seed_file, .endpoint = cfg.endpoint, .registration = cfg.registration, .request = prepared.request, .enqueue = append, .authority = prepared.authority };
 }
 
 pub fn submit(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Saved) !p.StreamQueue.AppendReceipt {
-    const slot = cfg.request.slot;
-    if (!std.meta.eql(slot.request, try statement.commitment(arena.allocator()))) return error.QueryIdentityMismatch;
-    const upload: q.RetainedSelectUpload = .{ .client = client, .store = cfg.registration.upload, .slot = slot };
-    _ = try upload.begin(arena, try statement.descriptor());
-    _ = try upload.append(arena, 0, statement.sql);
-    _ = try upload.seal(arena);
-    return cfg.registration.enqueue(arena, client, cfg.enqueue, cfg.request);
+    return cfg.registration.submitTable(arena, client, cfg.enqueue, cfg.request, statement);
 }
 
 const Observation = struct { job: d.Operation, basis: [32]u8, rows: u64, balance: ?i64 };

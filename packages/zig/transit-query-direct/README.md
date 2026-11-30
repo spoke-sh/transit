@@ -51,6 +51,13 @@ rights around each read, and verifies page order, schema, counts and content.
 This works after original pin release and requester credential rotation.
 The worker owns a private results KV and the requester owns the upload KV.
 
+For a finite Table SELECT, `RetainedTableQueue.prepareTable` observes the declared
+Table, its position and its namespace-specific read authority together. Save the
+returned admission and read authority before the first write. On restart,
+`submitTable` resumes the original SQL upload at its recorded offset, verifies
+the sealed statement and publishes with the caller’s original enqueue identity.
+A changed job commitment rejects before upload progress advances.
+
 A `RetainedTableQueue` registration binds one Queue partition, a worker-owned
 binary KV, a requester upload KV, a worker connection, a lease duration and a
 result page size. Its Queue schema has one non-null BINARY column named

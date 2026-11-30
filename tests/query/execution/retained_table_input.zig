@@ -328,8 +328,12 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         if (std.mem.eql(u8, stage, "host-queue-enqueue")) {
             const bytes = try dir.readFileAlloc(init.io, queued_path, allocator, .limited(32768));
             const original = (try p.Json.parseFromSliceOwned(Queued, allocator, bytes)).value;
-            const append = try original.registration.enqueue(&arena, fresh, op(fresh, 91990), original.value);
-            try t.expectEqualDeep(append, try original.registration.enqueue(&arena, fresh, op(fresh, 91990), original.value));
+            var changed = request;
+            changed.sql = "SELECT * FROM samples WHERE id = 1";
+            try t.expectError(error.QueryIdentityMismatch, original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, changed));
+            try t.expectEqual(@as(u32, 1), (try upload.inspect(&arena)).parts);
+            const append = try original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, request);
+            try t.expectEqualDeep(append, try original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, request));
             return;
         }
         if (std.mem.eql(u8, stage, "host-setup") or std.mem.eql(u8, stage, "host-queue-setup")) {
@@ -341,23 +345,24 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             binding.interpretation = source.interpretation.interpretation;
             binding.expected = source.position;
             binding.purpose = try job.slot.purpose();
-            const grant = try c.DirectReadDelegation.prepare(fresh, binding);
-            _ = try upload.begin(&arena, try request.descriptor());
-            for (0..3) |i| _ = try upload.append(&arena, @intCast(i), request.sql[i * Upload.page_bytes .. @min((i + 1) * Upload.page_bytes, request.sql.len)]);
-            _ = try upload.seal(&arena);
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot);
-                const description = try fresh.call(.describe);
-                defer description.deinit();
-                const policy = description.value.result.description.authority;
-                const published: PublicResult = .{ .slot = job.slot, .authority = .{ .database = policy.database, .schema = policy.initial_schema_authority, .table = source.authorization } };
+                const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
+                try t.expectEqualDeep(job.slot, prepared.request.slot);
+                _ = try upload.begin(&arena, try request.descriptor());
+                _ = try upload.append(&arena, 0, request.sql[0..Upload.page_bytes]);
+                const published: PublicResult = .{ .slot = job.slot, .authority = prepared.authority };
                 try savePublicReference(init, profile, "result-queued", fresh, published);
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.result", .{profile}), .data = try p.Json.valueAlloc(allocator, published) });
-                const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = .{ .slot = job.slot, .admission = grant } });
+                const original = try p.Json.valueAlloc(allocator, Queued{ .registration = registration, .value = prepared.request });
                 try dir.writeFile(init.io, .{ .sub_path = queued_path, .data = original });
                 try t.expect(try job.inspect(&arena) == null);
                 return;
             }
+            const grant = try c.DirectReadDelegation.prepare(fresh, binding);
+            _ = try upload.begin(&arena, try request.descriptor());
+            for (0..3) |i| _ = try upload.append(&arena, @intCast(i), request.sql[i * Upload.page_bytes .. @min((i + 1) * Upload.page_bytes, request.sql.len)]);
+            _ = try upload.seal(&arena);
             const config: q.direct.RetainedTableJob.Binding = .{ .connection = worker.connection, .slot = job.slot, .page_rows = 1 };
             const original = try p.Json.valueAlloc(allocator, .{ .definition = p.Growth.current_definition, .binding = config, .admission = grant });
             try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.host", .{profile}), .data = original });

@@ -74,6 +74,50 @@ pub fn validate(self: Self) !void {
     if (std.meta.eql(self.store.object, self.upload.object) or self.lease_ms == 0 or self.page_rows == 0 or self.page_rows > q.DirectTableQuery.Batch.max_rows) return error.InvalidQueryRequest;
 }
 
+pub const TableSelection = struct {
+    definition: p.Growth.Definition,
+    namespace: u64,
+    table: d.Definition,
+    job: d.Operation,
+    pin: d.Operation,
+};
+pub const Prepared = struct { request: Request, authority: c.DirectReadAuthority };
+
+/// Observe the exact declared Table and its current authorization in one read.
+/// Save the signed admission before uploading or publishing the job.
+pub fn prepareTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: q.RetainedTableSelect.Request) !Prepared {
+    try self.validate();
+    try publisher.connection.owner(selection.job);
+    try publisher.connection.owner(selection.pin);
+    try publisher.connection.object(selection.table.object);
+    if (statement.vector != null or statement.prefix != null or statement.document != null or
+        std.meta.eql(selection.job, selection.pin) or publisher.transaction != null) return error.InvalidQueryRequest;
+    const slot: q.RetainedTableInput.Slot = .{ .definition = selection.definition, .store = self.store, .upload = self.upload, .job = selection.job, .source = 0, .request = try statement.commitment(allocator) };
+    const purpose = try slot.purpose();
+    const observed = try publisher.call(.{ .observe = .{ .namespace = selection.namespace, .interpretation = selection.table, .rows = null } });
+    defer observed.deinit();
+    const current = observed.value.result.observation;
+    if (!std.mem.eql(u8, current.definition.name.slice(), statement.name)) return error.QueryIdentityMismatch;
+    const grant = try c.DirectReadDelegation.prepare(publisher, .{ .definition = selection.definition, .connection = publisher.connection, .executor = self.connection.principal, .interpretation = selection.table, .expected = current.definition.position, .owner = selection.pin, .retention = .snapshot, .purpose = purpose });
+    return .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority };
+}
+
+/// Reopen the saved upload and enqueue with the same original operation. No
+/// source lookup or new admission occurs when the publisher is replaced.
+pub fn submitTable(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, identity: d.Operation, request: Request, statement: q.RetainedTableSelect.Request) !p.StreamQueue.AppendReceipt {
+    try self.validate();
+    try publisher.connection.owner(identity);
+    try publisher.connection.object(self.queue.interpretation.object);
+    try request.validate(self, identity, arena.allocator());
+    if (publisher.transaction != null or request.vector != null or statement.vector != null or statement.document != null or statement.prefix != null or
+        !std.meta.eql(request.admission.binding.connection, publisher.connection) or request.admission.binding.executor != self.connection.principal or
+        !std.meta.eql(request.slot.request, try statement.commitment(arena.allocator()))) return error.QueryIdentityMismatch;
+    try statement.requireSource(request.admission);
+    const upload: q.RetainedSelectUpload = .{ .client = publisher, .store = self.upload, .slot = request.slot };
+    try upload.storeRequest(statement);
+    return self.appendValidated(arena, publisher, identity, request);
+}
+
 fn operation(self: Self, round: u64, comptime purpose: []const u8) !d.Operation {
     const digest = try p.Json.hashBounded("transit.query.queue." ++ purpose ++ ".v1", .{ self, round }, max_record);
     return .{ .scope = self.connection.scope, .principal = self.connection.principal, .operation = std.mem.readInt(u64, digest[0..8], .big) | 1 };
@@ -87,6 +131,10 @@ pub fn enqueue(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectT
     try publisher.connection.object(self.queue.interpretation.object);
     if (publisher.connection.principal != identity.principal) return error.QueryIdentityMismatch;
     try request.validate(self, identity, arena.allocator());
+    return self.appendValidated(arena, publisher, identity, request);
+}
+
+fn appendValidated(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, identity: d.Operation, request: Request) !p.StreamQueue.AppendReceipt {
     const bytes = try p.Json.valueAllocBounded(arena.allocator(), request, max_record);
     const cells = [_]c.fuze.Types.Values.Cell{.{ .value = .{ .atom = .{ .bytes = bytes } } }};
     const buffer = try arena.allocator().alloc(u8, max_record + 1024);

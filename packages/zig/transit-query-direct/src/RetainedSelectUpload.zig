@@ -77,6 +77,27 @@ pub fn begin(self: Self, arena: *std.heap.ArenaAllocator, descriptor: Select.Des
     return head.progress;
 }
 
+/// Resume the original statement at its durable upload offset. Seal verifies
+/// every part, including a prefix recorded by a previous caller process.
+pub fn storeRequest(self: Self, request_value: Select.Request) !void {
+    var page: std.heap.ArenaAllocator = .init(self.client.allocator);
+    defer page.deinit();
+    const progress = try self.begin(&page, try request_value.descriptor());
+    if (progress.phase == .abandoned) return error.QueryUploadClosed;
+    if (progress.phase == .sealed) return;
+    var index = progress.parts;
+    var offset: usize = @as(usize, index) * page_bytes;
+    while (offset < request_value.sql.len) {
+        _ = page.reset(.retain_capacity);
+        const part = request_value.sql[offset..][0..@min(page_bytes, request_value.sql.len - offset)];
+        _ = try self.append(&page, index, part);
+        index += 1;
+        offset += part.len;
+    }
+    _ = page.reset(.retain_capacity);
+    _ = try self.seal(&page);
+}
+
 pub fn inspect(self: Self, arena: *std.heap.ArenaAllocator) !Progress {
     try self.check(false);
     return (try self.load(arena)).head.progress;
