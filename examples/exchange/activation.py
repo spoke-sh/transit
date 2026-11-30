@@ -81,8 +81,8 @@ class RequesterActivation:
             assert registration == dict(version=1, realm=realm, principal=principal, public_key=key, **boot)
             assert len(key) == 32 and key != self.previous_key
             name = f"exchange-{pid}-{generation}"
-            changes.apply(name, dict(rotate_credential=dict(principal=principal, expected_epoch=self.epoch, public_key=key)))
-            self.epoch += 1
+            rotation = changes.publish(name, dict(rotate_credential=dict(principal=principal, expected_epoch=self.epoch, public_key=key)))
+            self.epoch = rotation["id"]
             self.previous_key = key
             command(name + "-own", dict(own=dict(pid=pid, expected_generation=generation - 1, worker=principal)))
             self.generation = generation

@@ -16,7 +16,8 @@ Authorization is part of the native authority's immutable, journal-published
 state. Its implementation depends only on public protocol types. SQL parsing,
 Table interpretation and application computation remain outside that authority.
 
-Authentication identifies a current principal and credential epoch. A binding
+Authentication identifies a current principal and credential epoch. The epoch for a
+bound or rotated credential is the ID of its published authorization change. A binding
 selects one stable login role. Credential rotation changes the credential epoch,
 not that role's identity or grants; it invalidates old sessions and never revives
 retired native identities. Non-login roles cannot authenticate. A selected active

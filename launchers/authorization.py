@@ -21,6 +21,9 @@ class Changes:
         return self.query({'authorization': {'role': None, 'kind': kind}})['body']['authorization']
 
     def apply(self, name, action):
+        return self.publish(name, action)["created_id"]
+
+    def publish(self, name, action):
         path = self.directory / (name + '.json')
         if path.exists():
             record = json.loads(path.read_text())
@@ -34,7 +37,7 @@ class Changes:
         for _ in range(128):
             status = self.read({'change': change})['body']['change']
             if status['status'] == 'published':
-                return status['created_id']
+                return status
             if status['status'] == 'ready':
                 self.command('auth-' + name + '-publish', {'authorization': {'publish': change}})
             elif status['status'] == 'preparing':
