@@ -12,7 +12,20 @@ pub const Binding = struct {
 };
 
 pub const Workspace = struct { io: std.Io, path: []const u8 };
-pub const VectorAdmission = struct { members: []const Input.Admission, access: Input.Vector.Access };
+pub const VectorAdmission = struct {
+    members: []const Input.Admission,
+    access: Input.Vector.Access,
+
+    pub fn requireSelection(self: VectorAdmission, request: q.RetainedTableSelect.Request) !void {
+        const selected = request.vector orelse return error.QueryIdentityMismatch;
+        if (selected.sources.len != self.members.len) return error.InvalidRelationalSources;
+        for (selected.sources, self.members) |source, member| {
+            const prefix: ?[32]u8 = if (source.prefix) |value| try c.DirectKV.Prefix.signedPrefix(value) else null;
+            if (member.document != null or member.grant.binding.document != null or
+                !std.meta.eql(member.grant.binding.kv_prefix, prefix)) return error.QueryIdentityMismatch;
+        }
+    }
+};
 
 pub fn run(client: c.DirectTableClient, binding: Binding, admission: ?c.DirectReadDelegation) !Result.Phase {
     return runIn(client, binding, admission, null, null);
@@ -35,12 +48,7 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
         const vector: Input.Vector = .{ .first = input };
         if (admitted == null) {
             const request = try upload.request(&arena);
-            const selected = request.vector orelse return error.QueryIdentityMismatch;
-            if (selected.sources.len != source_set.members.len) return error.InvalidRelationalSources;
-            for (selected.sources, source_set.members) |source, member| {
-                const prefix: ?[32]u8 = if (source.prefix) |value| try c.DirectKV.Prefix.signedPrefix(value) else null;
-                if (member.document != null or member.grant.binding.document != null or !std.meta.eql(member.grant.binding.kv_prefix, prefix)) return error.QueryIdentityMismatch;
-            }
+            try source_set.requireSelection(request);
         }
         try vector.prepare(&arena, source_set.members, source_set.access);
         admitted = vector;

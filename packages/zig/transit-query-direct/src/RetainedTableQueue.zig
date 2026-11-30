@@ -36,10 +36,10 @@ pub const Request = struct {
         try out.endObject();
     }
 
-    fn validate(self: Request, registration: Self, publisher: d.Operation, scratch: std.mem.Allocator) !void {
+    pub fn validate(self: Request, registration: Self, publisher: d.Operation, scratch: std.mem.Allocator) !void {
         try publisher.validate();
         const purpose = try self.slot.purpose();
-        if (!std.meta.eql(self.slot.store, registration.store) or !std.meta.eql(self.slot.upload, @as(?d.Definition, registration.upload)) or
+        if (self.admission.binding.executor != registration.connection.principal or !std.meta.eql(self.slot.store, registration.store) or !std.meta.eql(self.slot.upload, @as(?d.Definition, registration.upload)) or
             self.slot.job.principal != publisher.principal or !std.meta.eql(self.slot.job.scope, publisher.scope) or
             !std.meta.eql(self.admission.binding.purpose, purpose) or self.admission.binding.connection.principal != publisher.principal)
             return error.QueryIdentityMismatch;
@@ -47,12 +47,17 @@ pub const Request = struct {
         if (self.vector) |vector| {
             if (vector.members.len != q.fuze.Relational.max_sources or self.slot.source != 0 or
                 !std.meta.eql(vector.members[0].grant, self.admission)) return error.QueryIdentityMismatch;
+            try vector.access.guard.validate();
+            if (vector.access.guard.subject != .signed or !std.meta.eql(vector.access.guard.subject.signed, self.admission.proof)) return error.QueryIdentityMismatch;
             for (vector.members, 0..) |member, i| {
                 var slot = self.slot;
                 slot.source = @intCast(i);
                 if (!std.meta.eql(member.grant.binding.connection, self.admission.binding.connection) or
                     member.grant.binding.executor != registration.connection.principal or
                     !std.meta.eql(member.grant.binding.purpose, try slot.purpose())) return error.QueryIdentityMismatch;
+                if (member.grant.proof.claim.credential_epoch != self.admission.proof.claim.credential_epoch or
+                    member.document != null or member.grant.binding.document != null) return error.QueryIdentityMismatch;
+                for (vector.members[0..i]) |earlier| if (std.meta.eql(earlier.grant.binding.owner, member.grant.binding.owner)) return error.QueryNamespaceInUse;
                 try member.grant.validate(scratch);
             }
         }
@@ -183,10 +188,13 @@ pub fn submitSelect(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.Di
     try publisher.connection.owner(identity);
     try publisher.connection.object(self.queue.interpretation.object);
     try request.validate(self, identity, arena.allocator());
-    if (publisher.transaction != null or request.vector != null or statement.vector != null or
+    if (publisher.transaction != null or
         !std.meta.eql(request.admission.binding.connection, publisher.connection) or request.admission.binding.executor != self.connection.principal or
         !std.meta.eql(request.slot.request, try statement.commitment(arena.allocator()))) return error.QueryIdentityMismatch;
-    try statement.requireSource(request.admission);
+    if (request.vector) |vector| {
+        try vector.requireSelection(statement);
+        try vector.access.check(publisher.authority, publisher.connection);
+    } else try statement.requireSource(request.admission);
     const upload: q.RetainedSelectUpload = .{ .client = publisher, .store = self.upload, .slot = request.slot };
     try upload.storeRequest(statement);
     return self.appendValidated(arena, publisher, identity, request);
