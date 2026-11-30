@@ -92,7 +92,9 @@ fn terminal(phase: q.UnifiedRequest.Phase) bool {
 }
 pub fn status(host: *g.Session, id: u64) !api.Operation {
     const item = try host.fresh(load, .{ host, id });
-    if (Registered.matches(item)) return Registered.inspect(host, item, false);
+    // A duplicate SQL submission and a status poll both observe the saved job.
+    // A transient capacity refusal can retry this read within the SQL deadline.
+    if (Registered.matches(item)) return host.fresh(Registered.inspect, .{ host, item, false });
     const local = try host.fresh(state, .{ host, id });
     const current = try host.fresh(q.UnifiedClient.status, .{ &host.source.?.client, try namespace(item) });
     const cancelled_before_admission = local.cancel == 1 and local.pending == 0 and local.staging == 0 and current == null;
