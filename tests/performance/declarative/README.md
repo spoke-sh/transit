@@ -16,7 +16,7 @@ just test::declarative-benchmark --require-full
 The task builds the real Zig consumer in ReleaseSafe. The default report is
 `.cache/verification/benchmarks/report.json`; use `--output PATH` to preserve
 separate runs. No TPC software download, server or credential is required.
-Python orchestrates and verifies; Fuze/Station execute in Zig through public
+Python orchestrates and verifies; Fuze and the Table storage owner execute in Zig through public
 package imports. SQLite and PyArrow are independent test oracles, not runtime
 engines. Temporary oracle databases and Arrow verification files are removed
 after the run; reports preserve the actual output/progress and decoded candidate records.
@@ -24,7 +24,7 @@ after the run; reports preserve the actual output/progress and decoded candidate
 `--samples` is 1–100, `--rows` is 0–1,000,000, `--page-rows` is 1–8,
 `--seed` is uint32, `--iterations` is 1–1000, and `--compile-iterations` is
 1–1,000,000. Defaults are five samples, 8192 rows, eight rows per page, seed 42,
-ten executions and 2000 compilations/candidate builds. The per-process timeout defaults
+ten executions and 2000 compilations or provisional workspace executions per component. The per-process timeout defaults
 to 120 seconds; `--timeout` accepts 1–3600 seconds. Large combinations can exceed
 it; a timeout fails the run and does not manufacture a throughput result.
 
@@ -100,15 +100,14 @@ its timed loop. Reports include scanned/selected/output counts and completion.
 The point-filter component scans synthetic pages; it does not measure the native
 primary-key index. Generation and page work remain bounded as row count grows.
 
-Mutation compilation is timed separately from building an immutable typed Table
-candidate. Each candidate sees the same schema, row 1 = 50 and row 2 = null.
-INSERT adds rows 3–5; UPDATE sets row 1 = 42; DELETE removes row 2. SQLite executes
-the statement independently and verifies matched/changed counts and complete
-final rows. Candidate timing includes bounded overlay allocation, row/index
-construction and decoded result traversal. Nothing commits or persists;
-iterations do not accumulate accepted rows. `build_candidate` is distinct from
-historical `propose_mutation` timing over fixed native cells. General declaration
-compilation is followed by exact neutral schema validation, including primary
+The mutation timer opens a direct Table workspace on the same two pinned rows
+for every iteration. INSERT adds rows 3–5, UPDATE sets row 1 to 42, and DELETE
+removes row 2. SQLite verifies the full result and matched and changed counts.
+The `build_workspace` measurement includes workspace construction, provisional
+execution, row decoding and cleanup. It records backing allocations and bytes.
+The benchmark checks that the source root and WAL append count stay fixed
+throughout the repetitions. The source uses volatile WAL and object stores.
+The driver verifies the declaration compiler's complete neutral schema, including primary
 key, stable columns, types, defaults and nullability; it does not publish a catalog.
 Decimal, wide-schema and compound-predicate probes expect acceptance. Unsupported
 operators still require exact error matches; neither outcome promotes a full suite.

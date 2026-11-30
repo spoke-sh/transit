@@ -1,7 +1,9 @@
 //! Transit-authored component probes, not complete TPC workloads or durable I/O.
 const std = @import("std");
-const s = @import("transit_station");
-const f = s.fuze;
+const s = @import("transit_storage");
+const f = @import("transit_fuze");
+const p = @import("transit_protocol");
+const Tracker = @import("transit_memory").AllocationProbe;
 const m = f.Unified;
 const builtin = @import("builtin");
 const Case = struct { id: []const u8, kind: enum { select, declaration, mutation }, source: []const u8, sql: []const u8 };
@@ -20,90 +22,77 @@ const schema: f.TableSchema.Schema = .{ .object = 1, .revision = 1, .next_column
     .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
     .{ .id = 2, .name = "quantity", .type = .int64 },
 }, .primary_key = &.{1} };
-const Store = struct {
-    allocator: std.mem.Allocator,
-    records: std.ArrayList([]u8) = .empty,
-    fn deinit(self: *Store) void {
-        for (self.records.items) |bytes| self.allocator.free(bytes);
-        self.records.deinit(self.allocator);
+const Table = s.TablePartition;
+const d = p.DataLifecycle;
+const object: d.Object = .{ .scope = .{ .realm = 1, .resource = 2, .catalog = 3 }, .branch = 1, .object = schema.object };
+const CandidateResult = struct { matched: u64, changed: u64, rows: [5]?[2]?i64 = @splat(null) };
+
+fn acquire(_: *anyopaque) !Table.Guard.Fence {
+    return .{ .writer_epoch = 1, .policy_epoch = 1 };
+}
+fn release(_: *anyopaque) void {}
+
+fn binding(table: *const Table, operation: u64, action: d.Action, digest: [32]u8) d.Binding {
+    return .{ .definition = p.Growth.current_definition, .identity = .{ .scope = object.scope, .principal = 4, .operation = operation }, .target = object, .action = action, .expected_definition = if (action == .create) null else table.root.interpretation, .expected_data = if (action == .create) null else .{ .partition = table.root.partition, .next_lsn = table.root.next_lsn }, .intent = digest };
+}
+
+const Source = struct { begin: p.Transaction.Begin, pin: Table.SnapshotHandle };
+
+fn seed(allocator: std.mem.Allocator, table: *Table, guard: Table.Guard) !Source {
+    try table.recover();
+    _ = try table.apply(binding(table, 1, .create, @splat(1)), &.{}, .point, guard);
+    const insert = binding(table, 2, .insert, @splat(2));
+    var cells: [2][2]f.Types.Values.Cell = undefined;
+    var changes: [2]Table.Change = undefined;
+    for ([_]?i64{ 50, null }, 0..) |quantity, i| {
+        cells[i] = .{ .{ .value = .{ .atom = .{ .signed = i + 1 } } }, if (quantity) |n| .{ .value = .{ .atom = .{ .signed = n } } } else .null };
+        changes[i] = .{ .put = .{ .row = .{ .identity = try s.TableDmlIntent.insertIdentity(insert.identity, @intCast(i)), .cells = &cells[i] }, .expect = .absent } };
     }
-    pub fn save(self: *Store, spec: s.Publication.Spec, bytes: []const u8) !u64 {
-        if (!std.meta.eql(spec, try s.Publication.Digest.of(spec.format, bytes))) return error.InvalidCommitment;
-        const owned = try self.allocator.dupe(u8, bytes);
-        errdefer self.allocator.free(owned);
-        try self.records.append(self.allocator, owned);
-        return self.records.items.len;
-    }
-    pub fn saveBlob(self: *Store, spec: s.Publication.Spec, bytes: []const u8) !u64 {
-        return self.save(spec, bytes);
-    }
-    pub fn load(self: *Store, ref: s.ImmutableIndex.Reference, output: []u8) ![]const u8 {
-        return self.loadBlob(.{ .id = ref.id, .spec = ref.spec }, output);
-    }
-    pub fn loadBlob(self: *Store, ref: s.TableData.Blob, output: []u8) ![]const u8 {
-        if (ref.id == 0 or ref.id > self.records.items.len) return error.MissingRecord;
-        const bytes = self.records.items[@intCast(ref.id - 1)];
-        if (bytes.len > output.len) return error.BufferTooSmall;
-        @memcpy(output[0..bytes.len], bytes);
-        return output[0..bytes.len];
-    }
-    fn seed(self: *Store) !s.TableData {
-        var data: s.TableData = .{ .schema = schema };
-        for ([_]?i64{ 50, null }, 1..) |value, id| {
-            const cells: [2]f.Types.Values.Cell = .{ .{ .value = .{ .atom = .{ .signed = id } } }, if (value) |number| .{ .value = .{ .atom = .{ .signed = number } } } else .null };
-            data = (try data.insert(self.allocator, self, .{ .identity = .{ .origin = 1, .operation = 1, .ordinal = @intCast(id) }, .cells = &cells })).data;
-        }
-        return data;
-    }
-};
-const CandidateResult = struct { matched: u64 = 0, changed: u64 = 0, rows: [5]?[2]?i64 = @splat(null) };
-/// Pure candidate construction and decoded result verification, not publication
-/// or a captured/native turn. The fixture has two source rows and three inserts.
-fn candidate(allocator: std.mem.Allocator, store: *Store, original: s.TableData, plan: f.TableDml.Plan) !CandidateResult {
-    const first = store.records.items.len + 1;
-    var overlay = try s.TableCandidate.Overlay(*Store).init(allocator, store, first, first + s.TableCandidate.max_records);
-    defer overlay.deinit();
-    var data = original;
-    var result: CandidateResult = .{};
-    switch (plan.action) {
-        .insert => |input| for (input, 0..) |cells, ordinal| {
-            const next = try data.insert(allocator, &overlay, .{ .identity = .{ .origin = 1, .operation = 2, .ordinal = @intCast(ordinal) }, .cells = cells });
-            data = next.data;
-            result.matched += next.matched;
-            result.changed += next.changed;
-        },
-        .update, .delete => {
-            var cursor: ?f.TableRow.Identity = null;
-            while (try original.next(allocator, store, cursor)) |owned| {
-                var source_row = owned;
-                defer source_row.deinit();
-                const row = source_row.row();
-                cursor = row.identity;
-                if (!try plan.matches(row.cells)) continue;
-                var cells: [f.TableSchema.max_columns]f.Types.Values.Cell = undefined;
-                const next = switch (plan.action) {
-                    .update => |assignments| try data.update(allocator, &overlay, .{ .identity = row.identity, .cells = try schema.update(row.cells, assignments, &cells) }),
-                    .delete => try data.delete(allocator, &overlay, row.identity),
-                    else => unreachable,
-                };
-                data = next.data;
-                result.matched += next.matched;
-                result.changed += next.changed;
-            }
-        },
-    }
-    _ = try overlay.finish(data.index);
-    var cursor: ?f.TableRow.Identity = null;
+    _ = try table.apply(insert, &changes, .bulk, guard);
+    const cut: d.Position = .{ .partition = table.root.partition, .next_lsn = table.root.next_lsn };
+    const identity: p.Transaction.Identity = .{ .begin = .{ .scope = object.scope, .principal = 4, .operation = 3 }, .branch = 1 };
+    var selection = try s.TransactionDirectory.init(allocator, table.objects, identity, .participants, 1, 1, 1024 * 1024);
+    defer selection.deinit();
+    try selection.put(.{ .participant = .{ .state = .{ .kind = .table, .access = .write, .guard = .{ .source = .{ .interpretation = table.root.interpretation, .accepted = cut }, .changed_lsn = table.root.changed_lsn } } } });
+    const begin: p.Transaction.Begin = .{ .definition = p.Growth.current_definition, .identity = identity, .mode = .serializable, .selection = .explicit_objects, .objects = try selection.seal(), .catalog = .{ .partition = 1, .next_lsn = 1 }, .limits = .{ .resident_bytes = 16 * 1024 * 1024, .workspace_bytes = 64 * 1024 * 1024, .participants = 1, .statements = 1, .savepoints = 1 }, .deadline = null, .execution = null };
+    return .{ .begin = begin, .pin = try table.pin(identity.begin, cut, guard) };
+}
+
+/// Each sample starts at the same pin and executes one provisional statement.
+/// Count and decode every resulting row before discarding its private workspace.
+fn candidate(allocator: std.mem.Allocator, table: *Table, source: Source, guard: Table.Guard, plan: f.TableDml.Plan) !CandidateResult {
+    var work = try s.TableWorkspace.init(allocator, table, source.begin, source.pin, null, guard);
+    defer work.deinit();
+    const action: d.Action = switch (plan.action) {
+        .insert => .insert,
+        .update => .update,
+        .delete => .delete,
+        .truncate => .truncate,
+    };
+    const exact = binding(&work.table, 4, action, try plan.fingerprint(allocator));
+    const changes = try allocator.alloc(Table.Change, if (plan.action == .insert) plan.action.insert.len else 0);
+    defer allocator.free(changes);
+    if (plan.action == .insert) for (changes, plan.action.insert, 0..) |*change, cells, ordinal| {
+        change.* = .{ .put = .{ .row = .{ .identity = try s.TableDmlIntent.insertIdentity(exact.identity, @intCast(ordinal)), .cells = cells }, .expect = .absent } };
+    };
+    const outcome = try work.execute(.{ .transaction = source.begin.identity, .sequence = 1, .intent = exact.intent }, .{ .binding = exact, .interpretation = work.table.root.declared(), .changes = changes, .ingestion = .bulk, .statement = if (action == .insert) null else plan }, guard);
+    if (outcome != .provisional) return error.BenchmarkMutationRejected;
+    var result: CandidateResult = .{ .matched = outcome.provisional.matched, .changed = outcome.provisional.affected };
+    var cursor: ?s.TreeStore.pages.Key = null;
     var count: usize = 0;
-    while (try data.next(allocator, &overlay, cursor)) |owned| {
-        var output = owned;
-        defer output.deinit();
-        if (count == result.rows.len) return error.BenchmarkRowsExceeded;
-        const row = output.row();
-        cursor = row.identity;
-        result.rows[count] = .{ @intCast(row.cells[0].value.atom.signed), if (row.cells[1] == .null) null else @intCast(row.cells[1].value.atom.signed) };
-        count += 1;
+    while (true) {
+        const page = try work.table.scan(work.table.root, cursor);
+        for (page.entries) |slot| if (slot) |entry| {
+            if (count == result.rows.len) return error.BenchmarkRowsExceeded;
+            var owned = try work.table.readRow(allocator, work.table.root, entry.key, entry.value);
+            defer owned.deinit();
+            const cells = owned.row().cells;
+            result.rows[count] = .{ @intCast(cells[0].value.atom.signed), if (cells[1] == .null) null else @intCast(cells[1].value.atom.signed) };
+            count += 1;
+        };
+        cursor = page.next orelse break;
     }
+    if (count != work.table.root.live_rows) return error.IncompleteMutationRows;
     return result;
 }
 fn emit(out: *std.Io.Writer, value: anytype) !void {
@@ -203,18 +192,31 @@ pub fn main(init: std.process.Init) !void {
             .mutation => {
                 var compiled = try f.TableDml.compile(init.gpa, case.sql, case.source, schema, null);
                 defer compiled.deinit();
-                var store: Store = .{ .allocator = init.gpa };
-                defer store.deinit();
-                const original = try store.seed();
-                const verified = try candidate(init.gpa, &store, original, compiled.plan);
+                var probe: Tracker = .{ .parent = init.gpa };
+                const heap = probe.allocator();
+                var wal = s.LocalWal.LocalWal.initMemory(heap);
+                defer wal.deinit();
+                var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(heap);
+                defer objects.deinit();
+                var table = try Table.init(heap, 17, .{ .object = object, .revision = 1, .schema = schema, .properties = "" }, wal.log(), objects.objectStore(), .{ .resident_pages = 1 });
+                defer table.deinit();
+                const guard: Table.Guard = .{ .context = &table, .acquire = acquire, .release = release };
+                const original = try seed(heap, &table, guard);
+                const initial = table.root;
+                const initial_appends = wal.appends;
+                const verified = try candidate(heap, &table, original, guard, compiled.plan);
                 try emit(out, .{ .id = case.id, .phase = "verify_mutation", .candidate = verified });
+                probe.begin(false);
                 const begin = std.Io.Clock.awake.now(init.io);
                 for (0..c.compile_iterations) |_| {
-                    const result = try candidate(init.gpa, &store, original, compiled.plan);
+                    const result = try candidate(heap, &table, original, guard, compiled.plan);
                     if (!std.meta.eql(result, verified)) return error.UnstableMutation;
                     std.mem.doNotOptimizeAway(result);
                 }
-                try emit(out, .{ .id = case.id, .phase = "build_candidate", .iterations = c.compile_iterations, .elapsed_ns = elapsed(init.io, begin) });
+                const duration = elapsed(init.io, begin);
+                if (!std.meta.eql(initial, table.root) or wal.appends != initial_appends) return error.BenchmarkSourceChanged;
+                try emit(out, .{ .id = case.id, .phase = "build_workspace", .iterations = c.compile_iterations, .elapsed_ns = duration, .allocations = probe.counts.alloc_successes, .allocated_bytes = probe.counts.acquired_bytes, .wal_appends = wal.appends - initial_appends });
+                try table.releaseSnapshot(original.pin, guard);
             },
         }
     }

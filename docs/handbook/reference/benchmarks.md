@@ -6,7 +6,7 @@ MinIO tier. See the [storage cutover evidence](../../history/qualification/nativ
 for replacement proof scope.
 
 Transit measures small, deterministic components associated with **TPC-C,
-TPC-E, TPC-H and TPC-DS** through its shared Zig SQL compiler and Fuze/Station
+TPC-E, TPC-H and TPC-DS** through its shared Zig SQL compiler and Fuze and direct Table
 execution APIs. These measurements use Transit-authored synthetic fixtures.
 **None of the four complete TPC workloads executes at this source revision.**
 The report preserves that blocked status even when every component succeeds.
@@ -70,7 +70,7 @@ transport-specific latency or execute a complete business transaction.
 | SELECT execution        | Canonical plan round-trip and binding precede timed paged Fuze execution, including generated rows, validation, Arrow encoding and segment hashing | Native source adapters, snapshot acquisition, disk/network I/O, rendering and durable publication |
 | Declaration compilation | General Table DDL compiler; independent full typed schema checks follow                                                          | Catalog creation, resource provisioning and grants                                                |
 | Mutation compilation    | SQL to the general typed mutation plan                                                                                                      | Admission and durable request recovery                                                            |
-| Mutation candidate      | Immutable general Table row/index construction and decoded final rows                                                                     | Authority validation, commit, Ursula durability, contention and external callers                  |
+| Mutation candidate      | Provisional mutation of a pinned Table workspace and decoded final rows                                                                     | Authority validation, commit, Ursula durability, contention and external callers                  |
 
 The reduced fixture has `id INT64 NOT NULL` and `quantity INT64 NULL`.
 IDs increase from zero; quantity is null every thirteenth row and otherwise
@@ -83,8 +83,8 @@ SELECT results are independently checked against SQLite and decoded with
 PyArrow before measurement. All output cells, column order, completion and row
 counts are checked. Empty inputs preserve typed empty results and null SUM.
 Mutation checks compare complete typed rows and matched/changed counts with SQLite;
-every repetition starts from the same two existing rows. Those candidates
-do not accumulate committed data. SQLite and PyArrow are verification tools;
+every repetition starts from the same two pinned rows. The workspace records
+backing allocations and bytes. Its source root and WAL append count must stay fixed. SQLite and PyArrow are verification tools;
 Transit's runtime remains Zig native.
 
 The point-filter component traverses synthetic pages, so its timing says nothing
@@ -95,8 +95,9 @@ Fuze does not make those execution paths equally fast or equally capable.
 ## Recorded component measurements
 
 The following historical measurements use the earlier fixed-cell declaration
-and mutation profile. Current general Table candidates perform different work;
-`build_candidate` results are not equivalent to historical private-turn timings.
+and mutation profile. The current `build_workspace` phase measures the direct Table evaluator using
+volatile storage. Earlier reports identify the Station candidate or private-turn
+implementation they measured.
 
 A local run on 2026-09-30 at clean source `bc9476ba`, including
 `main` at `4c22b426`, passes all 28 components.
@@ -148,7 +149,7 @@ Benchmark coverage follows its exact contracts and does not enable new syntax.
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | SELECT and shared typed plans                         | Measured finite filter/projection/limit/count/checked int64 sum; canonical plan round-trip precedes execution                           | [SQL](sql.md), [queries](queries.md)                                                                                                |
 | CREATE TABLE and catalog                              | General typed DDL compilation and exact schema checks                | [CREATE TABLE](sql/create-table.md)                                                                                                 |
-| INSERT, UPDATE, DELETE                                | Compilation and immutable candidates measured; bounded writes cannot substitute for full transactions or refresh functions         | [Mutation contract](../../../contracts/TABLE_DML_V1.md)                                                                           |
+| INSERT, UPDATE, DELETE                                | Compilation and provisional Table workspace mutations are measured. Full transactions and refresh functions remain unmeasured         | [Mutation contract](../../../contracts/TABLE_DML_V1.md)                                                                           |
 | Joins, grouping, ordering and subqueries              | Planned; full relational workloads blocked                                                                                              | [Planned composition](sql/grammar-surface.md#planned-declarations-and-relational-composition)                                       |
 | Decimal/date operations and arithmetic                | Planned; quantities here do not implement monetary/date expressions                                                                     | [Expressions](sql/expressions.md)                                                                                                   |
 | CSV/JSONL, schema discovery and nested types          | Separate file-discovery matrix with frozen numeric budgets; these measurements do not extend the synthetic declarative int64 fixture    | [Types and discovery](sql/types.md#schema-discovery-and-binding), [file measurements](performance.md#schema-on-demand-measurements) |

@@ -19,11 +19,13 @@ class ReportTests(unittest.TestCase):
         records = [dict(kind='metadata', optimization='safe')]
         for case in self.data['components']:
             records.append(dict(id=case['id'], phase='compile', elapsed_ns=10, iterations=2))
-            phases = {'select': ['execute'], 'declaration': ['verify_declaration'], 'mutation': ['verify_mutation', 'build_candidate']}[case['kind']]
+            phases = {'select': ['execute'], 'declaration': ['verify_declaration'], 'mutation': ['verify_mutation', 'build_workspace']}[case['kind']]
             records.extend(dict(id=case['id'], phase=phase) for phase in phases)
         for record in records[1:]:
-            if record['phase'] in ('execute', 'build_candidate'):
+            if record['phase'] in ('execute', 'build_workspace'):
                 record.update(elapsed_ns=10, iterations=2)
+            if record['phase'] == 'build_workspace':
+                record.update(wal_appends=0, allocations=1, allocated_bytes=64)
         records.extend(dict(id=probe['id'], phase='capability_probe') for probe in self.data['probes'])
         return records
 
@@ -75,6 +77,18 @@ class ReportTests(unittest.TestCase):
                 del changed[1]['elapsed_ns']
             with self.assertRaises(ValueError):
                 run.checked_records(changed, self.data)
+
+    def test_workspace_requires_allocation_counters_and_zero_source_wal_appends(self):
+        for field in ('wal_appends', 'allocations', 'allocated_bytes'):
+            with self.subTest(field=field):
+                records = self.records()
+                sample = next(r for r in records if r.get('phase') == 'build_workspace')
+                if field == 'wal_appends':
+                    sample[field] = 1
+                else:
+                    del sample[field]
+                with self.assertRaises(ValueError):
+                    run.checked_records(records, self.data)
 
     def test_mutation_oracle_preserves_null_and_untouched_rows(self):
         insert = next(c for c in self.data['components'] if c['id'] == 'tpc-c.insert')
