@@ -24,14 +24,16 @@ pub fn run(init: std.process.Init, path: []const u8, comptime access: enum { rea
     // A refused read can restart from the beginning before anything is printed.
     if (access == .read) {
         const io = init.io;
+        var output: std.heap.ArenaAllocator = .init(init.gpa);
+        defer output.deinit();
         var attempt: u2 = 0;
         while (true) {
-            var output: std.heap.ArenaAllocator = .init(init.gpa);
-            defer output.deinit();
+            _ = output.reset(.retain_capacity);
             const observed = perform(&output, client, config) catch |err| {
-                if (attempt == 3 or err != error.AuthorityUnavailable or
-                    (transport.last_rejection != .HttpCapacity and transport.last_rejection != .ControlCapacity))
-                    return if (wire.Client.unavailable(err) and err != error.AuthorityTransportDenied) error.LedgerObservationUnavailable else err;
+                const unavailable = err == error.LedgerPositionChanged or (wire.Client.unavailable(err) and err != error.AuthorityTransportDenied);
+                const retry = err == error.LedgerPositionChanged or (err == error.AuthorityUnavailable and
+                    (transport.last_rejection == .HttpCapacity or transport.last_rejection == .ControlCapacity));
+                if (attempt == 3 or !retry) return if (unavailable) error.LedgerObservationUnavailable else err;
                 try io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
                 attempt += 1;
                 continue;
@@ -111,7 +113,12 @@ pub fn inspect(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, con
     defer schema.deinit();
     var buffer: [c.fuze.Collation.max_sort_key_bytes]u8 = undefined;
     const key = try c.DirectTransactionReader.encodeKey(schema.schema, &.{.{ .value = .{ .atom = .{ .signed = 1 } } }}, &buffer);
-    const response = try client.call(.{ .read_current = .{ .namespace = config.namespace, .interpretation = config.table, .expected = table.position, .selection = .{ .key = try c.DirectTableProtocol.Binary.encode(a, key) } } });
+    const response = client.call(.{ .read_current = .{ .namespace = config.namespace, .interpretation = config.table, .expected = table.position, .selection = .{ .key = try c.DirectTableProtocol.Binary.encode(a, key) } } }) catch |err| {
+        // The point read checks the observed Table position. A concurrent
+        // accepted update requires a fresh lookup before reading the balance.
+        if (err == error.Conflict) return error.LedgerPositionChanged;
+        return err;
+    };
     defer response.deinit();
     const balance = if (response.value.result.current_read.selection.key) |row| value: {
         var decoded = try c.fuze.TableRow.decode(a, schema.schema, try row.decode(a, c.fuze.TableRow.max_bytes));
