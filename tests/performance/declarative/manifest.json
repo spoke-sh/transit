@@ -547,7 +547,7 @@
       "id": "group",
       "kind": "select",
       "sql": "SELECT quantity, COUNT(*) FROM stock GROUP BY quantity",
-      "expected_error": "InvalidSqlSyntax"
+      "expected_error": "UnsupportedAggregate"
     },
     {
       "id": "order",

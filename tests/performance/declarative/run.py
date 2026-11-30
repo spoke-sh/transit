@@ -104,12 +104,16 @@ def checked_records(records, data):
     expected = set()
     for case in data['components']:
         expected.add((case['id'], 'compile'))
-        phases = {'select': ['execute'], 'declaration': ['verify_declaration'], 'mutation': ['verify_mutation', 'build_candidate']}[case['kind']]
+        phases = {'select': ['execute'], 'declaration': ['verify_declaration'], 'mutation': ['verify_mutation', 'build_workspace']}[case['kind']]
         expected.update((case['id'], phase) for phase in phases)
     expected.update((probe['id'], 'capability_probe') for probe in data['probes'])
     require(set(actual) == expected, 'missing, extra or mislabeled component results')
     for record in actual.values():
-        if record['phase'] in ('compile', 'execute', 'build_candidate'):
+        if record['phase'] == 'build_workspace':
+            require(type(record.get('wal_appends')) is int and record['wal_appends'] == 0, 'provisional statement appended to WAL')
+            for field in ('allocations', 'allocated_bytes'):
+                require(type(record.get(field)) is int and record[field] >= 0, 'missing workspace allocation counters')
+        if record['phase'] in ('compile', 'execute', 'build_workspace'):
             require(type(record.get('elapsed_ns')) is int and record['elapsed_ns'] > 0
                     and type(record.get('iterations')) is int and record['iterations'] > 0, 'missing or invalid timing')
     return actual
@@ -147,7 +151,7 @@ def verify(records, data, config, directory):
     actual = checked_records(records, data)
     query_outputs = []
     for record in actual.values():
-        if record['phase'] in ('compile', 'execute', 'build_candidate'):
+        if record['phase'] in ('compile', 'execute', 'build_workspace'):
             expected_iterations = config['iterations'] if record['phase'] == 'execute' else config['compile_iterations']
             require(record['iterations'] == expected_iterations, 'wrong iteration count')
     with sqlite3.connect(directory / 'oracle.sqlite') as oracle:
@@ -185,7 +189,11 @@ def verify(records, data, config, directory):
                 query_outputs.append(dict(id=case['id'], columns=names, rows=combined, segment_sha256=segment_hashes))
             elif case['kind'] == 'mutation':
                 result = actual[case['id'], 'verify_mutation']
-                require(result['candidate'] == expected_candidate(case), f"incorrect typed candidate: {case['id']}")
+                # Private row identities determine tree order. Compare the complete
+                # projection in SQL primary-key order, preserving duplicates and NULLs.
+                candidate = result['candidate']
+                ordered = sorted(candidate['rows'], key=lambda row: (row is None, row[0] if row is not None else 0))
+                require(dict(candidate, rows=ordered) == expected_candidate(case), f"incorrect typed candidate: {case['id']}")
             else:
                 require(actual[case['id'], 'verify_declaration']['schema'] == expected_schema(), 'incorrect typed schema')
     for probe in data['probes']:
@@ -246,7 +254,7 @@ def main():
                       load_average=list(os.getloadavg()) if hasattr(os, 'getloadavg') else None,
                       python=platform.python_version(), pyarrow=pyarrow.__version__, sqlite=sqlite3.sqlite_version,
                       features=data['features'], suites=coverage(data), components=data['components'],
-                      probes=data['probes'], scope='synthetic paged Fuze and private Station proposals; no storage, authorization, network, commit, catalog publication or SDK/CLI latency',
+                      probes=data['probes'], scope='paged Fuze execution and provisional direct Table workspace evaluation with in-memory stores and a fixed publication guard',
                       fixture=dict(generator='id=0..rows-1; quantity=NULL when id%13=0 else (id*17+seed)%101', rows=args.rows, seed=args.seed, page_rows=args.page_rows, sha256=fixture_hash(args.rows, args.seed), scale_factor=None),
                       repetitions=dict(samples=args.samples, iterations=args.iterations, compile_iterations=args.compile_iterations))
         config = dict(rows=args.rows, page_rows=args.page_rows, seed=args.seed, iterations=args.iterations,

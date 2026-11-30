@@ -300,7 +300,12 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/performance/declarative/declarative_bench.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "transit_station", .module = station.module("station_process") }},
+        .imports = &.{
+            .{ .name = "transit_storage", .module = storage.module("transit_storage") },
+            .{ .name = "transit_protocol", .module = protocol.module("transit_protocol") },
+            .{ .name = "transit_fuze", .module = fuze.module("transit_fuze") },
+            .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },
+        },
     }) });
     b.step("declarative-benchmark", "Build declarative workload component benchmarks").dependOn(&b.addInstallArtifact(declarative_benchmark, .{}).step);
     const storage_benchmark = b.addExecutable(.{ .name = "transit-storage-benchmark", .root_module = b.createModule(.{
