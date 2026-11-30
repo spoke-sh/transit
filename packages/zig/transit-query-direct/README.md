@@ -391,7 +391,11 @@ projection. Ordered numeric lexemes and explicit ordered conflict containers
 are available through the ordered reader. Scalar projection refuses them.
 The caller owns the revision pin and its release.
 
-Use `RetainedTableQueue.prepareRevision` with a read operation, expected cut,\nSQL parameters and release operation to prepare a signed job. Save its\nstatement and admission before calling `submitSelect`.\n\nFor a retained job, set the Document projection's `expand` to the path of
+Use `RetainedTableQueue.prepareRevision` with a read operation, expected cut,
+SQL parameters and release operation to prepare a signed job. Save its
+statement and admission before calling `submitSelect`.
+
+For a retained job, set the Document projection's `expand` to the path of
 a causal list. An `element_identity` selector projects the insertion's 16-byte
 replica as binary, or its sequence or ordinal as an unsigned 64-bit integer.
 The identity survives a later assignment to that element. The `element_path` selectors address the current element
