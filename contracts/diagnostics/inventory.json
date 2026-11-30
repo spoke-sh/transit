@@ -46417,7 +46417,8 @@
         "ActorScopeClosed": 1,
         "ActorScopeMismatch": 1,
         "ActorStatementRefused": 4,
-        "AuthorityUnavailable": 9,
+        "AuthorityTransportDenied": 1,
+        "AuthorityUnavailable": 3,
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
@@ -46500,6 +46501,7 @@
         "mailboxPredicate()": "<inferred>",
         "openTurn()": "<inferred>",
         "openWaiting()": "<inferred>",
+        "pauseCapacity()": "<inferred>",
         "point()": "<inferred>",
         "prepareAppend()": "<inferred>",
         "preprocessTurn()": "<inferred>",
@@ -46515,8 +46517,8 @@
       },
       "open_error_set_uses": 6,
       "propagation": {
-        "try": 163,
-        "catch": 11
+        "try": 168,
+        "catch": 9
       },
       "imports": [
         "Actor.zig",

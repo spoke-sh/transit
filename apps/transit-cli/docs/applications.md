@@ -163,9 +163,16 @@ watch names its declared Queue partition. A child watch names two installed
 worker roles and the exact supervisor state KV and child control KV definitions.
 An observer also names the supervisor inbox. Lifecycle watches bind to one child.
 
+The installation's `applications.request_timeout_ms` bounds each native request
+while hosting local workers. It defaults to 2,000 ms and accepts 1–60,000 ms.
+The Ledger launcher uses 30,000 ms for signed multi-statement turns. A transport
+deadline can leave a committed outcome to recover under its original identity.
+
 Install the complete signed declaration. Management status returns the workers'
 and services' allocated principals. The data policy owner can now grant the
-required Queue and KV permissions. Services report initial refusals while awaiting
+required Queue and KV permissions. An actor selecting a separate data role needs
+inspect, execute and publish privileges on its own allocated PID under that role.
+The installed login also needs permission to select the role. Services report initial refusals while awaiting
 those grants and workers start after the first authorized service pass. Worker
 bootstrap exposes named service principals for timer tickets and supervisor policy.
 Each service keeps its own private signing credential.

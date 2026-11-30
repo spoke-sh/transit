@@ -29,7 +29,7 @@ pub const Startup = struct {
     replace_runtime: ?struct { from: []const u8, to: []const u8 } = null,
 };
 pub const Board = struct { port: u16 = 19107, public_origin: ?[]const u8 = null, local_data: bool = true, workbench_file: ?[]const u8 = null };
-pub const Applications = struct { port: u16, max_applications: u16 = 8, max_roles: u16 = 32 };
+pub const Applications = struct { port: u16, max_applications: u16 = 8, max_roles: u16 = 32, request_timeout_ms: u32 = 2000 };
 pub const Station = struct { file: ?[]const u8 = null, source_file: ?[]const u8 = null, max_services: u16 = 32 };
 /// Native applications placed by an external operator/provider. The server
 /// still owns authority, maintenance, delivery and optional Board lifecycle.

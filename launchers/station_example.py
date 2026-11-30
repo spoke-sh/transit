@@ -8,6 +8,21 @@ from common import Installation, ROOT, DEFINITION, lock, run, write, wait_for
 from authorization import Changes, declared_station, grant_station_resources
 
 
+class LedgerObservationUnavailable(RuntimeError):
+    """No signed result was returned for this read."""
+
+
+def ledger_command(binary, flag, path):
+    result = subprocess.run([binary, flag, path],
+                            capture_output=True, text=True, timeout=180)
+    if result.returncode:
+        last = result.stderr.strip().split('\n')[-1]
+        if flag in ('--inspect', '--query-result') and last in ('error: AuthorityUnavailable', 'error: AuthorityTimeout', 'error: HttpConnectionClosing'):
+            raise LedgerObservationUnavailable(f'Ledger {flag}: {last}')
+        raise RuntimeError(f'Ledger {flag} failed: {result.stderr.strip()}')
+    return json.loads(result.stdout)
+
+
 class StationInstallation(Installation):
     example = "station"
     workloads = ("ledger", "requester", "coordinator")
@@ -22,7 +37,7 @@ class StationInstallation(Installation):
     def configs(self):
         super().configs()
         node = json.loads((self.path / 'transit.json').read_text())
-        node['external']['delivery'] = 'actor_outboxes'
+        node['external'].update(delivery='actor_outboxes', request_timeout_ms=30_000)
         placed = self.profile in ('compose', 'reference')
         (self.path / 'table').mkdir(exist_ok=True, mode=0o700)
         (self.path / 'station-services').mkdir(exist_ok=True, mode=0o700)
@@ -79,11 +94,7 @@ class StationInstallation(Installation):
                     principal=principal, role=authority['roles'][name])
 
     def ledger_command(self, flag, path):
-        result = subprocess.run([self.artifacts.binary('example-station-ledger'), flag, path],
-                                capture_output=True, text=True, timeout=180)
-        if result.returncode:
-            raise RuntimeError(f'Ledger {flag} failed: {result.stderr.strip()}')
-        return json.loads(result.stdout)
+        return ledger_command(self.artifacts.binary('example-station-ledger'), flag, path)
 
     def deploy_resources(self):
         authority = json.loads((self.path / 'station-authority.json').read_text())

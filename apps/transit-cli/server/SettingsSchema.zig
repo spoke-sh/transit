@@ -97,6 +97,7 @@ pub const descriptors = [_]D{
     sqlNumber("pending_quota", "Initial simultaneous unsettled operations per account", "16", .unsigned, 1, 1024),
     .{ .name = "applications", .default_json = "{}", .description = "Application management configuration; null disables admission", .owner = "applications", .kind = .object, .change = .restart, .nullable = true },
     port("applications.port", "applications"),
+    .{ .name = "applications.request_timeout_ms", .default_json = "2000", .description = "Native request budget while hosting local application workers", .owner = "node", .kind = .duration, .change = .restart, .minimum = 1, .maximum = 60000 },
     .{ .name = "applications.max_applications", .default_json = "8", .description = "Application deployment quota", .owner = "applications", .kind = .unsigned, .change = .restart, .minimum = 1, .maximum = 64 },
     .{ .name = "applications.max_roles", .default_json = "32", .description = "Roles per application quota", .owner = "applications", .kind = .unsigned, .change = .restart, .minimum = 1, .maximum = 256 },
     .{ .name = "gateway_allowed_hosts", .default_json = "[]", .description = "Additional exact native gateway Host authorities", .owner = "gateway", .kind = .strings, .change = .reload },

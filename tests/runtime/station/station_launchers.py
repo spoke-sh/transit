@@ -13,7 +13,7 @@ import uuid
 
 sys.path.insert(0, str(ROOT / "launchers"))
 from common import HTTP, run, write
-from station_example import StationInstallation
+from station_example import LedgerObservationUnavailable, StationInstallation
 from interfaces.deployment.launchers import ports
 
 
@@ -40,7 +40,10 @@ def exercise(profile, name=None, base=None, existing=False):
     def await_value(predicate, description, seconds=60):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            if predicate(): return
+            try:
+                if predicate(): return
+            except LedgerObservationUnavailable:
+                pass
             time.sleep(.2)
         raise AssertionError(description)
 

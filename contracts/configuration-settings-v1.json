@@ -1509,6 +1509,22 @@
       "items_schema": null
     },
     {
+      "name": "applications.request_timeout_ms",
+      "description": "Native request budget while hosting local application workers",
+      "owner": "node",
+      "kind": "duration",
+      "scope": "component",
+      "change": "restart",
+      "default_json": "2000",
+      "session_mutable": false,
+      "nullable": false,
+      "sensitive": false,
+      "minimum": 1,
+      "maximum": 60000,
+      "values": [],
+      "items_schema": null
+    },
+    {
       "name": "applications.max_applications",
       "description": "Application deployment quota",
       "owner": "applications",
@@ -3350,6 +3366,23 @@
             "x-transit-owner": "applications",
             "x-transit-change": "restart",
             "default": 19106
+          },
+          "request_timeout_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60000
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|min|h)$"
+              }
+            ],
+            "description": "Native request budget while hosting local application workers",
+            "x-transit-owner": "node",
+            "x-transit-change": "restart",
+            "default": 2000
           },
           "max_applications": {
             "type": "integer",

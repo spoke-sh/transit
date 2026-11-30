@@ -17,12 +17,14 @@ from runner.paths import ROOT
 sys.path.insert(0, str(ROOT / "launchers"))
 from authorization import Changes, grant_station_resources
 from common import write
+from station_example import LedgerObservationUnavailable, ledger_command
 
 
 def run(server, worker, cli):
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     fixture = Applications(server, server, server)
     fixture.config["executables"] = {}
+    fixture.config["applications"]["request_timeout_ms"] = 30_000
     fixture.config["sql"]["native"] = {"local": False}
     fixture.path.write_text(json.dumps(fixture.config))
     success = False
@@ -69,15 +71,18 @@ def exercise(fixture, worker, cli):
     def ledger(flag, name, value):
         path = root / (name + ".json")
         write(path, value)
-        return json.loads(subprocess.check_output([worker, flag, path], text=True, timeout=180))
+        return ledger_command(worker, flag, path)
 
     def until(observe, description, seconds=90):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             assert fixture.process.poll() is None
-            current = observe()
-            if current:
-                return current
+            try:
+                current = observe()
+                if current:
+                    return current
+            except LedgerObservationUnavailable:
+                pass
             time.sleep(.1)
         raise AssertionError((description, fixture.status("supervision")))
 
@@ -142,6 +147,11 @@ def exercise(fixture, worker, cli):
         if cursor is None:
             break
     assert private.keys() == principals.keys(), private
+    # The actor selects its data role for its execution-fenced operations.
+    # Authorize that role only on the PID returned for this installed worker.
+    for name in names:
+        changes.apply("execute-" + name, {"grant": dict(object=dict(kind="process", id=pids[name]),
+                                                        grantee=roles[name], privileges=88)})
     edges = {}
     for name in (*names, "lifecycle", "observer"):
         edges[name] = changes.apply("bind-" + name, {"membership": dict(member=private[name], role=roles[name],
