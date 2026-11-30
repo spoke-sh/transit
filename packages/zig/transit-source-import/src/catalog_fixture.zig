@@ -26,12 +26,6 @@ pub const Access = struct {
     epoch_change_at: usize = std.math.maxInt(usize),
     exclusive: bool = false,
     held: bool = false,
-    allocation_binding: ?c.DirectResource.Binding = null,
-    allocation_id: ?u64 = null,
-    initialization: ?p.DataLifecycle.ResourceInitialization = null,
-    native_checks: usize = 0,
-    native_deny_at: usize = std.math.maxInt(usize),
-    native_retired: bool = false,
     const Context = struct { access: *Access, requested: p.Authorization.Guard };
     fn erased(context: *anyopaque) *Access {
         return @ptrCast(@alignCast(context));
@@ -80,36 +74,7 @@ pub const Access = struct {
         }, .revision = 1 };
     }
     pub fn policy(self: *Access) D.Policy {
-        return .{ .context = self, .subject = .{ .accepted = .{ .pid = 3, .input = 1, .principal = self.principal } }, .make_guard = make, .registered = registered, .native_resource = .{ .context = self, .prepare = prepareAllocation, .allocation = allocation, .make_guard = nativeGuard } };
-    }
-    fn prepareAllocation(_: *anyopaque, binding_value: c.DirectResource.Binding) !c.DirectResource.Allocation {
-        return .{ .sequence = binding_value.operation + 50 };
-    }
-    fn allocation(context: *anyopaque, binding_value: c.DirectResource.Binding, _: c.DirectResource.Allocation) !?u64 {
-        const self = erased(context);
-        if (self.allocation_binding) |expected| try expected.requireSame(binding_value);
-        return self.allocation_id;
-    }
-    const NativeContext = struct { access: *Access, underlying: P.Guard, condition: c.DirectResource.Condition };
-    fn nativeGuard(context: *anyopaque, allocator: std.mem.Allocator, requested: p.Authorization.Guard, condition: c.DirectResource.Condition) !P.Guard {
-        const value = try allocator.create(NativeContext);
-        value.* = .{ .access = erased(context), .underlying = try make(context, allocator, requested, null), .condition = condition };
-        return .{ .context = value, .acquire = nativeAcquire, .release = release };
-    }
-    fn nativeAcquire(context: *anyopaque) !P.Guard.Fence {
-        const value: *NativeContext = @ptrCast(@alignCast(context));
-        const fence = try value.underlying.acquire(value.underlying.context);
-        const self = value.access;
-        self.native_checks += 1;
-        if (self.native_checks >= self.native_deny_at) return error.CatalogDenied;
-        if (value.condition.resource == null) return fence;
-        if (try allocation(self, value.condition.binding, value.condition.allocation) != value.condition.resource) return error.NamedResourceAllocationMismatch;
-        if (value.condition.initialization) |expected| {
-            if (self.native_retired) return error.RetiredResource;
-            if (self.initialization == null) return error.NamedResourceNotInitialized;
-            if (!std.meta.eql(expected, self.initialization.?)) return error.NamedResourceIdentityConflict;
-        }
-        return fence;
+        return .{ .context = self, .subject = .{ .accepted = .{ .pid = 3, .input = 1, .principal = self.principal } }, .make_guard = make, .registered = registered };
     }
     fn dataGuard(self: *Access, allocator: std.mem.Allocator, properties: D.Properties, object: u64) !P.Guard {
         const namespace: a.Schema = .{ .scope = scope, .id = 1, .authorization = profile.initial_schema_authority, .name = try a.Name.init("public"), .revision = 1 };

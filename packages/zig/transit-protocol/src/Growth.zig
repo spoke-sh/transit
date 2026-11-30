@@ -5,9 +5,9 @@ pub const version = 1;
 /// Contract-set fingerprint, independent of the public version label. Replace
 /// this identifier on an incompatible pre-1.0 cutover, including changed stored
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
-/// Identifies the Station behavior ABI, host negotiation and transaction-backed public runner.
+/// Includes partitioned Document DDL, catalog recovery, and the Station behavior ABI.
 pub const Definition = enum {
-    @"0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+    @"1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;

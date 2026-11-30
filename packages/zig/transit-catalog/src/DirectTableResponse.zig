@@ -57,12 +57,6 @@ fn workspace(request: *const w.Request, value: ?p.Transaction.ReadView, interpre
     if (handle) |selected| if (!std.meta.eql(selected.owner, view.cut.begin.identity.begin) or !std.meta.eql(selected.content, view.private)) return error.InvalidTableResponse;
 }
 
-fn resourceMetadata(allocator: std.mem.Allocator, connection: w.Connection, value: c.DirectCatalog.ResourceView) !void {
-    try value.definition.validate();
-    try connection.object(value.definition.object);
-    try value.position.validate();
-    if (value.position.next_lsn == 0 or !std.meta.eql(value.interpretation, try value.definition.interpretation(allocator))) return error.InvalidTableResponse;
-}
 fn storage(connection: w.Connection, object: d.Object, limit: u16, value: c.DirectCatalog.StorageObservation) !void {
     try definition(connection, value.interpretation);
     try frontier(value.position, value.changed_lsn);
@@ -194,10 +188,6 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         .dependency_operation => .dependency_operation,
         .dependency_state => .dependency_state,
         .dependencies => .dependencies,
-        .resource_preview => .resource_preview,
-        .resource_operation => .resource_operation,
-        .resource_lookup => .resource_lookup,
-        .resource_list => .resource_list,
         .log_preview => .log_preview,
         .document_tree_preview => .document_tree_preview,
         .log_admit => .log_admitted,
@@ -249,8 +239,8 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
         .document_source, .document_data, .stream, .capture_read, .queue, .workload_result, .branch, .source, .descriptor, .historical_catalog, .schema_projection, .kv, .kv_declaration, .kv_lookup, .document_declaration, .document_lookup, .transaction, .managed_inspection => try validateData(allocator, request, response),
         .record => try validateRecord(allocator, request, response),
         .client_progress, .client_token => try validateProgress(allocator, request, response),
-        .storage, .flush, .resource_preview, .log_preview, .document_tree_preview, .log_admitted, .document_tree_admitted, .log_operation, .document_tree_operation, .log_lookup, .document_tree_lookup, .log_list, .document_tree_list, .log_pending, .document_tree_pending => try validateStorageMetadata(allocator, request, response),
-        .resource_operation, .resource_lookup, .resource_list, .dependency_operation, .dependency_state, .dependencies, .namespace_preview, .namespace_operation, .read_authority => try validateCatalog(allocator, request, response),
+        .storage, .flush, .log_preview, .document_tree_preview, .log_admitted, .document_tree_admitted, .log_operation, .document_tree_operation, .log_lookup, .document_tree_lookup, .log_list, .document_tree_list, .log_pending, .document_tree_pending => try validateStorageMetadata(allocator, request, response),
+        .dependency_operation, .dependency_state, .dependencies, .namespace_preview, .namespace_operation, .read_authority => try validateCatalog(request, response),
         .name_assertion, .staged, .preview, .name_preview, .row_preview => try validatePreview(allocator, request, response),
         .initialized, .released, .checked, .description, .namespace, .namespaces, .native_binding, .lookup, .observation, .current_read, .list, .kv_list, .document_list => try validateObservation(allocator, request, response),
         .ddl, .rows, .pin_state, .pin, .snapshot, .projection_definitions, .projection_locations, .point, .page, .filtered_page, .key_range, .history_page, .history_source, .history => try validateTable(allocator, request, response),
@@ -463,15 +453,6 @@ noinline fn validateStorageMetadata(allocator: std.mem.Allocator, request: *cons
             const complete = value.observed.pending.oldest_lsn == null or value.observed.pending.oldest_lsn.? >= target.through.next_lsn;
             if (value.complete != complete) return error.InvalidTableResponse;
         },
-        .resource_preview => |value| {
-            try request.action.resource_preview.requireSame(value.binding);
-            try value.position.validate();
-            if (value.position.next_lsn == 0) return error.InvalidTableResponse;
-            if (value.current) |current| {
-                try current.validate();
-                if (!std.meta.eql(current.object, value.binding.object)) return error.InvalidTableResponse;
-            }
-        },
         inline .log_preview, .document_tree_preview => |value, tag| {
             try @field(request.action, @tagName(tag)).binding.requireSame(value.binding);
             try value.position.validate();
@@ -539,40 +520,8 @@ noinline fn validateStorageMetadata(allocator: std.mem.Allocator, request: *cons
     }
 }
 
-noinline fn validateCatalog(allocator: std.mem.Allocator, request: *const w.Request, response: *const w.Response) !void {
+noinline fn validateCatalog(request: *const w.Request, response: *const w.Response) !void {
     switch (response.result) {
-        .resource_operation => |value| switch (value) {
-            .not_observed => if (request.action.resource_operation.command != .inspect and request.action.resource_operation.command != .execute) return error.InvalidTableResponse,
-            .operation => |operation| {
-                try operation.validate();
-                try request.action.resource_operation.binding.requireSame(operation.binding);
-                if (request.action.resource_operation.signed_allocation) |signed| {
-                    if (operation.allocation) |allocation| if (!std.meta.eql(allocation, signed.allocation)) return error.InvalidTableResponse;
-                }
-            },
-        },
-        .resource_lookup => |maybe| if (maybe) |value| {
-            try resourceMetadata(allocator, request.connection, value);
-            const input = request.action.resource_lookup;
-            if (value.definition.namespace != input.namespace or !std.mem.eql(u8, value.definition.name.slice(), input.name)) return error.InvalidTableResponse;
-        },
-        .resource_list => |page| {
-            try page.position.validate();
-            if (page.position.next_lsn == 0) return error.InvalidTableResponse;
-            const input = request.action.resource_list;
-            var previous = input.after orelse 0;
-            var gap = false;
-            for (page.entries) |slot| {
-                const value = slot orelse {
-                    gap = true;
-                    continue;
-                };
-                try resourceMetadata(allocator, request.connection, value);
-                if (gap or value.definition.namespace != input.namespace or value.definition.object.object <= previous or value.position.partition != page.position.partition or value.position.next_lsn > page.position.next_lsn) return error.InvalidTableResponse;
-                previous = value.definition.object.object;
-            }
-            if (page.next) |next| if (next <= (input.after orelse 0) or next < previous) return error.InvalidTableResponse;
-        },
         .dependency_operation => |value| switch (value) {
             .not_observed => if (request.action.dependency_operation.command != .inspect) return error.InvalidTableResponse,
             .outcome => |outcome| {

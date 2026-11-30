@@ -5212,8 +5212,8 @@
         "packages/zig/transit-catalog/src/DirectCatalogAdministration.zig",
         "packages/zig/transit-catalog/src/DirectCatalogDependencies.zig",
         "packages/zig/transit-catalog/src/DirectCatalogInspection.zig",
-        "packages/zig/transit-catalog/src/DirectCatalogResources.zig",
-        "packages/zig/transit-catalog/src/DirectResourceClient.zig",
+        "packages/zig/transit-catalog/src/DirectCatalogDocuments.zig",
+        "packages/zig/transit-catalog/src/DirectDocumentClient.zig",
         "packages/zig/transit-catalog/src/DirectTableClient.zig",
         "packages/zig/transit-catalog/src/DirectTableBinding.zig",
         "packages/zig/transit-catalog/src/DirectTableIntent.zig",
@@ -5262,14 +5262,6 @@
         "CatalogObservationChanged": {
           "code": "catalog.observation_changed",
           "category": "conflict"
-        },
-        "InvalidNamedResource": {
-          "code": "catalog.invalid_resource",
-          "category": "binding"
-        },
-        "InvalidNamedResourceOperation": {
-          "code": "catalog.invalid_resource_operation",
-          "category": "integrity"
         },
         "InvalidCatalogAssertion": {
           "code": "catalog.invalid_name_assertion",
@@ -5729,6 +5721,10 @@
         },
         "InvalidSinkRetryPolicy": {
           "code": "catalog.invalid_sink_retry_policy",
+          "category": "binding"
+        },
+        "InvalidDocumentMutation": {
+          "code": "catalog.invalid_document_mutation",
           "category": "binding"
         }
       },

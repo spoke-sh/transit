@@ -43,8 +43,7 @@ The internal `maintenanceNext` traversal inspects one current object entry per
 step under a host-supplied native maintenance guard. A pass fixes the largest
 accepted object ID at its start; later insertions beyond that boundary wait for
 the next pass. Its two scalar hints do not retain a directory snapshot or an
-owner per Table. Restart may discard them and start another pass. Unregistered
-and named native-resource entries consume a bounded step without opening a Table.
+owner per Table. Restart may discard them and start another pass. Unregistered entries and entries for other storage kinds consume a bounded step without opening a Table.
 The host holds shared directory access, acquires the selected Table's usual lock,
 then calls `maintenanceOpen` to revalidate the entry and recover its accepted
 owner. These internal methods recheck current authority before returning; they
@@ -281,17 +280,11 @@ registration receipt. Cursor connection, selection, authority and position stay
 fixed; current authorization still governs every operation and disclosure.
 This adapter neither publishes a dependent nor replaces the session's loaded work.
 
-`DirectCatalogResources` exposes named Document declarations through the
-bridge's `resources` actions. Save the complete binding before explicit
-admission; inspect, execute or cancel that binding to recover its original
-allocation and publication phases. Preview admits nothing. CREATE execution
-signs only the already persisted native allocation through `DirectResourceClient`;
-application initialization stays with `transit-station-app.NamedResource`.
-Lookup and eight-entry directory pages expose published definitions under current
-metadata rights. Their cursors retain the exact connection, namespace and catalog
-position. Native data grants remain independent. The
-[named resource contract](../../../../contracts/DIRECT_TABLE_V1.md#named-native-resources)
-defines the initialization evidence and separate cleanup/lifetime boundaries.
+`DirectCatalogDocuments` exposes the signed `documents` host actions.
+Save the result of `prepare` to inspect, execute or cancel the exact original
+after restart. Lookup and bounded directory pages check current metadata
+rights. Data reads check the current data grant for the stable object.
+[Document collection operations](../../../../contracts/DIRECT_TABLE_V1.md#named-document-collections)
 
 `DirectTableProtocol.Ddl.digest` computes the same canonical intent digest used
 by admission; decoded child values belong to the supplied request arena.
@@ -714,10 +707,9 @@ Row admission blocks while DDL is pending; DDL admission rejects while the Table
 has pending row work. Neither row admission nor its outcome changes the catalog
 directory root. Terminal row controls use the configured control quota handles.
 
-Automatic execution of admitted application work is not exposed. Named resource and relational
-publication use explicit dependency registration and separate native publication;
-see [named resources](../../transit-station-app/docs/named-resources.md) and
-[named relational definitions](../../transit-station-app/docs/named-relational.md).
+Named relational definitions register dependencies before publishing their
+application-owned definitions. [Named relational definitions](../../transit-station-app/docs/named-relational.md)
+
 The [catalog SDKs](../../../../docs/handbook/reference/sdks.md#catalog-callers)
 expose direct declaration and mutation operations through the shared boundary.
 The single-source query SDKs use their own captured-query interface and

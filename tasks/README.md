@@ -65,7 +65,7 @@ and unclassified failures stop immediately. Dependency preparation retains each
 attempt's diagnostics separately from test results; compilation and tests are
 never retried by this command.
 
-`just test::catalog` qualifies direct dependencies and named native resources;
+`just test::catalog` qualifies direct dependencies and named Document collections;
 `just test::direct-table-service` qualifies direct Table operations and the Queue
 FIFO/original-recovery and automatic expiry schedule; pass `queues` to run only that schedule. Their local durable
 owners retain history on disk with bounded metadata/data caches. Growth schedules
@@ -141,7 +141,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::direct-dependencies` | Qualify exact dependency registration/removal, redacted DROP RESTRICT and original receipt recovery across abrupt node replacement; traverse 139 retained edges beyond resident caches |
 | `just test::direct-kv` | Qualify direct named KV declarations, eight-key batches with 1 KiB values, original mutation/pin recovery, current rights and retained reads through replacement and DROP |
 | `just test::direct-state-transaction` | Qualify private Table/KV changes and the common commit decision through original statement recovery, two lost replies and node replacement |
-| `just test::direct-named-resources` | Qualify named Document allocation, actual writer initialization, typed access and original receipts across lost replies and node replacement; retain 139 initialized objects beyond resident caches |
+| `just test::direct-named-resources` | Qualify partitioned Document publication, typed changes, dependencies and original receipts across lost replies and node replacement. Verify all 139 collections and release their retained reads |
 | `just test::grpc-control` | Focus finite work expiry and bounded closure with an active blocked RPC; also included in `test::grpc-faults` |
 | `just test::sql-wire-contracts` | Check bounded PostgreSQL/MySQL framing, cycle admission, scalar type admission and SCRAM against independent credential derivation; included in core CI |
 | `just test::sql-wire-reference`, `just test::sql-wire-tls` | Use the pinned SQL-wire shell to qualify upstream driver exchanges and the standalone Zig TLS transport |

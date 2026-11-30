@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 # fields (names, rows, keys, signed proofs), or use an unknown tag as a label.
 TABLE_ACTIONS = frozenset('''initialize describe namespace namespaces
     namespace_preview namespace_operation dependency_operation dependency_state
-    dependencies resource_preview resource_operation resource_lookup resource_list
+    dependencies
     check check_set list lookup observe storage flush read_current read_authority
     name_assertion preview name_preview preview_rows preview_statement stage
     admit_saved commit_saved admit_ddl admit_rows admit_statement operation pin retain_history

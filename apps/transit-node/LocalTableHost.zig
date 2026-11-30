@@ -118,7 +118,6 @@ fn exclusive(action: w.Action) bool {
         inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
         .namespace_operation => |value| value.command != .inspect,
         .dependency_operation => |value| value.command != .inspect,
-        .resource_operation => |value| value.command != .inspect,
         .admit_saved => |value| switch (value.binding.action) {
             .create, .alter, .rename, .drop => true,
             .insert, .update, .delete, .truncate => false,

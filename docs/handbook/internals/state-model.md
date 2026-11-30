@@ -134,8 +134,7 @@ liveness or automatic abort guarantee.
 A named KV object shares catalog identity, name reservation and policy with
 Tables, but its data belongs to `KVPartition`. The catalog persists the data kind
 in its intent and physical declaration; the exact key/value schema fingerprint
-and kind must both match before the partition opens. The native Document marker
-cannot establish a KV object. These checks keep the policy domain and physical
+and kind must both match before the partition opens. These checks keep the policy domain and physical
 interpretation aligned without routing database changes through a Station turn.
 
 The key lifecycle question is whether a failed batch or lost response can expose
@@ -151,79 +150,29 @@ read authority.
 The [typed KV contract](../../../contracts/DIRECT_TABLE_V1.md#direct-kv) specifies
 identity, value and batch bounds. The [catalog checks](../../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
 exercise disk reopen, large batches, original receipts, missing-key conflicts,
-revocation and dependencies in both directions with native Documents. The
+revocation and dependencies in both directions with Document collections. The
 [installed caller schedule](../../../tests/catalog/tables/direct_kv.zig) exercises
 the signed service boundary; an executed run is required before claiming its
 fault coverage. Native private state remains a separate Station resource, and
-Table transactions still refuse KV participants before admission.
+direct transactions can include KV, Table and Document participants.
 
-### Naming initialized native resources
+### Named Document partitions
 
-The question is how a catalog name can identify usable Document state when
-metadata acceptance, native allocation and framework initialization have different
-commit owners. The implemented profile uses one direct catalog, one existing
-native resource writer and explicit caller-driven progress. It assumes authentic
-native receipts, fenced native commits, durable catalog WAL recovery and an
-application writer that implements the declared initializer. It does not assume
-that a supplied resource ID proves initialization or that protocol validation
-proves honest application computation.
+The catalog reserves the collection's stable object, name and partition range
+when it admits a declaration. A caller can inspect the original after a lost
+reply. Bounded execution registers the authorization object and verifies
+genesis independently for each partition. Lookup exposes the name after the
+last partition is ready. Retrying that original resolves the same allocation.
+[Collection lifecycle](../../../contracts/DIRECT_TABLE_V1.md#named-document-collections)
 
-Let `B` be the frozen declaration, `A` its prepared original-caller allocation,
-`R` the native resource accepted by `A`, and `I` the initial interpretation of
-`B` and `R`. Catalog phases advance from admitted to prepared to allocated to
-complete. The native owner separately accepts `A`; the Station owner separately
-commits initialization of `R` under `I`. Catalog visibility requires the exact
-native receipt and initialization marker under a current native authority fence.
-The [neutral marker](../../../contracts/DATA_LIFECYCLE_V1.md#native-resource-initialization)
-and [resource request contract](../../../contracts/DIRECT_TABLE_V1.md#named-native-resources)
-specify the representations and checks.
-
-This gives three useful invariants. First, retry preserves `B` and `A`; a lost
-reply cannot select another native sequence or resource. Second, allocation alone
-cannot publish a name: missing initialization leaves the operation allocated.
-Third, logical cancellation or DROP does not erase the native allocation or
-retire its data. These properties follow from the separate retained receipts and
-the catalog's phase transitions, rather than a transaction spanning all owners.
-One prepared allocation per principal occupies a paged catalog index so two
-declarations cannot freeze the same next native sequence. Reconciliation or
-cancellation releases that reservation. Independent native activity can still
-conflict; the actual native receipt remains decisive.
-
-Document initialization needs three commits: reserve `I`, create the actual Document service state, then verify
-its empty accepted head and record completion. Restart between those commits
-reads the same reservation and never adopts an unrelated existing Document.
-Metadata registration does not grant data access; publication checks the original
-caller's current rights, and reads check them again after buffering. A completed
-catalog receipt remains historical publication evidence after later revocation,
-retirement or expiry.
-
-An explicit dependency edge binds exact source and consumer interpretations.
-For a named resource consumer, its allocated definition already fixes `I`, so
-registration can precede name publication without inventing a future resource ID.
-The catalog verifies its actual kind and definition and requires its metadata
-owner's authority. Requiring WRITE on the shared catalog backing resource would
-couple independent object owners and expose an unrelated authority; native data
-permissions would incorrectly make metadata cleanup depend on data availability.
-Source reads instead require their own current rights. Published named sources
-participate in the same paged forward/reverse graph and DROP restriction as Tables.
-Rename preserves old exact edges. Consumer retirement and edge removal remain
-separate explicit acceptances, so an interrupted cleanup leaves conservative
-DROP protection. These edges neither retain data cuts nor discover undeclared
-consumers. The [named computation workflow](query-engine.md#immutable-names-and-query-attribution)
-uses a saved registration plan before its separate native publication.
-
-The implementation is in
-[DirectCatalog](../../../packages/zig/transit-catalog/src/DirectCatalog.zig),
-[LocalCatalogPolicy](../../../apps/transit-node/LocalCatalogPolicy.zig) and
-[NamedResource](../../../packages/zig/transit-station-app/src/NamedResource.zig).
-The [public caller fault schedule](../../../tests/storage/tables/direct_table_service.py) drives
-separate catalog and native callers. Reproduction commands, executed results
-and their source basis belong in the [proof ledger](../../history/qualification/README.md).
-The bounded directory/recovery tests exercise a one-page resident cache. Those
-checks do not establish distributed atomicity, automatic reconciliation, arbitrary
-writer honesty or a retained multi-resource snapshot. Reusing a supplied resource
-ID would avoid allocation steps but could silently adopt unrelated data; this
-profile instead requires a fresh exact native allocation.
+Renaming a collection advances its interpretation. Dropping it retires its live
+name. An existing read pin records the original partition, document and
+revision. Reading its pages still checks the current grant. The caller can
+release the pin explicitly after recovery. A dependency edge records the exact
+source and dependent interpretations and required rights. Registered edges
+protect a collection from DROP until their owning operation removes them.
+[Retained reads](../../../contracts/DOCUMENT_V1.md#cuts-finite-merge-window-checkpoints-and-retained-reads)
+· [Dependency operations](../../../contracts/DIRECT_TABLE_V1.md#explicit-definition-dependencies)
 
 ### Complete Table history under a bounded turn
 

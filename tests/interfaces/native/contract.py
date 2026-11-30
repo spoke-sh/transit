@@ -16,7 +16,7 @@ if sys.argv[1:] == ["--data-lifecycle"]:
     validator = jsonschema.Draft202012Validator(schema)
     fixture = json.loads((root / "packages/zig/transit-protocol/src/fixtures/data-lifecycle-v1.json").read_text())
     validator.validate(fixture)
-    for path in (("binding",), ("commit", "binding"), ("snapshot",), ("resource_initialization",),
+    for path in (("binding",), ("commit", "binding"), ("snapshot",),
                  ("branch", "manifest"), ("branch", "attempt"),
                  ("branch", "validation", "attempt"), ("branch", "decision", "attempt"),
                  ("dataflow", "declaration"), ("dataflow", "control"),

@@ -351,10 +351,6 @@ pub const Action = union(enum) {
     dependency_operation: struct { binding: c.DirectDependency.Binding, command: c.DirectDependency.Command },
     dependency_state: c.DirectDependency.Edge,
     dependencies: struct { selection: c.DirectDependency.Selection, cursor: ?c.DirectDependency.Cursor, authority: c.DirectDependency.Authority },
-    resource_preview: c.DirectResource.Binding,
-    resource_operation: struct { binding: c.DirectResource.Binding, command: c.DirectResource.Command, steps: u16, signed_allocation: ?c.DirectResource.SignedAllocation },
-    resource_lookup: struct { namespace: u64, name: []const u8 },
-    resource_list: struct { namespace: u64, after: ?u64 },
     log_preview: c.DirectLogProtocol.Ddl,
     document_tree_preview: c.DirectDocumentTreeProtocol.Ddl,
     log_admit: c.DirectLogProtocol.Ddl,
@@ -488,12 +484,11 @@ pub const Request = struct {
             .name_assertion => |value| value.command != .inspect,
             .namespace_operation => |value| value.command != .inspect,
             .dependency_operation => |value| value.command != .inspect,
-            .resource_operation => |value| value.command != .inspect,
             .log_admit, .document_tree_admit => true,
             inline .log_operation, .document_tree_operation => |value| value.command != .inspect,
             else => false,
         };
-        const control = (self.action == .document_source and self.action.document_source.control()) or (self.action == .document_data and self.action.document_data.control()) or (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .document_tree_operation and self.action.document_tree_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .resource_operation and (self.action.resource_operation.command == .inspect or self.action.resource_operation.command == .cancel)) or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
+        const control = (self.action == .document_source and self.action.document_source.control()) or (self.action == .document_data and self.action.document_data.control()) or (self.action == .capture_read and self.action.capture_read.control()) or (self.action == .client_progress and self.action.client_progress == .close_original) or (self.action == .historical_catalog and (self.action.historical_catalog == .inspect or self.action.historical_catalog == .abandon or self.action.historical_catalog == .release)) or (self.action == .kv and self.action.kv.control()) or (self.action == .kv_declaration and self.action.kv_declaration.control()) or (self.action == .document_declaration and self.action.document_declaration.control()) or (self.action == .branch and (self.action.branch == .inspect or self.action.branch == .cancel)) or (self.action == .stream and self.action.stream.control()) or (self.action == .queue and self.action.queue.control()) or (self.action == .log_operation and self.action.log_operation.command != .execute) or (self.action == .document_tree_operation and self.action.document_tree_operation.command != .execute) or (self.action == .transaction and self.action.transaction.control()) or self.action == .release or self.action == .pin_status or self.action == .namespace_operation or self.action == .dependency_operation or (self.action == .operation and self.action.operation.command != .execute) or (self.action == .name_assertion and self.action.name_assertion.command != .accept);
         return .{ .operation = @tagName(self.action), .mutation = mutation and self.transaction == null, .control = if (control) "table" else null, .wait = if (self.action == .stream and self.action.stream == .wait) .{ .after = 0, .milliseconds = self.action.stream.wait.milliseconds } else if (self.action == .queue and self.action.queue == .wait) .{ .after = 0, .milliseconds = self.action.queue.wait.milliseconds } else null };
     }
     pub fn validate(self: *const Request, allocator: std.mem.Allocator) !void {
@@ -582,19 +577,6 @@ pub const Request = struct {
                 try value.validate();
                 if (!std.meta.eql(value.key().connection, connection)) return error.CatalogIdentityConflict;
             },
-            .resource_preview => |binding| {
-                try binding.validate();
-                if (!std.meta.eql(binding.connection, self.connection)) return error.CatalogIdentityConflict;
-            },
-            .resource_operation => |value| {
-                try value.binding.validate();
-                if (!std.meta.eql(value.binding.connection, connection)) return error.CatalogIdentityConflict;
-                if (value.steps == 0 or value.steps > 256) return error.InvalidCatalogStepBudget;
-                if (value.signed_allocation) |signed| {
-                    if (value.command != .execute or value.binding.action != .create) return error.InvalidNamedResourceOperation;
-                    try signed.allocation.validate();
-                }
-            },
             .dependency_operation => |value| {
                 try value.binding.validate();
                 if (!std.meta.eql(value.binding.connection, connection)) return error.CatalogIdentityConflict;
@@ -658,11 +640,11 @@ pub const Request = struct {
                     },
                 };
             },
-            inline .list, .resource_list, .log_list, .log_pending, .document_tree_list, .document_tree_pending => |value| {
+            inline .list, .log_list, .log_pending, .document_tree_list, .document_tree_pending => |value| {
                 try c.Model.nativeId(value.namespace);
                 if (value.after) |after| if (after == 0) return error.InvalidCatalogCursor;
             },
-            inline .lookup, .resource_lookup, .log_lookup, .document_tree_lookup => |value| {
+            inline .lookup, .log_lookup, .document_tree_lookup => |value| {
                 try c.Model.nativeId(value.namespace);
                 _ = try c.TableAuthority.Name.init(value.name);
             },
@@ -937,10 +919,6 @@ pub const Result = union(enum) {
     dependency_operation: c.DirectDependency.Observation,
     dependency_state: c.DirectDependency.State,
     dependencies: c.DirectDependency.Page,
-    resource_preview: c.DirectResource.Preview,
-    resource_operation: c.DirectResource.Observation,
-    resource_lookup: ?D.ResourceView,
-    resource_list: struct { entries: [8]?D.ResourceView, next: ?u64, position: d.Position },
     log_preview: c.DirectLog.Preview,
     document_tree_preview: c.DirectDocumentTree.Preview,
     log_admitted: c.DirectLog.Operation,

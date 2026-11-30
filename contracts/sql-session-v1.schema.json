@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+  "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
   "routes": {
     "method": "POST",
     "data": "/v1/sql/session",
@@ -44,7 +44,7 @@
       "T2": {
         "type": "string",
         "enum": [
-          "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+          "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
         ]
       },
       "T3": {
@@ -805,7 +805,7 @@
       "T2": {
         "type": "string",
         "enum": [
-          "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+          "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
         ]
       },
       "T3": {
@@ -4989,7 +4989,7 @@
       "T11": {
         "type": "string",
         "enum": [
-          "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+          "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
         ]
       },
       "T12": {
@@ -6981,7 +6981,7 @@
       "T16": {
         "type": "string",
         "enum": [
-          "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+          "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
         ]
       },
       "T17": {

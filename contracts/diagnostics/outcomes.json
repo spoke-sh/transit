@@ -9585,20 +9585,6 @@
             "inspect_scope"
           ]
         },
-        "InvalidNamedResource": {
-          "code": "catalog.invalid_resource",
-          "category": "binding",
-          "actions": [
-            "correct_input"
-          ]
-        },
-        "InvalidNamedResourceOperation": {
-          "code": "catalog.invalid_resource_operation",
-          "category": "integrity",
-          "actions": [
-            "contact_operator"
-          ]
-        },
         "InvalidCatalogAssertion": {
           "code": "catalog.invalid_name_assertion",
           "category": "binding",
@@ -10415,6 +10401,13 @@
         },
         "InvalidDocumentKeyColumn": {
           "code": "document.invalid_declaration",
+          "category": "binding",
+          "actions": [
+            "correct_input"
+          ]
+        },
+        "InvalidDocumentMutation": {
+          "code": "catalog.invalid_document_mutation",
           "category": "binding",
           "actions": [
             "correct_input"

@@ -108,10 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47`.
-This definition binds installed Station service watches to exact Queue and KV
-definitions and resolves their named child and supervisor from installation
-receipts. Saved native-resource scan watches require their original executable.
+`1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7`.
+This definition binds named Documents to the partitioned collection catalog,
+including their DDL originals, grant registration, partition genesis and data
+receipts. Earlier writer-backed catalog records and initialization markers
+require the executable that accepted them.
 
 
 The native Station host and its callers exchange this definition before working with
@@ -503,7 +504,7 @@ matching the shared definition alone is insufficient.
 | Native requests, authority and caller ABI | Signed command/query envelopes, saved requests, admission identity, authority heads, generated ABI declarations and port capabilities retain one matching definition. See the [native contract](../../../contracts/TRANSIT_V1.md) and [caller boundary](callers.md#language-neutral-boundary). |
 | Local WAL, objects and native recovery | Directory/owner markers, WAL frames, object envelopes and native page/block references bind the shared definition. The accepted native WAL root includes policy, resource state, input progress, outputs and effect/retry evidence. See the [storage contract](../../../contracts/TRANSIT_STORAGE_V1.md#native-authority-on-local-storage). |
 | Table storage and interpretation | Acceptance records, immutable declarations, row-schema fingerprints, index nodes, `.tseg`/`.tdel` objects and manifests bind exact interpretation. Logical types, physical codecs and collations remain distinct. See the [Table schema](../../../contracts/TABLE_SCHEMA_V1.md) and [storage formats](../../../contracts/TRANSIT_STORAGE_V1.md). |
-| Direct operations and catalog lifecycle | Frozen intents, operation claims, DDL reservations, named resource initialization and dependency records retain exact object/definition identities and accepted outcomes. See the [direct Table](../../../contracts/DIRECT_TABLE_V1.md) and [declarative catalog](../../../contracts/DECLARATIVE_CATALOG_V1.md) contracts. |
+| Direct operations and catalog lifecycle | Frozen intents, operation claims, DDL reservations, partition initialization and dependency records retain exact object/definition identities and accepted outcomes. See the [direct Table](../../../contracts/DIRECT_TABLE_V1.md) and [declarative catalog](../../../contracts/DECLARATIVE_CATALOG_V1.md) contracts. |
 | Retained sources and logical history | Durable Table pins, accepted WAL frontiers, independent source vectors and saved history-reader positions preserve their original basis across restart. See [snapshot coverage](../../../contracts/DATA_LIFECYCLE_V1.md) and [retained reads](../../../contracts/DIRECT_TABLE_V1.md#retained-reads-and-binary-payloads). |
 | Computation and result records | Saved direct sources, native progress, captured/maintained results, exchange records and named attribution use the current owners and exact source/result evidence. See the [relational](../../../contracts/RELATIONAL_V1.md), [exchange](../../../contracts/RELATIONAL_EXCHANGE_V1.md) and [named computation](../../../contracts/NAMED_RELATIONAL_V1.md) contracts. |
 | SQL and reactive callers | Saved commands, preparation/recovery, binary result columns and completion evidence, result references, assistance coverage and Follow controls require matching service and caller contracts. Native SQL result bodies use TSR1 framing; JSON result batches reject. See [SQL sessions](../../../contracts/SQL_SESSION_V1.md) and [reactive clients](../../../contracts/REACTIVE_CLIENT_V1.md). |

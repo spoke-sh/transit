@@ -371,11 +371,10 @@ refuse closure. See [direct-data collection](../transit-backend-local/docs/maint
 for invocation, bounded work and permanently retained namespaces.
 
 `DirectKVClient` declares and accesses [named direct KV](docs/direct-kv.md) over
-`KVPartition`, without a writer PID. `DirectResourceClient` uses the same directory
-for named native Document objects. Its saved bindings separate admission, caller-authorized allocation,
-writer initialization and completed publication. The
-[named resource guide](../transit-station-app/docs/named-resources.md) explains
-permissions, interpretation, partial outcomes and explicit cleanup.
+`KVPartition`, using the signed data service. `DirectDocumentTreeClient` declares named
+Document collections in the same directory. Its saved binding recovers
+declaration admission, partition genesis and the original DDL receipt.
+[Document collection operations](../../../contracts/DIRECT_TABLE_V1.md#named-document-collections)
 
 `DirectLogClient` provides typed Stream/Queue preview, admission, bounded
 execution, inspection, ALTER, RENAME and DROP. CREATE reserves its stable object,

@@ -81,7 +81,6 @@ pub const Request = struct {
         definitions: c.DirectCatalogDefinitions.Action,
         namespaces: ?c.DirectCatalogInspection.Cursor,
         tables: @FieldType(c.DirectCatalogInspection.Action, "tables"),
-        resources: @FieldType(c.DirectCatalogResources.Action, "list"),
         document_head: DocumentSelector,
         document_collections: DocumentSelection,
         document_operations: DocumentSelection,
@@ -97,7 +96,6 @@ pub const Response = union(enum) {
     document_operations: c.DirectCatalogDocuments.Page(DocumentOperation),
     history: c.DirectCatalogHistory.ReadResult,
     definitions: c.DirectCatalogDefinitions.Result,
-    resources: @FieldType(c.DirectCatalogResources.Result, "list"),
     table: struct { metadata: h.Metadata, preview_sql: []const u8, expected_definition: []const u8 },
     storage: Storage,
     dependencies: @FieldType(c.DirectCatalogDependencies.Result, "page"),
@@ -111,7 +109,6 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, reque
         .describe => .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .describe) },
         .namespaces => |cursor| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .namespaces = cursor }) },
         .tables => |input| .{ .catalog = try c.DirectCatalogInspection.apply(a, client, .{ .tables = input }) },
-        .resources => |input| .{ .resources = (try c.DirectCatalogResources.apply(a, client, .{ .list = input })).list },
         .document_head => |input| .{ .document_head = try documentHead(a, client, input) },
         inline .document_collections, .document_operations => |input, tag| blk: {
             const action = if (tag == .document_collections) "list" else "pending";

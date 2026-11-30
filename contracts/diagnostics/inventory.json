@@ -5049,14 +5049,13 @@
         "InvalidDataIdentity": 1,
         "InvalidDataOperation": 1,
         "InvalidDirectCatalogOperation": 1,
+        "InvalidDocumentMutation": 1,
         "InvalidHistoricalBinding": 1,
         "InvalidHistoricalCursor": 1,
         "InvalidHistoricalResponse": 1,
         "InvalidHistoricalSelector": 1,
         "InvalidHistoricalState": 1,
         "InvalidHistoricalTransition": 1,
-        "InvalidNamedResource": 1,
-        "InvalidNamedResourceOperation": 1,
         "InvalidProjection": 1,
         "InvalidSchemaProjection": 1,
         "InvalidSinkBudget": 1,
@@ -5110,10 +5109,10 @@
         "BranchSourceChanged": 3,
         "BufferTooSmall": 2,
         "CatalogDefinitionChanged": 3,
-        "CatalogDenied": 111,
+        "CatalogDenied": 105,
         "CatalogDependencyOwned": 1,
         "CatalogHistoryMissing": 2,
-        "CatalogIdentityConflict": 11,
+        "CatalogIdentityConflict": 9,
         "CatalogKindMismatch": 19,
         "CatalogNameHashCollision": 3,
         "CatalogNameNotFound": 1,
@@ -5122,7 +5121,7 @@
         "CatalogObjectBusy": 3,
         "CatalogObjectMissing": 1,
         "CatalogObservationChanged": 2,
-        "CatalogRegistrationRequired": 13,
+        "CatalogRegistrationRequired": 11,
         "CheckConstraintViolation": 1,
         "ClientBudgetConflict": 2,
         "ClientOperationConflict": 16,
@@ -5134,7 +5133,6 @@
         "ClientTokenConflict": 12,
         "ColumnReferencedByCheckConstraint": 1,
         "ColumnReferencedByForeignKey": 1,
-        "ConflictingRetry": 1,
         "DataIdentityConflict": 18,
         "DataflowIdentityConflict": 5,
         "DataflowRevisionNotFound": 1,
@@ -5166,7 +5164,7 @@
         "DocumentTypeError": 1,
         "DocumentWrongDependency": 1,
         "DuplicatePrimaryKey": 2,
-        "Forbidden": 14,
+        "Forbidden": 13,
         "ForeignKeyDefinitionRequired": 1,
         "ForeignKeyScopeUnsupported": 1,
         "ForeignKeySetNullRequiresNullableColumn": 1,
@@ -5196,13 +5194,13 @@
         "InvalidBranchState": 6,
         "InvalidCatalogConfiguration": 1,
         "InvalidCatalogCursor": 4,
-        "InvalidCatalogDependency": 13,
+        "InvalidCatalogDependency": 12,
         "InvalidCatalogDescriptor": 10,
         "InvalidClientToken": 2,
         "InvalidDirectCatalogCompletion": 1,
-        "InvalidDirectCatalogEntry": 22,
+        "InvalidDirectCatalogEntry": 18,
         "InvalidDirectCatalogName": 3,
-        "InvalidDirectCatalogOperation": 30,
+        "InvalidDirectCatalogOperation": 26,
         "InvalidDirectCatalogTransition": 1,
         "InvalidDirectRecord": 4,
         "InvalidDocumentEncoding": 1,
@@ -5258,10 +5256,6 @@
         "ManagedTableInitializationPending": 2,
         "ManagedTableNotFound": 2,
         "MissingRequiredField": 1,
-        "NamedResourceAllocationUnreconciled": 1,
-        "NamedResourceNativeUnavailable": 4,
-        "NamedResourceNotAdmitted": 1,
-        "NativeAllocationBusy": 1,
         "NullNotAllowed": 1,
         "OnlinePhasedRewriteRequired": 1,
         "OutOfMemory": 16,
@@ -5442,7 +5436,6 @@
         "assertionCondition()": "<inferred>",
         "assertionRequirements()": "<inferred>",
         "attachRegistration()": "<inferred>",
-        "attachResource()": "<inferred>",
         "authenticateTransactionLog()": "<inferred>",
         "authorizationSchema()": "<inferred>",
         "authorizeDefinition()": "<inferred>",
@@ -5593,7 +5586,6 @@
         "listLogs()": "<inferred>",
         "listNamespaces()": "<inferred>",
         "listPartitions()": "<inferred>",
-        "listResources()": "<inferred>",
         "listSources()": "<inferred>",
         "listState()": "<inferred>",
         "loadRequest()": "<inferred>",
@@ -5612,7 +5604,6 @@
         "maintenanceOpen()": "<inferred>",
         "managedDependencyAllowed()": "<inferred>",
         "managedKV()": "<inferred>",
-        "namedRecord()": "<inferred>",
         "namespaceDependencies()": "<inferred>",
         "namespaceGuard()": "<inferred>",
         "namespaceHistory()": "<inferred>",
@@ -5657,7 +5648,6 @@
         "prepareDescriptor()": "<inferred>",
         "prepareHistoryAdmission()": "<inferred>",
         "preparePartitionDefinition()": "<inferred>",
-        "prepareResourceAllocation()": "<inferred>",
         "prepareSchemaProjection()": "<inferred>",
         "prepareSource()": "<inferred>",
         "preview()": "<inferred>",
@@ -5667,7 +5657,6 @@
         "previewName()": "<inferred>",
         "previewNamespace()": "<inferred>",
         "previewPartition()": "<inferred>",
-        "previewResource()": "<inferred>",
         "previewRows()": "<inferred>",
         "previewSource()": "<inferred>",
         "projectionDefinitions()": "<inferred>",
@@ -5696,7 +5685,6 @@
         "recordNamespace()": "<inferred>",
         "recordPartition()": "<inferred>",
         "recordReadGuard()": "<inferred>",
-        "recordResource()": "<inferred>",
         "recover()": "<inferred>",
         "recoverClientStep()": "<inferred>",
         "recoverSince()": "<inferred>",
@@ -5721,17 +5709,10 @@
         "resolveLog()": "<inferred>",
         "resolveNativeBinding()": "<inferred>",
         "resolvePartition()": "<inferred>",
-        "resolveResource()": "<inferred>",
         "resolveSource()": "<inferred>",
         "resolveState()": "<inferred>",
         "resolveTransactionPartition()": "<inferred>",
         "resolveTransactionRead()": "<inferred>",
-        "resourceAllocation()": "<inferred>",
-        "resourceAllocationRequirements()": "<inferred>",
-        "resourceOperation()": "<inferred>",
-        "resourceReason()": "<inferred>",
-        "resourceRegistration()": "<inferred>",
-        "resourceRequirements()": "<inferred>",
         "resumeTransaction()": "<inferred>",
         "retainHistory()": "<inferred>",
         "retireBranch()": "<inferred>",
@@ -5820,8 +5801,8 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3382,
-        "catch": 47
+        "try": 3237,
+        "catch": 45
       },
       "imports": [
         "DirectCatalogIntent.zig",
@@ -6253,7 +6234,6 @@
           "definitions",
           "namespaces",
           "tables",
-          "resources",
           "document_head",
           "document_collections",
           "document_operations",
@@ -6268,7 +6248,6 @@
           "document_operations",
           "history",
           "definitions",
-          "resources",
           "table",
           "storage",
           "dependencies"
@@ -6284,7 +6263,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 44,
+        "try": 43,
         "catch": 0
       },
       "imports": [
@@ -6297,8 +6276,8 @@
         "DataIdentityConflict": 1,
         "InvalidCatalogIdentity": 3,
         "InvalidDirectCatalogConfiguration": 1,
-        "InvalidDirectCatalogEntry": 9,
-        "InvalidDirectCatalogHistory": 12,
+        "InvalidDirectCatalogEntry": 8,
+        "InvalidDirectCatalogHistory": 11,
         "InvalidDirectCatalogName": 1,
         "InvalidDirectCatalogOperation": 12,
         "InvalidDirectCatalogProperties": 3,
@@ -6338,7 +6317,6 @@
           "assertion",
           "namespace",
           "dependency",
-          "resource",
           "log",
           "document",
           "descriptor",
@@ -6374,64 +6352,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 81,
+        "try": 80,
         "catch": 4
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
-    "packages/zig/transit-catalog/src/DirectCatalogResources.zig": {
-      "errors": {
-        "CatalogIdentityConflict": 1
-      },
-      "outcomes": {
-        "Action": [
-          "preview",
-          "operation",
-          "lookup",
-          "list"
-        ],
-        "Binding.action": [
-          "create",
-          "rename",
-          "drop"
-        ],
-        "Result": [
-          "preview",
-          "observation",
-          "lookup",
-          "list"
-        ],
-        "Result.observation": [
-          "not_observed",
-          "operation"
-        ],
-        "Spec": [
-          "document"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Binding.check()": "<inferred>",
-        "Binding.foreign()": "<inferred>",
-        "Binding.native()": "<inferred>",
-        "Create.foreign()": "<inferred>",
-        "Create.native()": "<inferred>",
-        "Definition.foreign()": "<inferred>",
-        "Definition.native()": "<inferred>",
-        "Operation.foreign()": "<inferred>",
-        "Operation.native()": "<inferred>",
-        "Spec.foreign()": "<inferred>",
-        "Spec.native()": "<inferred>",
-        "View.foreign()": "<inferred>",
-        "apply()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 63,
-        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -6503,19 +6425,19 @@
     "packages/zig/transit-catalog/src/DirectCatalogStore.zig": {
       "errors": {
         "BranchNameConflict": 1,
-        "CatalogHistoryMissing": 13,
+        "CatalogHistoryMissing": 12,
         "CatalogRecordTooLarge": 1,
         "CatalogRecoveryRequired": 1,
         "ClientTokenConflict": 1,
-        "DataIdentityConflict": 22,
+        "DataIdentityConflict": 20,
         "HistoricalRetentionPending": 2,
         "IncompatibleDefinition": 1,
         "InvalidBranchState": 2,
         "InvalidCatalogDescriptor": 2,
         "InvalidClientToken": 8,
         "InvalidDirectCatalogHistory": 8,
-        "InvalidDirectCatalogOperation": 19,
-        "InvalidDirectCatalogTransition": 230,
+        "InvalidDirectCatalogOperation": 16,
+        "InvalidDirectCatalogTransition": 199,
         "InvalidDocumentSourceTransition": 2,
         "InvalidHistoricalState": 4,
         "InvalidHistoricalTransition": 1,
@@ -6592,11 +6514,6 @@
         "refresh()": "<inferred>",
         "refreshSince()": "<inferred>",
         "requireNoHistoryTransfer()": "<inferred>",
-        "resourceAt()": "<inferred>",
-        "resourceOperation()": "<inferred>",
-        "resourceRecord()": "<inferred>",
-        "resourceRecordAt()": "<inferred>",
-        "resourceTransition()": "<inferred>",
         "successor()": "<inferred>",
         "tableDependencyTransition()": "<inferred>",
         "tokenFromIndexValue()": "<inferred>",
@@ -6605,7 +6522,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 445,
+        "try": 412,
         "catch": 1
       },
       "imports": [
@@ -8932,103 +8849,6 @@
         "std"
       ]
     },
-    "packages/zig/transit-catalog/src/DirectResource.zig": {
-      "errors": {
-        "DataIdentityConflict": 2,
-        "IncompatibleDefinition": 1,
-        "InvalidNamedResource": 7,
-        "InvalidNamedResourceOperation": 5
-      },
-      "outcomes": {
-        "Binding.action": [
-          "create",
-          "rename",
-          "drop"
-        ],
-        "Command": [
-          "inspect",
-          "admit",
-          "execute",
-          "cancel"
-        ],
-        "Observation": [
-          "not_observed",
-          "operation"
-        ],
-        "Operation.phase": [
-          "admitted",
-          "prepared",
-          "allocated",
-          "complete",
-          "rejected",
-          "cancelled"
-        ],
-        "Reason": [
-          "none",
-          "name_conflict",
-          "object_conflict",
-          "stale_definition",
-          "dependency"
-        ],
-        "Spec": [
-          "document"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Allocation.validate()": "<inferred>",
-        "Binding.allocation()": "<inferred>",
-        "Binding.requireSame()": "<inferred>",
-        "Binding.validate()": "<inferred>",
-        "Create.validate()": "<inferred>",
-        "Definition.dependent()": "<inferred>",
-        "Definition.initial()": "<inferred>",
-        "Definition.initialization()": "<inferred>",
-        "Definition.interpretation()": "<inferred>",
-        "Definition.validate()": "<inferred>",
-        "Native.allocation()": "anyerror",
-        "Native.make_guard()": "anyerror",
-        "Native.prepare()": "anyerror",
-        "Operation.validate()": "<inferred>",
-        "Spec.validate()": "<inferred>"
-      },
-      "open_error_set_uses": 3,
-      "propagation": {
-        "try": 34,
-        "catch": 0
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
-    "packages/zig/transit-catalog/src/DirectResourceClient.zig": {
-      "errors": {
-        "CatalogIdentityConflict": 1,
-        "InvalidCatalogStepBudget": 1,
-        "InvalidNamedResourceOperation": 2
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "list()": "<inferred>",
-        "load()": "<inferred>",
-        "lookup()": "<inferred>",
-        "operation()": "<inferred>",
-        "preview()": "<inferred>",
-        "request()": "<inferred>",
-        "save()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 12,
-        "catch": 0
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-catalog/src/DirectSchemaProjection.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
@@ -9807,7 +9627,6 @@
           "catalog",
           "administration",
           "dependencies",
-          "resources",
           "documents",
           "retention",
           "projection",
@@ -9836,7 +9655,6 @@
           "catalog",
           "administration",
           "dependencies",
-          "resources",
           "documents",
           "retention",
           "projection",
@@ -9878,7 +9696,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 53,
+        "try": 52,
         "catch": 1
       },
       "imports": [
@@ -9951,8 +9769,7 @@
         "CatalogExecutionUnavailable": 1,
         "DocumentServiceUnavailable": 2,
         "InvalidBranchCursor": 1,
-        "InvalidCatalogCursor": 7,
-        "NamedResourceNativeUnavailable": 1,
+        "InvalidCatalogCursor": 6,
         "QueueServiceUnavailable": 2,
         "SourceCaptureReadUnavailable": 2,
         "StreamServiceUnavailable": 2,
@@ -9971,7 +9788,6 @@
         "Execution.log()": "anyerror",
         "Execution.namespace()": "anyerror",
         "Execution.queue()": "anyerror",
-        "Execution.resource()": "anyerror",
         "Execution.source()": "anyerror",
         "Execution.stream()": "anyerror",
         "apply()": "anyerror",
@@ -9988,9 +9804,9 @@
         "workloadQueue()": "<inferred>",
         "workloadStream()": "<inferred>"
       },
-      "open_error_set_uses": 16,
+      "open_error_set_uses": 15,
       "propagation": {
-        "try": 279,
+        "try": 272,
         "catch": 1
       },
       "imports": [
@@ -10141,15 +9957,14 @@
     "packages/zig/transit-catalog/src/DirectTableProtocol.zig": {
       "errors": {
         "CatalogDenied": 7,
-        "CatalogIdentityConflict": 13,
+        "CatalogIdentityConflict": 11,
         "CatalogKindMismatch": 1,
         "DataIdentityConflict": 5,
         "IncompatibleDefinition": 1,
         "InvalidAuthorizationCredential": 1,
         "InvalidCatalogCursor": 3,
-        "InvalidCatalogStepBudget": 4,
+        "InvalidCatalogStepBudget": 3,
         "InvalidDirectCatalogOperation": 1,
-        "InvalidNamedResourceOperation": 1,
         "InvalidPlanEncoding": 2,
         "InvalidProjection": 2,
         "InvalidSourceControl": 1,
@@ -10192,10 +10007,6 @@
           "dependency_operation",
           "dependency_state",
           "dependencies",
-          "resource_preview",
-          "resource_operation",
-          "resource_lookup",
-          "resource_list",
           "log_preview",
           "document_tree_preview",
           "log_admit",
@@ -10334,10 +10145,6 @@
           "dependency_operation",
           "dependency_state",
           "dependencies",
-          "resource_preview",
-          "resource_operation",
-          "resource_lookup",
-          "resource_list",
           "log_preview",
           "document_tree_preview",
           "log_admitted",
@@ -10436,7 +10243,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 191,
+        "try": 188,
         "catch": 4
       },
       "imports": [
@@ -10521,7 +10328,7 @@
         "DataIdentityConflict": 3,
         "IncompatibleDefinition": 1,
         "InvalidKVResponse": 3,
-        "InvalidTableResponse": 179
+        "InvalidTableResponse": 170
       },
       "outcomes": {},
       "error_sets": {},
@@ -10534,7 +10341,6 @@
         "projectionDefinitions()": "<inferred>",
         "projectionEnvelope()": "<inferred>",
         "projectionLocations()": "<inferred>",
-        "resourceMetadata()": "<inferred>",
         "rows()": "<inferred>",
         "schema()": "<inferred>",
         "stateDdl()": "<inferred>",
@@ -10556,7 +10362,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 265,
+        "try": 253,
         "catch": 12
       },
       "imports": [
@@ -12250,7 +12056,7 @@
     },
     "packages/zig/transit-catalog/src/OperationBinding.zig": {
       "errors": {
-        "DataIdentityConflict": 12,
+        "DataIdentityConflict": 11,
         "ImmutableObjectConflict": 1,
         "IncompatibleDefinition": 1,
         "InvalidClientToken": 1,
@@ -12273,7 +12079,6 @@
           "name_assertion",
           "namespace",
           "dependency",
-          "resource",
           "document_work",
           "transaction_document_work",
           "stream",
@@ -12303,8 +12108,6 @@
         "claimNamespaceInTree()": "<inferred>",
         "claimOwned()": "<inferred>",
         "claimQueue()": "<inferred>",
-        "claimResource()": "<inferred>",
-        "claimResourceInTree()": "<inferred>",
         "claimStored()": "<inferred>",
         "claimStoredInTree()": "<inferred>",
         "claimStream()": "<inferred>",
@@ -12327,7 +12130,6 @@
         "lookupHistory()": "<inferred>",
         "lookupNamespace()": "<inferred>",
         "lookupQueue()": "<inferred>",
-        "lookupResource()": "<inferred>",
         "lookupStored()": "<inferred>",
         "lookupStream()": "<inferred>",
         "lookupTransaction()": "<inferred>",
@@ -12336,7 +12138,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 58,
+        "try": 57,
         "catch": 1
       },
       "imports": [
@@ -13023,7 +12825,6 @@
         "DirectCatalogInspection.zig",
         "DirectCatalogProjection.zig",
         "DirectCatalogRead.zig",
-        "DirectCatalogResources.zig",
         "DirectCatalogRetention.zig",
         "DirectCatalogRoots.zig",
         "DirectCatalogWalk.zig",
@@ -13074,8 +12875,6 @@
         "DirectReadAuthority.zig",
         "DirectReadDelegation.zig",
         "DirectRecord.zig",
-        "DirectResource.zig",
-        "DirectResourceClient.zig",
         "DirectSchemaProjection.zig",
         "DirectSecret.zig",
         "DirectSource.zig",
@@ -22618,7 +22417,6 @@
     "packages/zig/transit-protocol/src/DataLifecycle.zig": {
       "errors": {
         "DataIdentityConflict": 6,
-        "IncompatibleDefinition": 2,
         "InconsistentSnapshot": 3,
         "InvalidCatalogIdentity": 1,
         "InvalidClientToken": 2,
@@ -22628,7 +22426,6 @@
         "InvalidDataOperation": 1,
         "InvalidDataPosition": 5,
         "InvalidPublicationLimits": 1,
-        "InvalidResourceInitialization": 4,
         "InvalidSnapshotCoverage": 2
       },
       "outcomes": {
@@ -22659,9 +22456,6 @@
           "committed",
           "rejected",
           "cancelled"
-        ],
-        "ResourceInitialization.kind": [
-          "document"
         ]
       },
       "error_sets": {},
@@ -22680,9 +22474,6 @@
         "Operation.validate()": "<inferred>",
         "Position.validate()": "<inferred>",
         "PublicationLimits.validate()": "<inferred>",
-        "ResourceInitialization.decode()": "<inferred>",
-        "ResourceInitialization.encode()": "<inferred>",
-        "ResourceInitialization.validate()": "<inferred>",
         "Scope.validate()": "<inferred>",
         "Snapshot.requireSource()": "<inferred>",
         "Snapshot.validate()": "<inferred>",
@@ -22691,8 +22482,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 54,
-        "catch": 1
+        "try": 33,
+        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -23594,7 +23385,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47\""
+          "@\"1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7\""
         ],
         "Effect.phase": [
           "pending",
@@ -42184,42 +41975,6 @@
         "std"
       ]
     },
-    "packages/zig/transit-station-app/src/NamedResource.zig": {
-      "errors": {
-        "DocumentRetired": 1,
-        "NamedResourceIdentityConflict": 6,
-        "NamedResourceIncomplete": 1,
-        "NamedResourceNotEmpty": 5,
-        "NamedResourceNotInitialized": 1,
-        "PublicationNamespaceNotFound": 1
-      },
-      "outcomes": {
-        "Step": [
-          "reserved",
-          "initialized",
-          "complete"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "document()": "<inferred>",
-        "documentHead()": "<inferred>",
-        "initialize()": "<inferred>",
-        "inspect()": "<inferred>",
-        "marker()": "<inferred>",
-        "requireSame()": "<inferred>",
-        "rights()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 38,
-        "catch": 1
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-station-app/src/Native.zig": {
       "errors": {
         "ApplicationDigestMismatch": 2,
@@ -42595,7 +42350,6 @@
         "NamedRelational.zig",
         "NamedRelationalPublication.zig",
         "NamedRelationalRecords.zig",
-        "NamedResource.zig",
         "Native.zig",
         "Publication.zig",
         "PublicationDiagnostic.zig",

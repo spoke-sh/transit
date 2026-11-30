@@ -168,7 +168,7 @@ def generated():
         lifecycle_path = FIXTURES / 'data-lifecycle-v1.json'
         lifecycle = json.loads(lifecycle_path.read_text())
         for item in (lifecycle['binding'], lifecycle['commit']['binding'],
-                     lifecycle['snapshot'], lifecycle['resource_initialization']):
+                     lifecycle['snapshot']):
             item['definition'] = definition
         transaction_path = FIXTURES / 'transaction-v1.json'
         transaction = json.loads(transaction_path.read_text())

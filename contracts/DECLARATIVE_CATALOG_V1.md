@@ -66,10 +66,9 @@ Named KV uses `DirectKV` declarations and a database-owned partition in this
 catalog. Its INSPECT, READ, WRITE and ownership checks use the existing policy
 graph. See [direct KV](DIRECT_TABLE_V1.md#direct-kv) for batches and retained reads.
 
-Named Document declarations use `DirectResource` bindings in the same catalog. Admission, caller-authorized native allocation, writer initialization,
-publication and retirement remain distinct. Supplied resource IDs are not
-allocation evidence. See [named resources](DIRECT_TABLE_V1.md) and the
-[state contract](STATE_V1.md) for their owners and limits.
+A named Document uses the same catalog directory. Its original binding reserves
+the name and partition range. Publication follows authorization registration
+and verified genesis of every partition. [Named Document collections](DIRECT_TABLE_V1.md#named-document-collections)
 
 ## Inspection and bounded pages
 

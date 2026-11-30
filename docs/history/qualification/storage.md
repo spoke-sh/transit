@@ -9,6 +9,24 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Partitioned Document catalog recovery — 2026-11-30
+
+Two physical disk schedules ran with native definition
+`1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7`.
+The named collection schedule made 94 catalog calls. Across authority loss,
+both collections recovered their original admission, partition initialization,
+publication and dependency receipts. After transfer and a new inspection grant,
+the reader could inspect the retained collection. The old pinned value remained
+readable through rename, DROP and restart until explicit release.
+[Named collection schedule](../../../tests/catalog/tables/direct_named_resources.zig)
+
+The growth schedule made 1,570 catalog calls. It created 139 collections,
+wrote and pinned one distinct value per collection, and compared each value
+and original pin before and after killing the authority. Eight-entry directory
+pages covered every collection. Recovery returned the original DDL receipt and
+all 139 releases succeeded. Both schedules used the local native authority
+and signed direct caller. [Growth schedule](../../../tests/catalog/tables/direct_document_growth.zig)
+
 ## Aggregate local storage allocation admission — 2026-11-08
 
 Runtime source `c9791bf936e2b02b817b731db13484d6e40df3de` composes direct request

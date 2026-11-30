@@ -13,7 +13,6 @@ const Store = @import("DirectCatalogStore.zig");
 const IntentStore = @import("DirectCatalogIntent.zig");
 const N = c.DirectNamespace;
 const Dependency = c.DirectDependency;
-const Resource = c.DirectResource;
 const L = c.DirectLog;
 const DocumentTree = c.DirectDocumentTree;
 const P = s.TablePartition;
@@ -82,7 +81,6 @@ pub const Policy = struct {
     effective_role: ?u64 = null,
     make_guard: *const fn (*anyopaque, std.mem.Allocator, p.Authorization.Guard, ?p.Authorization.Guard) anyerror!P.Guard,
     registered: *const fn (*anyopaque, a.Kind, u64) anyerror!?p.Authorization.Object,
-    native_resource: ?Resource.Native = null,
     /// Called only inside make_guard's held native authority fence. Each
     /// capability retains its own context through policy wrappers.
     execution: ?struct {
@@ -512,7 +510,7 @@ pub fn maintenanceNext(self: *Self, cursor: *MaintenanceCursor, guard_value: P.G
             if (value.object <= next.through.?) {
                 next.after = value.object;
                 complete = value.object == next.through.?;
-                if (value.resource == null and value.seed != null) selected = value.object;
+                if (value.seed != null) selected = value.object;
             }
         }
     }
@@ -611,7 +609,7 @@ fn ensureRoutes(self: *Self, guard_value: P.Guard) !*Routing.Coverage {
 
 fn validateEntry(self: *Self, value: r.Entry, key: pages.Key) !void {
     try value.validate(self.config());
-    if (!std.meta.eql(key, try r.idKey(value.object)) or value.partition >= self.store.root.next_partition or (value.resource orelse 0) >= self.store.root.next_lsn or (value.log orelse 0) >= self.store.root.next_lsn or (value.document orelse 0) >= self.store.root.next_lsn or (value.descriptor orelse 0) >= self.store.root.next_lsn or (if (value.connector) |connector| connector.at else 0) >= self.store.root.next_lsn) return error.InvalidDirectCatalogEntry;
+    if (!std.meta.eql(key, try r.idKey(value.object)) or value.partition >= self.store.root.next_partition or (value.log orelse 0) >= self.store.root.next_lsn or (value.document orelse 0) >= self.store.root.next_lsn or (value.descriptor orelse 0) >= self.store.root.next_lsn or (if (value.connector) |connector| connector.at else 0) >= self.store.root.next_lsn) return error.InvalidDirectCatalogEntry;
 }
 
 /// The caller takes the selected Table's lock after directory discovery and
@@ -628,7 +626,7 @@ fn openPhysical(self: *Self, allocator: std.mem.Allocator, object: u64, guard_va
         try check(guard_value);
         return null;
     };
-    if (target.resource != null or target.seed == null) {
+    if (target.seed == null) {
         try check(guard_value);
         return null;
     }
@@ -645,14 +643,6 @@ fn openPhysical(self: *Self, allocator: std.mem.Allocator, object: u64, guard_va
     errdefer view.deinit();
     try check(guard_value);
     return view;
-}
-
-fn namedRecord(self: *Self, object: u64) !?Resource.Operation {
-    const target = try self.entry(object) orelse return null;
-    const at = target.resource orelse return null;
-    const value = try self.store.resourceRecord(at);
-    if (value.binding.object.object != object) return error.InvalidDirectCatalogEntry;
-    return value;
 }
 
 fn logRecord(self: *Self, object: u64) !?L.Operation {
@@ -1311,315 +1301,6 @@ fn documentRequirements(self: *Self, policy: Policy, namespace: a.Schema, target
     return c.DocumentAuthority.requirements(self.config().authority, policy.subject, namespace, target, access);
 }
 
-fn resourceRequirements(self: *Self, policy: Policy, binding: Resource.Binding, value: ?Resource.Definition, write: bool) !p.Authorization.Guard {
-    const namespace = try self.authorizationSchema(if (value) |known| known.namespace else if (binding.action == .create) binding.action.create.namespace else return error.CatalogDenied);
-    const target: ?a.Table = if (value) |known| .{ .id = known.object.object, .schema = known.namespace, .authorization = known.authorization } else null;
-    const access: c.DocumentAuthority.Access = if (binding.action == .create and (write or value == null)) .create else if (write) .administer else .inspect;
-    var required = try self.documentRequirements(policy, namespace, target, access);
-    if (binding.action == .create and (write or value == null)) required.selectable = binding.action.create.owner;
-    return required;
-}
-
-fn resourceReason(self: *Self, binding: Resource.Binding, current: P.Guard) !Resource.Reason {
-    if (binding.action == .create) {
-        const proposed = binding.action.create;
-        if (try self.namespacePending(proposed.namespace) != null or try self.entry(binding.object.object) != null) return .object_conflict;
-        _ = try self.schema(proposed.namespace);
-        if (!try self.available(proposed.namespace, proposed.name, binding.object.object, current)) return .name_conflict;
-        return .none;
-    }
-    const known = try self.namedRecord(binding.object.object) orelse return .object_conflict;
-    if (known.phase != .complete or known.retired) return .object_conflict;
-    const value = known.resulting.?;
-    if (try self.namespacePending(value.namespace) != null or try self.pending(binding.object.object, current)) return .object_conflict;
-    if (!std.meta.eql(binding.expected.?, try value.interpretation(self.allocator))) return .stale_definition;
-    if (binding.action == .drop and try self.hasDependents(binding.object.object)) return .dependency;
-    if (binding.action == .rename and !try self.available(value.namespace, binding.action.rename, binding.object.object, current)) return .name_conflict;
-    return .none;
-}
-
-fn recordResource(self: *Self, operation_input: Resource.Operation, previous: ?Resource.Operation, current: P.Guard) !Resource.Operation {
-    var index_batch: s.TreeStore.Batch = .{};
-    try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
-    defer self.store.index.end();
-    var next = self.store.root;
-    var operation = operation_input;
-    next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
-    operation.position = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
-    try operation.validate();
-    const binding = operation.binding;
-    const id = try r.idKey(binding.object.object);
-    const updates_object = if (binding.action == .create) operation.phase == .admitted or previous != null else operation.phase == .complete;
-    if (updates_object) {
-        const target: r.Entry = .{ .object = binding.object.object, .partition = 0, .seed = null, .resource = self.store.root.next_lsn, .log = null, .document = null, .descriptor = null, .connector = null };
-        next.objects = try self.store.tree().put(next.objects, id, try r.pageValue(target));
-    }
-    if (operation.phase == .admitted and binding.action != .drop) {
-        const namespace = if (binding.action == .create) binding.action.create.namespace else operation.resulting.?.namespace;
-        const name = if (binding.action == .create) binding.action.create.name else binding.action.rename;
-        const candidate_name: r.Name = .{ .namespace = namespace, .name = name, .object = binding.object.object, .reservation = binding.identity() };
-        next.names = try self.store.tree().put(next.names, try r.nameKey(namespace, name), try r.pageValue(candidate_name));
-    }
-    if (operation.pending()) {
-        next.pending = try self.store.tree().put(next.pending, id, try r.pageValue(binding.identity()));
-    } else if (previous != null) next.pending = try self.store.tree().remove(next.pending, id);
-    if (operation.phase == .prepared) {
-        next.native_allocations = try self.store.tree().put(next.native_allocations, try r.principalKey(binding.connection.principal), try r.pageValue(binding.identity()));
-    } else if (previous != null and previous.?.phase == .prepared) {
-        next.native_allocations = try self.store.tree().remove(next.native_allocations, try r.principalKey(binding.connection.principal));
-    }
-    try self.store.receiptIdentity(&next, binding.identity());
-    try self.store.publish(next, .{ .resource = operation }, current);
-    return operation;
-}
-
-/// Admission and metadata control share the Table directory and native role
-/// authority. They do not allocate, initialize, retire or delete native data.
-pub fn previewResource(self: *Self, binding: Resource.Binding, policy: Policy) !Resource.Preview {
-    try self.requireInitialized();
-    try binding.validate();
-    if (!binding.connection.matches(self.config()) or binding.connection.principal != policy.subject.principal()) return error.CatalogDenied;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const known = try self.namedRecord(binding.object.object);
-    const value = if (known) |operation| operation.resulting else null;
-    const required = try self.resourceRequirements(policy, binding, value, true);
-    const current = try policy.make_guard(policy.context, arena.allocator(), required, null);
-    try check(current);
-    if (try c.OperationBinding.lookupResource(self.allocator, self.store.objects, binding.identity())) |claimed| try binding.requireSame(claimed);
-    const result: Resource.Preview = .{ .binding = binding, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .current = value, .reason = try self.resourceReason(binding, current) };
-    try check(current);
-    return result;
-}
-
-pub fn resourceOperation(self: *Self, binding: Resource.Binding, command: Resource.Command, policy: Policy) !Resource.Observation {
-    try self.requireInitialized();
-    try binding.validate();
-    if (!binding.connection.matches(self.config()) or binding.connection.principal != policy.subject.principal()) return error.CatalogDenied;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const known = try self.namedRecord(binding.object.object);
-    const definition = if (known) |value| value.resulting else null;
-    const required = try self.resourceRequirements(policy, binding, definition, command != .inspect);
-    const current = try policy.make_guard(policy.context, arena.allocator(), required, null);
-    try check(current);
-    if (try c.OperationBinding.lookupResource(self.allocator, self.store.objects, binding.identity())) |claimed| try binding.requireSame(claimed);
-    const previous = try self.store.resourceOperation(binding);
-    if (command == .inspect or (previous != null and !previous.?.pending())) {
-        try check(current);
-        return if (previous) |value| .{ .operation = value } else .not_observed;
-    }
-    if (command == .execute and previous == null) return error.NamedResourceNotAdmitted;
-    if (command == .admit and previous != null) {
-        try check(current);
-        return .{ .operation = previous.? };
-    }
-    var operation = previous orelse Resource.Operation{ .binding = binding, .position = .{ .partition = self.config().partition, .next_lsn = 1 }, .phase = .admitted, .reason = .none, .allocation = null, .resulting = if (binding.action == .create) null else definition, .retired = false };
-    var publication_guard = current;
-    switch (command) {
-        .inspect => unreachable,
-        .admit => {
-            operation.reason = try self.resourceReason(binding, current);
-            if (operation.reason != .none) operation.phase = .rejected;
-        },
-        .cancel => {
-            // The service first reconciles an accepted native allocation, even
-            // if its reply was lost before the catalog recorded the resource.
-            if (binding.action == .create and operation.allocation != null and operation.resulting == null) {
-                const native = policy.native_resource orelse return error.NamedResourceNativeUnavailable;
-                const allocation_id = native.allocation(native.context, binding, operation.allocation.?) catch |err| if (err == error.ConflictingRetry) null else return err;
-                if (allocation_id != null) return error.NamedResourceAllocationUnreconciled;
-            }
-            operation.phase = .cancelled;
-        },
-        .execute => if (binding.action == .create) {
-            if (operation.phase != .allocated) return .{ .operation = operation };
-            const native = policy.native_resource orelse return error.NamedResourceNativeUnavailable;
-            const value = operation.resulting.?;
-            var native_required = required;
-            const metadata: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = blk: {
-                var requirements_value: [p.Authorization.max_requirements]?p.Authorization.Requirement = @splat(null);
-                requirements_value[0] = .{ .object = .{ .kind = .resource, .id = value.resource }, .privileges = p.State.permission(.inspect) | p.State.permission(.read) };
-                break :blk requirements_value;
-            } };
-            native_required = try native_required.merge(metadata);
-            publication_guard = try native.make_guard(native.context, arena.allocator(), native_required, .{ .binding = binding, .allocation = operation.allocation.?, .resource = value.resource, .initialization = try value.initialization(self.allocator) });
-            try check(publication_guard);
-            operation.phase = .complete;
-        } else {
-            if (binding.action == .drop and try self.hasDependents(binding.object.object)) {
-                operation.phase = .rejected;
-                operation.reason = .dependency;
-            } else {
-                var result = operation.resulting.?;
-                result.revision = try std.math.add(u64, result.revision, 1);
-                if (binding.action == .rename) result.name = binding.action.rename;
-                operation.resulting = result;
-                operation.retired = binding.action == .drop;
-                operation.phase = .complete;
-            }
-        },
-    }
-    try c.OperationBinding.claimResource(self.allocator, self.store.objects, binding);
-    return .{ .operation = try self.recordResource(operation, previous, publication_guard) };
-}
-
-/// A recorded allocation is partial progress, including when the resource has
-/// since retired. The provider checks its original receipt under the same fence
-/// as catalog publication; a caller-supplied numeric ID cannot pass this step.
-pub fn attachResource(self: *Self, binding: Resource.Binding, resource: u64, policy: Policy) !Resource.Observation {
-    const observed = try self.resourceOperation(binding, .inspect, policy);
-    if (observed != .operation or observed.operation.phase != .prepared or binding.action != .create) return observed;
-    try c.Model.nativeId(resource);
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const proposed = binding.action.create;
-    const namespace = try self.schema(proposed.namespace);
-    const registration_value = try policy.registered(policy.context, .document, binding.object.object) orelse return error.CatalogRegistrationRequired;
-    try a.validateObject(self.config().authority, self.config().scope, .document, binding.object.object, a.reference(namespace.authorization), registration_value);
-    if (registration_value.owner != proposed.owner) return error.CatalogIdentityConflict;
-    const result: Resource.Definition = .{ .object = binding.object, .revision = 1, .namespace = proposed.namespace, .name = proposed.name, .authorization = registration_value.reference.id, .resource = resource, .allocating_principal = binding.connection.principal, .allocation = observed.operation.allocation.?, .creation = proposed };
-    var required = try self.resourceRequirements(policy, binding, result, true);
-    var native_required: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = @splat(null) };
-    native_required.requirements[0] = .{ .object = .{ .kind = .resource, .id = resource }, .privileges = p.State.permission(.inspect) };
-    required = try required.merge(native_required);
-    const native = policy.native_resource orelse return error.NamedResourceNativeUnavailable;
-    const current = try native.make_guard(native.context, arena.allocator(), required, .{ .binding = binding, .allocation = observed.operation.allocation.?, .resource = resource, .initialization = null });
-    try check(current);
-    var operation = observed.operation;
-    operation.phase = .allocated;
-    operation.resulting = result;
-    return .{ .operation = try self.recordResource(operation, observed.operation, current) };
-}
-
-pub fn resourceRegistration(self: *Self, binding: Resource.Binding, policy: Policy) !?Registration {
-    const observed = try self.resourceOperation(binding, .inspect, policy);
-    if (observed != .operation or observed.operation.phase != .admitted or binding.action != .create) return null;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const required = try self.resourceRequirements(policy, binding, null, true);
-    const current = try policy.make_guard(policy.context, arena.allocator(), required, null);
-    const namespace = try self.schema(binding.action.create.namespace);
-    const registered_value = try policy.registered(policy.context, .document, binding.object.object);
-    const fence = try current.acquire(current.context);
-    defer current.release(current.context);
-    if (registered_value != null) return null;
-    return .{ .action = .{ .domain = self.config().authority.document_domain, .owner = binding.action.create.owner, .schema = a.reference(namespace.authorization), .binding = try a.binding(self.config().scope, .document, binding.object.object) }, .authorization_revision = fence.policy_epoch - 1 };
-}
-
-/// Rechecked before the service accepts the frozen signed native request. The
-/// native authority separately enforces the caller's ADMIN right on its writer.
-pub fn resourceAllocation(self: *Self, binding: Resource.Binding, policy: Policy) !?p.Growth.Request {
-    const observed = try self.resourceOperation(binding, .inspect, policy);
-    if (observed != .operation or observed.operation.phase != .prepared or binding.action != .create) return null;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const required = try self.resourceAllocationRequirements(binding, policy);
-    try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
-    return try binding.allocation(observed.operation.allocation.?);
-}
-
-fn resourceAllocationRequirements(self: *Self, binding: Resource.Binding, policy: Policy) !p.Authorization.Guard {
-    const namespace = try self.schema(binding.action.create.namespace);
-    const registered_value = try policy.registered(policy.context, .document, binding.object.object) orelse return error.CatalogRegistrationRequired;
-    try a.validateObject(self.config().authority, self.config().scope, .document, binding.object.object, a.reference(namespace.authorization), registered_value);
-    if (registered_value.owner != binding.action.create.owner) return error.CatalogIdentityConflict;
-    var required = try self.resourceRequirements(policy, binding, null, true);
-    var native_required: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = @splat(null) };
-    native_required.requirements[0] = .{ .object = .{ .kind = .process, .id = binding.action.create.writer }, .privileges = p.permission(.admin) };
-    required = try required.merge(native_required);
-    return required;
-}
-
-pub fn prepareResourceAllocation(self: *Self, binding: Resource.Binding, policy: Policy) !Resource.Observation {
-    const observed = try self.resourceOperation(binding, .inspect, policy);
-    if (observed != .operation or observed.operation.phase != .admitted or binding.action != .create) return observed;
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const required = try self.resourceAllocationRequirements(binding, policy);
-    try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
-    // The native sequence belongs to the original caller. Only one declaration
-    // in this catalog may hold its next allocation at a time. Other native
-    // commands can still race; the native receipt/CAS remains authoritative.
-    if (try self.store.tree().get(self.store.root.native_allocations, try r.principalKey(binding.connection.principal)) != null) return error.NativeAllocationBusy;
-    const native = policy.native_resource orelse return error.NamedResourceNativeUnavailable;
-    const allocation = try native.prepare(native.context, binding);
-    const current = try native.make_guard(native.context, arena.allocator(), required, .{ .binding = binding, .allocation = allocation, .resource = null, .initialization = null });
-    try check(current);
-    var operation = observed.operation;
-    operation.allocation = allocation;
-    operation.phase = .prepared;
-    return .{ .operation = try self.recordResource(operation, observed.operation, current) };
-}
-
-pub const ResourceView = struct { definition: Resource.Definition, interpretation: d.Definition, position: d.Position };
-pub fn resolveResource(self: *Self, namespace_id: u64, name: a.Name, policy: Policy) !?ResourceView {
-    try self.requireInitialized();
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const namespace = try self.schema(namespace_id);
-    const initial = try self.guard(arena.allocator(), policy, namespace, null, .schema);
-    try check(initial);
-    const candidate_name = try self.candidate(namespace_id, name) orelse {
-        try check(initial);
-        return null;
-    };
-    const known = try self.namedRecord(candidate_name.object) orelse {
-        try check(initial);
-        return null;
-    };
-    if (known.phase != .complete or known.retired) {
-        try check(initial);
-        return null;
-    }
-    const value = known.resulting.?;
-    if (value.namespace != namespace_id or !std.meta.eql(value.name, name)) {
-        try check(initial);
-        return null;
-    }
-    const required = try self.documentRequirements(policy, namespace, .{ .id = value.object.object, .schema = namespace_id, .authorization = value.authorization }, .inspect);
-    const interpretation = try value.interpretation(self.allocator);
-    try check(try policy.make_guard(policy.context, arena.allocator(), required, null));
-    return .{ .definition = value, .interpretation = interpretation, .position = known.position };
-}
-
-pub const ResourcePage = struct { entries: [pages.page_entries]?ResourceView = @splat(null), next: ?pages.Key, position: d.Position };
-/// One bounded page of catalog metadata. Every accepted definition retains its
-/// publication evidence; this read does not certify current native data access
-/// or resource lifetime. Empty filtered pages still advance their continuation.
-pub fn listResources(self: *Self, namespace_id: u64, after: ?pages.Key, policy: Policy) !ResourcePage {
-    try self.requireInitialized();
-    var arena = std.heap.ArenaAllocator.init(self.allocator);
-    defer arena.deinit();
-    const namespace = try self.schema(namespace_id);
-    var combined = try self.requirements(policy, namespace, null, .schema);
-    try check(try policy.make_guard(policy.context, arena.allocator(), combined, null));
-    const batch = try self.store.tree().scan(self.store.root.objects, after);
-    var result: ResourcePage = .{ .next = batch.next, .position = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn } };
-    var count: usize = 0;
-    for (batch.entries) |slot| if (slot) |item| {
-        const target = try r.fromValue(r.Entry, self.allocator, item.value);
-        try target.validate(self.config());
-        if (!std.meta.eql(item.key, try r.idKey(target.object))) return error.InvalidDirectCatalogEntry;
-        const at = target.resource orelse continue;
-        const known = try self.store.resourceRecord(at);
-        if (known.binding.object.object != target.object) return error.InvalidDirectCatalogEntry;
-        if (known.phase != .complete or known.retired) continue;
-        const value = known.resulting.?;
-        if (value.namespace != namespace_id) continue;
-        const required = try self.documentRequirements(policy, namespace, .{ .id = target.object, .schema = namespace_id, .authorization = value.authorization }, .inspect);
-        check(try policy.make_guard(policy.context, arena.allocator(), required, null)) catch |err| {
-            if (err == error.CatalogDenied or err == error.Forbidden) continue;
-            return err;
-        };
-        combined = try combined.merge(required);
-        result.entries[count] = .{ .definition = value, .interpretation = try value.interpretation(self.allocator), .position = known.position };
-        count += 1;
-    };
-    try check(try policy.make_guard(policy.context, arena.allocator(), combined, null));
-    return result;
-}
-
 fn config(self: *Self) Configuration {
     return self.store.root.configuration;
 }
@@ -2186,7 +1867,7 @@ fn recordReadGuard(self: *Self, allocator: std.mem.Allocator, connection: c.Dire
     var required = try self.requirements(policy, null, null, .database);
     for (parsed.value.objects) |object| {
         const target = try self.entry(object.object) orelse return error.CatalogDenied;
-        const privileges: u64 = if (target.connector != null) c.SourceAuthority.inspect else if (target.log != null) c.LogAuthority.read else if (target.resource != null or target.document != null) a.select else if (target.seed) |seed| switch (seed.kind) {
+        const privileges: u64 = if (target.connector != null) c.SourceAuthority.inspect else if (target.log != null) c.LogAuthority.read else if (target.document != null) a.select else if (target.seed) |seed| switch (seed.kind) {
             .table => a.select,
             .kv => c.KVAuthority.read,
         } else return error.CatalogKindMismatch;
@@ -3929,7 +3610,7 @@ const TransactionPolicy = struct {
     recovery: bool = false,
     epoch: ?P.Guard.Fence = null,
     fn policy(self: *@This()) Policy {
-        return .{ .context = self, .subject = self.original.subject, .make_guard = make, .registered = registered, .native_resource = self.original.native_resource, .execution = self.original.execution };
+        return .{ .context = self, .subject = self.original.subject, .make_guard = make, .registered = registered, .execution = self.original.execution };
     }
     fn make(raw: *anyopaque, allocator: std.mem.Allocator, request: p.Authorization.Guard, prerequisite: ?p.Authorization.Guard) !P.Guard {
         const self: *@This() = @ptrCast(@alignCast(raw));
@@ -3985,7 +3666,7 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
             switch (object.kind) {
                 .table, .kv => {
                     const target = try self.entry(object.object.object) orelse return error.CatalogDenied;
-                    if (target.resource != null or target.document != null or target.log != null) return error.UnsupportedTransactionParticipant;
+                    if (target.document != null or target.log != null) return error.UnsupportedTransactionParticipant;
                     if (target.seed) |seed| if ((seed.kind == .kv) != (object.kind == .kv)) return error.CatalogKindMismatch;
                     if (!try self.selectTransactionTable(&selected, target, policy, scratch.allocator(), false)) return error.CatalogDenied;
                 },
@@ -4013,7 +3694,6 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
                     const target = try r.fromValue(r.Entry, self.allocator, item.value);
                     try target.validate(self.config());
                     if (!std.meta.eql(item.key, try r.idKey(target.object))) return error.InvalidDirectCatalogEntry;
-                    if (target.resource != null) continue;
                     if (target.document != null) {
                         const known = try self.partitionRecord(DocumentTree, target.object) orelse continue;
                         if (known.phase != .complete) continue;
@@ -6533,7 +6213,7 @@ fn open(self: *Self, allocator: std.mem.Allocator, target: r.Entry, control: boo
 }
 
 fn openTransaction(self: *Self, allocator: std.mem.Allocator, target: r.Entry, control: bool, transaction_control: bool) !View {
-    if (target.resource != null or target.document != null or target.log != null) return error.CatalogKindMismatch;
+    if (target.document != null or target.log != null) return error.CatalogKindMismatch;
     const resident = if (transaction_control or self.transaction_read != null) null else self.options.table_owner;
     const original_seed = target.seed orelse return error.CatalogRegistrationRequired;
     const recovery_slot: ?*?P.RecoveryState = if (self.options.table_recovery) |slot|
@@ -6900,12 +6580,6 @@ fn namespaceDependencies(self: *Self, namespace_id: u64, after: ?u64, current: P
             if (named.namespace == namespace_id and (named.pending() or (named.phase == .complete and !named.resulting.?.stored.retired))) return .{ .blocked = true, .after = null };
             continue;
         }
-        if (target.resource) |at| {
-            const named = try self.store.resourceRecord(at);
-            const named_namespace = if (named.resulting) |value| value.namespace else named.binding.action.create.namespace;
-            if (named_namespace == namespace_id and (named.pending() or (named.phase == .complete and !named.retired))) return .{ .blocked = true, .after = null };
-            continue;
-        }
         if (target.seed != null) {
             var view = try self.open(self.allocator, target, true);
             defer view.deinit();
@@ -7080,10 +6754,6 @@ fn pendingWithView(self: *Self, object: u64, existing: ?*View, current: P.Guard)
         const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, operation) orelse return error.InvalidDirectCatalogOperation;
         return (try self.store.partitionOperation(Domain, binding) orelse return error.InvalidDirectCatalogOperation).pending();
     };
-    if (target.resource != null) {
-        const binding = try c.OperationBinding.lookupResource(self.allocator, self.store.objects, operation) orelse return error.InvalidDirectCatalogOperation;
-        return (try self.store.resourceOperation(binding) orelse return error.InvalidDirectCatalogOperation).pending();
-    }
     const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, operation) orelse return error.InvalidDirectCatalogOperation;
     const observed = try self.store.operation(binding) orelse return error.InvalidDirectCatalogOperation;
     if (!observed.pending()) return false;
@@ -7120,15 +6790,6 @@ fn available(self: *Self, namespace: u64, name: a.Name, object: u64, current: P.
         const binding = try c.OperationBinding.lookup(self.allocator, self.store.objects, proposed.reservation) orelse return error.InvalidDirectCatalogOperation;
         return !(try self.store.partitionOperation(Domain, binding) orelse return error.InvalidDirectCatalogOperation).pending();
     };
-    if (target.resource) |at| {
-        const named = try self.store.resourceRecord(at);
-        if (named.phase == .complete and !named.retired) {
-            const value = named.resulting.?;
-            if (value.namespace == namespace and std.meta.eql(value.name, name)) return proposed.object == object;
-        }
-        const binding = try c.OperationBinding.lookupResource(self.allocator, self.store.objects, proposed.reservation) orelse return error.InvalidDirectCatalogOperation;
-        return !(try self.store.resourceOperation(binding) orelse return error.InvalidDirectCatalogOperation).pending();
-    }
     var view: ?View = null;
     defer if (view) |*value| value.deinit();
     if (target.seed != null) {
@@ -7297,7 +6958,7 @@ pub fn admit(self: *Self, request: Request, policy: Policy) !r.Operation {
         operation.reason = reason;
     } else {
         if (request.intent.action == .create) {
-            const target: r.Entry = .{ .object = object, .partition = next.next_partition, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
+            const target: r.Entry = .{ .object = object, .partition = next.next_partition, .seed = null, .log = null, .document = null, .descriptor = null, .connector = null };
             next.next_partition = try std.math.add(u64, next.next_partition, 1);
             next.objects = try self.store.tree().put(next.objects, try r.idKey(object), try r.pageValue(target));
             if (request.intent.native_binding) |kind| {
@@ -7692,18 +7353,14 @@ fn dependentRequirements(self: *Self, policy: Policy, object: d.Object, write: b
             if (seed.kind == .table) return self.requirements(policy, try self.authorizationSchema(view.properties.namespace), view.properties.target(object.object), if (write) .alter else .inspect);
             return self.kvRequirements(policy, try self.authorizationSchema(view.properties.namespace), view.properties.target(object.object), if (write) .administer else .inspect);
         };
-        const known = try self.namedRecord(object.object) orelse return error.CatalogDenied;
-        const value = known.resulting orelse return error.CatalogDenied;
-        return self.documentRequirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, if (write) .administer else .inspect);
+        return error.CatalogDenied;
     }
     var result = try self.requirements(policy, null, null, .database);
     result.requirements[1] = .{ .object = .{ .kind = .resource, .id = object.scope.resource }, .privileges = if (write) 4 else 1 };
     return result;
 }
 
-/// Resource declarations use their catalog metadata authority, never write
-/// access to the shared catalog's backing native resource. Registration may
-/// precede publication after allocation has fixed the exact interpretation.
+/// Dependents must present the exact visible interpretation of their declared kind.
 fn dependentDefinition(self: *Self, dependent: Dependency.Dependent) !bool {
     const object = dependent.interpretation.object;
     if (dependent.kind == .captured or dependent.kind == .maintained)
@@ -7730,15 +7387,10 @@ fn dependentDefinition(self: *Self, dependent: Dependency.Dependent) !bool {
         defer view.deinit();
         return view.table.root.next_lsn != 0 and !view.table.root.retired and std.meta.eql(dependent.interpretation, view.table.root.interpretation);
     }
-    if (dependent.kind == .document) if (try self.partitionRecord(DocumentTree, object.object)) |known| {
-        const value = known.resulting orelse return false;
-        return known.phase == .complete and !value.stored.retired and std.meta.eql(dependent.interpretation, value.stored.declaration.interpretation);
-    };
-    const known = try self.namedRecord(object.object) orelse return false;
-    if ((known.phase != .allocated and known.phase != .complete) or known.retired) return false;
-    const value = known.resulting.?;
     if (dependent.kind != .document) return false;
-    return std.meta.eql(dependent.interpretation, try value.interpretation(self.allocator));
+    const known = try self.partitionRecord(DocumentTree, object.object) orelse return false;
+    const value = known.resulting orelse return false;
+    return known.phase == .complete and !value.stored.retired and std.meta.eql(dependent.interpretation, value.stored.declaration.interpretation);
 }
 
 fn dependencyAdministration(self: *Self, policy: Policy) !p.Authorization.Guard {
@@ -7786,22 +7438,6 @@ fn dependencySource(self: *Self, object: d.Object, policy: Policy, privileges: u
         var required = try self.documentRequirements(policy, try self.authorizationSchema(value.properties.namespace), value.properties.target(object.object), if (privileges == 0) .inspect else .read);
         if (privileges == Dependency.document_read_write) required.requirements[2].?.privileges |= c.DocumentAuthority.mutate;
         return .{ .interpretation = value.stored.declaration.interpretation, .live = known.phase == .complete and !value.stored.retired, .requirements = required };
-    }
-    if (target.resource) |at| {
-        const known = try self.store.resourceRecord(at);
-        const value = known.resulting orelse return error.CatalogDenied;
-        if (!std.meta.eql(value.object, object)) return error.InvalidDirectCatalogEntry;
-        // SELECT is the shared logical read requirement. It maps to native
-        // INSPECT/READ for named Document data; row mutation masks are not
-        // meaningful for these source kinds and must not be reinterpreted.
-        if (privileges != 0 and privileges != a.select) return error.InvalidCatalogDependency;
-        var required = try self.documentRequirements(policy, try self.authorizationSchema(value.namespace), .{ .id = object.object, .schema = value.namespace, .authorization = value.authorization }, if (privileges == 0) .inspect else .read);
-        if (privileges != 0) {
-            var native: p.Authorization.Guard = .{ .subject = policy.subject, .requirements = @splat(null) };
-            native.requirements[0] = .{ .object = .{ .kind = .resource, .id = value.resource }, .privileges = p.State.permission(.inspect) | p.State.permission(.read) };
-            required = try required.merge(native);
-        }
-        return .{ .interpretation = try value.interpretation(self.allocator), .live = known.phase == .complete and !known.retired, .requirements = required };
     }
     const seed = target.seed orelse return error.CatalogDenied;
     const allowed = if (seed.kind == .kv) c.KVAuthority.all_privileges else a.table_actions;
@@ -9551,7 +9187,7 @@ fn recordDescriptor(self: *Self, input: Descriptor.Operation, current: P.Guard) 
     try operation.validate();
     if (operation.phase == .applied) {
         const stored = operation.resulting.?;
-        const target: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = self.store.root.next_lsn, .connector = null };
+        const target: r.Entry = .{ .object = stored.interpretation.object.object, .partition = 0, .seed = null, .log = null, .document = null, .descriptor = self.store.root.next_lsn, .connector = null };
         next.objects = try self.store.tree().put(next.objects, try r.idKey(target.object), try r.pageValue(target));
         next.descriptor_definitions = try self.store.tree().put(next.descriptor_definitions, try Descriptor.definitionKey(stored.interpretation), try r.pageValue(stored));
         if (operation.binding.action == .create or operation.binding.action == .rename) {
@@ -9965,7 +9601,7 @@ fn recordConnector(self: *Self, input: Connector.Operation, prior_operation: ?Co
     }
     const id = try r.idKey(operation.binding.target.object);
     if (operation.pending() or operation.phase == .applied or (prior_operation != null and prior_operation.?.pending())) {
-        const target: r.Entry = .{ .object = operation.binding.target.object, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = self.store.root.next_lsn, .state = operation.resulting orelse operation.previous } };
+        const target: r.Entry = .{ .object = operation.binding.target.object, .partition = 0, .seed = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = self.store.root.next_lsn, .state = operation.resulting orelse operation.previous } };
         next.objects = try self.store.tree().put(next.objects, id, try r.pageValue(target));
         if (operation.pending()) {
             next.pending = try self.store.tree().put(next.pending, id, try r.pageValue(operation.binding.identity));

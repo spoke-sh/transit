@@ -23,7 +23,6 @@ pub const Execution = struct {
     capture_read: ?*const fn (*anyopaque, std.mem.Allocator, *D, D.Policy, w.Connection, c.DirectSourceRead.Request) anyerror!c.DirectSourceRead.Result = null,
     ddl: *const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!D.Observation,
     namespace: *const fn (*anyopaque, *D, c.DirectNamespace.Binding, D.Policy, u16) anyerror!c.DirectNamespace.Observation,
-    resource: ?*const fn (*anyopaque, *D, c.DirectResource.Binding, D.Policy, c.DirectResource.Command, u16, ?c.DirectResource.SignedAllocation) anyerror!c.DirectResource.Observation = null,
     source: ?*const fn (*anyopaque, *D, c.DirectSource.Request, D.Policy, u16) anyerror!c.DirectSource.Observation = null,
     descriptor: ?*const fn (*anyopaque, *D, c.DirectDefinition.Request, D.Policy, u16) anyerror!c.DirectDefinition.Observation = null,
     document_tree: ?*const fn (*anyopaque, *D, d.Binding, D.Policy, u16) anyerror!c.DirectDocumentTree.Observation = null,
@@ -323,10 +322,6 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             const value = @field(action.*, @tagName(action_tag));
             return .{ .dependencies = try catalog.dependencyPage(value.selection, value.cursor, value.authority, policy) };
         },
-        .resource_preview => {
-            const binding = @field(action.*, @tagName(action_tag));
-            return .{ .resource_preview = try catalog.previewResource(binding, policy) };
-        },
         .log_preview, .document_tree_preview => {
             const Domain = if (action_tag == .log_preview) c.DirectLog else c.DirectDocumentTree;
             const result_field = if (Domain == c.DirectLog) "log_preview" else "document_tree_preview";
@@ -385,32 +380,6 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
                 break :blk std.mem.readInt(u64, cursor.data[0..8], .big);
             } else null;
             return @unionInit(w.Result, result_field, .{ .entries = page.entries, .next = next, .position = page.position });
-        },
-        .resource_operation => {
-            const value = @field(action.*, @tagName(action_tag));
-
-            if (value.command == .inspect or value.command == .admit) return .{ .resource_operation = try catalog.resourceOperation(value.binding, value.command, policy) };
-            const run = execution.resource orelse return error.NamedResourceNativeUnavailable;
-            return .{ .resource_operation = try run(execution.context, catalog, value.binding, policy, value.command, value.steps, value.signed_allocation) };
-        },
-        .resource_lookup => {
-            const value = @field(action.*, @tagName(action_tag));
-            return .{ .resource_lookup = try catalog.resolveResource(value.namespace, try .init(value.name), policy) };
-        },
-        .resource_list => {
-            const value = @field(action.*, @tagName(action_tag));
-
-            var bytes: [8]u8 = undefined;
-            const after = if (value.after) |id| blk: {
-                std.mem.writeInt(u64, &bytes, id, .big);
-                break :blk try c.storage.TreeStore.pages.Key.init(&bytes);
-            } else null;
-            const page = try catalog.listResources(value.namespace, after, policy);
-            const next = if (page.next) |cursor| blk: {
-                if (cursor.len != 8) return error.InvalidCatalogCursor;
-                break :blk std.mem.readInt(u64, cursor.data[0..8], .big);
-            } else null;
-            return .{ .resource_list = .{ .entries = page.entries, .next = next, .position = page.position } };
         },
         .namespace_preview => {
             const binding = @field(action.*, @tagName(action_tag));

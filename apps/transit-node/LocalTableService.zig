@@ -237,7 +237,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         return error.ClientRoutingPageAdvanced;
     }
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
-    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_source = executeDocumentSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
+    const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .log = executeLog, .document_tree = executeDocumentTree, .descriptor = executeDescriptor, .source = executeSource, .document_source = executeDocumentSource, .document_data = executeDocumentData, .stream = executeStream, .queue = executeQueue };
     const result = if (request.transaction) |selected|
         try c.DirectTransactionRead.apply(allocator, catalog, policy.policy(), selected, request.action, execution)
     else
@@ -451,11 +451,6 @@ fn executeNamespace(raw: *anyopaque, catalog: *D, binding: c.DirectNamespace.Bin
     return (try runner.runNamespace(catalog, binding, policy, steps)).observation;
 }
 
-fn executeResource(raw: *anyopaque, catalog: *D, binding: c.DirectResource.Binding, policy: D.Policy, command: c.DirectResource.Command, steps: u16, signed_allocation: ?c.DirectResource.SignedAllocation) !c.DirectResource.Observation {
-    const self: *Self = @ptrCast(@alignCast(raw));
-    var runner: Runner = .{ .engine = self.engine, .principal = self.registrar.principal, .key = self.registrar.key, .role = self.registrar.role };
-    return (try runner.runResource(catalog, binding, policy, command, steps, signed_allocation)).observation;
-}
 fn executeLog(raw: *anyopaque, catalog: *D, binding: d.Binding, policy: D.Policy, steps: u16) !c.DirectLog.Observation {
     const self: *Self = @ptrCast(@alignCast(raw));
     var runner: Runner = .{ .engine = self.engine, .principal = self.registrar.principal, .key = self.registrar.key, .role = self.registrar.role };

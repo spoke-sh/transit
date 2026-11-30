@@ -142,6 +142,13 @@ coordinated final SDK qualification remain open.
 · [Signed data and lifecycle](../../contracts/DIRECT_TABLE_V1.md)
 · [Caller recovery](../../packages/zig/transit-data-client/README.md)
 
+The partitioned catalog declaration now owns named Document initialization and
+publication. The current definition rejects the retired resource operation and
+stored catalog shape. The disk schedules recovered two named collections across
+interrupted publication and verified all 139 collections, values and pins after
+authority loss. The captured-query and public SDK cutovers remain separate
+review gates. [Executed partition recovery](../history/qualification/storage.md#partitioned-document-catalog-recovery--2026-11-30)
+
 ### Signed Station capture callers and inspection
 
 At runtime `36925f89d` and SDK `2a910481`, the installed Python and Node

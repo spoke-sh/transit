@@ -5236,7 +5236,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+                        "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
                       ]
                     },
                     "code": {
@@ -7317,7 +7317,7 @@
                   "definition": {
                     "type": "string",
                     "enum": [
-                      "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+                      "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
                     ]
                   },
                   "code": {
@@ -15939,7 +15939,7 @@
           "T61": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T62": {
@@ -21307,7 +21307,7 @@
           "T5": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T6": {
@@ -21707,7 +21707,7 @@
           "T25": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T26": {
@@ -22123,7 +22123,7 @@
               "consistency"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
               "sources": 2,
               "active_queries": 1,
               "page_rows": 1,
@@ -22136,7 +22136,7 @@
           "T3": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T4": {
@@ -22622,7 +22622,7 @@
               "executed"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
               "executed": false
             }
           },
@@ -22698,7 +22698,7 @@
           "T29": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T30": {
@@ -25838,7 +25838,7 @@
               "requests"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             }
           },
           "T129": {
@@ -25998,7 +25998,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -26067,23 +26067,11 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "resources"
-                ],
-                "properties": {
-                  "resources": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T36"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
                   "document_head"
                 ],
                 "properties": {
                   "document_head": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T37"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T36"
                   }
                 }
               },
@@ -26095,7 +26083,7 @@
                 ],
                 "properties": {
                   "document_collections": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T39"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T38"
                   }
                 }
               },
@@ -26107,7 +26095,7 @@
                 ],
                 "properties": {
                   "document_operations": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T39"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T38"
                   }
                 }
               },
@@ -26119,7 +26107,7 @@
                 ],
                 "properties": {
                   "table": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T40"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T39"
                   }
                 }
               },
@@ -26131,7 +26119,7 @@
                 ],
                 "properties": {
                   "storage": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T41"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T40"
                   }
                 }
               },
@@ -26143,7 +26131,7 @@
                 ],
                 "properties": {
                   "dependencies": {
-                    "$ref": "#/components/schemas/CatalogRequest/$defs/T44"
+                    "$ref": "#/components/schemas/CatalogRequest/$defs/T43"
                   }
                 }
               }
@@ -26938,27 +26926,6 @@
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
-              "namespace",
-              "cursor"
-            ],
-            "properties": {
-              "namespace": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T7"
-              },
-              "cursor": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T31"
-              }
-            },
-            "required": [
-              "namespace",
-              "cursor"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T37": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
               "interpretation",
               "partition",
               "document"
@@ -26968,7 +26935,7 @@
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T21"
               },
               "partition": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T38"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T37"
               },
               "document": {
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T6"
@@ -26981,14 +26948,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T38": {
+          "T37": {
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295,
             "x-transit-bits": 32,
             "x-transit-signed": false
           },
-          "T39": {
+          "T38": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27009,7 +26976,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T40": {
+          "T39": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27035,7 +27002,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T41": {
+          "T40": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27059,7 +27026,7 @@
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T6"
               },
               "interpretation": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T42"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T41"
               }
             },
             "required": [
@@ -27071,7 +27038,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T42": {
+          "T41": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27091,7 +27058,7 @@
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T6"
               },
               "retired": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T43"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T42"
               }
             },
             "required": [
@@ -27102,10 +27069,10 @@
             ],
             "x-transit-defaults": {}
           },
-          "T43": {
+          "T42": {
             "type": "boolean"
           },
-          "T44": {
+          "T43": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27115,13 +27082,13 @@
             ],
             "properties": {
               "selection": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T45"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T44"
               },
               "authority": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T46"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T45"
               },
               "cursor": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T47"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T46"
               }
             },
             "required": [
@@ -27131,7 +27098,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T45": {
+          "T44": {
             "oneOf": [
               {
                 "type": "object",
@@ -27159,24 +27126,24 @@
               }
             ]
           },
-          "T46": {
+          "T45": {
             "type": "string",
             "enum": [
               "dependent",
               "catalog_administrator"
             ]
           },
-          "T47": {
+          "T46": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T48"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T47"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T48": {
+          "T47": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -27195,10 +27162,10 @@
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T29"
               },
               "selection": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T45"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T44"
               },
               "authority": {
-                "$ref": "#/components/schemas/CatalogRequest/$defs/T46"
+                "$ref": "#/components/schemas/CatalogRequest/$defs/T45"
               },
               "position": {
                 "$ref": "#/components/schemas/CatalogRequest/$defs/T34"
@@ -27300,23 +27267,11 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "resources"
-                ],
-                "properties": {
-                  "resources": {
-                    "$ref": "#/components/schemas/CatalogResponse/$defs/T271"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
                   "table"
                 ],
                 "properties": {
                   "table": {
-                    "$ref": "#/components/schemas/CatalogResponse/$defs/T281"
+                    "$ref": "#/components/schemas/CatalogResponse/$defs/T271"
                   }
                 }
               },
@@ -27328,7 +27283,7 @@
                 ],
                 "properties": {
                   "storage": {
-                    "$ref": "#/components/schemas/CatalogResponse/$defs/T284"
+                    "$ref": "#/components/schemas/CatalogResponse/$defs/T274"
                   }
                 }
               },
@@ -27340,7 +27295,7 @@
                 ],
                 "properties": {
                   "dependencies": {
-                    "$ref": "#/components/schemas/CatalogResponse/$defs/T286"
+                    "$ref": "#/components/schemas/CatalogResponse/$defs/T276"
                   }
                 }
               }
@@ -27466,7 +27421,7 @@
             ],
             "x-transit-defaults": {
               "version": 1,
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
               "max_columns": 128,
               "max_rows": 1024,
               "max_sql_bytes": 1048576,
@@ -27486,7 +27441,7 @@
           "T4": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T5": {
@@ -32386,7 +32341,7 @@
           "T182": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T183": {
@@ -33743,7 +33698,7 @@
           "T239": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T240": {
@@ -34326,274 +34281,13 @@
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
-              "entries",
-              "next",
-              "position"
-            ],
-            "properties": {
-              "entries": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T272"
-              },
-              "next": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T20"
-              },
-              "position": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T26"
-              }
-            },
-            "required": [
-              "entries",
-              "next",
-              "position"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T272": {
-            "type": "array",
-            "minItems": 8,
-            "maxItems": 8,
-            "items": {
-              "$ref": "#/components/schemas/CatalogResponse/$defs/T273"
-            }
-          },
-          "T273": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T274"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "T274": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "definition",
-              "interpretation",
-              "position"
-            ],
-            "properties": {
-              "definition": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T275"
-              },
-              "interpretation": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T31"
-              },
-              "position": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T26"
-              }
-            },
-            "required": [
-              "definition",
-              "interpretation",
-              "position"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T275": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "object",
-              "revision",
-              "namespace",
-              "name",
-              "authorization",
-              "resource",
-              "allocating_principal",
-              "allocation",
-              "creation"
-            ],
-            "properties": {
-              "object": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T32"
-              },
-              "revision": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
-              },
-              "namespace": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "name": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
-              },
-              "authorization": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "resource": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "allocating_principal": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "allocation": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T276"
-              },
-              "creation": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T277"
-              }
-            },
-            "required": [
-              "object",
-              "revision",
-              "namespace",
-              "name",
-              "authorization",
-              "resource",
-              "allocating_principal",
-              "allocation",
-              "creation"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T276": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "sequence"
-            ],
-            "properties": {
-              "sequence": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              }
-            },
-            "required": [
-              "sequence"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T277": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "namespace",
-              "name",
-              "owner",
-              "writer",
-              "owned",
-              "deadline_ms",
-              "history_ms",
-              "spec"
-            ],
-            "properties": {
-              "namespace": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "name": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
-              },
-              "owner": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "writer": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
-              },
-              "owned": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T17"
-              },
-              "deadline_ms": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T23"
-              },
-              "history_ms": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T23"
-              },
-              "spec": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T278"
-              }
-            },
-            "required": [
-              "namespace",
-              "name",
-              "owner",
-              "writer",
-              "owned",
-              "deadline_ms",
-              "history_ms",
-              "spec"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T278": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "document"
-                ],
-                "properties": {
-                  "document": {
-                    "$ref": "#/components/schemas/CatalogResponse/$defs/T279"
-                  }
-                }
-              }
-            ]
-          },
-          "T279": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "document",
-              "type_revision",
-              "limits"
-            ],
-            "properties": {
-              "document": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
-              },
-              "type_revision": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T6"
-              },
-              "limits": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T280"
-              }
-            },
-            "required": [
-              "document",
-              "type_revision",
-              "limits"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T280": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "record_bytes",
-              "staging_bytes",
-              "staging_records"
-            ],
-            "properties": {
-              "record_bytes": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T6"
-              },
-              "staging_bytes": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
-              },
-              "staging_records": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T6"
-              }
-            },
-            "required": [
-              "record_bytes",
-              "staging_bytes",
-              "staging_records"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T281": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
               "metadata",
               "preview_sql",
               "expected_definition"
             ],
             "properties": {
               "metadata": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T282"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T272"
               },
               "preview_sql": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T11"
@@ -34609,7 +34303,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T282": {
+          "T272": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34622,7 +34316,7 @@
             ],
             "properties": {
               "binding": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T283"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T273"
               },
               "authorization": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
@@ -34650,7 +34344,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T283": {
+          "T273": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34686,7 +34380,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T284": {
+          "T274": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34695,10 +34389,10 @@
             ],
             "properties": {
               "binding": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T283"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T273"
               },
               "observed": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T285"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T275"
               }
             },
             "required": [
@@ -34707,7 +34401,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T285": {
+          "T275": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34818,7 +34512,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T286": {
+          "T276": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34828,10 +34522,10 @@
             ],
             "properties": {
               "entries": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T287"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T277"
               },
               "next": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T294"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T284"
               },
               "position": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T26"
@@ -34844,25 +34538,25 @@
             ],
             "x-transit-defaults": {}
           },
-          "T287": {
+          "T277": {
             "type": "array",
             "minItems": 4,
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/CatalogResponse/$defs/T288"
+              "$ref": "#/components/schemas/CatalogResponse/$defs/T278"
             }
           },
-          "T288": {
+          "T278": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T289"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T279"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T289": {
+          "T279": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34876,13 +34570,13 @@
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T31"
               },
               "dependent": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T290"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T280"
               },
               "privileges": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T10"
               },
               "foreign_key": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T292"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T282"
               }
             },
             "required": [
@@ -34895,7 +34589,7 @@
               "foreign_key": null
             }
           },
-          "T290": {
+          "T280": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34904,7 +34598,7 @@
             ],
             "properties": {
               "kind": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T291"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T281"
               },
               "interpretation": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T31"
@@ -34916,7 +34610,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T291": {
+          "T281": {
             "type": "string",
             "enum": [
               "kv",
@@ -34935,17 +34629,17 @@
               "sink"
             ]
           },
-          "T292": {
+          "T282": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T293"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T283"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T293": {
+          "T283": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34966,17 +34660,17 @@
             ],
             "x-transit-defaults": {}
           },
-          "T294": {
+          "T284": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T295"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T285"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T295": {
+          "T285": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -34995,10 +34689,10 @@
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T22"
               },
               "selection": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T296"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T286"
               },
               "authority": {
-                "$ref": "#/components/schemas/CatalogResponse/$defs/T297"
+                "$ref": "#/components/schemas/CatalogResponse/$defs/T287"
               },
               "position": {
                 "$ref": "#/components/schemas/CatalogResponse/$defs/T26"
@@ -35017,7 +34711,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T296": {
+          "T286": {
             "oneOf": [
               {
                 "type": "object",
@@ -35045,7 +34739,7 @@
               }
             ]
           },
-          "T297": {
+          "T287": {
             "type": "string",
             "enum": [
               "dependent",
@@ -35111,7 +34805,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -35532,7 +35226,7 @@
           "T11": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T12": {
@@ -36050,7 +35744,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -36743,7 +36437,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -36909,7 +36603,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -37450,7 +37144,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -37674,7 +37368,7 @@
               "lifetime_ms"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
               "readers": 4,
               "window_rows": 100,
               "window_bytes": 2097152,
@@ -37684,7 +37378,7 @@
           "T2": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T3": {
@@ -37803,7 +37497,7 @@
               "stopped"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             }
           },
           "T10": {
@@ -39560,7 +39254,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T2": {
@@ -39941,7 +39635,7 @@
               "namespace"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
               "cells": 4,
               "rows": 10000,
               "value_bytes": 16777216,
@@ -39953,7 +39647,7 @@
           "T2": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "T3": {
@@ -40338,7 +40032,7 @@
               "stopped"
             ],
             "x-transit-defaults": {
-              "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             }
           },
           "T23": {
@@ -42081,7 +41775,7 @@
           "definition": {
             "type": "string",
             "enum": [
-              "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+              "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
             ]
           },
           "profile": {
@@ -42146,7 +41840,7 @@
           "features"
         ],
         "x-transit-defaults": {
-          "definition": "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47",
+          "definition": "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7",
           "profile": "native_v1"
         }
       },

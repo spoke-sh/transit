@@ -13,7 +13,7 @@ import jsonschema
 from interfaces.http.serving import Key
 
 root = ROOT
-definition = "0b766162b9217907f0f615a4effdb7f2ea77c262f037a2a2c6bc2ccb8b702c47"
+definition = "1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7"
 raw = sys.stdin.buffer.read()
 schema = json.loads(raw)
 jsonschema.Draft202012Validator.check_schema(schema)
@@ -171,19 +171,6 @@ with tempfile.TemporaryDirectory(prefix="transit-direct-contract-") as directory
     assert len(edge_bytes) == 169
     edge_digest = hashlib.sha256(b"transit.catalog.dependency.v1\0" + edge_bytes).digest()
     dependency_fixture = {"request": dependency_request, "public_key": public_key, "edge_digest": list(edge_digest)}
-    resource_create = {"namespace": 1, "name": {"len": 6, "bytes": [*b"values", *([0] * 57)]}, "owner": 19, "writer": 17,
-                       "owned": False, "deadline_ms": None, "history_ms": None,
-                       "spec": {"document": {"document": 91, "type_revision": 1, "limits": {"record_bytes": 4096, "staging_bytes": 16384, "staging_records": 4}}}}
-    resource_binding = {"definition": definition, "connection": request_input["connection"], "operation": 2**64 - 1,
-                        "object": {"scope": request_input["connection"]["scope"], "branch": 1, "object": 2**64 - 2},
-                        "expected": None, "action": {"create": resource_create}}
-    resource_input = {**request_input, "action": {"resource_operation": {"binding": resource_binding, "command": "admit", "steps": 1, "signed_allocation": None}}}
-    resource_claim = {**claim, "context": list(hashlib.sha256(b"transit.table.direct.request.v1\0" + canonical(resource_input)).digest())}
-    resource_request = {**resource_input, "proof": {"claim": resource_claim, "signature": key.sign(hashlib.sha256(b"transit.authorization.subject.v1\0" + canonical(resource_claim)).digest())}}
-    resource_definition = {"object": resource_binding["object"], "revision": 1, "namespace": 1, "name": resource_create["name"], "authorization": 20,
-                           "resource": 21, "allocating_principal": 4, "allocation": {"sequence": 22}, "creation": resource_create}
-    resource_digest = hashlib.sha256(b"transit.catalog.native-resource.v1\0" + canonical(resource_definition)).digest()
-    resource_fixture = {"request": resource_request, "public_key": public_key, "resource": resource_definition, "digest": list(resource_digest)}
     # Independent native-intent digest and signed lifecycle envelope. A rename
     # needs no fabricated binary schema and retains full-width original IDs.
     def native_name(value):
@@ -461,7 +448,6 @@ for columns in ("abc", [0] * 129):
     invalid["action"]["column_scan"]["columns"] = columns
     assert not validator.is_valid(invalid)
 validator.validate(dependency_request)
-validator.validate(resource_request)
 validator.validate(log_request)
 validator.validate(tree_request)
 validator.validate(kv_declaration_request)
@@ -527,14 +513,6 @@ for field in ("target", "operation", "group", "from", "until", "timestamp"):
 for field in ("binding", "kind", "namespace", "name", "action"):
     invalid = copy.deepcopy(log_request)
     del invalid["action"]["log_admit"][field]
-    assert not validator.is_valid(invalid), field
-for field in ("definition", "connection", "operation", "object", "expected", "action"):
-    invalid = copy.deepcopy(resource_request)
-    del invalid["action"]["resource_operation"]["binding"][field]
-    assert not validator.is_valid(invalid), field
-for field in ("owned", "deadline_ms", "history_ms", "spec"):
-    invalid = copy.deepcopy(resource_request)
-    del invalid["action"]["resource_operation"]["binding"]["action"]["create"][field]
     assert not validator.is_valid(invalid), field
 for field in ("definition", "connection", "operation", "edge", "action", "authority"):
     invalid = copy.deepcopy(dependency_request)
@@ -691,9 +669,6 @@ persist(root / "packages/zig/transit-catalog/src/fixtures/direct-table-current-r
         (json.dumps(current_fixture, ensure_ascii=False, indent=2) + "\n").encode())
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-dependency-v1.json",
         (json.dumps(dependency_fixture, ensure_ascii=False, indent=2) + "\n").encode())
-persist(root / "packages/zig/transit-catalog/src/fixtures/direct-resource-v1.json",
-        (json.dumps(resource_fixture, ensure_ascii=False, indent=2) + "\n").encode())
-
 # The native catalog intent uses its fixed 63-byte UTF-8 Name representation;
 # the saved envelope uses the public JSON writer's exact array representation.
 native_intent = {"kind": "table", "namespace": 1, "name": {"len": 6, "bytes": "events" + "\0" * 57}, "action": {"drop": {}}}
@@ -1257,14 +1232,15 @@ host_resource = {"definition": definition, "connection": host_reference["connect
                          "document": str(2**64 - 1), "type_revision": 1,
                          "limits": {"record_bytes": 4096, "staging_bytes": str(2**64 - 1), "staging_records": 4}}}}}}
 host_resource_action = {"resources": {"operation": {"binding": host_resource, "command": "execute", "steps": 64}}}
-host_action_validator.validate(host_resource_action)
-for field in ("definition", "connection", "operation", "object", "expected", "action"):
-    missing = copy.deepcopy(host_resource_action)
-    del missing["resources"]["operation"]["binding"][field]
-    assert not host_action_validator.is_valid(missing), field
-numeric_document = copy.deepcopy(host_resource_action)
-numeric_document["resources"]["operation"]["binding"]["action"]["create"]["spec"]["document"]["document"] = 2**64 - 1
-assert not host_action_validator.is_valid(numeric_document)
+assert not host_action_validator.is_valid(host_resource_action), "superseded writer-backed allocation"
+document_prepare = {"definition": definition, "namespace": 1, "name": "named_document",
+                    "operation": str(2**64 - 1), "action": {"drop": host_edge["source"]}}
+host_action_validator.validate({"documents": {"prepare": document_prepare}})
+for field in ("definition", "namespace", "name", "operation", "action"):
+    missing = copy.deepcopy(document_prepare)
+    del missing[field]
+    assert not host_action_validator.is_valid({"documents": {"prepare": missing}}), field
+assert not host_action_validator.is_valid({"documents": {"prepare": {**document_prepare, "operation": 2**64 - 1}}})
 host_namespace = {"definition": definition, "connection": host_reference["connection"], "operation": str(2**64 - 1),
                   "namespace": 43, "expected": None, "action": {"create": {"name": "host_namespace", "owner": 1}}}
 host_namespace_action = {"administration": {"preview_namespace": host_namespace}}

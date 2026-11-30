@@ -86,9 +86,6 @@ pub const Entry = struct {
     object: u64,
     partition: u64,
     seed: ?storage.TableDeclaration.Stored,
-    /// Control-log record owning the latest named native-resource state.
-    /// Mandatory null for Tables; no second name or object directory exists.
-    resource: ?u64,
     /// Latest Stream/Queue lifecycle record in this same control log.
     log: ?u64,
     /// Control-log position for a direct Document tree and its reserved partition range.
@@ -98,18 +95,18 @@ pub const Entry = struct {
     /// Historical operation receipts retain their original log position.
     connector: ?struct { at: u64, state: ?c.DirectSource.State },
     pub fn partitioned(comptime field: []const u8, object: u64, first: u64, at: u64) Entry {
-        var entry: Entry = .{ .object = object, .partition = first, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
+        var entry: Entry = .{ .object = object, .partition = first, .seed = null, .log = null, .document = null, .descriptor = null, .connector = null };
         @field(entry, field) = at;
         return entry;
     }
     pub fn validate(self: Entry, config: Configuration) !void {
         if (self.object == 0) return error.InvalidDirectCatalogEntry;
         if (self.document) |at| {
-            if (at == 0 or self.partition <= config.partition or self.seed != null or self.log != null or self.resource != null or self.descriptor != null or self.connector != null) return error.InvalidDirectCatalogEntry;
+            if (at == 0 or self.partition <= config.partition or self.seed != null or self.log != null or self.descriptor != null or self.connector != null) return error.InvalidDirectCatalogEntry;
             return;
         }
         if (self.connector) |connector| {
-            if (connector.at == 0 or self.partition != 0 or self.seed != null or self.resource != null or self.log != null or self.descriptor != null) return error.InvalidDirectCatalogEntry;
+            if (connector.at == 0 or self.partition != 0 or self.seed != null or self.log != null or self.descriptor != null) return error.InvalidDirectCatalogEntry;
             if (connector.state) |state| {
                 try state.validate();
                 const id = state.declaration.interpretation.object;
@@ -118,15 +115,11 @@ pub const Entry = struct {
             return;
         }
         if (self.descriptor) |at| {
-            if (at == 0 or self.partition != 0 or self.seed != null or self.resource != null or self.log != null) return error.InvalidDirectCatalogEntry;
+            if (at == 0 or self.partition != 0 or self.seed != null or self.log != null) return error.InvalidDirectCatalogEntry;
             return;
         }
         if (self.log) |at| {
-            if (at == 0 or self.resource != null or self.seed != null or self.partition <= config.partition) return error.InvalidDirectCatalogEntry;
-            return;
-        }
-        if (self.resource) |at| {
-            if (at == 0 or self.partition != 0 or self.seed != null) return error.InvalidDirectCatalogEntry;
+            if (at == 0 or self.seed != null or self.partition <= config.partition) return error.InvalidDirectCatalogEntry;
             return;
         }
         if (self.partition <= config.partition) return error.InvalidDirectCatalogEntry;
@@ -165,7 +158,6 @@ pub const Root = struct {
     names: ?pages.Reference,
     operations: ?pages.Reference,
     pending: ?pages.Reference,
-    native_allocations: ?pages.Reference,
     dependents: ?pages.Reference,
     dependencies: ?pages.Reference,
     client_tokens: ?pages.Reference,
@@ -190,7 +182,7 @@ pub const Root = struct {
     native_bindings: ?pages.Reference,
     pub fn empty(config: Configuration) !Root {
         try config.validate();
-        return .{ .configuration = config, .next_lsn = 0, .next_partition = config.partition + 1, .initialized = false, .schemas = null, .schema_names = null, .namespace_claims = null, .namespace_pending = null, .objects = null, .names = null, .operations = null, .pending = null, .native_allocations = null, .dependents = null, .dependencies = null, .client_tokens = null, .client_token_count = 0, .routed_count = 0, .client_operations = null, .client_pending = null, .client_accounts = null, .branches = null, .branch_names = null, .branch_owners = null, .history_transactions = null, .descriptor_definitions = null, .source_writers = null, .source_operation_count = 0, .source_reserved_bytes = 0, .queue_transfer_sources = null, .queue_transfer_pending = null, .transaction_records = null, .native_bindings = null };
+        return .{ .configuration = config, .next_lsn = 0, .next_partition = config.partition + 1, .initialized = false, .schemas = null, .schema_names = null, .namespace_claims = null, .namespace_pending = null, .objects = null, .names = null, .operations = null, .pending = null, .dependents = null, .dependencies = null, .client_tokens = null, .client_token_count = 0, .routed_count = 0, .client_operations = null, .client_pending = null, .client_accounts = null, .branches = null, .branch_names = null, .branch_owners = null, .history_transactions = null, .descriptor_definitions = null, .source_writers = null, .source_operation_count = 0, .source_reserved_bytes = 0, .queue_transfer_sources = null, .queue_transfer_pending = null, .transaction_records = null, .native_bindings = null };
     }
     pub fn validate(self: Root) !void {
         try self.configuration.validate();
@@ -252,7 +244,7 @@ pub const Record = struct {
     definition: p.Growth.Definition,
     previous: [32]u8,
     root: Root,
-    action: union(enum) { initialize, operation: Operation, assertion: c.NameAssertion.Outcome, namespace: c.DirectNamespace.Operation, dependency: c.DirectDependency.Outcome, resource: c.DirectResource.Operation, log: c.DirectLog.Operation, document: c.DirectDocumentTree.Operation, descriptor: c.DirectDefinition.Operation, connector: c.DirectSource.Operation, client_token: c.DirectClientToken.Progress, transaction_record: c.DirectTransactionRecord.Publication },
+    action: union(enum) { initialize, operation: Operation, assertion: c.NameAssertion.Outcome, namespace: c.DirectNamespace.Operation, dependency: c.DirectDependency.Outcome, log: c.DirectLog.Operation, document: c.DirectDocumentTree.Operation, descriptor: c.DirectDefinition.Operation, connector: c.DirectSource.Operation, client_token: c.DirectClientToken.Progress, transaction_record: c.DirectTransactionRecord.Publication },
     pub fn validate(self: Record, position: u64) !void {
         try self.root.validate();
         if (self.root.next_lsn != try std.math.add(u64, position, 1) or !self.root.initialized) return error.InvalidDirectCatalogHistory;
@@ -279,10 +271,6 @@ pub const Record = struct {
             .client_token => |value| {
                 try value.validate();
                 if (position == 0 or !value.receipt.binding.key.connection.matches(self.root.configuration) or value.revision.partition != self.root.configuration.partition or value.revision.next_lsn != self.root.next_lsn) return error.InvalidDirectCatalogHistory;
-            },
-            .resource => |value| {
-                try value.validate();
-                if (position == 0 or !value.binding.connection.matches(self.root.configuration) or value.position.partition != self.root.configuration.partition or value.position.next_lsn != self.root.next_lsn) return error.InvalidDirectCatalogHistory;
             },
             .dependency => |value| {
                 try value.validate();
