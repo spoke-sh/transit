@@ -9,6 +9,25 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Retained query admission and exact source recovery — 2026-11-30
+
+Runtime `7fde668789cbb4d9d2202cf9b622da5baf9d0eb5` passed the installed
+`test-retained-table-input` schedule in ReleaseSafe mode with a one-page
+disk authority. When a KV prefix advanced before acquisition, the worker
+observed the original pin as unavailable and recorded a terminal rejection.
+A signed status request for a newly admitted job observed `running` before
+acquisition and `cancelled` after its original cancellation. The source-policy
+checks covered revoked reads of a buffered result and its terminal count.
+
+After gateway replacement, a parameterized join returned the original row
+and both independently retained Table coordinates. A second join missed its
+second source and recovered the same rejection. Two authority restarts
+preserved the original Document collection rows and the selected causal and
+ordered fields after a lost pin reply and name replacement. The SHA-256 of
+the local execution log was
+`ace9060793ccb6ab30bcf5ec7138e0aa6109c5c64408de43b301c6aff02f8dee`.
+[Installed query schedule](../../../tests/query/execution/retained_table_input.zig)
+
 ## Partitioned Document catalog recovery — 2026-11-30
 
 Two physical disk schedules ran with native definition

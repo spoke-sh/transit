@@ -271,6 +271,12 @@ exchanged the joined data page, the empty terminal batch and the original
 cancellation in rotation. [Source and restart schedule](../../tests/query/execution/retained_table_input.zig)
 · [Installed requester schedule](https://github.com/spoke-sh/transit-sdks/blob/431cadbfb5252926deac1638c83677c9bc229b22/tests/sdk/retained_results.py)
 
+The subsequent runtime schedule at `7fde66878` recovered a parameterized join
+over two Tables through gateway replacement, including the rejected job whose
+second source advanced before acquisition. It also exercised signed status
+before acquisition, exact KV pin rejection and retained Document projections.
+[Executed query and Document recovery](../history/qualification/storage.md#retained-query-admission-and-exact-source-recovery--2026-11-30)
+
 ### Account-wide Table write routing checkpoint
 
 A foreground single-partition Table write now publishes its original token,
