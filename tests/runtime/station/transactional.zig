@@ -780,8 +780,10 @@ fn exerciseCalls(init: std.process.Init, client: c.DirectTableClient, admin: any
         target_point: Runner.Point,
         op_id: u64,
         injected: bool = false,
+        interrupt_settlement: bool = false,
         fn hit(raw: *anyopaque, pt: Runner.Point) !void {
             const self: *@This() = @ptrCast(@alignCast(raw));
+            if (pt == .decision and self.injected and self.interrupt_settlement) return error.SettlementInterrupted;
             if (pt != self.target_point or self.injected) return;
             self.injected = true;
             try enqueueEnvelope(self.alloc_arena, self.caller, self.inbox, self.op_id, self.spoofer_pid, .{ .kind = .cast, .payload = "spoof" });
@@ -796,12 +798,15 @@ fn exerciseCalls(init: std.process.Init, client: c.DirectTableClient, admin: any
     try t.expectEqual(@as(u8, 1), (try caller_runner.inspect()).conflict_retries);
     try t.expect(!(try caller_runner.inspect()).blocked);
 
-    var injector_commit: ConflictInjector = .{ .alloc_arena = &output, .caller = client, .inbox = shared_inbox, .spoofer_pid = spoofer_spec.pid, .target_point = .executed, .op_id = 820009 };
+    var injector_commit: ConflictInjector = .{ .alloc_arena = &output, .caller = client, .inbox = shared_inbox, .spoofer_pid = spoofer_spec.pid, .target_point = .executed, .op_id = 820009, .interrupt_settlement = true };
     caller_runner.hook = .{ .context = &injector_commit, .hit = ConflictInjector.hit };
-    const second_step = try caller_runner.advance(.{ .context = &caller_state, .run = CallerState.handle });
+    try t.expectError(error.SettlementInterrupted, caller_runner.advance(.{ .context = &caller_state, .run = CallerState.handle }));
     caller_runner.hook = null;
     try t.expect(injector_commit.injected);
-    try t.expectEqual(Runner.Result.recovering, second_step);
+    // Inspect the proved abort on the same activation before retrying the
+    // original claim. Recovery itself must never enter the behavior callback.
+    const recovered = try caller_runner.openTurn(.block_input);
+    try t.expectEqual(Runner.Result.recovering, recovered.result);
     try t.expectEqual(@as(u8, 2), (try caller_runner.inspect()).conflict_retries);
     try t.expect(!(try caller_runner.inspect()).blocked);
 

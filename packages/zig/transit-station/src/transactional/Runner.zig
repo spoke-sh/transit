@@ -49,6 +49,9 @@ activation: p.Transaction.Execution,
 digest: [32]u8,
 hook: @import("Faults.zig").Slot(Hook) = @import("Faults.zig").empty,
 active: ?*Active = null,
+// Only this live runner saw the exact settlement return from its own turn.
+// Replacement or an unobserved decision still requires supervised recovery.
+live_settlement: ?p.Transaction.Attempt = null,
 // Local capability only. Never persist a handle in the actor head or transaction.
 handle: [16]u8,
 
@@ -327,6 +330,7 @@ fn openWaiting(self: *Self, failure: Failure, milliseconds: ?u32) !Dispatch {
     const loaded = &active.loaded;
     if (!loaded.head.initialized or loaded.revision == null) return error.ActorNotInitialized;
     if (loaded.head.pending != null) return .{ .result = try self.recover(loaded) };
+    self.live_settlement = null;
     if (loaded.head.claim_release != null) _ = try self.finishClaimRelease(loaded);
     if (loaded.head.blocked or loaded.head.retired) return .{ .result = .blocked };
     const turn = loaded.head.next_turn;
@@ -496,14 +500,16 @@ pub fn finishTurn(self: *Self, scope: Scope) !Result {
         .provisional => {},
         .conflict => return self.abortConflict(loaded, tx),
     }
-    const status = (try self.applyTx(tx, .{ .settle = .{ .command = .commit, .steps = 64 } })).status;
-    try self.point(.decision);
-    if (!status.cleanup_complete) return .recovering;
-    return self.finish(loaded, status, true);
+    return self.settleTurn(loaded, tx, .commit);
 }
 
 fn abortConflict(self: *Self, loaded: *Loaded, tx: *Transaction) !Result {
-    const status = (try self.applyTx(tx, .{ .settle = .{ .command = .abort, .steps = 64 } })).status;
+    return self.settleTurn(loaded, tx, .abort);
+}
+
+fn settleTurn(self: *Self, loaded: *Loaded, tx: *Transaction, command: c.DirectTransactionControl.Command) !Result {
+    const status = (try self.applyTx(tx, .{ .settle = .{ .command = command, .steps = 64 } })).status;
+    self.live_settlement = if (status.observation == .decided and status.observation.decided.outcome == .aborted) status.attempt else null;
     try self.point(.decision);
     if (!status.cleanup_complete) return .recovering;
     return self.finish(loaded, status, true);
@@ -802,7 +808,8 @@ fn recover(self: *Self, loaded: *Loaded) !Result {
     const observed = (try self.applyTx(&tx, .{ .recover = .{ .steps = 64, .close_input = pending.begin.execution.?.input != null } })).recovered;
     if (observed) |recovery| {
         if (!recovery.status.cleanup_complete) return .recovering;
-        return self.finish(loaded, recovery.status, false);
+        const same_attempt = self.live_settlement != null and std.meta.eql(self.live_settlement, recovery.status.attempt);
+        return self.finish(loaded, recovery.status, same_attempt);
     }
     // Absence is not cancellation while this activation could still publish a
     // delayed BEGIN. A new native generation fences every old request first.
