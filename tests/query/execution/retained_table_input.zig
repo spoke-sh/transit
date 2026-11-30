@@ -366,6 +366,11 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
                 try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
                 const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
+                const declarations = .{
+                    .queue = try c.DirectHostValues.foreign(QueryQueue, allocator, registration),
+                    .source = try c.DirectHostValues.foreign(q.direct.DirectRevisionSelect.Source, allocator, projection),
+                };
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.revision-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
                 const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(61));
                 _ = try admin.change(.{ .bind_credential = .{ .principal = 106, .role = role, .public_key = requester_key.public_key.toBytes() } });
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-projection", .{profile}), .data = try p.Json.valueAlloc(allocator, projection) });
