@@ -54,9 +54,12 @@ The worker owns a private results KV and the requester owns the upload KV.
 For a finite Table SELECT, `RetainedTableQueue.prepareTable` observes the declared
 Table, its position and its namespace-specific read authority together. Save the
 returned admission and read authority before the first write. On restart,
-`submitTable` resumes the original SQL upload at its recorded offset, verifies
+`submitSelect` resumes the original SQL upload at its recorded offset, verifies
 the sealed statement and publishes with the caller’s original enqueue identity.
 A changed job commitment rejects before upload progress advances.
+For an already observed Table, KV prefix or Document source, `Slot.admitSelect`
+binds that position, the requester and executor, and the selection in the SQL
+upload. A Document admission also names its exact read and release operations.
 
 A `RetainedTableQueue` registration binds one Queue partition, a worker-owned
 binary KV, a requester upload KV, a worker connection, a lease duration and a

@@ -36,6 +36,32 @@ pub const Slot = struct {
         return q.protocol.Json.hashBounded("transit.query.retained-table.input.v1", self, max_record_bytes);
     }
 
+    pub const Selection = struct {
+        source: d.Definition,
+        position: d.Position,
+        executor: u64,
+        pin: d.Operation,
+        document_release: ?u64 = null,
+    };
+
+    /// Bind the exact observed cut and the statement's full source selection.
+    /// Recovery reuses this signature, including the caller's credential epoch.
+    pub fn admitSelect(self: Slot, caller: c.DirectTableClient, statement: q.RetainedTableSelect.Request, selection: Selection) !Grant {
+        try caller.connection.owner(self.job);
+        try caller.connection.owner(selection.pin);
+        try caller.connection.object(selection.source.object);
+        if (statement.vector != null or caller.transaction != null or std.meta.eql(self.job, selection.pin) or
+            (statement.document != null) != (selection.document_release != null) or
+            !std.meta.eql(self.request, try statement.commitment(caller.allocator))) return error.QueryIdentityMismatch;
+        const document: ?Grant.DocumentGrant = if (statement.document) |doc| bound: {
+            const work = doc.acquisition.work();
+            const release = selection.document_release.?;
+            if (!std.meta.eql(work.identity(), selection.pin) or !std.meta.eql(work.target().interpretation, selection.source) or release == self.job.operation) return error.QueryIdentityMismatch;
+            break :bound try Grant.DocumentGrant.init(work, release);
+        } else null;
+        return Grant.prepare(caller, .{ .definition = self.definition, .connection = caller.connection, .executor = selection.executor, .interpretation = selection.source, .expected = selection.position, .owner = selection.pin, .retention = .snapshot, .purpose = try self.purpose(), .document = document, .kv_prefix = if (statement.prefix) |prefix| try c.DirectKV.Prefix.signedPrefix(prefix) else null });
+    }
+
     fn key(self: Slot) ![32]u8 {
         return q.protocol.Json.hashBounded("transit.query.retained-table.slot.v1", .{ self.store, self.job, self.source }, max_record_bytes);
     }

@@ -87,29 +87,25 @@ pub const Prepared = struct { request: Request, authority: c.DirectReadAuthority
 /// Save the signed admission before uploading or publishing the job.
 pub fn prepareTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: q.RetainedTableSelect.Request) !Prepared {
     try self.validate();
-    try publisher.connection.owner(selection.job);
-    try publisher.connection.owner(selection.pin);
-    try publisher.connection.object(selection.table.object);
-    if (statement.vector != null or statement.prefix != null or statement.document != null or
-        std.meta.eql(selection.job, selection.pin) or publisher.transaction != null) return error.InvalidQueryRequest;
+    if (statement.vector != null or statement.prefix != null or statement.document != null or publisher.transaction != null) return error.InvalidQueryRequest;
     const slot: q.RetainedTableInput.Slot = .{ .definition = selection.definition, .store = self.store, .upload = self.upload, .job = selection.job, .source = 0, .request = try statement.commitment(allocator) };
-    const purpose = try slot.purpose();
+    _ = try slot.purpose();
     const observed = try publisher.call(.{ .observe = .{ .namespace = selection.namespace, .interpretation = selection.table, .rows = null } });
     defer observed.deinit();
     const current = observed.value.result.observation;
     if (!std.mem.eql(u8, current.definition.name.slice(), statement.name)) return error.QueryIdentityMismatch;
-    const grant = try c.DirectReadDelegation.prepare(publisher, .{ .definition = selection.definition, .connection = publisher.connection, .executor = self.connection.principal, .interpretation = selection.table, .expected = current.definition.position, .owner = selection.pin, .retention = .snapshot, .purpose = purpose });
+    const grant = try slot.admitSelect(publisher, statement, .{ .source = selection.table, .position = current.definition.position, .executor = self.connection.principal, .pin = selection.pin });
     return .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority };
 }
 
 /// Reopen the saved upload and enqueue with the same original operation. No
 /// source lookup or new admission occurs when the publisher is replaced.
-pub fn submitTable(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, identity: d.Operation, request: Request, statement: q.RetainedTableSelect.Request) !p.StreamQueue.AppendReceipt {
+pub fn submitSelect(self: Self, arena: *std.heap.ArenaAllocator, publisher: c.DirectTableClient, identity: d.Operation, request: Request, statement: q.RetainedTableSelect.Request) !p.StreamQueue.AppendReceipt {
     try self.validate();
     try publisher.connection.owner(identity);
     try publisher.connection.object(self.queue.interpretation.object);
     try request.validate(self, identity, arena.allocator());
-    if (publisher.transaction != null or request.vector != null or statement.vector != null or statement.document != null or statement.prefix != null or
+    if (publisher.transaction != null or request.vector != null or statement.vector != null or
         !std.meta.eql(request.admission.binding.connection, publisher.connection) or request.admission.binding.executor != self.connection.principal or
         !std.meta.eql(request.slot.request, try statement.commitment(arena.allocator()))) return error.QueryIdentityMismatch;
     try statement.requireSource(request.admission);

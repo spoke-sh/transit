@@ -330,10 +330,10 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             const original = (try p.Json.parseFromSliceOwned(Queued, allocator, bytes)).value;
             var changed = request;
             changed.sql = "SELECT * FROM samples WHERE id = 1";
-            try t.expectError(error.QueryIdentityMismatch, original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, changed));
+            try t.expectError(error.QueryIdentityMismatch, original.registration.submitSelect(&arena, fresh, op(fresh, 91990), original.value, changed));
             try t.expectEqual(@as(u32, 1), (try upload.inspect(&arena)).parts);
-            const append = try original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, request);
-            try t.expectEqualDeep(append, try original.registration.submitTable(&arena, fresh, op(fresh, 91990), original.value, request));
+            const append = try original.registration.submitSelect(&arena, fresh, op(fresh, 91990), original.value, request);
+            try t.expectEqualDeep(append, try original.registration.submitSelect(&arena, fresh, op(fresh, 91990), original.value, request));
             return;
         }
         if (std.mem.eql(u8, stage, "host-setup") or std.mem.eql(u8, stage, "host-queue-setup")) {
@@ -596,7 +596,7 @@ fn verifyKVPrefix(arena: *std.heap.ArenaAllocator, original: Input, caller: c.Di
     input.slot.job.operation += 100;
     input.slot.upload = null;
     input.slot.request = try selected.commitment(arena.allocator());
-    const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = input.slot.definition, .connection = caller.connection, .executor = input.worker.connection.principal, .owner = op(caller, 91913), .interpretation = definition, .expected = frozen.position, .selection = .exact, .retention = .snapshot, .kv_prefix = try c.DirectKV.Prefix.commitment("a"), .purpose = try input.slot.purpose() });
+    const grant = try input.slot.admitSelect(caller, selected, .{ .executor = input.worker.connection.principal, .pin = op(caller, 91913), .source = definition, .position = frozen.position });
     var wrong = selected;
     wrong.prefix = try w.Binary.encode(arena.allocator(), "");
     try t.expectError(error.QueryIdentityMismatch, wrong.requireSource(grant));
@@ -700,11 +700,9 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     var slot = original;
     slot.job = op(caller, object + 4);
     slot.request = try selected.commitment(allocator);
-    const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = slot.definition, .connection = caller.connection, .executor = worker.connection.principal, .owner = acquisition.work().identity(), .interpretation = target.partition.interpretation, .expected = head.accepted, .retention = .snapshot, .purpose = try slot.purpose(), .document = try c.DirectReadDelegation.DocumentGrant.init(acquisition.work(), object + 5) });
+    const grant = try slot.admitSelect(caller, selected, .{ .executor = worker.connection.principal, .pin = acquisition.work().identity(), .source = target.partition.interpretation, .position = head.accepted, .document_release = object + 5 });
     const upload: Upload = .{ .slot = slot, .client = caller, .store = slot.upload.? };
-    _ = try upload.begin(arena, try selected.descriptor());
-    _ = try upload.append(arena, 0, selected.sql);
-    _ = try upload.seal(arena);
+    try upload.storeRequest(selected);
     const input: Input = .{ .slot = slot, .worker = worker };
     _ = try input.prepareSource(arena, grant, acquisition);
     _ = try input.acquireSource(arena);
@@ -736,11 +734,9 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .collection = .{ .target = target, .operation = op(caller, 92205), .max_steps = declared.limits.read_steps, .max_bytes = declared.limits.read_bytes, .page_heads = 1, .page_bytes = @min(declared.limits.read_bytes, 65536) } };
         const selected: Select.Request = .{ .name = "history_docs", .sql = "SELECT id, word FROM history_docs", .document = .{ .acquisition = acquisition, .projection = null }, .limits = .{ .rows = 40, .requests = 256, .result_bytes = 65536 } };
         const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .upload = uploads.interpretation.interpretation, .job = op(caller, 92206), .source = 0, .request = try selected.commitment(allocator) };
-        const grant = try c.DirectReadDelegation.prepare(caller, .{ .definition = slot.definition, .connection = caller.connection, .executor = worker.connection.principal, .interpretation = declared.interpretation, .owner = acquisition.work().identity(), .expected = observed.guard.source.observed, .retention = .snapshot, .purpose = try slot.purpose(), .document = try c.DirectReadDelegation.DocumentGrant.init(acquisition.work(), 92207) });
+        const grant = try slot.admitSelect(caller, selected, .{ .executor = worker.connection.principal, .source = declared.interpretation, .pin = acquisition.work().identity(), .position = observed.guard.source.observed, .document_release = 92207 });
         const upload: Upload = .{ .slot = slot, .client = caller, .store = slot.upload.? };
-        _ = try upload.begin(&arena, try selected.descriptor());
-        _ = try upload.append(&arena, 0, selected.sql);
-        _ = try upload.seal(&arena);
+        try upload.storeRequest(selected);
         const saved: DocumentJob = .{ .request = selected, .slot = slot, .grant = grant };
         try dir.writeFile(init.io, .{ .sub_path = file, .data = try p.Json.valueAlloc(allocator, saved) });
         const input: Input = .{ .slot = slot, .worker = worker };

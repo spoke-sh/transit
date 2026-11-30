@@ -26879,7 +26879,7 @@
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 4,
-        "QueryIdentityMismatch": 12,
+        "QueryIdentityMismatch": 14,
         "QueryNamespaceInUse": 4,
         "QueryNotFound": 2,
         "SourceChanged": 1
@@ -26900,6 +26900,7 @@
       "error_returns": {
         "Receipt.executionGuard()": "<inferred>",
         "Receipt.keepActive()": "<inferred>",
+        "Slot.admitSelect()": "<inferred>",
         "Slot.key()": "<inferred>",
         "Slot.purpose()": "<inferred>",
         "Source.fingerprint()": "<inferred>",
@@ -26943,7 +26944,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 110,
+        "try": 117,
         "catch": 0
       },
       "imports": [
@@ -27013,12 +27014,12 @@
         "save()": "<inferred>",
         "step()": "<inferred>",
         "stepIn()": "<inferred>",
-        "submitTable()": "<inferred>",
+        "submitSelect()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 73,
+        "try": 70,
         "catch": 0
       },
       "imports": [

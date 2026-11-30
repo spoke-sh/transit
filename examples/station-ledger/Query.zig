@@ -47,7 +47,7 @@ pub fn prepare(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg
 }
 
 pub fn submit(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg: Saved) !p.StreamQueue.AppendReceipt {
-    return cfg.registration.submitTable(arena, client, cfg.enqueue, cfg.request, statement);
+    return cfg.registration.submitSelect(arena, client, cfg.enqueue, cfg.request, statement);
 }
 
 const Observation = struct { job: d.Operation, basis: [32]u8, rows: u64, balance: ?i64 };
