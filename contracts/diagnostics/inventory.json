@@ -9378,6 +9378,7 @@
         "LogContext.requireTarget()": "<inferred>",
         "TimerContext.validate()": "<inferred>",
         "documentEntry()": "<inferred>",
+        "enqueueCatalogWalk()": "<inferred>",
         "enqueueDocumentRoots()": "<inferred>",
         "fromFrame()": "<inferred>",
         "logEntry()": "<inferred>",
@@ -9404,7 +9405,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 727,
+        "try": 731,
         "catch": 1
       },
       "imports": [
