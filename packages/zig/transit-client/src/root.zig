@@ -34,6 +34,11 @@ pub const Client = struct {
     pub fn contended(self: *const Client, err: anyerror) bool {
         return err == error.Conflict and self.last_rejection == .Conflict;
     }
+    /// A previously connected peer closed the exchange. A caller may repeat a
+    /// read or reconcile its exact saved operation under current rights.
+    pub fn connectionClosed(err: anyerror) bool {
+        return err == error.HttpConnectionClosing or err == error.EndOfStream or err == error.ConnectionResetByPeer;
+    }
     /// Temporary transport availability is not an authority decision. This
     /// classifies only; callers still retain exact uncertain mutation bytes.
     pub fn unavailable(err: anyerror) bool {

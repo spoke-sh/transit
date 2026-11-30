@@ -474,7 +474,9 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
         const services_ready = self.externalHealth(station) catch |err| {
             std.Io.Dir.cwd().deleteFile(self.init.io, readiness) catch |failure| if (failure != error.FileNotFound) return failure;
             if (!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
-            if (installation.wire.last_rejection != .HttpCapacity and installation.wire.last_rejection != .ControlCapacity) {
+            if (q.wire.Client.connectionClosed(err) or installation.wire.last_rejection == .HttpCapacity or installation.wire.last_rejection == .ControlCapacity) {
+                unavailable = 0;
+            } else {
                 if (unavailable == 2) return err;
                 unavailable += 1;
             }

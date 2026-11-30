@@ -85,6 +85,7 @@ pub const QueueWorker = union(enum) {
                         if (wire.last_rejection == .HttpCapacity or wire.last_rejection == .ControlCapacity) return false;
                     }
                 }
+                if (attempt == 2 and q.wire.Client.connectionClosed(err)) return false;
                 if (attempt == 2 or !q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
                 _ = arena.reset(.retain_capacity);
                 try client.authority.http.io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
@@ -240,7 +241,9 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
             // outcome for a pending mutation. Keep its exact signed request.
             const capacity_refusal = client.last_rejection == .HttpCapacity or client.last_rejection == .ControlCapacity or
                 data_client.last_rejection == .HttpCapacity or data_client.last_rejection == .ControlCapacity;
-            if (!capacity_refusal) {
+            if (capacity_refusal or q.wire.Client.connectionClosed(err)) {
+                failures = 0;
+            } else {
                 if (failures == 2) return err;
                 failures += 1;
             }
