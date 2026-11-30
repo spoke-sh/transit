@@ -117,25 +117,7 @@ fn closePin(client: c.DirectTableClient, grant: Grant, known: ?Handle) !void {
         try grant.requirePin(object, handle.owner);
         try handle.content.validate();
     }
-    const observed = try client.call(statusAction(grant));
-    defer observed.deinit();
-    const handle = switch (observed.value.result.kv.hold.state) {
-        .unavailable => return if (known == null) {} else error.InvalidKVResponse,
-        .released => known orelse return,
-        .waiting => return error.IncompleteSource,
-        .held => |handle| blk: {
-            if (known) |original| if (!std.meta.eql(original, handle)) return error.InvalidKVResponse;
-            break :blk handle;
-        },
-        .eligible => blk: {
-            if (known != null) return error.InvalidKVResponse;
-            const captured = try client.call(.{ .kv = .{ .pin = .{ .object = object, .owner = binding.owner, .expected = binding.expected } } });
-            defer captured.deinit();
-            break :blk captured.value.result.kv.pin;
-        },
-    };
-    const release = try client.call(.{ .kv = .{ .release = .{ .object = object, .source = handle } } });
-    defer release.deinit();
+    return c.DirectKVClient.closeOriginalPin(client, binding.interpretation, binding.owner, binding.expected, known);
 }
 
 /// Bind a configured executor route to an immutable original grant. Callers

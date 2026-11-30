@@ -7,6 +7,39 @@ const w = c.DirectTableProtocol;
 const d = c.protocol.DataLifecycle;
 const types = c.fuze.Types;
 
+/// Close an exact KV pin even if the original acquisition reply was lost.
+/// At an eligible frontier, pin and release the same owner to fence a delayed request.
+pub fn closeOriginalPin(client: c.DirectTableClient, interpretation: d.Definition, owner: d.Operation, expected: d.Position, known: ?c.storage.TablePartition.SnapshotHandle) !void {
+    try interpretation.validate();
+    try expected.validate();
+    try owner.validate();
+    const object = interpretation.object;
+    if (!std.meta.eql(object.scope, owner.scope)) return error.InvalidKVResponse;
+    if (known) |handle| {
+        if (!std.meta.eql(owner, handle.owner)) return error.InvalidKVResponse;
+        try handle.content.validate();
+    }
+    const observed = try client.call(.{ .kv = .{ .hold = .{ .object = object, .owner = owner, .interpretation = interpretation, .expected = expected } } });
+    defer observed.deinit();
+    const handle = switch (observed.value.result.kv.hold.state) {
+        .unavailable => return if (known == null) {} else error.InvalidKVResponse,
+        .released => known orelse return,
+        .waiting => return error.IncompleteSource,
+        .held => |handle| blk: {
+            if (known) |original| if (!std.meta.eql(original, handle)) return error.InvalidKVResponse;
+            break :blk handle;
+        },
+        .eligible => blk: {
+            if (known != null) return error.InvalidKVResponse;
+            const captured = try client.call(.{ .kv = .{ .pin = .{ .object = object, .owner = owner, .expected = expected } } });
+            defer captured.deinit();
+            break :blk captured.value.result.kv.pin;
+        },
+    };
+    const release = try client.call(.{ .kv = .{ .release = .{ .object = object, .source = handle } } });
+    defer release.deinit();
+}
+
 pub const Action = union(enum) {
     declaration: K.DeclarationRequest,
     lookup: @FieldType(w.Action, "kv_lookup"),
