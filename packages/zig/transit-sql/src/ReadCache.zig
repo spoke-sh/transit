@@ -102,6 +102,9 @@ gateway: Gateway,
 generation: u64,
 mutex: std.Io.Mutex = .init,
 entries: [capacity]?Entry = @splat(null),
+// A completed retirement already returned the new durable slot revision. Keep
+// one such receipt for reuse. Replacing it still requires the owner's CAS.
+vacant_receipt: ?c.DirectClientToken.Progress = null,
 known_slots: ?struct { connection: w.Connection, mask: u64 } = null,
 cleanup_slot: usize = 0,
 dirty: std.atomic.Value(bool) = .init(true),
@@ -308,9 +311,34 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
         if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
     } else return error.SqlReadLeaseCapacity;
     errdefer self.requireCleanup();
-    // Eviction has selected an unborrowed entry. Stop advertising it before
-    // releasing the durable pin: a lost release reply must not leave a warm hit
-    // pointing at a pin that the owner may already have closed.
+    const vacant = try self.vacate(client, index);
+    var random: [8]u8 = undefined;
+    try self.io.randomSecure(&random);
+    const operation = (std.mem.readInt(u64, &random, .little) % p.max_counter) + 1;
+    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = table, .operation = operation, .changed_lsn = selected.changed_lsn, .expected = selected.position, .handle = null, .state = .active };
+    const next_state = if (vacant.state) |existing|
+        try self.write(client, existing, record)
+    else
+        try self.bindInitial(client, index, record);
+    record.handle = try pinCurrentSnapshot(client, table, record);
+    self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
+    return record;
+}
+const Vacant = struct { index: usize, state: ?c.DirectClientToken.Progress };
+fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
+    const index = replace orelse for (self.entries, 0..) |slot, i| {
+        if (slot == null) break i;
+    } else for (self.entries, 0..) |slot, i| {
+        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
+    } else return error.SqlReadLeaseCapacity;
+    // An empty slot belongs to a particular route. If another writer has
+    // reused it, the expected revision rejects before acquiring a new pin.
+    if (self.entries[index] == null) if (self.vacant_receipt) |vacant| {
+        if (std.meta.eql(vacant.receipt.binding.key, try self.key(client, index))) {
+            self.vacant_receipt = null;
+            return .{ .index = index, .state = vacant };
+        }
+    };
     const cached = self.entries[index];
     self.entries[index] = null;
     var state: ?c.DirectClientToken.Progress = null;
@@ -326,49 +354,6 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
         var to_release = prior;
         if (cached != null and to_release.cachedTable()) {
             try releaseCachedSnapshot(client, try to_release.snapshot());
-        } else {
-            if (to_release.state != .closing) {
-                to_release.state = .closing;
-                state = try self.write(client, state.?, to_release);
-            }
-            try release(client, to_release);
-        }
-    }
-    var random: [8]u8 = undefined;
-    try self.io.randomSecure(&random);
-    const operation = (std.mem.readInt(u64, &random, .little) % p.max_counter) + 1;
-    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = table, .operation = operation, .changed_lsn = selected.changed_lsn, .expected = selected.position, .handle = null, .state = .active };
-    const next_state = if (state) |existing|
-        try self.write(client, existing, record)
-    else
-        try self.bindInitial(client, index, record);
-    record.handle = try pinCurrentSnapshot(client, table, record);
-    self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
-    return record;
-}
-const Vacant = struct { index: usize, state: ?c.DirectClientToken.Progress };
-fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
-    const index = replace orelse for (self.entries, 0..) |slot, i| {
-        if (slot == null) break i;
-    } else for (self.entries, 0..) |slot, i| {
-        if (slot.?.users == 0 and std.meta.eql(slot.?.record.connection(), client.connection)) break i;
-    } else return error.SqlReadLeaseCapacity;
-    const cached = self.entries[index];
-    self.entries[index] = null;
-    var state: ?c.DirectClientToken.Progress = null;
-    var previous_record: ?Record = null;
-    if (cached) |entry| {
-        state = entry.state;
-        previous_record = entry.record;
-    } else if (try self.open(client, index)) |existing| {
-        state = existing;
-        previous_record = (try self.read(client, existing)).record;
-    }
-    if (previous_record) |prior| {
-        var to_release = prior;
-        if (cached != null and to_release.cachedTable()) {
-            const released = try client.call(.{ .release = try to_release.snapshot() });
-            released.deinit();
         } else if (cached != null and to_release.document != null and to_release.document.?.receipt != null) {
             // The durable slot already records both original operations. If
             // replacement stops after release, recovery reopens that same
@@ -560,6 +545,7 @@ pub fn drain(self: *Self, client: c.DirectTableClient) !void {
     };
     self.cleanup_slot = 0;
     self.known_slots = null;
+    self.vacant_receipt = null;
     for (0..capacity) |_| _ = try self.tickLocked(client);
 }
 fn notifyRetirement(self: *Self) void {
@@ -567,14 +553,14 @@ fn notifyRetirement(self: *Self) void {
     if (self.wake) |work| work.notify(self.io);
 }
 
-fn releaseSuperseded(self: *Self, client: c.DirectTableClient, slot: *?Entry) !void {
-    const entry = slot.*.?;
-    slot.* = null;
+fn releaseSuperseded(self: *Self, client: c.DirectTableClient, index: usize) !void {
+    const entry = self.entries[index].?;
+    self.entries[index] = null;
     // A lost release or slot-update reply can still be reconciled from the
     // durable record, including after a change of gateway generation.
     errdefer self.requireCleanup();
     try releaseDocument(client, entry.record.document.?);
-    _ = try self.write(client, entry.state, null);
+    self.vacant_receipt = try self.write(client, entry.state, null);
 }
 
 /// A live reader already knows which immutable pin it superseded. Retire at
@@ -585,11 +571,11 @@ pub fn retireSuperseded(self: *Self, client: c.DirectTableClient) !enum { idle, 
     defer self.mutex.unlock(self.io);
     var remaining = false;
     var released = false;
-    for (&self.entries) |*slot| {
-        const entry = slot.* orelse continue;
+    for (self.entries, 0..) |slot, index| {
+        const entry = slot orelse continue;
         if (!entry.superseded or entry.users != 0) continue;
         if (!released and std.meta.eql(entry.record.connection(), client.connection)) {
-            try self.releaseSuperseded(client, slot);
+            try self.releaseSuperseded(client, index);
             released = true;
         } else remaining = true;
     }
@@ -610,7 +596,7 @@ fn tickLocked(self: *Self, client: c.DirectTableClient) !bool {
     errdefer self.known_slots = null;
     if (self.entries[index]) |entry| {
         if (!entry.superseded or entry.users != 0 or !std.meta.eql(entry.record.connection(), client.connection)) return false;
-        try self.releaseSuperseded(client, &self.entries[index]);
+        try self.releaseSuperseded(client, index);
         return true;
     }
     if (self.known_slots == null or !std.meta.eql(self.known_slots.?.connection, client.connection)) {
@@ -697,7 +683,13 @@ test "read cache reconciliation preserves the original conflict but never masks 
         }
     };
     const connection: w.Connection = .{ .scope = .{ .realm = 1, .resource = 2, .catalog = 3 }, .branch = 1, .audience = 4, .principal = 5, .role = null };
-    const selected: c.DirectClientToken.Key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(6), .token = @splat(7) };
+    const signing = try p.Ed25519.KeyPair.generateDeterministic(@splat(11));
+    var transport = g.wire.Client.init(t.allocator, t.io, "http://127.0.0.1:1");
+    defer transport.deinit();
+    const caller: c.DirectTableClient = .{ .allocator = t.allocator, .authority = &transport, .service = &transport, .connection = connection, .key = signing, .credential_epoch = 1 };
+    var cache = try Self.init(t.allocator, t.io, std.Io.Dir.cwd(), .{ .realm = 1, .account = @splat(6) }, 1);
+    defer cache.deinit();
+    const selected = try cache.key(caller, 0);
     const bytes = try p.Json.valueAlloc(t.allocator, Slot{ .generation = 1, .record = null });
     defer t.allocator.free(bytes);
     const reference = try c.DirectRecord.reference(selected.scope(), format, bytes);
@@ -709,15 +701,15 @@ test "read cache reconciliation preserves the original conflict but never masks 
     });
     state.record = reference;
     try state.validate();
-    const signing = try p.Ed25519.KeyPair.generateDeterministic(@splat(11));
     var peer: Peer = .{ .state = state, .bytes = bytes, .signing_key = signing.public_key.toBytes() };
-    var transport = g.wire.Client.init(t.allocator, t.io, "http://127.0.0.1:1");
-    defer transport.deinit();
     transport.local = .{ .context = &peer, .invoke = Peer.invoke };
-    const caller: c.DirectTableClient = .{ .allocator = t.allocator, .authority = &transport, .service = &transport, .connection = connection, .key = signing, .credential_epoch = 1 };
-    var cache = try Self.init(t.allocator, t.io, std.Io.Dir.cwd(), .{ .realm = 1, .account = selected.account }, 1);
-    defer cache.deinit();
-    try t.expectError(error.Conflict, cache.write(caller, state, null));
+    cache.vacant_receipt = state;
+    const vacant = try cache.vacate(caller, 0);
+    try t.expectEqualDeep(state, vacant.state.?);
+    try t.expect(cache.vacant_receipt == null);
+    try t.expectEqual(0, peer.inspections);
+    try t.expectEqual(0, peer.reads);
+    try t.expectError(error.Conflict, cache.write(caller, vacant.state.?, null));
     try t.expectEqual(@as(?p.ErrorCode, .Conflict), transport.last_rejection);
     peer.denial = .inspect;
     try t.expectError(error.AccessDenied, cache.write(caller, state, null));
