@@ -9,6 +9,18 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Registered Document revision queries on local disk — 2026-11-30
+
+With the Queue clock fixture at `3361d1847` and the direct caller at
+`cfe07bbd9`, five parameterized revision queries passed through one declared
+Queue after two authority restarts. The worker completed five settlements and
+the next finite wait returned idle. The requester verified causal and ordered
+fields, two list elements in insertion order and an empty result with its
+original schema. Expanding a null field produced the recorded
+`expansion_null` failure. Two subsequent recoveries returned that cause with
+the source closed. Both result reads rejected. The fixture also recovered the
+two rows of an independently pinned collection after its SQL name was reused.
+
 ## Retained Document list expansion on local disk — 2026-11-30
 
 The signed service ran four revision queries and a collection query against the

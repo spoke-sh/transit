@@ -1416,7 +1416,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                         authority.wait(timeout=15)
                         authority = start()
                 assert fault.get("document_pin")
-                print("Retained Document jobs recovered the collection rows, causal and ordered fields, two expanded map elements with their original identities, and the empty list's schema and terminal count after two authority restarts.", flush=True)
+                print("Retained Document jobs recovered the collection and settled five registered revision queries after two authority restarts. The requester verified ordered list elements, empty terminal coverage, and the original null-expansion rejection with its pin closed.", flush=True)
                 return
             if mode == "retained-input":
                 for stage in ("setup", "uploaded", "retire", "resultcut", "recover", "settle"):
