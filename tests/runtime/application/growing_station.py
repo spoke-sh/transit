@@ -26,7 +26,7 @@ def run(node, caller, *, resident_pages=64):
         manifest = fixture.root / "pending.json"
         fault = {"read": False, "pending": None, "receipt": None, "retried": False,
                  "point_reads": 0,
-                 "version_reads": 0, "version_steps": 0, "namespace_checks": 0, "history_head_reads": 0}
+                 "version_reads": 0, "version_steps": 0, "current_pages": [], "retained_pages": []}
         view_faults = {name: {"pending": None, "receipt": None, "retried": False}
                        for name in ("open", "retain")}
 
@@ -47,23 +47,15 @@ def run(node, caller, *, resident_pages=64):
                         retained = "version_entries" in query["kind"]
                         entries = query["kind"].get("version_entries" if retained else "entries")
                         if query["principal"] != 0 and entries is not None and response.status == 200:
-                            # Creation checks an empty namespace once. History
-                            # replacement separately reads the exact head entry
-                            # and its native commit revision in one bounded page.
-                            # Neither operation scans the Table's rows.
                             if entries.get("key") is None:
-                                assert not retained and entries.get("view") is not None
-                                prefix = b"\x00P" + (8).to_bytes(4, "big") + (1).to_bytes(8, "big")
-                                if entries.get("after") == prefix.hex():
-                                    fault["namespace_checks"] += 1
-                                else:
-                                    head = prefix + b'h' + bytes(12)
-                                    assert entries.get("after") == head[:-1].hex(), entries
-                                    page = json.loads(data)['body']['entries']['page']
-                                    observed = page['entries'][0]
-                                    assert observed['key'] == head.hex() and observed['revision'] > 0, observed
-                                    assert bytes.fromhex(observed['value']).startswith(b'STH1'), observed
-                                    fault['history_head_reads'] += 1
+                                after = bytes.fromhex(entries["after"])
+                                assert after.startswith(b"\xfe") and len(after) in (1, 9), entries
+                                field = "retained_pages" if retained else "current_pages"
+                                page = json.loads(data)["body"]["version_entries" if retained else "entries"]["page"]
+                                rows = [entry for entry in page["entries"] if entry is not None]
+                                assert all(bytes.fromhex(row["key"]).startswith(b"\xfe") and row["revision"] > 0 for row in rows)
+                                assert len(rows) <= 8
+                                fault[field].append(after.hex())
                             else:
                                 fault["version_reads" if retained else "point_reads"] += 1
                             if entries.get("key") == b"read-fault".hex() and not fault["read"]:
@@ -156,25 +148,27 @@ def run(node, caller, *, resident_pages=64):
             started = time.monotonic()
             call("views-recover", str(manifest) + ".views", 60)
             call("recover", manifest, 240)
-            assert fault["namespace_checks"] == 1, "Only creation needs an empty-namespace prefix page"
-            assert fault['history_head_reads'] > 0, "History must capture the native head commit coordinate"
-            assert fault["version_steps"] == 1 and fault["version_reads"] > 0, ("Exactly one retained Table page before interruption", fault["version_steps"], fault["version_reads"])
+            def scan_cursors():
+                return ['fe', *[(b'\xfe' + index.to_bytes(8, 'big')).hex() for index in (7, 15, 23, 31, 39)]]
+
+            assert fault["current_pages"] == scan_cursors(), fault["current_pages"]
+            assert fault["version_steps"] == 1 and fault["retained_pages"] == ['fe'], fault["retained_pages"]
             authority.kill()
             authority.wait(timeout=10)
             authority = None
             authority = start()
             call("resume", manifest, 240)
-            assert fault["version_steps"] == 6, "Retained continuation must resume without rescanning committed pages"
+            assert fault["version_steps"] == 6 and fault["retained_pages"] == scan_cursors(), fault["retained_pages"]
             print("Growing Station timing:", json.dumps({
                 "write_resident_pages": resident_pages, "recover_resident_pages": 1,
                 "write_seconds": write_seconds,
                 "recover_seconds": round(time.monotonic() - started, 3),
-                "namespace_checks": fault['namespace_checks'], "history_head_reads": fault['history_head_reads'],
+                "current_pages": len(fault["current_pages"]), "retained_pages": len(fault["retained_pages"]),
                 "retained_steps": fault["version_steps"], "cold_objects": cold.native_data_objects()}), flush=True)
         except BaseException:
             print('Growing Station incomplete:', json.dumps({
                 name: fault[name] for name in ('point_reads', 'version_reads',
-                    'version_steps', 'namespace_checks', 'history_head_reads')
+                    'version_steps', 'current_pages', 'retained_pages')
             }), file=sys.stderr, flush=True)
             log.flush()
             log.seek(0)
@@ -189,7 +183,7 @@ def run(node, caller, *, resident_pages=64):
             proxy.server_close()
             thread.join(timeout=5)
             log.close()
-    print("Growing Station: retained calls/Tables beyond 32 keys, bounded handler reads, poisoned read, lost turn reply and fresh-activation disk recovery passed.")
+    print("Growing Station: retained calls and application KV beyond 32 keys, bounded handler reads, poisoned read, lost turn reply and fresh-activation disk recovery passed.")
 
 
 if __name__ == "__main__":
