@@ -7,7 +7,7 @@ pub const version = 1;
 /// Station/query semantics. Never reuse it to reinterpret accepted history.
 /// Binds workspace sources to KV and Table, with Document revisions owned by direct partitions.
 pub const Definition = enum {
-    @"fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
+    fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894,
 
     fn spelling(bytes: []const u8) !Definition {
         if (!std.mem.eql(u8, bytes, @tagName(current_definition))) return error.InvalidEnumTag;
