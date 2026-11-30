@@ -193,7 +193,11 @@ def run(cli, node, host, board, gateway):
             pass
         print('Installed co-host: typed dispatch, exact start retry after lost reply, stale replacement and foreign definition rejection passed.', flush=True)
         configuration = json.loads((fixture.installation / 'node.json').read_text())
-        assert configuration['table']['catalog']['scope']['resource'] == before['provision'][5]
+        root = before['database_root']
+        assert configuration['table']['catalog']['scope']['resource'] == root['resource']
+        assert configuration['table']['catalog']['audience'] == root['audience']
+        assert root['resource'] not in (before['provision'][1], before['provision'][5])
+        assert root['audience'] not in (before['provision'][0], before['provision'][4])
         assert configuration['table']['registrar']['principal'] == 26
         assert before['table_registrar_receipt'] and before['default_table_complete']
         assert before['default_table']['binding']['target']['object'] == 1

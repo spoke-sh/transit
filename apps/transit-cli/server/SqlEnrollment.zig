@@ -127,8 +127,8 @@ pub fn createAccount(installation: *Installation, allocator: std.mem.Allocator, 
         }
         var identity: [32]u8 = undefined;
         try installation.init.io.randomSecure(&identity);
-        const connection = installation.connection();
-        try Files.json(installation.init.io, allocator, try std.fs.path.join(allocator, &.{ pending, "account.json" }), Account{ .definition = n.current_definition, .installation = installation.record.installation, .name = desired.name, .role = desired.role, .database = desired.database, .schema = desired.schema, .bootstrap_owner = desired.bootstrap_owner, .identity = identity, .principals = principals, .binding = .{ .resource = connection.resource, .catalog = 1, .owner = connection.source, .source_executor = desired.source_executor }, .operation_quota = installation.config.sql.operation_quota, .byte_quota = installation.config.sql.byte_quota, .pending_quota = installation.config.sql.pending_quota });
+        const catalog = installation.directCatalog();
+        try Files.json(installation.init.io, allocator, try std.fs.path.join(allocator, &.{ pending, "account.json" }), Account{ .definition = n.current_definition, .installation = installation.record.installation, .name = desired.name, .role = desired.role, .database = desired.database, .schema = desired.schema, .bootstrap_owner = desired.bootstrap_owner, .identity = identity, .principals = principals, .binding = .{ .resource = catalog.scope.resource, .catalog = catalog.scope.catalog, .owner = catalog.audience, .source_executor = desired.source_executor }, .operation_quota = installation.config.sql.operation_quota, .byte_quota = installation.config.sql.byte_quota, .pending_quota = installation.config.sql.pending_quota });
         try publish(installation, pending, directory);
     }
     const record = try loadAccount(installation, allocator, desired.name);

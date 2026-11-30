@@ -27,6 +27,9 @@ pub const Record = struct {
     realm: u64,
     position: u64 = 0,
     genesis_observed: bool = false,
+    // Both receipts come from the database bootstrap journal. The native
+    // audience has no behavior or worker. Its scope has an independent lifetime.
+    database_root: struct { audience: ?u64, resource: ?u64 },
     provision: [14]?u64 = @splat(null),
     authorization_steps: [17]?u64 = @splat(null),
     authorization_change: ?u64 = null,
@@ -49,7 +52,7 @@ pub const Worker = struct {
     enrollment: [3]?u64,
 };
 const worker_permissions = p.permission(.inspect) | p.permission(.execute) | p.permission(.publish);
-const Pending = struct { signed: g.SignedRequest, effect: enum { provision, initialize, activation, worker_enrollment, installer, board, authority, table_registrar }, index: u8 };
+const Pending = struct { signed: g.SignedRequest, effect: enum { database_audience, database_resource, provision, initialize, activation, worker_enrollment, installer, board, authority, table_registrar }, index: u8 };
 const Self = @This();
 const Startup = @import("Startup.zig");
 startup: ?*Startup = null,
@@ -138,6 +141,8 @@ pub fn flush(self: *Self) !void {
     const pending = self.record.pending orelse return;
     const receipt = try Startup.measure(self.startup, Startup.submission(pending.signed.request.command), q.wire.Client.submit, .{ self.wire, pending.signed });
     switch (pending.effect) {
+        .database_audience => self.record.database_root.audience = receipt.position,
+        .database_resource => self.record.database_root.resource = receipt.position,
         .provision => self.record.provision[pending.index] = receipt.position,
         .initialize => self.record.initialized[pending.index] = true,
         .activation => self.record.workers[pending.index].public_key = pending.signed.request.command.rotate_worker.public_key,
@@ -180,14 +185,26 @@ pub fn connectionFrom(record: Record, realm: u64) q.UnifiedClient.Connection {
     const done = record.provision;
     return .{ .realm = realm, .principal = caller, .requester = done[0].?, .requests = done[1].?, .source = done[4].?, .resource = done[5].? };
 }
+pub fn validateDatabaseRoot(record: Record) !void {
+    const root = record.database_root;
+    if (root.audience) |audience| {
+        if (audience == 0 or audience > record.position) return error.InvalidInstallationAuthority;
+        if (root.resource) |resource| {
+            if (resource <= audience or resource > record.position) return error.InvalidInstallationAuthority;
+            return;
+        }
+    } else if (root.resource != null) return error.InvalidInstallationAuthority;
+    for (record.provision) |receipt| if (receipt != null) return error.InvalidInstallationAuthority;
+    if (record.table_registrar_receipt != null or record.default_table_complete) return error.InvalidInstallationAuthority;
+}
 pub fn directCatalog(self: *Self) q.catalog.DirectCatalog.Configuration {
-    const installed = self.connection();
+    const database = self.record.database_root;
     const authority = self.record.authorization_steps;
     return .{
-        .scope = .{ .realm = installed.realm, .resource = installed.resource, .catalog = 1 },
+        .scope = .{ .realm = self.config.realm, .resource = database.resource.?, .catalog = 1 },
         .branch = 1,
         .partition = 1,
-        .audience = installed.source,
+        .audience = database.audience.?,
         .authority = .{
             .database_domain = authority[3].?,
             .schema_domain = authority[4].?,
@@ -209,6 +226,10 @@ pub fn directCatalog(self: *Self) q.catalog.DirectCatalog.Configuration {
 }
 pub fn provision(self: *Self) !void {
     try self.flush();
+    if (self.record.database_root.audience == null) try self.submit(0, .{ .spawn = .{} }, .database_audience, 0);
+    if (self.record.database_root.resource == null) {
+        try self.submit(0, .{ .create_resource = .{ .writer = self.record.database_root.audience.?, .owned = false } }, .database_resource, 0);
+    }
     for (0..self.record.provision.len) |i| {
         if (self.record.provision[i] != null) continue;
         if (@import("../Signals.zig").interrupted()) return error.ServerStopped;
@@ -275,7 +296,7 @@ fn provisionWorkers(self: *Self) !void {
 /// Each installation action is recorded once. The pending signed operation and
 /// native change record survive loss of any reply; finished grants are not replayed.
 fn provisionAuthorization(self: *Self) !void {
-    const scope: q.catalog.Model.Scope = .{ .realm = self.config.realm, .resource = self.record.provision[5].?, .catalog = 1 };
+    const scope: q.catalog.Model.Scope = .{ .realm = self.config.realm, .resource = self.record.database_root.resource.?, .catalog = 1 };
     const a = p.Authorization;
     const tables = q.catalog.TableAuthority;
     for (0..self.record.authorization_steps.len) |index| {
@@ -430,7 +451,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
         worker.* = .{ .public_key = key.public_key.toBytes(), .enrollment = @splat(null) };
     }
-    try Files.json(init.io, init.gpa, try std.fs.path.join(allocator, &.{ temporary, "installation.json" }), Record{ .definition = g.current_definition, .identity = identity, .installation = random, .root_public = root_public, .endpoint = try @import("Provider.zig").url(allocator, config.ports.gateway), .realm = config.realm, .default_table_complete = false, .default_table = null, .table_registrar_receipt = null, .complete = false, .workers = workers, .station_manifest = null });
+    try Files.json(init.io, init.gpa, try std.fs.path.join(allocator, &.{ temporary, "installation.json" }), Record{ .definition = g.current_definition, .identity = identity, .installation = random, .root_public = root_public, .endpoint = try @import("Provider.zig").url(allocator, config.ports.gateway), .realm = config.realm, .database_root = .{ .audience = null, .resource = null }, .default_table_complete = false, .default_table = null, .table_registrar_receipt = null, .complete = false, .workers = workers, .station_manifest = null });
     if (std.c.fsync(directory.handle) != 0) return error.InstallationSyncFailed;
     try Publication.publish(init.io, init.gpa, temporary, config.installation, try Publication.binding(init.gpa, identity));
 }
