@@ -577,15 +577,24 @@ const Reader = struct {
         self.deinit();
         const runner = self.runner;
         const client = try self.transaction.privateClient(runner.tableClient());
-        var prepared = try c.DirectTablePreparedDml.prepare(runner.memory.allocator(), client, runner.actor.namespace, statement.sql, .transit, null);
+        // Preparation reads only the current transaction's bound metadata and grant.
+        var attempt: u2 = 0;
+        var prepared = while (true) {
+            break c.DirectTablePreparedDml.prepare(runner.memory.allocator(), client, runner.actor.namespace, statement.sql, .transit, null) catch |err| {
+                if (attempt == 3 or !unavailable(err)) return err;
+                try runner.pauseCapacity(attempt);
+                attempt += 1;
+                continue;
+            };
+        };
         defer prepared.deinit();
-        var work = try prepared.bind(runner.memory.allocator(), client, runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement).operation, statement.parameters, .bulk, null);
+        var work = try prepared.bindPrepared(runner.memory.allocator(), client, runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement).operation, statement.parameters, .bulk, null, true);
         defer work.deinit();
         if (!std.meta.eql(work.parsed.value.work.binding().target, runner.actor.table.object) or !std.meta.eql(work.parsed.value.work.binding().expected_definition, @as(?d.Definition, runner.actor.table))) return error.ActorIdentityConflict;
         try self.write(.{ .table = work.parsed.value.work });
     }
     fn write(self: *@This(), work: c.DirectTransactionRequest.BatchWrite) !void {
-        const result = try self.transaction.apply(self.runner.tableClient(), .{ .write = work });
+        const result = try self.runner.applyTx(self.transaction, .{ .write = work });
         if (result == .checkpoint_failed) return result.checkpoint_failed.cause;
         switch (result.statement) {
             .state => |value| switch (value.outcome) {
