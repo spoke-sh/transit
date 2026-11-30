@@ -89,82 +89,87 @@ pub fn run(init: std.process.Init, family: Family, input: []const u8, inline_boo
                 .grpc => try replay(grpc.Transcript, &scratch, client, capture, chain, &output.interface),
             }
         },
-        .call, .publish, .receive => actor_action: {
-            const binding = switch (cfg.action) {
-                .call => |v| v.binding,
-                .publish => |v| v.binding,
-                .receive => |v| v.binding,
-                else => unreachable,
+        .call, .publish, .receive => {
+            // Each invocation reconciles the original ticket, request and actor
+            // input. A transport loss may conceal a committed handoff or reply.
+            actorAction(init, family, cfg, client, &output.interface) catch |err| {
+                if (!c.client.Client.connectionClosed(err) and err != error.ConnectionRefused) return err;
+                try actorAction(init, family, cfg, client, &output.interface);
             };
-            const capture = try h.native(Capture, allocator, switch (cfg.action) {
-                .call => |v| v.proposal.capture,
-                .publish => |v| v.proposal.capture,
-                .receive => |v| v.capture,
-                else => unreachable,
-            });
-            const actor = try s.Runner.declare(allocator, try h.native(s.Actor.Input, allocator, binding.actor));
-            const activation = try h.native(p.Transaction.Execution, allocator, binding.activation);
-            if (!std.meta.eql(client.connection, actor.connection) or
-                capture.protocol != (if (family == .http) http.http.protocol_format else grpc.rpc.protocol_format)) return error.InvalidExchangeRecord;
-            var runner = try s.Runner.init(init.gpa, client, actor, activation);
-            defer runner.deinit();
-            if (cfg.action == .call) {
-                const spec = cfg.action.call;
-                const call = try callBinding(allocator, capture, spec.proposal, spec.route, family);
-                try call.check(actor, capture, spec.step != .accept);
-                // A closed connection can hide an accepted actor turn. Reopen
-                // the same ticket and pending turn before attempting to advance.
-                for (0..2) |attempt| {
-                    runHandoff(allocator, &scratch, client, &runner, actor, call, spec.step, &output.interface) catch |err| {
-                        if (attempt == 0 and c.client.Client.connectionClosed(err)) continue;
-                        return err;
-                    };
-                    break;
-                }
-                break :actor_action;
-            }
-            if (capture.pid != actor.pid or !std.meta.eql(capture.state, actor.state)) return error.InvalidExchangeRecord;
-            const publishing = cfg.action == .publish;
-            var handler: Handler = .{ .capture = capture, .publishing = publishing, .call_key = try Handoff.ticketKey(allocator, capture.id) };
-            if (publishing) {
-                const spec = cfg.action.publish;
-                if (family != std.meta.activeTag(spec.proposal.request)) return error.WrongExchangeProtocol;
-                const call = try callBinding(allocator, capture, spec.proposal, spec.from_call, family);
-                try call.check(actor, capture, false);
-                const saved = (try s.ControlKV.read(actor.state, &scratch, client, handler.call_key)).bytes orelse return error.MissingExchangeCall;
-                const accepted = try Handoff.ticket(scratch.allocator(), saved, call);
-                try Handoff.enqueue(&scratch, client, capture, accepted);
-                handler.request = try call.commitment();
-                try prepare(allocator, &scratch, client, capture, spec.proposal);
-            }
-            const selected = try std.fmt.allocPrint(allocator, "exchange-result-{d}", .{capture.id});
-            handler.result_key = selected;
-            for (0..64) |_| {
-                _ = scratch.reset(.retain_capacity);
-                const progress = try capture.inspect(&scratch, client);
-                if (publishing and progress.request != null) {
-                    try output.interface.print("{{\"phase\":\"called\",\"id\":\"{d}\",\"declaration\":\"{x}\",\"request_chain\":\"{x}\"}}\n", .{ capture.id, try capture.digest(), progress.request.?.chain });
-                    break;
-                }
-                if (!publishing and progress.disposition != null and !progress.caller_held) {
-                    const saved = (try s.ControlKV.read(actor.state, &scratch, client, selected)).bytes orelse return error.MissingExchangeOutcome;
-                    const outcome = (try p.Json.parseFromSliceOwned(Capture.Outcome, scratch.allocator(), saved)).value;
-                    if (!std.meta.eql(outcome.capture, try capture.digest()) or outcome.disposition != progress.disposition.? or !std.meta.eql(outcome.coverage, progress.coverage)) return error.InvalidExchangeRecord;
-                    var json: std.json.Stringify = .{ .writer = &output.interface };
-                    try p.Json.write(outcome, &json);
-                    try output.interface.writeByte('\n');
-                    break;
-                }
-                switch (try runner.advance(.{ .context = &handler, .run = Handler.apply })) {
-                    .recovering, .committed => {},
-                    .blocked => return error.BlockedProcess,
-                    .idle => return error.OutcomeNotDelivered,
-                }
-            } else return error.OriginalTurnUnresolved;
         },
     }
     try output.interface.flush();
     if (cfg.park_after_result_ms != 0) try init.io.sleep(.fromMilliseconds(cfg.park_after_result_ms), .awake);
+}
+
+fn actorAction(init: std.process.Init, family: Family, cfg: Config, client: c.DirectTableClient, output: *std.Io.Writer) !void {
+    var owner = std.heap.ArenaAllocator.init(init.gpa);
+    defer owner.deinit();
+    const allocator = owner.allocator();
+    var scratch = std.heap.ArenaAllocator.init(init.gpa);
+    defer scratch.deinit();
+    const binding = switch (cfg.action) {
+        .call => |v| v.binding,
+        .publish => |v| v.binding,
+        .receive => |v| v.binding,
+        else => unreachable,
+    };
+    const capture = try h.native(Capture, allocator, switch (cfg.action) {
+        .call => |v| v.proposal.capture,
+        .publish => |v| v.proposal.capture,
+        .receive => |v| v.capture,
+        else => unreachable,
+    });
+    const actor = try s.Runner.declare(allocator, try h.native(s.Actor.Input, allocator, binding.actor));
+    const activation = try h.native(p.Transaction.Execution, allocator, binding.activation);
+    if (!std.meta.eql(client.connection, actor.connection) or
+        capture.protocol != (if (family == .http) http.http.protocol_format else grpc.rpc.protocol_format)) return error.InvalidExchangeRecord;
+    var runner = try s.Runner.init(init.gpa, client, actor, activation);
+    defer runner.deinit();
+    if (cfg.action == .call) {
+        const spec = cfg.action.call;
+        const call = try callBinding(allocator, capture, spec.proposal, spec.route, family);
+        try call.check(actor, capture, spec.step != .accept);
+        return runHandoff(allocator, &scratch, client, &runner, actor, call, spec.step, output);
+    }
+    if (capture.pid != actor.pid or !std.meta.eql(capture.state, actor.state)) return error.InvalidExchangeRecord;
+    const publishing = cfg.action == .publish;
+    var handler: Handler = .{ .capture = capture, .publishing = publishing, .call_key = try Handoff.ticketKey(allocator, capture.id) };
+    if (publishing) {
+        const spec = cfg.action.publish;
+        if (family != std.meta.activeTag(spec.proposal.request)) return error.WrongExchangeProtocol;
+        const call = try callBinding(allocator, capture, spec.proposal, spec.from_call, family);
+        try call.check(actor, capture, false);
+        const saved = (try s.ControlKV.read(actor.state, &scratch, client, handler.call_key)).bytes orelse return error.MissingExchangeCall;
+        const accepted = try Handoff.ticket(scratch.allocator(), saved, call);
+        try Handoff.enqueue(&scratch, client, capture, accepted);
+        handler.request = try call.commitment();
+        try prepare(allocator, &scratch, client, capture, spec.proposal);
+    }
+    const selected = try std.fmt.allocPrint(allocator, "exchange-result-{d}", .{capture.id});
+    handler.result_key = selected;
+    for (0..64) |_| {
+        _ = scratch.reset(.retain_capacity);
+        const progress = try capture.inspect(&scratch, client);
+        if (publishing and progress.request != null) {
+            try output.print("{{\"phase\":\"called\",\"id\":\"{d}\",\"declaration\":\"{x}\",\"request_chain\":\"{x}\"}}\n", .{ capture.id, try capture.digest(), progress.request.?.chain });
+            break;
+        }
+        if (!publishing and progress.disposition != null and !progress.caller_held) {
+            const saved = (try s.ControlKV.read(actor.state, &scratch, client, selected)).bytes orelse return error.MissingExchangeOutcome;
+            const outcome = (try p.Json.parseFromSliceOwned(Capture.Outcome, scratch.allocator(), saved)).value;
+            if (!std.meta.eql(outcome.capture, try capture.digest()) or outcome.disposition != progress.disposition.? or !std.meta.eql(outcome.coverage, progress.coverage)) return error.InvalidExchangeRecord;
+            var json: std.json.Stringify = .{ .writer = output };
+            try p.Json.write(outcome, &json);
+            try output.writeByte('\n');
+            break;
+        }
+        switch (try runner.advance(.{ .context = &handler, .run = Handler.apply })) {
+            .recovering, .committed => {},
+            .blocked => return error.BlockedProcess,
+            .idle => return error.OutcomeNotDelivered,
+        }
+    } else return error.OriginalTurnUnresolved;
 }
 
 const Handler = struct {
