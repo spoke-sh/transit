@@ -214,6 +214,13 @@ fn enqueueCatalogWalk(workspace: anytype, walk: c.DirectCatalogWalk) !void {
 fn markContent(workspace: anytype, key: []const u8, content: d.Content) !void {
     try workspace.mark(key, .{ .size = content.bytes, .sha256 = content.sha256 });
 }
+/// Many row locators refer to a single batch in the Table WAL or a sealed
+/// segment. Persist its work once at the same checkpoint as the traversal
+/// that discovered it. Distinct owner, frontier and archive checks stay live.
+fn enqueueTableContent(workspace: anytype, work: Work) !void {
+    if (try workspace.visited(try scope(.{ .scheduled_table_content = work }))) return;
+    try workspace.enqueue(work);
+}
 fn markPage(index: *s.TreeStore, workspace: anytype, reference: s.TreeStore.pages.Reference) !void {
     var buffer: [96]u8 = undefined;
     const key = try s.TreeStore.key(reference.location, &buffer);
@@ -1861,7 +1868,7 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
                 .frame => |frame| {
                     const record = frame.record;
                     try workspace.enqueue(.{ .table_root = .{ .root = record.root, .archive = archive, .role = if (frame.role == .recovery) .recovery else .history } });
-                    try workspace.enqueue(.{ .wal = .{ .context = context, .archive = archive, .lsn = record.root.next_lsn - 1 } });
+                    try enqueueTableContent(workspace, .{ .wal = .{ .context = context, .archive = archive, .lsn = record.root.next_lsn - 1 } });
                     if (frame.role == .recovery) switch (record.action) {
                         inline .pin, .release => |pin| try workspace.enqueue(.{ .snapshot = .{ .context = context, .archive = archive, .handle = .{ .owner = pin.owner, .content = pin.basis }, .live = false } }),
                         .pin_copy => |pin| {
@@ -1899,13 +1906,13 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
                     if (try workspace.visited(try scope(.{ .table = context, .root = root, .live_pins = value.live_pins }))) try value.walk.skip();
                 },
                 .index => |root| try workspace.enqueue(.{ .table_walk = .{ .walk = try Walk.init(context, root), .archive = value.archive, .live_pins = value.live_pins } }),
-                .segment => |content| try workspace.enqueue(.{ .segment = content }),
+                .segment => |content| try enqueueTableContent(workspace, .{ .segment = content }),
                 .declaration => |stored| try workspace.enqueue(.{ .declaration = stored }),
                 .definition => |accepted| {
                     try workspace.enqueue(.{ .declaration = accepted.declaration });
                     if (accepted.origins) |root| try workspace.enqueue(.{ .table_walk = .{ .walk = try Walk.init(context, .{ .reference = root, .kind = .column_origins }), .archive = value.archive, .live_pins = false } });
                 },
-                .wal => |position| try workspace.enqueue(.{ .wal = .{ .context = context, .archive = value.archive, .lsn = position.next_lsn - 1 } }),
+                .wal => |position| try enqueueTableContent(workspace, .{ .wal = .{ .context = context, .archive = value.archive, .lsn = position.next_lsn - 1 } }),
                 .snapshot => |handle| try workspace.enqueue(.{ .snapshot = .{ .context = context, .archive = value.archive, .handle = handle, .live = value.live_pins } }),
                 .evidence => |evidence| try workspace.enqueue(.{ .evidence = .{ .context = context, .edge = evidence } }),
                 .archive => return error.InvalidTableStorageGraph, // Archive values are weak; required frames have explicit jobs.
@@ -1957,7 +1964,7 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
                 try workspace.enqueue(.{ .table_root = .{ .root = frozen.root, .archive = value.archive, .role = .snapshot } });
                 if (frozen.retention == .history) {
                     if (frozen.root.next_lsn == 0) return error.InvalidTableStorageGraph;
-                    try workspace.enqueue(.{ .wal = .{ .context = value.context, .archive = value.archive, .lsn = frozen.root.next_lsn - 1 } });
+                    try enqueueTableContent(workspace, .{ .wal = .{ .context = value.context, .archive = value.archive, .lsn = frozen.root.next_lsn - 1 } });
                 }
             } else try workspace.enqueue(.{ .declaration = frozen.root.declared() });
         },
@@ -2036,4 +2043,32 @@ test "only page-only catalog directories share scheduled work across frontiers" 
         }
     }
     try std.testing.expectEqual(7, schedule.directories.items.len);
+}
+
+test "Table locators share physical work only for the same content and recovery frontier" {
+    const Schedule = struct {
+        keys: std.AutoHashMap([32]u8, void),
+        count: usize = 0,
+        pub fn visited(self: *@This(), digest: [32]u8) !bool {
+            return (try self.keys.getOrPut(digest)).found_existing;
+        }
+        pub fn enqueue(self: *@This(), _: Work) !void {
+            self.count += 1;
+        }
+    };
+    var schedule: Schedule = .{ .keys = .init(std.testing.allocator) };
+    defer schedule.keys.deinit();
+    const context: Context = .{ .object = .{ .scope = .{ .realm = 1, .resource = 2, .catalog = 3 }, .branch = 1, .object = 4 }, .partition = 5, .next_lsn = 4, .next_segment = 1 };
+    var work: Work = .{ .wal = .{ .context = context, .archive = .empty, .lsn = 1 } };
+    for (0..12) |_| try enqueueTableContent(&schedule, work);
+    try std.testing.expectEqual(1, schedule.count);
+    work.wal.context.next_lsn += 1;
+    try enqueueTableContent(&schedule, work);
+    work.wal.context.next_segment += 1;
+    try enqueueTableContent(&schedule, work);
+    work.wal.lsn += 1;
+    try enqueueTableContent(&schedule, work);
+    const segment: Work = .{ .segment = .{ .sha256 = @splat(7), .bytes = 3 } };
+    for (0..12) |_| try enqueueTableContent(&schedule, segment);
+    try std.testing.expectEqual(5, schedule.count);
 }
