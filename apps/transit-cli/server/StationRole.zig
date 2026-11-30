@@ -74,7 +74,7 @@ pub const QueueWorker = union(enum) {
     }
     // A restarted peer may close its idle HTTP connection before this signed
     // readiness read. Each attempt checks all grants again before reporting ready.
-    fn checkAvailable(self: QueueWorker, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient) !bool {
+    pub fn checkAvailable(self: QueueWorker, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient) !bool {
         var attempt: u2 = 0;
         while (true) {
             client.authority.last_rejection = null;

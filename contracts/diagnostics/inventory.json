@@ -2386,6 +2386,7 @@
     },
     "apps/transit-cli/server/StationServices.zig": {
       "errors": {
+        "AuthorityUnavailable": 1,
         "DuplicateStationService": 2,
         "FileNotFound": 2,
         "InvalidController": 9,
@@ -2409,11 +2410,12 @@
         "Service.jsonStringify()": "<inferred>",
         "checkAccess()": "<inferred>",
         "external()": "<inferred>",
+        "probeAccess()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 51,
+        "try": 50,
         "catch": 2
       },
       "imports": [

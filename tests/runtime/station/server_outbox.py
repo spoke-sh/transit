@@ -1,6 +1,7 @@
 """An installed server owns a transactional HTTP service without a native courier."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -192,6 +193,18 @@ def run(transit, caller):
         if passed:
             shutil.rmtree(host.root)
         else:
+            # Preserve the failing activation and decision across CI cleanup.
+            # Only installation-local counters, boot IDs and diagnostic names
+            # belong in the shared test log.
+            for role_file in (status, other_status):
+                if role_file.is_file():
+                    view = json.loads(role_file.read_text())
+                    print(role_file.parent.name, {k: view.get(k) for k in
+                          ("boot", "ready", "completed_passes", "observed_ms", "error_name")}, file=sys.stderr)
+            for manager in host.logs:
+                diagnostics = Path(manager.name).read_text()
+                names = re.findall(r'(?:error_type|cause)="([A-Za-z0-9_]+)"', diagnostics)
+                print(f"{Path(manager.name).name} errors: {sorted(set(names))}", file=sys.stderr)
             print(f"Retained failed installed outbox at {host.root}", file=sys.stderr)
 
 

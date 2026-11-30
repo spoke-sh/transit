@@ -125,6 +125,10 @@ pub fn external(init: std.process.Init, installation: *Installation, executable:
 }
 
 pub fn checkAccess(init: std.process.Init, installation: *Installation, service: Service) !void {
+    if (!try probeAccess(init, installation, service)) return error.AuthorityUnavailable;
+}
+
+fn probeAccess(init: std.process.Init, installation: *Installation, service: Service) !bool {
     if (service.http_exchange != null or Role.OutboxRegistration.from(service) != null or service.query_queue != null) {
         var arena: std.heap.ArenaAllocator = .init(init.gpa);
         defer arena.deinit();
@@ -139,9 +143,9 @@ pub fn checkAccess(init: std.process.Init, installation: *Installation, service:
         if (service.http_exchange) |binding| {
             _ = try Http.checked(&arena, init.io, client, binding);
         } else {
-            try worker.?.check(&arena, client);
+            return worker.?.checkAvailable(&arena, client);
         }
-        return;
+        return true;
     }
     var data_wire = q.wire.Client.init(init.gpa, init.io, installation.wire.url);
     defer data_wire.deinit();
@@ -160,10 +164,11 @@ pub fn checkAccess(init: std.process.Init, installation: *Installation, service:
     );
     defer controller.deinit();
     try controller.check();
+    return true;
 }
 
 pub const Group = struct {
-    const Slot = struct { process: Process = .{}, config: Role.Config, ready: bool = false, completed_passes: u64 = 0 };
+    const Slot = struct { process: Process = .{}, config: Role.Config, access_confirmed: bool = false, ready: bool = false, completed_passes: u64 = 0 };
     init: std.process.Init,
     installation: *Installation,
     arena: std.heap.ArenaAllocator,
@@ -231,9 +236,9 @@ pub const Group = struct {
         self.init.gpa.destroy(self);
     }
 
-    fn access(self: *Group, slot: *const Slot) !void {
+    fn access(self: *Group, slot: *const Slot) !bool {
         const config = slot.config;
-        try checkAccess(self.init, self.installation, .{
+        return probeAccess(self.init, self.installation, .{
             .name = "slot",
             .principal = config.principal,
             .seed_file = config.seed_file,
@@ -260,7 +265,9 @@ pub const Group = struct {
         for (self.slots) |*slot| {
             if (!slot.process.alive()) return error.StationServiceExited;
             slot.ready = false;
-            if (authenticate) try self.access(slot);
+            // The queue's data-plane probe has its own transport. A capacity
+            // refusal there withdraws readiness until the next signed check.
+            if (authenticate) slot.access_confirmed = try self.access(slot);
             const status = Files.read(Role.Status, self.init.io, self.scratch.allocator(), slot.config.status_file) catch |err| {
                 if (err != error.FileNotFound) return err;
                 if (self.active) return error.StationServiceUnavailable;
@@ -271,7 +278,7 @@ pub const Group = struct {
             const grace: i128 = @as(i128, slot.config.interval_ms) + @as(i128, slot.config.request_timeout_ms) * 3 + 5000;
             const fresh = std.mem.eql(u8, &status.boot, &slot.config.boot) and age >= 0 and age <= grace;
             if (self.active and !fresh) return error.StationServiceUnavailable;
-            slot.ready = fresh and status.ready;
+            slot.ready = fresh and status.ready and slot.access_confirmed;
             slot.completed_passes = status.completed_passes;
             if (!slot.ready) ready = false;
         }
