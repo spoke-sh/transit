@@ -22,9 +22,20 @@ pub const Acquisition = union(enum) {
 };
 
 pub const Projection = struct {
-    selector: q.DirectDocumentProjection.Selector,
-    /// Canonically encoded, single-field Fuze STRUCT with its value rules.
+    /// Selectors are ordered exactly like the fields of the canonical Fuze STRUCT.
+    selectors: []const q.DirectDocumentProjection.Selector,
     schema: c.DirectTableProtocol.Binary,
+
+    pub fn decode(self: Projection, allocator: std.mem.Allocator) !q.fuze.Types.Decoded {
+        if (self.selectors.len == 0 or self.selectors.len > q.fuze.TableSchema.max_columns) return error.InvalidDocumentProjection;
+        const bytes = try self.schema.decode(allocator, q.fuze.Types.max_encoding_bytes);
+        defer allocator.free(bytes);
+        var schema = try q.fuze.Types.decode(allocator, bytes);
+        errdefer schema.deinit();
+        if (schema.type != .structure or schema.type.structure.len != self.selectors.len) return error.InvalidDocumentProjection;
+        for (self.selectors, schema.type.structure) |selector, field| try selector.validate(field);
+        return schema;
+    }
 };
 pub const Selection = struct {
     acquisition: Acquisition,
@@ -39,18 +50,8 @@ pub const Selection = struct {
         const r = self.acquisition.revision;
         if (r.through_revision != r.from_revision) return error.DocumentSingleRevisionRequired;
         const projection = self.projection orelse return error.InvalidQueryRequest;
-        const bytes = try projection.schema.decode(allocator, q.fuze.Types.max_encoding_bytes);
-        defer allocator.free(bytes);
-        var schema = try q.fuze.Types.decode(allocator, bytes);
-        defer schema.deinit();
-        if (schema.type != .structure or schema.type.structure.len != 1) return error.InvalidDocumentProjection;
-        switch (projection.selector) {
-            .causal_path => |path| {
-                if (path.len == 0) return error.InvalidDocumentProjection;
-                for (path) |field| if (field.len == 0 or !std.unicode.utf8ValidateSlice(field)) return error.InvalidDocumentProjection;
-            },
-            .ordered_node => {},
-        }
+        var schema = try projection.decode(allocator);
+        schema.deinit();
     }
 };
 

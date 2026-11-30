@@ -1866,8 +1866,6 @@
     "apps/transit-cli/server/QueryResults.zig": {
       "errors": {
         "AccessDenied": 1,
-        "AuthorityTimeout": 1,
-        "AuthorityUnavailable": 1,
         "Forbidden": 1,
         "IncompleteQueryResult": 1,
         "IncompleteSource": 1,
@@ -25827,7 +25825,7 @@
         "InvalidDocumentProjection": 1,
         "InvalidDocumentResponse": 34,
         "QueryPageBudget": 3,
-        "QueryResultBudget": 6,
+        "QueryResultBudget": 7,
         "QueryWorkBudget": 2,
         "UnsupportedDocumentProjection": 2
       },
@@ -25843,16 +25841,17 @@
         "QueryRun.fetch()": "<inferred>",
         "QueryRun.newCells()": "<inferred>",
         "Selection.validate()": "<inferred>",
+        "Selector.validate()": "<inferred>",
+        "encodedSize()": "<inferred>",
         "orderedCell()": "<inferred>",
         "read()": "<inferred>",
         "readOrdered()": "<inferred>",
-        "requireSize()": "<inferred>",
         "scalar()": "<inferred>",
         "sequenceValue()": "anyerror"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 38,
+        "try": 40,
         "catch": 0
       },
       "imports": [
@@ -25865,7 +25864,7 @@
         "DocumentRecoveryRequired": 1,
         "DocumentSingleRevisionRequired": 1,
         "IncompleteSource": 2,
-        "InvalidDocumentProjection": 3,
+        "InvalidDocumentProjection": 2,
         "InvalidDocumentResponse": 1,
         "InvalidQueryRequest": 2
       },
@@ -25878,6 +25877,7 @@
       "error_sets": {},
       "error_returns": {
         "Acquisition.require()": "<inferred>",
+        "Projection.decode()": "<inferred>",
         "Retained.fingerprint()": "<inferred>",
         "Selection.validate()": "<inferred>",
         "acquire()": "<inferred>",
@@ -25887,7 +25887,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 13,
+        "try": 15,
         "catch": 1
       },
       "imports": [
@@ -26577,7 +26577,7 @@
     "packages/zig/transit-query-direct/src/RetainedDocumentQuery.zig": {
       "errors": {
         "FailedQuery": 2,
-        "InvalidDocumentProjection": 3,
+        "InvalidDocumentProjection": 2,
         "InvalidQueryBudget": 1,
         "QueryDenied": 1,
         "QueryPageBudget": 1,
@@ -27101,6 +27101,7 @@
         "InvalidSchemaProjection": 2,
         "InvalidSourceEncoding": 5,
         "QueryComplete": 1,
+        "QueryIdentityMismatch": 1,
         "SourceChanged": 11,
         "SourceDefinitionTooLarge": 2,
         "TableSchemaChanged": 6,
@@ -27115,6 +27116,7 @@
         "basis()": "<inferred>",
         "capture()": "<inferred>",
         "checkDefinition()": "<inferred>",
+        "connectionFor()": "<inferred>",
         "decode()": "<inferred>",
         "decodeInto()": "<inferred>",
         "encode()": "<inferred>",
@@ -27131,7 +27133,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 121,
+        "try": 122,
         "catch": 7
       },
       "imports": [
@@ -29961,7 +29963,7 @@
     "packages/zig/transit-query/src/Workspace.zig": {
       "errors": {
         "QueryBudgetExceeded": 4,
-        "QueryIdentityMismatch": 6,
+        "QueryIdentityMismatch": 5,
         "QuerySourceUnavailable": 2
       },
       "outcomes": {
@@ -39774,7 +39776,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 3,
+        "try": 4,
         "catch": 0
       },
       "imports": [
@@ -46388,11 +46390,12 @@
         "reset()": "<inferred>",
         "retryBlocked()": "<inferred>",
         "save()": "<inferred>",
+        "settleTurn()": "<inferred>",
         "turnBody()": "<inferred>"
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 170,
+        "try": 168,
         "catch": 10
       },
       "imports": [

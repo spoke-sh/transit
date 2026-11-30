@@ -700,14 +700,28 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     const created = (try c.DirectDocumentTreeClient.apply(arena, caller, .{ .operation = .{ .binding = create.binding, .command = .execute, .steps = 16 } })).operation.operation.resulting.?;
     const target: p.DocumentOperation.Target = .{ .partition = .{ .definition = original.definition, .interpretation = created.stored.declaration.interpretation, .partition = 0 }, .document = @splat(9) };
     var raw: [2048]u8 = undefined;
-    const bytes = if (ordered) try c.storage.OrderedDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = 0, .nodes = 1, .parts = 0 }, &.{}, &.{.{ .depth = 0, .kind = .string, .value = "ordered" }}, &raw) else try c.storage.LogicalDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 1 }, &.{.{ .field = "name", .value = .{ .kind = .string, .bytes = "causal" } }}, &raw);
-    const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = 1, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
+    const bytes = if (ordered) try c.storage.OrderedDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = 0, .nodes = 3, .parts = 0 }, &.{}, &.{
+        .{ .depth = 0, .kind = .map },
+        .{ .depth = 1, .name = "name", .kind = .string, .value = "ordered" },
+        .{ .depth = 1, .name = "active", .kind = .boolean, .value = "\x01" },
+    }, &raw) else try c.storage.LogicalDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 2 }, &.{
+        .{ .field = "name", .value = .{ .kind = .string, .bytes = "causal" } },
+        .{ .field = "active", .value = .{ .kind = .boolean, .bytes = "\x01" } },
+    }, &raw);
+    const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = if (ordered) 1 else 2, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
     _ = try c.DirectDocumentClient.apply(arena, caller, .{ .apply = .{ .work = .{ .mutation = mutation }, .payload = try w.Binary.encode(allocator, bytes) } });
     const head = (try c.DirectDocumentClient.apply(arena, caller, .{ .head = target })).head.?.live.cut;
     const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .revision = .{ .target = target, .operation = op(caller, object + 3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 262144 } };
-    const schema: f.Types.Type = .{ .structure = &.{.{ .name = "label", .type = .utf8 }} };
+    const schema: f.Types.Type = .{ .structure = &.{ .{ .name = "label", .type = .utf8 }, .{ .name = "enabled", .type = .boolean } } };
     var buffer: [1024]u8 = undefined;
-    const selected: Select.Request = .{ .name = name, .sql = try std.fmt.allocPrint(allocator, "SELECT label FROM {s}", .{name}), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = .{ .selector = if (ordered) .{ .ordered_node = 0 } else .{ .causal_path = &.{"name"} }, .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)) } } };
+    const projection: q.direct.DirectDocumentRetention.Projection = .{
+        .selectors = if (ordered) &.{ .{ .ordered_node = 1 }, .{ .ordered_node = 2 } } else &.{ .{ .causal_path = &.{"name"} }, .{ .causal_path = &.{"active"} } },
+        .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)),
+    };
+    var invalid = projection;
+    invalid.selectors = invalid.selectors[0..1];
+    try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
+    const selected: Select.Request = .{ .name = name, .sql = try std.fmt.allocPrint(allocator, "SELECT enabled, label FROM {s} WHERE enabled = TRUE", .{name}), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
     var slot = original;
     slot.job = op(caller, object + 4);
     slot.request = try selected.commitment(allocator);
@@ -817,7 +831,8 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         defer schema.deinit();
         var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, 1, logical.workspace);
         defer records.deinit();
-        try t.expectEqualStrings(expected, records.rows[0].cells[0].value.atom.bytes);
+        try t.expect(records.rows[0].cells[0].value.atom.boolean);
+        try t.expectEqualStrings(expected, records.rows[0].cells[1].value.atom.bytes);
     }
 }
 

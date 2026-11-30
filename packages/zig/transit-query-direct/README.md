@@ -41,8 +41,9 @@ schema, rows or a terminal count. A replacement can execute against the same
 cut from the beginning. For a KV source, its signed request binds the exact binary
 prefix and the reader resumes its original cut in key order. Its cursor and previously delivered prefix are local.
 For a Document source, `RetainedDocumentQuery` executes against one exact
-SQL row collection or projects one typed causal path or ordered node from a
-single revision. The worker recovers the signed request and original cut after
+SQL row collection or projects a typed row from a single revision. The projection pairs
+each schema field with its causal path or ordered node. The fields share one
+revision pin and one traversal budget. The worker recovers the signed request and original cut after
 replacement. The source authority supplies the collection’s original row
 schema and validates its read receipt before disclosure.
 A host can persist this traversal with `RetainedTableResult.Writer`. Each

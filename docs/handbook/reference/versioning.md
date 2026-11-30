@@ -121,8 +121,8 @@ behavior. A port with a missing or foreign definition rejects work before dispat
 
 This revision binds native Document row statements, transaction read observations,
 SQL read recovery slots, the Document row representation, durable key index,
-retained collection schema and direct application revision guards. It binds
-three-way merges to their retained inputs and preserves
+retained collection schema and direct application revision guards. It binds ordered Document query selectors to the fields of the sealed row schema.
+It binds three-way merges to their retained inputs and preserves
 checkpoint, replica and mutation identity when reading an earlier revision.
 It also binds causal list and text edits, the immutable sequence index,
 and signed nested continuations to the accepted Document revision. It covers

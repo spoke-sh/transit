@@ -13,7 +13,7 @@ const Scan = struct {
     receipt: c.DirectDocumentData.ReadReceipt,
     data: union(enum) {
         rows: c.DirectDocumentRows,
-        projection: struct { output: std.heap.ArenaAllocator, cells: [1]f.Types.Values.Cell, requests: u64 },
+        projection: struct { output: std.heap.ArenaAllocator, cells: []const f.Types.Values.Cell, requests: u64 },
     },
     request_limit: u64,
     complete: bool = false,
@@ -38,7 +38,7 @@ const Scan = struct {
             },
             .projection => |*value| {
                 self.complete = true;
-                return &value.cells;
+                return value.cells;
             },
         }
     }
@@ -97,19 +97,29 @@ pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: 
         },
         .revision => |r| logical: {
             const selection = projection orelse return error.InvalidDocumentProjection;
-            const bytes = try selection.schema.decode(allocator, f.Types.max_encoding_bytes);
-            defer allocator.free(bytes);
-            var descriptor = try f.Types.decode(allocator, bytes);
+            var descriptor = try selection.decode(allocator);
             defer descriptor.deinit();
-            if (descriptor.type != .structure or descriptor.type.structure.len != 1) return error.InvalidDocumentProjection;
             var plan = try f.TableSelect.compile(allocator, text, name, descriptor.type, basis, null);
             errdefer plan.deinit();
             var output = std.heap.ArenaAllocator.init(allocator);
             errdefer output.deinit();
             var scratch = std.heap.ArenaAllocator.init(allocator);
             defer scratch.deinit();
-            const value = try q.DirectDocumentProjection.read(&output, &scratch, client, .{ .receipt = r, .selector = selection.selector, .field = descriptor.type.structure[0] }, (limits.requests - 2) / 2, limits.result_bytes, r.request.max_steps);
-            scan.data = .{ .projection = .{ .output = output, .cells = .{value.cell}, .requests = value.requests * 2 + 2 } };
+            const cells = try output.allocator().alloc(f.Types.Values.Cell, selection.selectors.len);
+            var requests: u64 = 2;
+            var source_bytes: u64 = r.request.max_bytes;
+            var result_bytes = limits.result_bytes;
+            var steps: u64 = r.request.max_steps;
+            for (selection.selectors, descriptor.type.structure, cells) |selector, field, *cell| {
+                _ = scratch.reset(.retain_capacity);
+                const value = try q.DirectDocumentProjection.read(&output, &scratch, client, .{ .receipt = r, .selector = selector, .field = field }, (limits.requests - requests) / 2, @min(source_bytes, result_bytes), steps);
+                source_bytes -= value.bytes;
+                result_bytes -= value.encoded_bytes;
+                steps -= value.steps;
+                requests += value.requests * 2;
+                cell.* = value.cell;
+            }
+            scan.data = .{ .projection = .{ .output = output, .cells = cells, .requests = requests } };
             break :logical plan;
         },
     };

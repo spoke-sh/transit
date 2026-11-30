@@ -247,8 +247,9 @@ for the original input pin, ordered logical Arrow pages, terminal counts and
 closure. The requester's delegation binds the job, source ordinal, upload
 location, statement and limits. For KV, it also binds the exact binary prefix
 and source frontier. Rows expose the original typed key and value in binary key
-order. For Documents, select a declared SQL row collection or project one
-typed causal path or ordered node from an exact revision. The sealed request
+order. For Documents, select a declared SQL row collection or project typed fields from an exact revision. Each output field selects a
+causal path or an ordered node. All fields use the same revision pin and share
+the request, byte and traversal budgets. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
 budgets. A row collection retains the original SQL schema.
 

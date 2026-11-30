@@ -92,7 +92,7 @@ fn checkSequence(cursor: P.SequenceCursor) !void {
     } else if (cursor.offset != 0 or cursor.alternative != 0) return error.InvalidDocumentCursor;
     if (cursor.complete != cursor.traversal.complete or cursor.steps == 0 or std.mem.allEqual(u8, &cursor.path, 0)) return error.InvalidDocumentCursor;
 }
-fn checkPath(path: []const []const u8) !void {
+pub fn checkPath(path: []const []const u8) !void {
     if (path.len == 0 or path.len > std.math.maxInt(u16)) return error.DocumentPathCapacity;
     var total: usize = 0;
     for (path) |name| {

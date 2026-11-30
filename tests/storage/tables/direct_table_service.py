@@ -1399,7 +1399,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                         authority.wait(timeout=15)
                         authority = start()
                 assert fault.get("document_pin")
-                print("Retained Document jobs recovered the original row schema, both SQL rows, a causal field and an ordered node after pin reply loss, name replacement and two authority restarts.", flush=True)
+                print("Retained Document jobs recovered the original row schema, both SQL rows, two filtered and reordered fields on each of the causal and ordered revisions after pin reply loss, name replacement and two authority restarts.", flush=True)
                 return
             if mode == "retained-input":
                 for stage in ("setup", "uploaded", "retire", "resultcut", "recover", "settle"):

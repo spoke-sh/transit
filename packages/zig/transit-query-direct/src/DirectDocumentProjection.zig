@@ -10,7 +10,24 @@ const Page = q.storage.DocumentPartition.CausalPage;
 const Kind = @typeInfo(@FieldType(Page, "kind")).optional.child;
 const Dot = @typeInfo(@FieldType(Page, "dot")).optional.child;
 
-pub const Selector = union(enum) { causal_path: []const []const u8, ordered_node: u64 };
+pub const Selector = union(enum) {
+    causal_path: []const []const u8,
+    ordered_node: u64,
+
+    pub fn validate(self: Selector, field: f.Types.Field) !void {
+        if (field.name.len == 0 or field.name.len > (f.Types.Limits{}).name_bytes or
+            !std.unicode.utf8ValidateSlice(field.name)) return error.InvalidDocumentProjection;
+        try field.validateConstraint();
+        try field.type.validate(.{});
+        var item = field.type;
+        while (item == .list) item = item.list.type.*;
+        switch (item) {
+            .boolean, .int64, .uint64, .float64, .utf8, .binary => {},
+            else => return error.UnsupportedDocumentProjection,
+        }
+        if (self == .causal_path) try c.DirectDocumentData.checkPath(self.causal_path);
+    }
+};
 
 pub const Selection = struct {
     receipt: doc.Read.Receipt,
@@ -20,16 +37,7 @@ pub const Selection = struct {
     pub fn validate(self: Selection) !void {
         try self.receipt.validate();
         if (self.receipt.request.from_revision != self.receipt.through_revision) return error.DocumentSingleRevisionRequired;
-        if (self.field.name.len == 0 or self.field.name.len > (f.Types.Limits{}).name_bytes or
-            !std.unicode.utf8ValidateSlice(self.field.name)) return error.InvalidDocumentProjection;
-        try self.field.validateConstraint();
-        try self.field.type.validate(.{});
-        var item = self.field.type;
-        while (item == .list) item = item.list.type.*;
-        switch (item) {
-            .boolean, .int64, .uint64, .float64, .utf8, .binary => {},
-            else => return error.UnsupportedDocumentProjection,
-        }
+        try self.selector.validate(self.field);
         const action: c.DirectDocumentData.Request = switch (self.selector) {
             .causal_path => |path| .{ .causal_cursor = .{ .receipt = self.receipt, .path = path } },
             .ordered_node => |ordinal| .{ .ordered_cursor = .{ .receipt = self.receipt, .selection = .{ .kind = .node, .ordinal = ordinal } } },
@@ -42,6 +50,7 @@ pub const Projected = struct {
     steps: u32,
     bytes: u32,
     requests: u64,
+    encoded_bytes: u64,
 };
 fn observed(kind: Kind) f.Types.Kind {
     return switch (kind) {
@@ -259,18 +268,19 @@ pub fn read(retained: *std.heap.ArenaAllocator, scratch: *std.heap.ArenaAllocato
         projected = .{ .conflict = alternatives };
     }
     const cell = projected orelse return error.InvalidDocumentResponse;
-    try requireSize(cell, selection.field, byte_limit);
+    const size = try encodedSize(cell, selection.field, byte_limit);
     // The owner checks the live revision pin and current grant even at EOF.
     const end = try run.fetch(.{ .causal_page = .{ .receipt = receipt, .path = path, .cursor = cursor } });
     if (end != .causal_page or end.causal_page != null) return error.InvalidDocumentResponse;
-    return .{ .cell = cell, .steps = run.steps, .bytes = run.bytes, .requests = request_limit - run.requests_left };
+    return .{ .encoded_bytes = size, .cell = cell, .steps = run.steps, .bytes = run.bytes, .requests = request_limit - run.requests_left };
 }
 
-fn requireSize(cell: Value.Cell, field: f.Types.Field, limit: u64) !void {
+fn encodedSize(cell: Value.Cell, field: f.Types.Field, limit: u64) !u64 {
     var buffer: [256]u8 = undefined;
     var encoded: std.Io.Writer.Discarding = .init(&buffer);
     try f.Types.Codec.writeBound(cell, field, &encoded.writer);
     if (encoded.fullCount() > limit) return error.QueryResultBudget;
+    return encoded.fullCount();
 }
 
 const OrderedPage = q.storage.DocumentPartition.OrderedPage;
@@ -318,6 +328,7 @@ fn readOrdered(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, cli
         const page = response.ordered_page orelse return error.InvalidDocumentResponse;
         if (page.ordinal != ordinal) return error.InvalidDocumentResponse;
         if (page.cursor.steps > step_limit) return error.QueryWorkBudget;
+        if (page.cursor.bytes > byte_limit) return error.QueryResultBudget;
         switch (page.section) {
             .node => {
                 if (node != null) return error.InvalidDocumentResponse;
@@ -339,9 +350,9 @@ fn readOrdered(output: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, cli
     }
     if (copied != body.len) return error.InvalidDocumentResponse;
     const cell = try orderedCell(node orelse return error.InvalidDocumentResponse, body, selection.field.type);
-    try requireSize(cell, selection.field, byte_limit);
+    const size = try encodedSize(cell, selection.field, byte_limit);
     _ = scratch.reset(.retain_capacity);
     const terminal = try c.DirectDocumentClient.apply(scratch, client, .{ .ordered_page = .{ .receipt = receipt, .cursor = cursor } });
     if (terminal != .ordered_page or terminal.ordered_page != null) return error.InvalidDocumentResponse;
-    return .{ .cell = cell, .steps = cursor.steps, .bytes = cursor.bytes, .requests = requests + 1 };
+    return .{ .encoded_bytes = size, .cell = cell, .steps = cursor.steps, .bytes = cursor.bytes, .requests = requests + 1 };
 }
