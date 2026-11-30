@@ -651,8 +651,10 @@ fn advance(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: *Re
         if (worker.phase == .ready) continue;
         for (role.depends_on) |dependency| if (app.workers[A.index(A.Role, record.declaration.roles, dependency).?].phase != .ready) continue :roles;
         if (worker.phase == .pending) {
-            try self.startWorker(allocator, app, record.*, i);
-            return;
+            if (try self.startWorker(allocator, app, record.*, i)) return;
+            // A supervised child may stay exhausted indefinitely. Other
+            // eligible roles still need to reacquire their own activations.
+            continue;
         }
         if (worker.phase == .registration) {
             const registration = try self.pollRegistration(worker) orelse return;
@@ -716,16 +718,16 @@ fn activationReady(process: g.Process, principal: u64, generation: u64, supervis
     if (process.owner != principal or process.generation != generation) return error.ProcessUnavailable;
     return true;
 }
-fn startWorker(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: Record, i: usize) !void {
-    const selected = try candidate(allocator, record, i);
-    if (!std.mem.eql(u8, &try Config.digest(self.init, selected.artifact.path), &selected.artifact.sha256)) return error.ApplicationArtifactChanged;
+fn startWorker(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record: Record, i: usize) !bool {
     const process = (try self.installation.query(.{ .process = record.pids[i].? })).body.process.process;
     if (process.lifecycle != .running) return error.ProcessUnavailable;
     if (process.failure != null) {
-        if (supervisedChild(record, i)) return;
+        if (supervisedChild(record, i)) return false;
         return error.ProcessUnavailable;
     }
-    if (app.services) |services| if (try services.blockedChild(process.pid) != null) return;
+    if (app.services) |services| if (try services.blockedChild(process.pid) != null) return false;
+    const selected = try candidate(allocator, record, i);
+    if (!std.mem.eql(u8, &try Config.digest(self.init, selected.artifact.path), &selected.artifact.sha256)) return error.ApplicationArtifactChanged;
     const generation = try std.math.add(u64, process.generation, 1);
     const config: A.Bootstrap = .{ .application = app.label(), .role = record.declaration.roles[i].name, .contract = record.declaration.roles[i].contract, .revision = selected.revision, .url = self.installation.wire.url, .realm = self.installation.config.realm, .principal = record.workers[i], .pid = record.pids[i].?, .generation = generation, .activation_directory = try self.path(allocator, app.label(), "activations"), .roles = try bindings(allocator, record, .roles), .resources = try bindings(allocator, record, .resources), .callers = try bindings(allocator, record, .callers), .services = try bindings(allocator, record, .services), .configuration = selected.configuration };
     try config.validate();
@@ -736,6 +738,7 @@ fn startWorker(self: *Self, allocator: std.mem.Allocator, app: *Runtime, record:
     worker.phase = .registration;
     worker.started = std.Io.Clock.awake.now(self.init.io);
     worker.registration = .{ .realm = config.realm, .principal = config.principal, .pid = config.pid, .generation = generation, .public_key = @splat(0) };
+    return true;
 }
 fn pollRegistration(self: *Self, worker: *Worker) !?q.wire.bootstrap.GrowingRegistration {
     if (worker.started.?.durationTo(std.Io.Clock.awake.now(self.init.io)).toMilliseconds() >= 10000) return error.RegistrationTimeout;
