@@ -19,7 +19,13 @@ pub const Baseline = struct {
 
     pub fn validate(self: Baseline) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
-        try self.root.validate();
+        if (self.root.next_lsn == 1) {
+            const request = self.root.initialization;
+            var bytes: [Initialization.max_bytes]u8 = undefined;
+            const digest = Evidence.hash(try Initialization.encode(request, &bytes));
+            if (!std.meta.eql(self.root, Records.Root.initial(request)) or !std.mem.eql(u8, &self.commitment, &digest))
+                return error.InvalidDocumentRecovery;
+        } else try self.root.validate();
         if (std.mem.allEqual(u8, &self.commitment, 0)) return error.InvalidDocumentRecovery;
     }
 };

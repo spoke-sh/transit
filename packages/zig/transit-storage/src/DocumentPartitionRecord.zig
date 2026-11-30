@@ -44,6 +44,24 @@ pub const Root = struct {
     archive: ?History.Coverage = null,
     recovery: ?RecoveryReference = null,
 
+    pub fn initial(request: Initialization.Request) Root {
+        return .{
+            .definition = p.Growth.current_definition,
+            .initialization = request,
+            .declared = request.declared,
+            .next_lsn = 1,
+            .changed_next_lsn = 1,
+            .documents_root = null,
+            .row_keys = null,
+            .revisions_root = null,
+            .replicas_root = null,
+            .operations_root = null,
+            .reads_root = null,
+            .archive = null,
+            .recovery = null,
+        };
+    }
+
     pub fn position(self: Root) d.Position {
         return .{ .partition = self.initialization.partition, .next_lsn = self.next_lsn };
     }

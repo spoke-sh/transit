@@ -131,6 +131,101 @@ test "document read authority matches shared protocol fixture and rejects modifi
     try t.expectError(error.InvalidDocumentCursor, authority.verify(tampered));
 }
 
+test "simulation: direct Document recovery checkpoints preserve the accepted WAL frontier" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+
+    var owned_decl = try s.DocumentDeclaration.prepare(t.allocator, sampleDefinition());
+    defer owned_decl.deinit();
+    const declared = try s.DocumentDeclaration.stage(objects.objectStore(), &owned_decl);
+    var policy: Policy = .{};
+    const init_req: s.DocumentInitialization.Request = .{
+        .definition = p.Growth.current_definition,
+        .declared = declared,
+        .operation = operation(1),
+        .ordinal = 0,
+        .partition = 111,
+    };
+    _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard());
+
+    var owner = try s.DocumentPartition.open(
+        t.allocator,
+        wal.log(),
+        objects.objectStore(),
+        init_req,
+        policy.guard(),
+        .{ .read_secret = @splat(7) },
+    );
+    defer owner.deinit();
+
+    var empty_basis: s.DocumentRecovery.Baseline = .{
+        .definition = p.Growth.current_definition,
+        .root = owner.root,
+        .commitment = owner.commitment,
+    };
+    try empty_basis.validate();
+    empty_basis.commitment[0] ^= 1;
+    try t.expectError(error.InvalidDocumentRecovery, empty_basis.validate());
+    empty_basis.commitment = owner.commitment;
+    empty_basis.root.changed_next_lsn += 1;
+    try t.expectError(error.InvalidDocumentRecovery, empty_basis.validate());
+
+    const empty = try owner.checkpointRecovery(owner.root.position(), policy.guard());
+    try t.expectEqual(@as(u64, 1), empty.next_lsn);
+    try t.expectEqualDeep(empty, owner.root.recovery.?);
+    const payload = "title";
+    const mutation: doc.Mutation = .{
+        .target = .{ .partition = init_req.target(), .document = @splat(0x21) },
+        .operation = operation(2),
+        .lineage = .{
+            .profile = .causal_crdt,
+            .merge_epoch = 1,
+            .base_revision = 0,
+            .parent_revision = null,
+            .replica = .{ .id = @splat(0x31), .epoch = 1, .sequence = 1, .preceding_sequence = 0 },
+            .raw_span = null,
+        },
+        .operations = 1,
+        .payload = .{ .bytes = payload.len, .sha256 = hashBytes(payload) },
+    };
+    const original = try owner.applyMutation(mutation, payload, "present", 0, policy.guard());
+    var random = std.Random.DefaultPrng.init(t.random_seed);
+    for (0..8) |step| {
+        const before = owner.root.position();
+        const prior = owner.root.recovery;
+        const repeat = prior != null and random.random().boolean();
+        const requested: d.Position = if (repeat) .{ .partition = before.partition, .next_lsn = prior.?.next_lsn } else before;
+
+        // Denying either observation or publication leaves the last accepted root authoritative.
+        const deny = random.random().boolean();
+        if (deny) {
+            policy.deny_at = policy.calls + 1;
+            try t.expectError(error.PermissionDenied, owner.checkpointRecovery(requested, policy.guard()));
+            try t.expectEqual(before, owner.root.position());
+            try t.expectEqualDeep(prior, owner.root.recovery);
+            policy.deny_at = std.math.maxInt(usize);
+        }
+        const accepted = try owner.checkpointRecovery(requested, policy.guard());
+        try t.expectEqual(requested.next_lsn, accepted.next_lsn);
+        try t.expectEqualDeep(accepted, owner.root.recovery.?);
+        try t.expectEqual(before.next_lsn + @intFromBool(!repeat), owner.root.next_lsn);
+        if (repeat) try t.expectEqualDeep(prior.?, accepted);
+        var reopened = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
+        defer reopened.deinit();
+        try t.expectEqualDeep(owner.root, reopened.root);
+        try t.expectEqual(owner.commitment, reopened.commitment);
+        try t.expectEqualDeep(accepted, try reopened.checkpointRecovery(requested, policy.guard()));
+        try t.expectEqualDeep(original, try reopened.applyMutation(mutation, payload, "present", 0, policy.guard()));
+        if (t.environ.containsConstant("TRANSIT_SIMULATION_TRACE")) {
+            std.debug.print("SIMULATION {{\"domain\":\"checkpoint\",\"step\":{d},\"repeat\":{},\"denied\":{},\"checkpoint\":{d},\"head\":{d}}}\n", .{ step, repeat, deny, accepted.next_lsn, reopened.root.next_lsn });
+        }
+    }
+}
+
 test "document partition disk recovery preserves mutations checkpoints retained reads and trimmed baselines" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
