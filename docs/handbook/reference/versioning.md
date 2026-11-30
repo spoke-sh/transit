@@ -109,7 +109,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 
 The current shared definition is
 `a1976e23e3dd1a663008cdf18dc238fb89b9cafc77a49bcae727ab5d138ac012`.
-This definition binds each local installation to its original database audience\nand independently retained scope resource. The installation journal must carry\nboth database receipts before it can publish a direct catalog.\n\nNamed Documents use the partitioned collection catalog,
+This definition binds each local installation to its original database audience
+and independently retained scope resource. The installation journal must carry
+both database receipts before it can publish a direct catalog.
+
+Named Documents use the partitioned collection catalog,
 including their DDL originals, grant registration, partition genesis and data
 receipts. Earlier writer-backed catalog records and initialization markers
 require the executable that accepted them.
