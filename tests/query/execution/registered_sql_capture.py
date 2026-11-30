@@ -59,6 +59,15 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
             time.sleep(.05)
         return Local(SimpleNamespace(installation=root, console_config=lambda: dict(endpoint=f'unix:{path}', account='proof'))).open()
 
+    def status(token):
+        deadline = time.monotonic() + 60
+        while True:
+            result = client.call(dict(status=dict(token=token)), unavailable=True)
+            if result is not None:
+                return result['operation']
+            assert time.monotonic() < deadline, 'Original SQL token status stayed unavailable'
+            time.sleep(.05)
+
     def stop():
         if gateway is not None:
             if gateway.poll() is None:
@@ -85,7 +94,7 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         stop()
         client = start(2)
         worker.send_signal(signal.SIGCONT)
-        recovered = client.call(dict(status=dict(token=token)))['operation']
+        recovered = status(token)
         assert recovered['identity'] == accepted['identity'] and recovered['owner_operation'] == accepted['owner_operation']
         completed = client.terminal(recovered, outcomes=('applied',))
         assert client.call(dict(execute=request))['operation'] == completed
@@ -95,7 +104,7 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert batch['observation']['data']['source']['kind'] == 'table', batch['observation']
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
         client.call(dict(close_result=batch['cursor']))
-        doc_completed = client.terminal(client.call(dict(status=dict(token=doc_request['token'])))['operation'],
+        doc_completed = client.terminal(status(doc_request['token']),
                                         outcomes=('applied',))
         assert doc_completed['identity'] == doc_job['identity']
         assert client.call(dict(execute=doc_request))['operation'] == doc_completed
