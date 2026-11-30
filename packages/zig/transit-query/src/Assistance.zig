@@ -31,7 +31,7 @@ pub const Response = struct {
     generation: u32,
     coverage: Coverage,
     status: Status,
-    profile: enum { unified_v1, catalog_v1, configuration_v1, direct_table_v1, direct_document_v1 } = .unified_v1,
+    profile: enum { unified_v1, catalog_v1, configuration_v1, direct_table_v1, direct_document_v1, direct_kv_v1 } = .unified_v1,
     resource: u64,
     contract: [32]u8,
     resource_revision: ?u64,

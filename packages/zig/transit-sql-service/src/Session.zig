@@ -248,9 +248,13 @@ pub const Read = struct {
                     try historicalBasis(allocator, source.query.bundle.source.source.table.historical.?.snapshot, source.query.table.?, source.query.basis, source.query.bundle.source.source.table.projection)
                 else
                     sourceBasis(source.query.basis),
+                .kv_prefix => |r| blk: {
+                    const basis = r.query.source();
+                    break :blk .{ .kv_prefix = .{ .interpretation = basis.interpretation.interpretation, .accepted = basis.accepted, .commitment = try basis.fingerprint(), .prefix = basis.kv_prefix.?, .schema = try r.query.compiled.plan.schema.fingerprint() } };
+                },
                 .document_revision => |r| .{ .document_revision = r.pin.document.?.receipt.?.revision },
             },
-            .captured => |captured| if (captured.pair_basis) |cuts| .{ .independent_table_snapshots = try allocator.dupe(f.Relational.Cut, &cuts) } else if (captured.document_basis) |receipt| switch (receipt) {
+            .captured => |captured| if (captured.pair_basis) |cuts| .{ .independent_table_snapshots = try allocator.dupe(f.Relational.Cut, &cuts) } else if (captured.kv_basis) |kv| .{ .kv_prefix = kv } else if (captured.document_basis) |receipt| switch (receipt) {
                 .collection => |collection| .{ .document = collection },
                 .revision => |revision| .{ .document_revision = revision },
             } else if (captured.basis) |value| (if (captured.prepared.source == .unified and captured.prepared.source.unified.source.source == .table and captured.prepared.source.unified.source.source.table.historical != null)
@@ -395,6 +399,7 @@ pub const Read = struct {
         try self.builder.reset(maximum, g.results.BatchBuilder.max_bytes);
         self.disclosure = .{ .transaction = self.transaction, .transaction_context = self.transaction_context };
         if (self.value == .document) self.disclosure.document = self.value.document.engine.scan.pin;
+        if (self.value == .source and self.value.source == .kv_prefix) self.disclosure.kv_prefix = self.value.source.kv_prefix.query.source();
         if (self.value == .source and self.value.source == .document_revision) self.disclosure.document_revision = self.value.source.document_revision.pin.document.?.receipt.?.revision;
         if (self.value == .workload) self.disclosure.workload = self.value.workload.reference;
         var complete = false;

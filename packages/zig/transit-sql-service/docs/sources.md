@@ -13,7 +13,7 @@ relative to their declaration file. Source files use YAML or JSON and contain
 `version: 1`, the exact required `definition`, and a `sources` sequence.
 
 Each source has `name`, `database`, `key_file` and a typed `route`.
-For a KV or Table source, `route.workspace` carries the connection and workspace.
+For a workspace KV or Table source, `route.workspace` carries the connection and workspace.
 `connection` is the existing `UnifiedClient.Connection`: realm, caller principal,
 source process/resource, requester process/resource and selected role.
 `workspace` is the existing `Workspace.Config`: SQL name, typed source definition,
@@ -22,7 +22,20 @@ native principal in `executor`. The [Query reference](../../../../docs/handbook/
 describes the source and requester owners. These owners and their policies must
 already exist; loading a source declaration does not provision or grant them.
 
-A KV declaration has this shape (the numeric identities must be the observed
+For a direct KV, `route.kv_prefix` contains the signed database `connection`
+and a `source` with the SQL relation name, exact KV definition, base64 binary
+prefix and finite request, row and result-byte limits. SQL exposes `key` as
+binary and `value` with its declared KV type and nullability. The prefix uses
+byte ordering. An empty prefix selects every key.
+
+An interactive SELECT acquires its exact pin in the gateway's durable read
+slot. A captured SELECT freezes the parameters, prefix and frontier before it
+enters the registered Query Queue. If the KV advances before acquisition, the
+job records rejection. Results carry the KV definition, accepted position,
+prefix digest, source schema and commitment. Fetch rechecks the caller's
+current read rights, including a repeated terminal batch.
+
+A workspace KV declaration has this shape (the numeric identities must be the observed
 identities of your already-provisioned owners and login role):
 
 ```yaml

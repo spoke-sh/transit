@@ -70,7 +70,7 @@ pub const Original = struct {
     }
 
     pub fn sources(self: Original) Service.Reader.Sources {
-        const first: Result.Access.ReadSource = .{ .authority = self.plan.prepared.authority, .kind = if (self.plan.statement.document != null) .document else .table };
+        const first: Result.Access.ReadSource = .{ .authority = self.plan.prepared.authority, .kind = g.direct.RetainedTableInput.kind(self.plan.prepared.request.admission) };
         return if (self.plan.second) |other| .{ .pair = .{ first, .{ .authority = other.authority, .kind = .table } } } else .{ .single = first };
     }
 
@@ -127,13 +127,13 @@ fn originalOperation(host: *g.Session, caller: c.DirectTableClient, nonce: [16]u
     return .{ .scope = caller.connection.scope, .principal = caller.connection.principal, .operation = (std.mem.readInt(u64, digest[0..8], .little) & p.max_counter) | 1 };
 }
 
-pub const Statement = union(enum) { native: *const g.Statement, document_revision: *const g.direct.DirectRevisionSelect };
+pub const Statement = union(enum) { native: *const g.Statement, document_revision: *const g.direct.DirectRevisionSelect, kv_prefix: *const g.direct.DirectKVSelect };
 pub fn admit(host: *g.Session, statement: Statement, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !api.Operation {
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     try host.current();
     if (try g.ConfigurationOperations.find(host, token, fingerprint)) |ref| return g.StatementOperations.status(host, ref);
-    const selected = if (statement == .document_revision) host.source orelse return error.UnknownSqlSource else null;
+    const selected = if (statement != .native) host.source orelse return error.UnknownSqlSource else null;
     const caller = if (selected) |source| try source.currentRequester() else host.table;
     const route = try configuration(host);
     var arena = std.heap.ArenaAllocator.init(host.allocator);
@@ -146,6 +146,7 @@ pub fn admit(host: *g.Session, statement: Statement, values: []const ?f.Types.Va
     const append = try originalOperation(host, caller, nonce, "enqueue");
     if (std.meta.eql(append, job) or std.meta.eql(append, pin)) return error.QueryIdentityMismatch;
     const plan = switch (statement) {
+        .kv_prefix => |template| try template.bind(&arena, caller, selected.?.configuration.route.kv_prefix.source, job, pin, route.queue, values),
         .document_revision => |template| revision: {
             const release = try originalOperation(host, caller, nonce, "release");
             if (std.meta.eql(append, release)) return error.QueryIdentityMismatch;
@@ -174,7 +175,7 @@ pub fn admit(host: *g.Session, statement: Statement, values: []const ?f.Types.Va
     };
     const output_type = switch (statement) {
         .native => |native| (native.output orelse return error.MissingResultObservation).type,
-        .document_revision => |template| template.output.type,
+        inline .kv_prefix, .document_revision => |template| template.output.type,
     };
     var buffer: [f.Types.max_encoding_bytes]u8 = undefined;
     const data: Original = .{ .definition = p.Growth.current_definition, .append = append, .selected = if (selected) |source| .{ .name = source.configuration.name, .fingerprint = source.fingerprint } else null, .plan = plan, .output_schema = try .encode(a, try output_type.encode(&buffer)) };

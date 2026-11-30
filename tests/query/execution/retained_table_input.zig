@@ -363,16 +363,24 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
+                const kv_source = try verifyBoundPrefix(&arena, fresh, worker, registration, role);
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-prefix", .{profile}), .data = try p.Json.valueAlloc(allocator, kv_source) });
                 _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
                 try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
                 const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
                 const declarations = .{
                     .queue = try c.DirectHostValues.foreign(QueryQueue, allocator, registration),
-                    .source = try c.DirectHostValues.foreign(q.direct.DirectRevisionSelect.Source, allocator, projection),
+                    .sources = .{
+                        .document_revision = try c.DirectHostValues.foreign(q.direct.DirectRevisionSelect.Source, allocator, projection),
+                        .kv_prefix = try c.DirectHostValues.foreign(q.direct.DirectKVSelect.Source, allocator, kv_source),
+                        .table = try c.DirectHostValues.foreign(q.direct.RegisteredSelect.Table, allocator, .{ .namespace = 1, .table = source.interpretation.interpretation, .limits = request.limits }),
+                    },
                 };
-                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.revision-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.select-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
                 const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(61));
                 _ = try admin.change(.{ .bind_credential = .{ .principal = 106, .role = role, .public_key = requester_key.public_key.toBytes() } });
+                const kv_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(62));
+                _ = try admin.change(.{ .bind_credential = .{ .principal = 107, .role = role, .public_key = kv_key.public_key.toBytes() } });
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-projection", .{profile}), .data = try p.Json.valueAlloc(allocator, projection) });
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
@@ -424,6 +432,48 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
 }
 
 const EmptyCase = enum(u8) { complete, cancel_pending, cancel_prepared };
+
+fn verifyBoundPrefix(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: QueryQueue, role: u64) !q.direct.DirectKVSelect.Source {
+    const a = arena.allocator();
+    const created = try declare(arena, caller, role, 93501, 93502, "bound_prefix");
+    const source: q.direct.DirectKVSelect.Source = .{ .kv = created.interpretation.interpretation, .name = "entries", .prefix = try w.Binary.encode(a, "a"), .limits = request.limits };
+    const absent: KV.BinaryRow = .{ .bytes = null, .revision = null };
+    try KV.commitBinaryRows(arena, caller, source.kv, "transit.test.bound-prefix.v1", &.{ absent.put("a0", "first"), absent.put("a1", "chosen"), absent.put("b0", "chosen") });
+    var template = try q.direct.DirectKVSelect.prepare(a, caller, source, "SELECT key FROM entries WHERE value = $1", .transit, null);
+    defer template.deinit();
+    const operands = [_]?f.Types.Values.Atom{.{ .bytes = "chosen" }};
+    const job = op(caller, 93503);
+    const pin = op(caller, 93504);
+    var other = source;
+    other.prefix = try w.Binary.encode(a, "b");
+    try t.expectError(error.SourceChanged, template.bind(arena, caller, other, job, pin, registration, &operands));
+    const selected = try template.bind(arena, caller, source, job, pin, registration, &operands);
+    const stale = try template.bind(arena, caller, source, op(caller, 93505), op(caller, 93506), registration, &operands);
+    const work = selected.prepared.request;
+    const upload: Upload = .{ .client = caller, .slot = work.slot, .store = registration.upload };
+    try upload.storeRequest(selected.statement);
+    try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = work.slot, .connection = worker.connection }, work.admission));
+    try KV.commitBinaryRows(arena, caller, source.kv, "transit.test.bound-prefix.v1", &.{absent.put("a2", "chosen")});
+    var reader = try Result.Reader.init(.{ .slot = work.slot, .worker = worker });
+    defer reader.deinit();
+    const page = try reader.next(caller, a);
+    try t.expectEqual(@as(?u64, 1), page.total);
+    var schema = try f.LogicalInspect.infer(a, page.arrow, reader.workspace);
+    defer schema.deinit();
+    var rows = try f.LogicalInspect.decode(a, schema.descriptor.type, page.arrow, page.rows, reader.workspace);
+    defer rows.deinit();
+    try t.expectEqualSlices(u8, "a1", rows.rows[0].cells[0].value.atom.bytes);
+    const delayed = stale.prepared.request;
+    const saved: Upload = .{ .client = caller, .slot = delayed.slot, .store = registration.upload };
+    try saved.storeRequest(stale.statement);
+    const delayed_input: Input = .{ .worker = worker, .slot = delayed.slot };
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, .{ .slot = delayed.slot, .connection = worker.connection }, delayed.admission));
+    try t.expectEqual(.closed, (try delayed_input.inspect(arena)).?);
+    var refused = try Result.Reader.init(delayed_input);
+    defer refused.deinit();
+    try t.expectError(error.QueryRejected, refused.next(caller, a));
+    return source;
+}
 
 fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: q.direct.RetainedTableQueue, source: p.DataLifecycle.Definition) !void {
     const allocator = arena.allocator();
@@ -894,11 +944,11 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     var job: DocumentJob = .{ .request = selected, .slot = slot, .grant = grant };
     if (kind == .expanded) {
         const h = c.DirectHostValues;
-        const producer = q.direct.RegisteredRevision;
+        const producer = q.direct.RegisteredSelect;
         const ids = f.NeutralEncoding.decimal;
         const original = try producer.prepare(allocator, caller, .{
             .queue = try h.foreign(QueryQueue, allocator, registration),
-            .source = try h.foreign(q.direct.DirectRevisionSelect.Source, allocator, selection),
+            .source = .{ .document_revision = try h.foreign(q.direct.DirectRevisionSelect.Source, allocator, selection) },
             .sql = sql,
             .parameters = &.{.{ .boolean = true }},
             .operations = .{ .job = try ids(allocator, slot.job.operation), .pin = try ids(allocator, object + 3), .release = try ids(allocator, object + 5), .append = try ids(allocator, append.operation) },
@@ -1050,7 +1100,7 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
     const jobs = &saved_jobs.jobs;
     const original = jobs[2].publication.?;
     var dispatched = false;
-    const repeated = try q.direct.RegisteredRevision.publish(allocator, caller, original.saved, &dispatched);
+    const repeated = try q.direct.RegisteredSelect.publish(allocator, caller, original.saved, &dispatched);
     try t.expect(dispatched);
     try t.expectEqualDeep(original.receipt, try c.DirectHostValues.native(p.StreamQueue.AppendReceipt, allocator, repeated));
     var settled: usize = 0;

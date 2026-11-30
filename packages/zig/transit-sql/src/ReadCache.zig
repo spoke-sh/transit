@@ -61,6 +61,7 @@ pub const Record = struct {
     generation: u64,
     table: ?c.DirectTableBinding,
     document: ?DocumentPin = null,
+    kv: ?struct { connection: w.Connection, interpretation: p.DataLifecycle.Definition } = null,
     operation: u64,
     changed_lsn: u64,
     expected: p.DataLifecycle.Position,
@@ -68,6 +69,7 @@ pub const Record = struct {
     stream: ?StreamPin = null,
     state: enum { active, closing },
     pub fn connection(self: Record) w.Connection {
+        if (self.kv) |pin| return pin.connection;
         return if (self.document) |pin| pin.connection else self.table.?.connection;
     }
     fn cachedTable(self: Record) bool {
@@ -77,7 +79,8 @@ pub const Record = struct {
         return .{ .scope = self.connection().scope, .principal = self.connection().principal, .operation = self.operation };
     }
     pub fn snapshot(self: Record) !w.Snapshot {
-        return .{ .object = self.table.?.interpretation.interpretation.object, .handle = self.handle orelse return error.TableSnapshotNotPinned };
+        const object = if (self.kv) |pin| pin.interpretation.object else if (self.table) |table| table.interpretation.interpretation.object else return error.TableSnapshotNotPinned;
+        return .{ .object = object, .handle = self.handle orelse return error.TableSnapshotNotPinned };
     }
     pub fn streamReceipt(self: Record) !p.StreamRead.Receipt {
         const pin = self.stream orelse return error.StreamSliceNotPinned;
@@ -85,7 +88,12 @@ pub const Record = struct {
     }
     pub fn validate(self: Record) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
-        if ((self.table == null) != (self.document != null)) return error.InvalidSqlReadRecovery;
+        if (self.kv) |pin| {
+            if (self.table != null or self.document != null or self.stream != null) return error.InvalidSqlReadRecovery;
+            try pin.connection.validate();
+            try pin.interpretation.validate();
+            try pin.connection.object(pin.interpretation.object);
+        } else if ((self.table == null) != (self.document != null)) return error.InvalidSqlReadRecovery;
         if (self.table) |table| try table.validate();
         if (self.document) |pin| {
             try pin.validate();
@@ -266,6 +274,7 @@ noinline fn releaseDocument(client: c.DirectTableClient, pin: DocumentPin) !void
     if (released.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
 }
 noinline fn release(client: c.DirectTableClient, record: Record) !void {
+    if (record.kv) |pin| return c.DirectKVClient.closeOriginalPin(client, pin.interpretation, record.owner(), record.expected, record.handle);
     if (record.document) |pin| return releaseDocument(client, pin);
     if (record.stream) |stream| return releaseStream(client, stream);
     try client.closeOriginalCapture(record.table.?.interpretation.interpretation, record.owner(), record.expected, record.handle);
@@ -392,6 +401,33 @@ fn vacate(self: *Self, client: c.DirectTableClient, replace: ?usize) !Vacant {
     }
     return .{ .index = index, .state = state };
 }
+/// Reserve a recoverable exact KV cut before issuing its signed pin. The
+/// calling session owns its one reader and closes the original on disconnect.
+pub fn acquireKV(self: *Self, client: c.DirectTableClient, interpretation: p.DataLifecycle.Definition) !Record {
+    if (client.transaction != null) return error.InvalidTransactionRead;
+    try interpretation.validate();
+    try client.connection.object(interpretation.object);
+    const observed = try client.call(.{ .kv = .{ .observe = interpretation.object } });
+    defer observed.deinit();
+    const current = observed.value.result.kv.definition;
+    if (current.retired or !std.meta.eql(current.interpretation.interpretation, interpretation)) return error.SourceChanged;
+    try self.mutex.lock(self.io);
+    defer self.mutex.unlock(self.io);
+    errdefer self.requireCleanup();
+    const vacant = try self.vacate(client, null);
+    var random: [8]u8 = undefined;
+    try self.io.randomSecure(&random);
+    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = null, .kv = .{ .connection = client.connection, .interpretation = interpretation }, .operation = (std.mem.readInt(u64, &random, .little) % p.max_counter) + 1, .changed_lsn = current.changed_lsn, .expected = current.position, .handle = null, .state = .active };
+    try record.validate();
+    const state = if (vacant.state) |previous| try self.write(client, previous, record) else try self.bindInitial(client, vacant.index, record);
+    const retained = try client.call(.{ .kv = .{ .pin = .{ .object = interpretation.object, .owner = record.owner(), .expected = record.expected } } });
+    defer retained.deinit();
+    record.handle = retained.value.result.kv.pin;
+    try record.validate();
+    self.entries[vacant.index] = .{ .record = record, .state = state, .users = 1 };
+    return record;
+}
+
 pub fn acquireStreamSlice(self: *Self, client: c.DirectTableClient, table: c.DirectTableBinding, stream: g.direct.DirectRelationalCompilation.StreamSource) !Record {
     if (table.catalog != null) return error.HistoricalRetentionOwned;
     try self.mutex.lock(self.io);
@@ -566,7 +602,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
         if (entry.status == .superseded and entry.users == 0) self.notifyRetirement();
-        if (entry.users == 0 and (entry.record.stream != null or (entry.record.document != null and entry.record.document.?.request == .revision))) {
+        if (entry.users == 0 and (entry.record.kv != null or entry.record.stream != null or (entry.record.document != null and entry.record.document.?.request == .revision))) {
             var closing = entry.*;
             slot.* = null;
             closing.record.state = .closing;

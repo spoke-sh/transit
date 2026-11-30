@@ -40,6 +40,7 @@ pub const Source = struct {
     key_file: []const u8,
     route: union(enum) {
         workspace: struct { connection: g.query.UnifiedClient.Connection, workspace: g.query.Workspace.Config },
+        kv_prefix: struct { connection: g.catalog.DirectTableProtocol.Connection, source: g.direct.DirectKVSelect.Source },
         document_revision: struct { connection: g.catalog.DirectTableProtocol.Connection, source: g.direct.DirectRevisionSelect.Source },
     },
 
@@ -56,11 +57,16 @@ pub const Source = struct {
     pub fn realm(self: Source) u64 {
         return switch (self.route) {
             .workspace => |r| r.connection.realm,
-            .document_revision => |r| r.connection.scope.realm,
+            inline .document_revision, .kv_prefix => |r| r.connection.scope.realm,
         };
     }
     fn validateRoute(self: Source) !void {
         switch (self.route) {
+            .kv_prefix => |r| {
+                try r.connection.validate();
+                try r.connection.object(r.source.kv.object);
+                _ = try r.source.fingerprint();
+            },
             .document_revision => |r| {
                 try r.connection.validate();
                 try r.connection.object(r.source.revision.target.partition.interpretation.object);
