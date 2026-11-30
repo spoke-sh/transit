@@ -8,6 +8,7 @@ import {
   type LogicalCell,
 } from "./logical";
 import { Request as validRequest } from "./validators.js";
+import { queryBundleBytes } from "./types";
 import type { ResultPage } from "./result";
 import { httpTransport } from "./transport";
 
@@ -296,7 +297,7 @@ test("the complete admitted query bundle fits the bounded browser request envelo
   try {
     await expect(
       httpTransport("/query")({
-        next: { namespace: "18446744073709551615", bundle: "00".repeat(25743) },
+        next: { namespace: "18446744073709551615", bundle: "00".repeat(queryBundleBytes) },
       }),
     ).resolves.toEqual({ prepared: null });
     const body = fetcher.mock.calls[0]![1].body as string;

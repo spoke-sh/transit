@@ -1,4 +1,5 @@
 // Generated from owning Zig query workspace types; do not edit.
+export const queryBundleBytes = 26713 as const;
 export type Request = Request_T0;
 export type Request_T0 = ({ "describe": Request_T1 } | { "sql_capabilities": Request_T1 } | { "suggest": Request_T2 } | { "assist": Request_T4 } | { "compile": Request_T9 } | { "inspect": Request_T16 } | { "next": Request_T17 } | { "capture": Request_T19 } | { "refresh": Request_T20 } | { "next_draft": Request_T21 } | { "draft_open": Request_T22 } | { "draft_close": Request_T3 } | { "draft_status": Request_T24 } | { "submit": Request_T25 } | { "recover_preparation": Request_T26 } | { "observe": Request_T27 } | { "status": Request_T3 } | { "page": Request_T28 } | { "prepare_control": Request_T29 });
 export type Request_T1 = {  };

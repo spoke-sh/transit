@@ -1,4 +1,5 @@
 import { ownedDiagnostic } from "./diagnostics";
+import { queryBundleBytes } from "./types";
 import type { Response as UnifiedQueryResponse } from "./types";
 import { Response as schema } from "./validators.js";
 import {
@@ -317,7 +318,7 @@ export function validateUnifiedQuery(input: unknown): input is UnifiedQueryRespo
     const compiled = value.compiled,
       plan = compiled.plan;
     if (
-      !hex(compiled.bundle, 25743) ||
+      !hex(compiled.bundle, queryBundleBytes) ||
       compiled.bundle.length === 0 ||
       plan.version !== 1 ||
       (plan.limit !== null && !unsigned(plan.limit)) ||

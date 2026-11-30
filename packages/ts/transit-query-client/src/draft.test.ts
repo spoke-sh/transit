@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { DraftSession } from "./draft";
 import { prepareCapture } from "./capture";
 import { QueryError, type Transport } from "./transport";
+import { queryBundleBytes } from "./types";
 import type { Draft, Request, Response } from "./types";
 import type { ResultPage } from "./result";
 
@@ -159,7 +160,7 @@ function fixture(role: number | null = null) {
               source: 1,
               plan: 1,
               result: 1,
-              bundle_bytes: 25743,
+              bundle_bytes: queryBundleBytes,
               part_bytes: 128,
               segment_bytes: 65536,
               batch_rows: 8,

@@ -20,8 +20,13 @@ def clean(value):
 
 
 schema = json.loads(SCHEMA.read_text())
+bundle_limits = [value['x-transit-defaults']['bundle_bytes']
+                 for value in schema['$defs']['Response']['$defs'].values()
+                 if 'bundle_bytes' in value.get('x-transit-defaults', {})]
+bundle_limit, = bundle_limits
 outputs = {
     'types.ts': '// Generated from owning Zig query workspace types; do not edit.\n'
+                + f'export const queryBundleBytes = {bundle_limit} as const;\n'
                 + declarations_at({f'#/$defs/{name}': (name, value) for name, value in schema['$defs'].items()}),
     'schema.json': json.dumps(clean(schema), separators=(',', ':')) + '\n',
 }
