@@ -9402,6 +9402,7 @@
         "stepTransaction()": "<inferred>",
         "stepTransactionDirectory()": "<inferred>",
         "stepTransactionWorkspace()": "<inferred>",
+        "tablePageScope()": "<inferred>",
         "timerChunk()": "<inferred>"
       },
       "open_error_set_uses": 0,

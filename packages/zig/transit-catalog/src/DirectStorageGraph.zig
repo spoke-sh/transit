@@ -221,6 +221,16 @@ fn enqueueTableContent(workspace: anytype, work: Work) !void {
     if (try workspace.visited(try scope(.{ .scheduled_table_content = work }))) return;
     try workspace.enqueue(work);
 }
+/// Physical pages and ordered key chunks have no owner-dependent outgoing
+/// references. Row locators and pins can select different archived frames
+/// even at the same Table frontier.
+fn tablePageScope(context: Context, root: Walk.Root, archive: s.TableArchive.Coverage, live_pins: bool) ![32]u8 {
+    return switch (root.kind) {
+        .pages_only, .ordered_rows => scope(.{ .table_directory = root }),
+        .physical_schemas, .column_origins => scope(.{ .table_schema_directory = root, .object = context.object }),
+        else => scope(.{ .table = context, .root = root, .archive = archive, .live_pins = root.kind == .pins and live_pins }),
+    };
+}
 fn markPage(index: *s.TreeStore, workspace: anytype, reference: s.TreeStore.pages.Reference) !void {
     var buffer: [96]u8 = undefined;
     const key = try s.TreeStore.key(reference.location, &buffer);
@@ -1903,7 +1913,7 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
             switch (edge) {
                 .page => |root| {
                     try markPage(index, workspace, root.reference);
-                    if (try workspace.visited(try scope(.{ .table = context, .root = root, .live_pins = value.live_pins }))) try value.walk.skip();
+                    if (try workspace.visited(try tablePageScope(context, root, value.archive, value.live_pins))) try value.walk.skip();
                 },
                 .index => |root| try workspace.enqueue(.{ .table_walk = .{ .walk = try Walk.init(context, root), .archive = value.archive, .live_pins = value.live_pins } }),
                 .segment => |content| try enqueueTableContent(workspace, .{ .segment = content }),
@@ -2071,4 +2081,28 @@ test "Table locators share physical work only for the same content and recovery 
     const segment: Work = .{ .segment = .{ .sha256 = @splat(7), .bytes = 3 } };
     for (0..12) |_| try enqueueTableContent(&schedule, segment);
     try std.testing.expectEqual(5, schedule.count);
+}
+
+test "Table page reuse preserves archive, pin and interpretation ownership" {
+    const reference: s.TreeStore.pages.Reference = .{ .digest = @splat(1), .location = @splat(2) };
+    const archive: s.TableArchive.Coverage = .{ .through = 2, .directory = reference };
+    const context: Context = .{ .object = .{ .scope = .{ .realm = 1, .resource = 2, .catalog = 3 }, .branch = 1, .object = 4 }, .partition = 5, .next_lsn = 4, .next_segment = 1 };
+    var later = context;
+    later.next_lsn += 1;
+    var other = later;
+    other.object.object += 1;
+    for ([_]Walk.Kind{ .pages_only, .ordered_rows, .physical_schemas, .column_origins }) |kind| {
+        const root: Walk.Root = .{ .reference = reference, .kind = kind };
+        const first = try tablePageScope(context, root, .empty, false);
+        try std.testing.expectEqual(first, try tablePageScope(later, root, archive, true));
+        if (kind == .physical_schemas or kind == .column_origins)
+            try std.testing.expect(!std.meta.eql(first, try tablePageScope(other, root, archive, true)));
+    }
+    for ([_]Walk.Kind{ .rows, .scan_rows, .pins }) |kind| {
+        const root: Walk.Root = .{ .reference = reference, .kind = kind };
+        const first = try tablePageScope(context, root, .empty, false);
+        try std.testing.expect(!std.meta.eql(first, try tablePageScope(context, root, archive, false)));
+        try std.testing.expect(!std.meta.eql(first, try tablePageScope(later, root, .empty, false)));
+        try std.testing.expectEqual(kind != .pins, std.meta.eql(first, try tablePageScope(context, root, .empty, true)));
+    }
 }
