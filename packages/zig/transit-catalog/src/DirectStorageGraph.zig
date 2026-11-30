@@ -218,8 +218,22 @@ fn markContent(workspace: anytype, key: []const u8, content: d.Content) !void {
 /// segment. Persist its work once at the same checkpoint as the traversal
 /// that discovered it. Distinct owner, frontier and archive checks stay live.
 fn enqueueTableContent(workspace: anytype, work: Work) !void {
-    if (try workspace.visited(try scope(.{ .scheduled_table_content = work }))) return;
-    try workspace.enqueue(work);
+    const required: Work = switch (work) {
+        .wal => |edge| frame: {
+            if (edge.lsn >= edge.context.next_lsn) return error.InvalidTableStorageGraph;
+            var required = edge;
+            // The Table frame decoder requires root.next_lsn == lsn + 1.
+            // Once the parent admits that frame, a later frontier adds no
+            // new check. The segment bound and source of the bytes still do.
+            required.context.next_lsn = edge.lsn + 1;
+            if (edge.lsn >= edge.archive.through) required.archive = .empty;
+            break :frame .{ .wal = required };
+        },
+        .segment => work,
+        else => unreachable,
+    };
+    if (try workspace.visited(try scope(.{ .scheduled_table_content = required }))) return;
+    try workspace.enqueue(required);
 }
 /// Physical pages and ordered key chunks have no owner-dependent outgoing
 /// references. Row locators and pins can select different archived frames
@@ -2055,7 +2069,7 @@ test "only page-only catalog directories share scheduled work across frontiers" 
     try std.testing.expectEqual(7, schedule.directories.items.len);
 }
 
-test "Table locators share physical work only for the same content and recovery frontier" {
+test "Table locators share verified frames across admitting frontiers and preserve archive provenance" {
     const Schedule = struct {
         keys: std.AutoHashMap([32]u8, void),
         count: usize = 0,
@@ -2072,15 +2086,27 @@ test "Table locators share physical work only for the same content and recovery 
     var work: Work = .{ .wal = .{ .context = context, .archive = .empty, .lsn = 1 } };
     for (0..12) |_| try enqueueTableContent(&schedule, work);
     try std.testing.expectEqual(1, schedule.count);
-    work.wal.context.next_lsn += 1;
+    work.wal.context.next_lsn = work.wal.lsn;
+    try std.testing.expectError(error.InvalidTableStorageGraph, enqueueTableContent(&schedule, work));
+    work.wal.context.next_lsn = 5;
     try enqueueTableContent(&schedule, work);
+    try std.testing.expectEqual(1, schedule.count);
+    work.wal.archive = .{ .through = 1, .directory = .{ .digest = @splat(1), .location = @splat(2) } };
+    try enqueueTableContent(&schedule, work);
+    try std.testing.expectEqual(1, schedule.count);
+    work.wal.archive.through = 2;
+    try enqueueTableContent(&schedule, work);
+    try std.testing.expectEqual(2, schedule.count);
+    work.wal.archive.directory.?.digest[0] ^= 1;
+    try enqueueTableContent(&schedule, work);
+    try std.testing.expectEqual(3, schedule.count);
     work.wal.context.next_segment += 1;
     try enqueueTableContent(&schedule, work);
     work.wal.lsn += 1;
     try enqueueTableContent(&schedule, work);
     const segment: Work = .{ .segment = .{ .sha256 = @splat(7), .bytes = 3 } };
     for (0..12) |_| try enqueueTableContent(&schedule, segment);
-    try std.testing.expectEqual(5, schedule.count);
+    try std.testing.expectEqual(6, schedule.count);
 }
 
 test "Table page reuse preserves archive, pin and interpretation ownership" {
