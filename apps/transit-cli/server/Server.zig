@@ -74,6 +74,7 @@ fn launch(init: std.process.Init, options: @import("../Options.zig").Options, di
         return diagnostic.fail(err, "cannot read the retained installation record", "This directory contains data and will not be initialized. Verify the installation path and restore missing data from its recovery source.");
     };
     if (record.definition != q.protocol.Growth.current_definition or record.version != 1) return error.InstallationIdentityMismatch;
+    if (config.external == null) try Installation.validateDatabaseRoot(record);
     try @import("RuntimeSelection.zig").validate(config, record, identity);
     try @import("DirectoryPublication.zig").check(init.io, init.gpa, config.installation, try @import("DirectoryPublication.zig").binding(init.gpa, record.identity));
     if (record.complete and config.external == null) {

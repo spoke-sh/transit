@@ -421,7 +421,7 @@ grants are enrolled once, with retained receipts; restart never restores revoked
 rights. Foreign resource access is granted separately from
 the source's optional requester association. Activation markers are never removed.
 
-The server first establishes the native catalog identities, then configures the
+The server records two original bootstrap receipts for the database. Its native\nproof audience has no handler. The scope resource has an independent lifetime\nand requires its own explicit retirement. SQL accounts and direct callers bind\ntheir requests to these identities across restart. The server then configures the
 node's direct Table owner with those exact identities and a dedicated registrar.
 On a new installation it restarts its node once before starting query workers or
 opening SQL. The query source and requester have their own native lifetimes;

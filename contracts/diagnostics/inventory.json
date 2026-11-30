@@ -1723,7 +1723,7 @@
         "FileNotFound": 1,
         "InstallationDirectoryExists": 1,
         "InstallationSyncFailed": 1,
-        "InvalidInstallationAuthority": 2,
+        "InvalidInstallationAuthority": 7,
         "InvalidInstallationDirectory": 1,
         "InvalidRegistration": 1,
         "ServerStopped": 4,
@@ -1739,6 +1739,8 @@
           "populated"
         ],
         "Pending.effect": [
+          "database_audience",
+          "database_resource",
           "provision",
           "initialize",
           "activation",
@@ -1771,11 +1773,12 @@
         "reserveRoot()": "<inferred>",
         "save()": "<inferred>",
         "settingsBinding()": "<inferred>",
-        "submit()": "<inferred>"
+        "submit()": "<inferred>",
+        "validateDatabaseRoot()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 81,
+        "try": 83,
         "catch": 4
       },
       "imports": [
@@ -2011,7 +2014,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 130,
+        "try": 131,
         "catch": 18
       },
       "imports": [
@@ -23385,7 +23388,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7\""
+          "@\"e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c\""
         ],
         "Effect.phase": [
           "pending",

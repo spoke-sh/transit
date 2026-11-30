@@ -108,8 +108,8 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`1e0180621936ebc4cfc11a863089cdcc93874b41d494ef5343721ca30f1465a7`.
-This definition binds named Documents to the partitioned collection catalog,
+`e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c`.
+This definition binds each local installation to its original database audience\nand independently retained scope resource. The installation journal must carry\nboth database receipts before it can publish a direct catalog.\n\nNamed Documents use the partitioned collection catalog,
 including their DDL originals, grant registration, partition genesis and data
 receipts. Earlier writer-backed catalog records and initialization markers
 require the executable that accepted them.
