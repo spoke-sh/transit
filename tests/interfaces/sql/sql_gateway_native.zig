@@ -379,9 +379,13 @@ pub fn main(init: std.process.Init) !void {
         defer pins.deinit();
         var saved: ?gateway.ReadCache.Record = support.load(gateway.ReadCache.Record, init, directory, "orphaned-source-pin.json") catch |err| if (err == error.FileNotFound) null else return err;
         for (sources) |source| {
-            if (source.workspace.source.source != .table) continue;
-            var source_caller: gateway.query.UnifiedClient = .{ .wire = &wire, .connection = source.connection, .key = try gateway.query.wire.readKey(init.gpa, init.io, source.key_file) };
-            const tables = (try gateway.query.Workspace.directTables(init.arena.allocator(), &source_caller, source.workspace)) orelse return error.InvalidSqlReadRecovery;
+            const route = switch (source.route) {
+                .workspace => |workspace| workspace,
+                .document_revision => continue,
+            };
+            if (route.workspace.source.source != .table) continue;
+            var source_caller: gateway.query.UnifiedClient = .{ .wire = &wire, .connection = route.connection, .key = try gateway.query.wire.readKey(init.gpa, init.io, source.key_file) };
+            const tables = (try gateway.query.Workspace.directTables(init.arena.allocator(), &source_caller, route.workspace)) orelse return error.InvalidSqlReadRecovery;
             if (saved == null) for (0..gateway.ReadCache.capacity) |index| {
                 if (try pins.inspect(tables, index)) |record| {
                     saved = record;
