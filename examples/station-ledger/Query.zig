@@ -6,7 +6,6 @@ const c = q.catalog;
 const p = q.protocol;
 const d = p.DataLifecycle;
 const Queue = q.RetainedTableQueue;
-const Access = q.RetainedTableResult.Access;
 const statement: q.RetainedTableSelect.Request = .{
     .name = "ledger",
     .sql = "SELECT * FROM ledger WHERE id = 1",
@@ -59,15 +58,12 @@ pub fn result(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg:
     defer endpoint.deinit();
     endpoint.timeout_ms = 30000;
     const workspace = try a.alloc(u8, q.fuze.LogicalArrow.working_bytes);
-    var cursor: Access.Cursor = .{};
+    var reader: q.RetainedResultService.Reader = .{ .slot = slot, .sources = .{ .single = .{ .authority = cfg.authority, .kind = .table } } };
     var balance: ?i64 = null;
     // At most one primary-key row and its (possibly empty) terminal page.
     for (0..2) |_| {
-        const request: q.RetainedResultService.Request = .{ .slot = slot, .access = try Access.read(client, slot, cursor, cfg.authority, .table), .action = .{ .read = cursor } };
-        const response = try request.send(&endpoint);
-        defer response.deinit();
-        const page = response.value.outcome.page;
-        const bytes = try page.decode(a, workspace, slot, cursor);
+        const page = try reader.next(client, &endpoint, a, workspace);
+        const bytes = page.arrow;
         var schema = try q.fuze.LogicalInspect.infer(a, bytes, workspace);
         defer schema.deinit();
         var batch = try q.fuze.LogicalInspect.decode(a, schema.descriptor.type, bytes, page.rows, workspace);
@@ -80,7 +76,6 @@ pub fn result(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg:
             if (total != @intFromBool(balance != null)) return error.IncompleteQueryResult;
             return .{ .job = slot.job, .basis = page.basis, .rows = total, .balance = balance };
         }
-        cursor = page.cursor;
     }
     return error.IncompleteQueryResult;
 }

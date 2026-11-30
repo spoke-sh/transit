@@ -26802,18 +26802,23 @@
         "Outcome": [
           "page",
           "phase"
+        ],
+        "Reader.sources": [
+          "single",
+          "pair"
         ]
       },
       "error_sets": {},
       "error_returns": {
         "Page.decode()": "<inferred>",
+        "Reader.next()": "<inferred>",
         "Request.execute()": "<inferred>",
         "Request.requireRequester()": "<inferred>",
         "Request.send()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 12,
+        "try": 16,
         "catch": 0
       },
       "imports": [

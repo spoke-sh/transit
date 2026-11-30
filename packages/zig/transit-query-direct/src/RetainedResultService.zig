@@ -49,6 +49,32 @@ pub const Request = struct {
     }
 };
 
+/// One signed traversal of an original job. Advance only after verifying the
+/// authenticated response, cursor chain, Arrow schema and row coverage.
+pub const Reader = struct {
+    slot: q.RetainedTableInput.Slot,
+    sources: union(enum) { single: Access.ReadSource, pair: [2]Access.ReadSource },
+    cursor: Access.Cursor = .{},
+
+    pub const Batch = struct { basis: [32]u8, schema: [32]u8, rows: u8, total: ?u64, arrow: []const u8 };
+
+    /// The caller owns the decoded IPC in output and can reset it after the
+    /// batch is consumed. A repeated terminal read still checks current access.
+    pub fn next(self: *Reader, caller: c.DirectTableClient, endpoint: *c.client.Client, output: std.mem.Allocator, workspace: []u8) !Batch {
+        const proof = switch (self.sources) {
+            .single => |source| try Access.read(caller, self.slot, self.cursor, source.authority, source.kind),
+            .pair => |pair| try Access.readPair(caller, self.slot, self.cursor, pair),
+        };
+        const req: Request = .{ .slot = self.slot, .access = proof, .action = .{ .read = self.cursor } };
+        const reply = try req.send(endpoint);
+        defer reply.deinit();
+        const page = reply.value.outcome.page;
+        const bytes = try page.decode(output, workspace, self.slot, self.cursor);
+        self.cursor = page.cursor;
+        return .{ .basis = page.basis, .schema = page.schema, .rows = page.rows, .total = page.total, .arrow = bytes };
+    }
+};
+
 pub const Page = struct {
     cursor: Access.Cursor,
     basis: [32]u8,

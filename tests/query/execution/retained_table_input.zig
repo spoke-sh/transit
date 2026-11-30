@@ -845,14 +845,11 @@ fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: [
         response.deinit();
         return error.InvalidSignatureAccepted;
     } else |_| {}
+    var reader: API.Reader = .{ .slot = original.slot, .sources = .{ .single = .{ .authority = original.authority, .kind = .table } } };
     var basis: ?[32]u8 = null;
     while (true) {
-        request_value.action = .{ .read = cursor };
-        request_value.access = try Result.Access.read(viewer, original.slot, cursor, original.authority, .table);
-        const answer = try request_value.send(&service);
-        defer answer.deinit();
-        const page = answer.value.outcome.page;
-        const bytes = try page.decode(allocator, workspace, original.slot, cursor);
+        const page = try reader.next(viewer, &service, allocator, workspace);
+        const bytes = page.arrow;
         if (basis) |expected| try t.expectEqual(expected, page.basis);
         basis = page.basis;
         if (cursor.done) {
@@ -867,7 +864,7 @@ fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: [
         defer batch.deinit();
         try t.expectEqual(@as(usize, page.rows), batch.rows.len);
         for (batch.rows) |row| try t.expectEqual(@as(i128, cursor.rows), row.cells[0].value.atom.signed);
-        cursor = page.cursor;
+        cursor = reader.cursor;
     }
     request_value.access = grant;
     try t.expectError(error.AccessDenied, request_value.send(&service));
