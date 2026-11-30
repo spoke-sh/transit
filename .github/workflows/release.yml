@@ -325,7 +325,7 @@ jobs:
   sdks:
     needs: [prepare, build]
     if: needs.prepare.outputs.skip != 'true'
-    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@e5f14f6ec27739f3eec362655e9d8402a1ea75df
+    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@3bb3287c8793af5c6006556c6230c90f4595673a
     with:
       sdk_revision: ${{ needs.prepare.outputs.sdk_revision }}
       transit_revision: ${{ needs.prepare.outputs.revision }}
