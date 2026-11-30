@@ -72,20 +72,27 @@ pub const QueueWorker = union(enum) {
             .outbox => |v| try v.selection.check(arena, client),
         }
     }
-    // Capacity can defer a control read independently of the actor's work. Only
-    // recognize an explicit response from this check, including its data call.
+    // A restarted peer may close its idle HTTP connection before this signed
+    // readiness read. Each attempt checks all grants again before reporting ready.
     fn checkAvailable(self: QueueWorker, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient) !bool {
-        client.authority.last_rejection = null;
-        client.service.last_rejection = null;
-        self.check(arena, client) catch |err| {
-            if (err == error.AuthorityUnavailable) {
-                for ([_]*q.wire.Client{ client.authority, client.service }) |wire| {
-                    if (wire.last_rejection == .HttpCapacity or wire.last_rejection == .ControlCapacity) return false;
+        var attempt: u2 = 0;
+        while (true) {
+            client.authority.last_rejection = null;
+            client.service.last_rejection = null;
+            self.check(arena, client) catch |err| {
+                if (err == error.AuthorityUnavailable) {
+                    for ([_]*q.wire.Client{ client.authority, client.service }) |wire| {
+                        if (wire.last_rejection == .HttpCapacity or wire.last_rejection == .ControlCapacity) return false;
+                    }
                 }
-            }
-            return err;
-        };
-        return true;
+                if (attempt == 2 or !q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
+                _ = arena.reset(.retain_capacity);
+                try client.authority.http.io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
+                attempt += 1;
+                continue;
+            };
+            return true;
+        }
     }
     fn step(self: QueueWorker, init: std.process.Init, arena: *std.heap.ArenaAllocator, client: tx_station.catalog.DirectTableClient, wait_ms: u32, workspace: []const u8) !bool {
         return switch (self) {
