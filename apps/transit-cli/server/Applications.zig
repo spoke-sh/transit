@@ -494,6 +494,8 @@ pub fn tick(self: *Self) !void {
         const pending = record.pending orelse return;
         if (!try self.installation.ownsRoot(pending.signed)) return;
     }
+    if (record.blocked == null and record.declaration.roles.len != 0 and self.installation.root_pending == null)
+        try self.installation.provisionDelivery();
     if (record.blocked == null) self.advance(allocator, app, &record) catch |err| {
         if (q.wire.Client.unavailable(err) or (record.pending == null and err == error.Conflict)) return; // Keep the same frozen operation first.
         if (self.installation.failed or self.failed.load(.acquire) or err == error.AuthorityRollback or err == error.NoSpaceLeft or err == error.InstallationSyncFailed) return err;

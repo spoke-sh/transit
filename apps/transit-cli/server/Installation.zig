@@ -275,17 +275,33 @@ pub fn provisionBoard(self: *Self) !void {
 
 pub fn provisionServices(self: *Self) !void {
     try self.flush();
-    if (self.config.nativeDelivery() and self.record.service_grants.delivery == null) {
-        var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("courier.seed"));
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
-        try self.submit(0, .{ .grant = .{ .subject = courier, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) | p.permission(.delivery) | p.permission(.send) } }, .delivery, 0);
-    }
+    if (self.config.externalDelivery()) try self.provisionDelivery();
     if (self.record.service_grants.maintenance == null) {
         var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path("maintenance.seed"));
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
         try self.submit(0, .{ .grant = .{ .subject = maintenance, .public_key = key.public_key.toBytes(), .permissions = p.permission(.admin) | p.permission(.effect) | p.permission(.delivery) } }, .maintenance, 0);
     }
 }
+/// Enroll native delivery only when an installation has accepted a process application.
+pub fn provisionDelivery(self: *Self) !void {
+    if (self.record.service_grants.delivery != null) return;
+    try self.flush();
+    if (self.record.service_grants.delivery != null) return;
+    const filename = try self.path("courier.seed");
+    var key = q.wire.readKey(self.init.gpa, self.init.io, filename) catch |err| blk: {
+        if (err != error.FileNotFound) return err;
+        var seed: [32]u8 = undefined;
+        defer std.crypto.secureZero(u8, &seed);
+        try self.init.io.randomSecure(&seed);
+        var encoded = std.fmt.bytesToHex(seed, .lower);
+        defer std.crypto.secureZero(u8, &encoded);
+        try Files.write(self.init.io, filename, &encoded);
+        break :blk try p.Ed25519.KeyPair.generateDeterministic(seed);
+    };
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
+    try self.submit(0, .{ .grant = .{ .subject = courier, .public_key = key.public_key.toBytes(), .permissions = p.permission(.inspect) | p.permission(.delivery) | p.permission(.send) } }, .delivery, 0);
+}
+
 pub const DirectoryState = enum { missing, empty, populated };
 /// Examine only the installation directory, never infer newness from a missing
 /// record inside it. In particular, dangling symlinks are not absent directories.
@@ -327,8 +343,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
         if (std.mem.eql(u8, name, "data")) try Files.write(init.io, try std.fs.path.join(allocator, &.{ temporary, name, "transit-installation" }), &std.fmt.bytesToHex(random, .lower));
     }
     var root_public: [32]u8 = undefined;
-    for ([_][]const u8{ "root", "caller", "courier", "maintenance", "installer", "board", "table-registrar" }) |name| {
-        if (!config.nativeDelivery() and std.mem.eql(u8, name, "courier")) continue;
+    for ([_][]const u8{ "root", "caller", "maintenance", "installer", "board", "table-registrar" }) |name| {
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);
         try init.io.randomSecure(&seed);

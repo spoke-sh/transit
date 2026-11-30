@@ -191,8 +191,7 @@ def run(cli, node, host, worker, operator, *, embedded=False):
     try:
         fixture.start()
         fixture.ready()
-        courier = json.loads((fixture.installation / 'courier.json').read_text())['role']['courier']
-        assert courier == {'destinations': [], 'all_destinations': True}, courier
+        assert fixture.record()['service_grants']['delivery'] is None
         from interfaces.installation.server_faults import gateway_hosts
         gateway_hosts(fixture)
         declaration = json.loads(subprocess.check_output([operator, 'manifest', worker], text=True))
@@ -210,6 +209,8 @@ def run(cli, node, host, worker, operator, *, embedded=False):
         fixture.ready()
         fixture.app('retry', '--operation', 'install-1')
         first = fixture.active()
+        courier = json.loads((fixture.installation / 'courier.json').read_text())['role']['courier']
+        assert courier == {'destinations': [], 'all_destinations': True}, courier
         assert first['roles'][0]['pid'] == partial_pid
         ids = (first['roles'][0]['pid'], first['resources'][0]['id'], first['roles'][0]['principal'])
         again = fixture.app('install', '--file', manifest, '--operation', 'install-2')

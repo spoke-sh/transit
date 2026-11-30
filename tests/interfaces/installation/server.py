@@ -42,9 +42,6 @@ class Fixture(LocalInstallation):
                 record = self.record()
                 assert record['database_root']['audience'] < record['database_root']['resource']
                 assert record['service_grants']['maintenance']
-                if self.config.get('applications') is None:
-                    assert record['service_grants']['delivery'] is None
-                    assert not (self.installation / 'courier.seed').exists()
                 self.ready_sql(deadline)
                 # SQL activation can reopen the physical owner after the core
                 # receipt. Observe all admission gates within the original

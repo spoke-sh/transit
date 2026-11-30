@@ -197,6 +197,7 @@ def run(cli, node, host, board, gateway):
         assert configuration['table']['catalog']['audience'] == root['audience']
         assert root['resource'] > root['audience'] > 0
         assert before['service_grants']['delivery'] is None
+        assert not (fixture.installation / 'courier.seed').exists()
         assert configuration['table']['registrar']['principal'] == 26
         assert before['table_registrar_receipt'] and before['default_table_complete']
         assert before['default_table']['binding']['target']['object'] == 1

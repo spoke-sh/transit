@@ -413,6 +413,6 @@ test "pinned optional source can appear once and never falls back after acceptan
 }
 
 /// Native delivery belongs to an explicitly configured application placement.
-pub fn nativeDelivery(self: @This()) bool {
-    return if (self.external) |external| external.delivery == .native_courier else self.applications != null;
+pub fn externalDelivery(self: @This()) bool {
+    return if (self.external) |external| external.delivery == .native_courier else false;
 }

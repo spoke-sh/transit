@@ -243,7 +243,7 @@ fn cycle(self: *Self) !void {
         self.startup.next(.board_provisioning);
         try self.provision(Installation.provisionBoard);
     }
-    if (config.nativeDelivery()) try self.startCourier(allocator);
+    if (applications != null and installation.record.service_grants.delivery != null) try self.startCourier(allocator);
     self.startup.next(.table_readiness);
     const started = std.Io.Clock.awake.now(self.init.io);
     while (true) {
@@ -331,7 +331,11 @@ fn cycle(self: *Self) !void {
             }
         }
         if (sql == null or !sql.?.hasPending()) {
-            if (applications) |manager| try manager.tick();
+            if (applications) |manager| {
+                try manager.tick();
+                if (installation.record.service_grants.delivery != null and self.processes[@backingInt(Role.courier)].child == null)
+                    try self.startCourier(allocator);
+            }
         }
         const now = std.Io.Clock.awake.now(self.init.io);
         if (last.durationTo(now).toMilliseconds() >= 1000) {
@@ -355,7 +359,7 @@ fn cycle(self: *Self) !void {
                 continue;
             };
             unavailable_probes = 0;
-            if (config.nativeDelivery()) {
+            if (self.processes[@backingInt(Role.courier)].child != null) {
                 self.active_role = .courier;
                 installation.checkCourier() catch |err| {
                     if (!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
@@ -416,7 +420,7 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
     try self.provision(Installation.flush);
     self.startup.next(.provisioning);
     try self.provision(Installation.provisionServices);
-    if (config.nativeDelivery()) try self.startCourier(allocator);
+    if (config.externalDelivery()) try self.startCourier(allocator);
     if (self.ui) {
         self.startup.next(.board_provisioning);
         try self.provision(Installation.provisionBoard);
