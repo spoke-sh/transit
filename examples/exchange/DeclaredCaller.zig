@@ -112,7 +112,15 @@ pub fn run(init: std.process.Init, family: Family, input: []const u8, inline_boo
                 const spec = cfg.action.call;
                 const call = try callBinding(allocator, capture, spec.proposal, spec.route, family);
                 try call.check(actor, capture, spec.step != .accept);
-                try runHandoff(allocator, &scratch, client, &runner, actor, call, spec.step, &output.interface);
+                // A closed connection can hide an accepted actor turn. Reopen
+                // the same ticket and pending turn before attempting to advance.
+                for (0..2) |attempt| {
+                    runHandoff(allocator, &scratch, client, &runner, actor, call, spec.step, &output.interface) catch |err| {
+                        if (attempt == 0 and c.client.Client.connectionClosed(err)) continue;
+                        return err;
+                    };
+                    break;
+                }
                 break :actor_action;
             }
             if (capture.pid != actor.pid or !std.meta.eql(capture.state, actor.state)) return error.InvalidExchangeRecord;
