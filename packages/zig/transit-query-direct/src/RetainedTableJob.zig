@@ -88,16 +88,8 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
     }
 }
 
-fn exhausted(err: anyerror) ?Result.Budget {
-    return switch (err) {
-        error.QueryPageBudget => .requests,
-        error.QueryResultBudget => .result,
-        error.RelationalResidentBudget => .resident,
-        else => null,
-    };
-}
 fn resolve(input: Input, arena: *std.heap.ArenaAllocator, err: anyerror) anyerror!Result.Phase {
-    if (exhausted(err)) |budget| return settle(input, arena, try Result.rejectBudget(input, arena, budget));
+    if (Result.Failure.from(err)) |failure| return settle(input, arena, try Result.rejectExecution(input, arena, failure));
     const observed = (Result.phase(input, arena) catch return err) orelse return err;
     if (observed == .running) return err;
     return settle(input, arena, observed);
@@ -122,7 +114,7 @@ fn runVector(vector: Input.Vector, upload: q.RetainedSelectUpload, width: u8, ad
     try space.io.randomSecure(&suffix);
     const name = try std.fmt.allocPrint(arena.allocator(), "retained-{x}", .{&suffix});
     const phase = executeVector(vector, arena, space.io, dir, name, .{ .sql = request.sql, .sources = selection.sources, .operands = selection.operands, .options = selection.options }, width) catch |err| blk: {
-        if (exhausted(err)) |budget| break :blk try Result.rejectBudget(input, arena, budget);
+        if (Result.Failure.from(err)) |failure| break :blk try Result.rejectExecution(input, arena, failure);
         const actual = (Result.phase(input, arena) catch return err) orelse return err;
         if (actual == .running) return err;
         break :blk actual;

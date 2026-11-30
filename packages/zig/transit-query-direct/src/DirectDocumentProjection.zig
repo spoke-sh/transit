@@ -388,6 +388,7 @@ pub const Expansion = struct {
         const page = first.causal_page orelse return error.InvalidDocumentResponse;
         try run.charge(page.cursor.steps, page.cursor.bytes);
         if (page.status == .missing) return error.QueryExpansionMissing;
+        if (page.status == .null_value) return error.QueryExpansionNull;
         if (page.status == .conflict) return error.QueryExpansionConflict;
         if (page.status != .value or page.depth != path.len or page.kind != .list) return error.QueryExpansionTypeError;
         const source = try run.fetch(.{ .sequence_cursor = .{ .receipt = receipt, .path = path, .selected = 0 } });

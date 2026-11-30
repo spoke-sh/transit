@@ -775,16 +775,17 @@ fn documentInsert(allocator: std.mem.Allocator, client: c.DirectTableClient, sta
     try t.expectEqual(expected, decision.value.result.document_data.receipt.?.rows.changed);
 }
 
-fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, kind: enum { causal, ordered, expanded, empty }, object: u64) !DocumentJob {
+fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, kind: enum { causal, ordered, expanded, empty, null_list }, object: u64) !DocumentJob {
     const allocator = arena.allocator();
     const ordered = kind == .ordered;
-    const expands = kind == .expanded or kind == .empty;
+    const expands = kind == .expanded or kind == .empty or kind == .null_list;
     const profile: p.DocumentOperation.Profile = if (ordered) .versioned else .causal_crdt;
     const name = switch (kind) {
         .causal => "causal_notes",
         .ordered => "ordered_notes",
         .expanded => "expanded_notes",
         .empty => "empty_notes",
+        .null_list => "null_notes",
     };
     const columns = [_]f.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
     const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init(name), .action = .{ .create = .{
@@ -811,8 +812,8 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
         .{ .object = header.dot(2), .field = "name", .value = .{ .kind = .string, .bytes = "first" } },
         .{ .object = header.dot(0), .sequence = .{ .insert = .{ .span = header.dot(2), .offset = 1 } }, .value = .{ .kind = .map } },
         .{ .object = header.dot(4), .field = "name", .value = .{ .kind = .string, .bytes = "second" } },
-    }, &raw) else if (kind == .empty) try change.encode(header, &.{
-        .{ .field = "items", .value = .{ .kind = .list } },
+    }, &raw) else if (kind == .empty or kind == .null_list) try change.encode(header, &.{
+        .{ .field = "items", .value = .{ .kind = if (kind == .null_list) .null_value else .list } },
         .{ .field = "active", .value = .{ .kind = .boolean, .bytes = "\x01" } },
     }, &raw) else try change.encode(header, &.{
         .{ .field = "name", .value = .{ .kind = .string, .bytes = "causal" } },
@@ -832,7 +833,7 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     const projection: q.direct.DirectDocumentRetention.Projection = .{
         .selectors = switch (kind) {
             .ordered => &.{ .{ .ordered_node = 1 }, .{ .ordered_node = 2 } },
-            .expanded, .empty => &.{
+            .expanded, .empty, .null_list => &.{
                 .{ .element_path = &.{"name"} },   .{ .causal_path = &.{"active"} },
                 .{ .element_identity = .replica }, .{ .element_identity = .sequence },
                 .{ .element_identity = .ordinal },
@@ -927,6 +928,7 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
             try prepareLogicalJob(&arena, caller, worker, role, input.slot, .ordered, 92400),
             try prepareLogicalJob(&arena, caller, worker, role, input.slot, .expanded, 92500),
             try prepareLogicalJob(&arena, caller, worker, role, input.slot, .empty, 92600),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .null_list, 92700),
         };
         try dir.writeFile(init.io, .{ .sub_path = logical_file, .data = try p.Json.valueAlloc(allocator, logical) });
         return;
@@ -958,8 +960,8 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         }
     }
     try t.expect(seen[0] and seen[1]);
-    const jobs = (try p.Json.parseFromSliceOwned([4]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
-    for (jobs, [_][]const []const u8{ &.{"causal"}, &.{"ordered"}, &.{ "first", "second" }, &.{} }) |job, expected| {
+    const jobs = (try p.Json.parseFromSliceOwned([5]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
+    for (jobs[0..4], [_][]const []const u8{ &.{"causal"}, &.{"ordered"}, &.{ "first", "second" }, &.{} }) |job, expected| {
         try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = job.slot, .connection = worker.connection }, job.grant));
         var logical = try Result.Reader.init(.{ .slot = job.slot, .worker = worker });
         defer logical.deinit();
@@ -981,6 +983,21 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
                 try t.expectEqual(2 + index * 2, row.cells[4].value.atom.unsigned);
             }
         }
+    }
+    const rejected = jobs[4];
+    const pinned: Input = .{ .slot = rejected.slot, .worker = worker };
+    const authority = (try pinned.receipt(&arena)).retained.document.authority;
+    const proof = try Result.Access.status(caller, rejected.slot, &.{.{ .authority = authority, .kind = .document }});
+    const binding: q.direct.RetainedTableJob.Binding = .{ .slot = rejected.slot, .connection = worker.connection };
+    for (0..2) |_| {
+        try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, binding, rejected.grant));
+        var reader = try Result.Reader.init(pinned);
+        defer reader.deinit();
+        const status = try reader.inspectSigned(proof);
+        try t.expectEqual(.rejected, status.phase);
+        try t.expectEqual(.expansion_null, status.failure.?);
+        try t.expectError(error.QueryRejected, reader.next(caller, allocator));
+        try t.expectEqual(.closed, (try pinned.inspect(&arena)).?);
     }
 }
 

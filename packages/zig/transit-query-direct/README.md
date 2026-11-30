@@ -393,7 +393,9 @@ with an empty path, or fields inside that map with a nonempty path. A
 `causal_path` selector still starts at the revision's root. The reader
 produces one row per visible element in sequence order, carries all conflicting
 assignments and checks the same live pin through terminal coverage. The
-request and traversal budgets cover the whole scan.
+request and traversal budgets cover the whole scan. A missing, null,
+conflicted or incorrectly typed list rejects the retained job. Its signed
+status inspection retains that cause after the worker releases the pin.
 
 A requester can submit a signed `RetainedResultService.Request` to a query
 Queue's configured result endpoint. Create the read proof with

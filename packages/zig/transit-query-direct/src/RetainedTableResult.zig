@@ -14,7 +14,36 @@ const domain = "transit.query.retained-result.write.v1";
 const max_record = 2 * f.LogicalArrow.segment_bytes;
 const zero: [32]u8 = @splat(0);
 pub const Phase = enum { running, complete, cancelled, rejected };
-pub const Budget = enum { requests, result, resident };
+pub const Failure = enum {
+    request_budget,
+    result_budget,
+    resident_budget,
+    work_budget,
+    document_read_limit,
+    document_projection_capacity,
+    expansion_missing,
+    expansion_null,
+    expansion_conflict,
+    expansion_type_error,
+
+    /// A failure of this pinned execution can be recovered as a terminal
+    /// rejection. Availability, authorization and unverified replies stay retryable.
+    pub fn from(err: anyerror) ?Failure {
+        return switch (err) {
+            error.QueryPageBudget => .request_budget,
+            error.QueryResultBudget => .result_budget,
+            error.RelationalResidentBudget => .resident_budget,
+            error.QueryWorkBudget => .work_budget,
+            error.DocumentReadLimitExceeded => .document_read_limit,
+            error.DocumentProjectionCapacity => .document_projection_capacity,
+            error.QueryExpansionMissing => .expansion_missing,
+            error.QueryExpansionNull => .expansion_null,
+            error.QueryExpansionConflict => .expansion_conflict,
+            error.QueryExpansionTypeError => .expansion_type_error,
+            else => null,
+        };
+    }
+};
 const MissedPin = struct {
     ordinal: u8,
     observation: union(enum) {
@@ -78,7 +107,7 @@ const Head = struct {
     chain: [32]u8,
     phase: Phase,
     missed_pin: ?MissedPin = null,
-    exhausted: ?Budget = null,
+    failure: ?Failure,
 };
 pub const Page = struct {
     index: u64,
@@ -104,7 +133,7 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
     const head = (try p.Json.parseFromSliceOwned(Head, allocator, bytes)).value;
     if (!std.meta.eql(head.slot, input.slot) or head.page_rows > q.DirectTableQuery.Batch.max_rows or
         (head.page_rows == 0 and (head.pages != 0 or (head.phase != .cancelled and head.phase != .rejected))) or (head.pages == 0 and (head.rows != 0 or head.phase == .complete or !std.mem.eql(u8, &head.chain, &zero)))) return error.InvalidQueryRecord;
-    if ((head.missed_pin != null and head.exhausted != null) or (head.phase == .rejected) != (head.missed_pin != null or head.exhausted != null)) return error.InvalidQueryRecord;
+    if ((head.missed_pin != null and head.failure != null) or (head.phase == .rejected) != (head.missed_pin != null or head.failure != null)) return error.InvalidQueryRecord;
     if (head.missed_pin) |pin| {
         if (head.pages != 0 or head.page_rows != 0 or !std.meta.eql(head.basis, zero) or !std.meta.eql(head.schema, zero)) return error.InvalidQueryRecord;
         try pin.validate();
@@ -125,7 +154,7 @@ fn mayNeedOriginal(err: anyerror) bool {
 }
 
 fn start(input: Input, basis: [32]u8, schema: [32]u8, page_rows: u8) Head {
-    return .{ .slot = input.slot, .basis = basis, .schema = schema, .page_rows = page_rows, .pages = 0, .rows = 0, .chain = zero, .phase = .running };
+    return .{ .slot = input.slot, .basis = basis, .schema = schema, .page_rows = page_rows, .pages = 0, .rows = 0, .chain = zero, .phase = .running, .failure = null };
 }
 
 const Evidence = struct {
@@ -390,10 +419,9 @@ pub fn cancelSigned(input: Input, access: Access, arena: *std.heap.ArenaAllocato
     return .cancelled;
 }
 
-/// Deterministic execution limits are terminal only for the exact recorded
-/// program, budgets and signed input cuts. Retain any partial page chain and
-/// forbid disclosure of that prefix as a complete answer.
-pub fn rejectBudget(input: Input, arena: *std.heap.ArenaAllocator, budget: Budget) !Phase {
+/// Commit a deterministic failure against the original program, budgets and
+/// signed input cuts. A rejected head keeps its buffered pages private.
+pub fn rejectExecution(input: Input, arena: *std.heap.ArenaAllocator, failure: Failure) !Phase {
     const row = try load(input, arena, null);
     const prior = try headOf(input, row, arena.allocator());
     if (prior) |head| if (head.phase != .running) return head.phase;
@@ -401,7 +429,7 @@ pub fn rejectBudget(input: Input, arena: *std.heap.ArenaAllocator, budget: Budge
     var head = prior orelse start(input, original.basis, zero, 0);
     if (!std.meta.eql(head.basis, original.basis)) return error.SourceChanged;
     head.phase = .rejected;
-    head.exhausted = budget;
+    head.failure = failure;
     const head_key = try key(input.slot, null);
     const changes = try arena.allocator().alloc(Change, original.changes.len + 1);
     @memcpy(changes[0..original.changes.len], original.changes);
@@ -526,10 +554,15 @@ pub const Reader = struct {
         return .{ .head = head, .commitments = original.commitments };
     }
 
-    pub fn statusSigned(self: *Reader, access: Access) !Phase {
+    pub const Status = struct { phase: Phase, failure: ?Failure };
+
+    pub fn inspectSigned(self: *Reader, access: Access) !Status {
         const head = (try self.authorizedHead(access, .status)).head;
         try access.check(self.input.worker.authority, self.input.slot, .status);
-        return if (head) |found| found.phase else .running;
+        return if (head) |found| .{ .phase = found.phase, .failure = found.failure } else .{ .phase = .running, .failure = null };
+    }
+    pub fn statusSigned(self: *Reader, access: Access) !Phase {
+        return (try self.inspectSigned(access)).phase;
     }
 
     pub fn nextSigned(self: *Reader, access: Access, output: std.mem.Allocator) !Batch {

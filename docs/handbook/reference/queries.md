@@ -261,7 +261,8 @@ causal path or an ordered node. A revision query can expand one causal list into
 rows in its retained order. A field can read from the Document root, the current
 element or a path inside its map. It can also return the insertion's replica,
 sequence and ordinal to identify that element across edits. An empty list yields
-zero rows. All fields use the same revision pin and share
+zero rows. If the selected path is missing, null, conflicted or has another
+type, the worker records a rejection and releases the pin. All fields use the same revision pin and share
 the request, byte and traversal budgets. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
 budgets. A row collection retains the original SQL schema. An explicitly bound
