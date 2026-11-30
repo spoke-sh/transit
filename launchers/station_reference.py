@@ -132,7 +132,8 @@ class StationReference(Reference):
         if values.get("running", True):
             if (self.path / "station.json").exists():
                 self.forwards()
-                wait_for(self.installation.url + "/health")
+                # Shutdown uses signed process observations and stop receipts,
+                # including when an independent service has withdrawn readiness.
                 stopped = {role: self.stop_role(role, "down") for role in self.installation.workloads}
                 write(stopped_path, stopped)
             values["running"] = False
