@@ -816,7 +816,8 @@ pub fn Host(comptime Provider: type) type {
                 return (http.header(request, "x-transit-wait") catch null) != null;
             }
             pub fn isControl(_: *@This(), request: *std.http.Server.Request) bool {
-                return std.mem.eql(u8, request.head.target, "/v1/command") or
+                return (request.head.method == .GET and std.mem.eql(u8, request.head.target, "/health")) or
+                    std.mem.eql(u8, request.head.target, "/v1/command") or
                     (if (http.header(request, "x-transit-control") catch null) |value| std.mem.eql(u8, value, "snapshot") or std.mem.eql(u8, value, "table") else false);
             }
             pub fn connectionError(self: *@This(), err: anyerror, started: bool) void {
