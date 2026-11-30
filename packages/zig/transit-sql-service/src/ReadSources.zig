@@ -8,7 +8,7 @@ fn resolve(context: *const anyopaque, index: usize, allocator: std.mem.Allocator
     const sources: [*]const g.Configuration.Source = @ptrCast(@alignCast(context));
     const source = sources[index];
     const connection = switch (source.route) {
-        .document_revision => |r| r.connection,
+        inline .document_revision, .kv_prefix => |r| r.connection,
         .workspace => |r| workspace: {
             if (r.workspace.source.source != .table) return null;
             var scratch = std.heap.ArenaAllocator.init(allocator);

@@ -433,7 +433,7 @@ pub fn admissionPolicy(self: Input, arena: *std.heap.ArenaAllocator) !AdmissionP
     return .{ .connection = state.grant.binding.connection, .guard = combined };
 }
 
-fn kind(grant: Grant) c.DirectReadAuthority.Kind {
+pub fn kind(grant: Grant) c.DirectReadAuthority.Kind {
     return if (grant.binding.document != null) .document else if (grant.binding.kv_prefix != null) .kv else .table;
 }
 

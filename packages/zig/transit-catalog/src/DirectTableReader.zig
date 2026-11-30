@@ -247,19 +247,20 @@ fn requireClient(self: *const Self, client: c.DirectTableClient) !void {
         if (!std.meta.eql(context.revision, view.revision)) return error.TransactionReadChanged;
     } else if (client.transaction != null) return error.InvalidTransactionRead;
 }
+pub fn checkPrefix(basis: Basis, client: c.DirectTableClient) !void {
+    const digest = basis.kv_prefix orelse return error.InvalidKVResponse;
+    const snap = basis.snapshot;
+    const response = try client.call(.{ .kv = .{ .retained = .{ .object = snap.object, .source = snap.handle } } });
+    defer response.deinit();
+    var current = Basis.from(response.value.result.kv.retained);
+    current.kv_prefix = digest;
+    if (!std.meta.eql(current, basis)) return error.SourceChanged;
+}
 /// Recheck current rights and exact source attribution before disclosing a
 /// result computed from cached rows. Cached data carries no authorization.
 pub fn check(self: *const Self, client: c.DirectTableClient) !void {
     try self.requireClient(client);
-    if (self.basis.kv_prefix) |digest| {
-        const snap = self.basis.snapshot;
-        const response = try client.call(.{ .kv = .{ .retained = .{ .object = snap.object, .source = snap.handle } } });
-        defer response.deinit();
-        var current = Basis.from(response.value.result.kv.retained);
-        current.kv_prefix = digest;
-        if (!std.meta.eql(current, self.basis)) return error.SourceChanged;
-        return;
-    }
+    if (self.basis.kv_prefix != null) return checkPrefix(self.basis, client);
     if (self.basis.catalog) |snapshot| {
         const response = try c.DirectHistory.call(client, .{ .source = .{ .snapshot = snapshot, .object = self.basis.snapshot.object.object, .rows = true } });
         defer response.deinit();

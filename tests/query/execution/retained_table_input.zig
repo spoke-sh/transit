@@ -363,7 +363,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
-                try verifyBoundPrefix(&arena, fresh, worker, registration, role);
+                const kv_source = try verifyBoundPrefix(&arena, fresh, worker, registration, role);
+                try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-prefix", .{profile}), .data = try p.Json.valueAlloc(allocator, kv_source) });
                 _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
                 try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
                 const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
@@ -426,7 +427,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
 
 const EmptyCase = enum(u8) { complete, cancel_pending, cancel_prepared };
 
-fn verifyBoundPrefix(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: QueryQueue, role: u64) !void {
+fn verifyBoundPrefix(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: QueryQueue, role: u64) !q.direct.DirectKVSelect.Source {
     const a = arena.allocator();
     const created = try declare(arena, caller, role, 93501, 93502, "bound_prefix");
     const source: q.direct.DirectKVSelect.Source = .{ .kv = created.interpretation.interpretation, .name = "entries", .prefix = try w.Binary.encode(a, "a"), .limits = request.limits };
@@ -465,6 +466,7 @@ fn verifyBoundPrefix(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     var refused = try Result.Reader.init(delayed_input);
     defer refused.deinit();
     try t.expectError(error.QueryRejected, refused.next(caller, a));
+    return source;
 }
 
 fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: q.direct.RetainedTableQueue, source: p.DataLifecycle.Definition) !void {

@@ -237,6 +237,7 @@ pub const Read = struct {
     table_basis: ?q.TableSource.Basis = null,
     pair_basis: ?[2]f.Relational.Cut = null,
     document_basis: ?g.catalog.DirectDocumentData.ReadReceipt = null,
+    kv_basis: ?g.results.Observation.KVPrefix = null,
     pub fn init(host: *g.Session, prepared: *Prepared) !Read {
         try validateResult(host, prepared);
         var arena: std.heap.ArenaAllocator = .init(host.allocator);
@@ -296,6 +297,9 @@ pub const Read = struct {
             const retained: q.direct.DirectDocumentRetention.Retained = .{ .receipt = try g.catalog.DirectDocumentData.ReadReceipt.fromOriginal(document.acquisition.work(), receipt), .authority = job.authority };
             if (!std.meta.eql(try retained.fingerprint(job.request.admission), acquired.basis)) return error.SourceChanged;
             self.document_basis = retained.receipt;
+        } else if (job.request.admission.binding.kv_prefix) |prefix| {
+            const grant = job.request.admission.binding;
+            self.kv_basis = .{ .interpretation = grant.interpretation, .accepted = grant.expected, .prefix = prefix, .schema = original.plan.source_schema, .commitment = acquired.basis };
         } else {
             const grant = job.request.admission.binding;
             self.basis = .{ .cut = .{ .kind = .table, .resource = grant.interpretation.object.scope.resource, .position = .{ .table = acquired.basis } }, .contract = grant.interpretation.digest, .schema = original.plan.source_schema };

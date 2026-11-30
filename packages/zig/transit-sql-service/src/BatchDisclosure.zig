@@ -21,6 +21,7 @@ transaction_context: ?g.catalog.DirectTransactionRead.Context = null,
 workload: ?g.catalog.DirectWorkloadResult.Reference = null,
 document: ?g.catalog.protocol.DocumentOperation.Read.Collection.Receipt = null,
 document_revision: ?g.catalog.protocol.DocumentOperation.Read.Receipt = null,
+kv_prefix: ?g.catalog.DirectTableReader.Basis = null,
 pub fn append(self: *Self, subject: ?Subject) !void {
     const value = subject orelse return;
     if (self.len == self.subjects.len) return error.InvalidReadBatch;
@@ -33,6 +34,10 @@ pub fn validate(self: *const Self, host: *g.Session, prepared: *g.Session.Prepar
         const response = try host.table.call(.{ .document_data = .{ .collection_cursor = receipt } });
         defer response.deinit();
         if (response.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
+    }
+    if (self.kv_prefix) |basis| {
+        const source = host.source orelse return error.UnknownSqlSource;
+        try g.catalog.DirectTableReader.checkPrefix(basis, try source.currentRequester());
     }
     if (self.document_revision) |receipt| {
         const source = host.source orelse return error.UnknownSqlSource;

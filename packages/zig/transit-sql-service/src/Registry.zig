@@ -659,6 +659,7 @@ fn execute(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: @Field
         const token = input.token orelse return error.SqlAdmissionTokenRequired;
         return .{ .operation = switch (prepared.source) {
             .workspace => try g.CapturedOperations.admit(host, &prepared.source, values, token, digest.?),
+            .kv_prefix => |*kv| try g.RegisteredCapture.admit(host, .{ .kv_prefix = kv }, values, token, digest.?),
             .document_revision => |*revision| try g.RegisteredCapture.admit(host, .{ .document_revision = revision }, values, token, digest.?),
         } };
     }
@@ -743,7 +744,7 @@ fn batch(self: *Self, slot: *Slot, ordinal: u64) !api.Batch {
     cursor.disclosure = cursor.read.?.disclosure;
     // A repeat of the terminal revision batch must still validate its original
     // signed pin. Closing this cursor (or expiring its session) releases it.
-    if (result.complete and cursor.disclosure.document_revision == null) {
+    if (result.complete and cursor.disclosure.document_revision == null and cursor.disclosure.kv_prefix == null) {
         host.closeRead(cursor.read.?);
         cursor.read = null;
     }

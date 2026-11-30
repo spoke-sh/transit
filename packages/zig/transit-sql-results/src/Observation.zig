@@ -18,10 +18,12 @@ pub const Projection = struct {
     }
 };
 pub const Table = struct { object: d.Object, interpretation: d.Definition, accepted: d.Position, changed_lsn: u64, pin: d.Content, commitment: [32]u8, schema: [32]u8, projection: ?Projection = null, view: ?d.Definition = null };
+pub const KVPrefix = struct { interpretation: d.Definition, accepted: d.Position, prefix: [32]u8, schema: [32]u8, commitment: [32]u8 };
 pub const Data = union(enum) {
     workload: r.Workload.Observation,
     source: struct { kind: r.fuze.Unified.SourceKind, resource: u64, position: union(enum) { native_revision: u64, table: [32]u8 }, contract: [32]u8, schema: [32]u8 },
     table: Table,
+    kv_prefix: KVPrefix,
     document: r.protocol.DocumentOperation.Read.Collection.Receipt,
     document_revision: r.protocol.DocumentOperation.Read.Receipt,
     transaction_document: struct { handle: r.protocol.Transaction.Handle, view: r.protocol.Transaction.DocumentReadView },
@@ -61,6 +63,13 @@ pub fn validate(value: Value) !void {
                 if (!std.meta.eql(definition.object.scope, snapshot.owner.scope) or definition.object.branch != snapshot.branch) return error.InvalidHistoricalObservation;
             }
         }
+        return;
+    }
+    if (value.data == .kv_prefix) {
+        const kv = value.data.kv_prefix;
+        try kv.interpretation.validate();
+        try kv.accepted.validate();
+        if (std.mem.allEqual(u8, &kv.commitment, 0) or std.mem.allEqual(u8, &kv.schema, 0) or std.mem.allEqual(u8, &kv.prefix, 0)) return error.InvalidKVObservation;
         return;
     }
     if (value.data == .document) return value.data.document.validate();

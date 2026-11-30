@@ -1,4 +1,5 @@
 """Native SQL token recovery through the registered Query Queue and result service."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,7 +49,9 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
     projection = json.loads(Path(f'{profile}.sql-projection').read_bytes())
     revision_route = dict(connection=dict(connection, principal=106), source=projection)
     config['accounts'][0]['sources'] = [
-        dict(name='notes', database='transit', key_file=str(source_key), route=dict(document_revision=revision_route))
+        dict(name='notes', database='transit', key_file=str(source_key), route=dict(document_revision=revision_route)),
+        dict(name='prefix', database='transit', key_file=str(source_key), route=dict(kv_prefix=dict(
+            connection=dict(connection, principal=106), source=json.loads(Path(f'{profile}.sql-prefix').read_bytes())))),
     ]
     config_file = sql / 'gateway.json'
     gateway = None
@@ -114,6 +117,19 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert named.call(dict(fetch=dict(cursor=live['cursor'], batch=0)))['batch'] == live
         named.call(dict(close_result=live['cursor']))
         named_request = dict(direct, captured=True, token=list(os.urandom(16)))
+        prefix = connect('prefix')
+        prefix_sql = 'SELECT count(*) FROM entries'
+        prefix_rows = [[(bytes([3]) + struct.pack('<Q', 3)).hex()]]
+        prefix_digest = list(hashlib.sha256(b'transit.kv.prefix.v1\x00a').digest())
+        live_prefix = prefix.call(dict(execute=dict(sql=prefix_sql)))['batch']
+        assert live_prefix['complete'] and live_prefix['rows'] == prefix_rows, live_prefix
+        live_basis = live_prefix['observation']['data']['kv_prefix']
+        assert live_basis['prefix'] == prefix_digest and live_basis['interpretation']['object']['object'] == 93501, live_basis
+        assert prefix.call(dict(fetch=dict(cursor=live_prefix['cursor'], batch=0)))['batch'] == live_prefix
+        prefix.call(dict(close_result=live_prefix['cursor']))
+        prefix_request = dict(sql=prefix_sql, token=list(os.urandom(16)), captured=True)
+        prefix_job = prefix.call(dict(execute=prefix_request))['operation']
+        prefix.close()
         named_job = named.call(dict(execute=named_request))['operation']
         assert named_job['phase'] != 'terminal'
         named.close()
@@ -131,6 +147,17 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert batch['observation']['data']['source']['kind'] == 'table', batch['observation']
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
         client.call(dict(close_result=batch['cursor']))
+        prefix = connect('prefix')
+        prefix_done = prefix.terminal(status(prefix_request['token']), outcomes=('applied',))
+        assert prefix_done['identity'] == prefix_job['identity']
+        assert prefix.call(dict(execute=prefix_request))['operation'] == prefix_done
+        prefix_batch = prefix.call(dict(result=prefix_done['identity']))['batch']
+        assert prefix_batch['complete'] and prefix_batch['rows'] == prefix_rows, prefix_batch
+        captured_basis = prefix_batch['observation']['data']['kv_prefix']
+        assert captured_basis['prefix'] == prefix_digest and captured_basis['interpretation'] == live_basis['interpretation']
+        assert captured_basis['schema'] == live_basis['schema'] and captured_basis['accepted']['next_lsn'] >= live_basis['accepted']['next_lsn']
+        prefix.call(dict(close_result=prefix_batch['cursor']))
+        prefix.close()
         named = connect('notes')
         settled = named.terminal(status(named_request['token']), outcomes=('applied',))
         assert settled['identity'] == named_job['identity']
