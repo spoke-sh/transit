@@ -108,8 +108,9 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b`.
-A requester can sign a registered Document SELECT and recover the original Queue
+`fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894`.
+Workspace bundles admit KV and Table sources. Document revision sources use
+signed direct partition reads. A requester can sign a registered Document SELECT and recover the original Queue
 append from its saved publication. A single-revision Document read can bind its
 acquisition to an observed head.
 SQL result observations carry the original revision receipt. Retained result

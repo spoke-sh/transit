@@ -4,7 +4,7 @@ const ucs2length = lengthModule.default ?? lengthModule;
 "use strict";
 export const Deployment = validate53;
 const schema20 = {"type":"object","additionalProperties":false,"properties":{"definition":{"$ref":"https://transit.invalid/generated-validator/33"},"profile":{"type":"string","enum":["native_v1"]},"realm":{"$ref":"https://transit.invalid/generated-validator/1"},"features":{"type":"object","additionalProperties":false,"properties":{"catalog":{"type":"boolean"},"sql":{"type":"boolean"},"relational":{"type":"boolean"},"query":{"type":"boolean"},"reactive":{"type":"boolean"},"application":{"type":"boolean"}},"required":["catalog","sql","relational","query","reactive","application"]}},"required":["definition","profile","realm","features"]};
-const schema21 = {"type":"string","enum":["095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"]};
+const schema21 = {"type":"string","enum":["fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"]};
 
 function validate54(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -20,7 +20,7 @@ if(typeof data !== "string"){
 validate54.errors = [{}];
 return false;
 }
-if(!(data === "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b")){
+if(!(data === "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894")){
 validate54.errors = [{}];
 return false;
 }

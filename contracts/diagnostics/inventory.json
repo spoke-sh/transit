@@ -23390,7 +23390,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b\""
+          "@\"fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894\""
         ],
         "Effect.phase": [
           "pending",
@@ -27950,7 +27950,7 @@
     },
     "packages/zig/transit-query/src/ExecutionDiagnostic.zig": {
       "errors": {
-        "InvalidExecutionDiagnostic": 6,
+        "InvalidExecutionDiagnostic": 5,
         "UnmappedQueryDiagnostic": 1
       },
       "outcomes": {},
@@ -27961,7 +27961,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 35,
+        "try": 33,
         "catch": 0
       },
       "imports": [
@@ -28003,7 +28003,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 48,
+        "try": 47,
         "catch": 12
       },
       "imports": [
@@ -29135,8 +29135,7 @@
         "KeyKind": [
           "none",
           "kv",
-          "table",
-          "element"
+          "table"
         ],
         "Operation": [
           "validate",
@@ -29156,7 +29155,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 53,
+        "try": 51,
         "catch": 0
       },
       "imports": [
@@ -29364,31 +29363,21 @@
     "packages/zig/transit-query/src/SourceDefinition.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidColumnName": 1,
-        "InvalidElementProjection": 1,
-        "InvalidProjection": 2,
-        "InvalidProjectionBudget": 1,
-        "InvalidQueryPath": 4,
         "InvalidQueryPrefix": 1,
         "InvalidQuerySource": 3,
-        "InvalidSourceEncoding": 5,
-        "InvalidTextProjection": 1,
+        "InvalidSourceEncoding": 2,
         "SourceDefinitionTooLarge": 2,
-        "UnsupportedDecoder": 4,
-        "UnsupportedDocumentSource": 1,
+        "UnsupportedDecoder": 3,
         "UnsupportedSource": 3
       },
       "outcomes": {
-        "Projection.mode": [
-          "scalar",
-          "text",
-          "element_counter",
-          "element_replica"
+        "Kind": [
+          "kv",
+          "table"
         ],
         "source": [
           "kv",
-          "table",
-          "document"
+          "table"
         ]
       },
       "error_sets": {},
@@ -29397,14 +29386,11 @@
         "decode()": "<inferred>",
         "encode()": "<inferred>",
         "fingerprint()": "<inferred>",
-        "readPath()": "<inferred>",
-        "schema()": "<inferred>",
-        "validatePath()": "<inferred>",
-        "writePath()": "<inferred>"
+        "schema()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 74,
+        "try": 32,
         "catch": 0
       },
       "imports": [
@@ -29814,7 +29800,7 @@
         "query()": "<inferred>",
         "recoverPreparation()": "<inferred>",
         "requester()": "<inferred>",
-        "sourceMetadata()": "<inferred>",
+        "sourcePolicyKey()": "<inferred>",
         "status()": "<inferred>",
         "statusOnce()": "<inferred>",
         "submit()": "<inferred>",
@@ -29822,7 +29808,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 86,
+        "try": 85,
         "catch": 4
       },
       "imports": [
@@ -29892,7 +29878,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 172,
+        "try": 165,
         "catch": 3
       },
       "imports": [
@@ -29991,49 +29977,32 @@
     },
     "packages/zig/transit-query/src/UnifiedSource.zig": {
       "errors": {
-        "DocumentHistoryGap": 1,
-        "DocumentIdentityMismatch": 1,
-        "DocumentTypeError": 2,
-        "InvalidDocumentState": 2,
-        "InvalidDocumentText": 1,
-        "InvalidElementProjection": 1,
-        "InvalidQueryOrdinal": 1,
         "InvalidQuerySource": 1,
         "QueryComplete": 2,
-        "QueryExpansionConflict": 1,
-        "QueryExpansionMissing": 1,
-        "QueryExpansionNull": 1,
-        "QueryExpansionTypeError": 2,
-        "QueryProjectionBudget": 3,
-        "SourceChanged": 7,
+        "SourceChanged": 6,
         "TableBasisRequired": 4
       },
       "outcomes": {
         "Batch.Key": [
           "kv",
-          "table",
-          "element"
+          "table"
         ]
       },
       "error_sets": {},
       "error_returns": {
-        "assignment()": "<inferred>",
         "basis()": "<inferred>",
         "capture()": "<inferred>",
         "captureDiagnostic()": "<inferred>",
         "checkCurrent()": "<inferred>",
         "checkCurrentDiagnostic()": "<inferred>",
-        "checkReference()": "<inferred>",
         "logicalCell()": "<inferred>",
         "page()": "<inferred>",
-        "project()": "<inferred>",
-        "relativePath()": "<inferred>",
         "tablePage()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 45,
-        "catch": 1
+        "try": 21,
+        "catch": 0
       },
       "imports": [
         "root.zig",
@@ -30090,9 +30059,7 @@
     "packages/zig/transit-query/src/Values.zig": {
       "errors": {
         "InvalidColumnSemantics": 1,
-        "InvalidProjection": 1,
-        "InvalidQueryAuthorization": 1,
-        "InvalidQueryPath": 1
+        "InvalidQueryAuthorization": 1
       },
       "outcomes": {
         "Action": [
@@ -30109,8 +30076,7 @@
         ],
         "Source.source": [
           "kv",
-          "table",
-          "document"
+          "table"
         ]
       },
       "error_sets": {},
@@ -30118,8 +30084,6 @@
         "Bundle.fromNative()": "<inferred>",
         "Bundle.native()": "<inferred>",
         "Capture.native()": "<inferred>",
-        "DecoderColumn.fromNative()": "<inferred>",
-        "DecoderColumn.native()": "<inferred>",
         "DirectConnection.foreign()": "<inferred>",
         "DirectConnection.native()": "<inferred>",
         "Limits.fromNative()": "<inferred>",
@@ -30128,13 +30092,11 @@
         "Source.historicalValues()": "<inferred>",
         "Source.native()": "<inferred>",
         "Source.semanticValues()": "<inferred>",
-        "apply()": "<inferred>",
-        "foreignPath()": "<inferred>",
-        "path()": "<inferred>"
+        "apply()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 98,
+        "try": 82,
         "catch": 0
       },
       "imports": [
@@ -30301,8 +30263,7 @@
         "transit_catalog",
         "transit_config",
         "transit_query_direct",
-        "transit_station",
-        "transit_station_document"
+        "transit_station"
       ]
     },
     "packages/zig/transit-query/src/settings_export.zig": {
@@ -43281,260 +43242,6 @@
         "station_abi"
       ]
     },
-    "packages/zig/transit-station-document/src/Checkpoint.zig": {
-      "errors": {
-        "DocumentAlreadyAccepted": 1,
-        "DocumentBusy": 1,
-        "DocumentCheckpointNotFound": 1,
-        "DocumentIdentityConflict": 1,
-        "DocumentJobClosed": 1,
-        "DocumentJobStillRetained": 2,
-        "DocumentRecordCapacity": 2,
-        "DocumentRetired": 2,
-        "DocumentRevisionCapacity": 2,
-        "DocumentStillLive": 1,
-        "IndexStaging": 1,
-        "InvalidDocumentCheckpoint": 13,
-        "PublicationNotFound": 1
-      },
-      "outcomes": {
-        "Progress.phase": [
-          "building",
-          "complete",
-          "rejected"
-        ],
-        "Step": [
-          "progress",
-          "complete"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Progress.decode()": "<inferred>",
-        "Progress.encode()": "<inferred>",
-        "begin()": "<inferred>",
-        "collectClosed()": "<inferred>",
-        "collectRejected()": "<inferred>",
-        "collectRetired()": "<inferred>",
-        "inspect()": "<inferred>",
-        "reject()": "<inferred>",
-        "step()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 77,
-        "catch": 6
-      },
-      "imports": [
-        "Service.zig",
-        "records.zig",
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/Client.zig": {
-      "errors": {
-        "DocumentIdentityMismatch": 1,
-        "InvalidDocumentCursor": 1,
-        "InvalidDocumentEncoding": 1,
-        "InvalidDocumentIdentity": 2
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Identity.service()": "<inferred>",
-        "Reference.check()": "<inferred>",
-        "Reference.decode()": "<inferred>",
-        "Reference.encode()": "<inferred>",
-        "acceptedChange()": "<inferred>",
-        "describe()": "<inferred>",
-        "readPath()": "<inferred>",
-        "readRegisterMetadata()": "<inferred>",
-        "readSequence()": "<inferred>",
-        "resynchronize()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 41,
-        "catch": 0
-      },
-      "imports": [
-        "Service.zig",
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/JsonValues.zig": {
-      "errors": {},
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Reference.fromNative()": "<inferred>",
-        "Reference.native()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 7,
-        "catch": 0
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
-    "packages/zig/transit-station-document/src/Service.zig": {
-      "errors": {
-        "DocumentAlreadyAccepted": 1,
-        "DocumentBusy": 3,
-        "DocumentCheckpointBoundary": 1,
-        "DocumentHistoryGap": 2,
-        "DocumentIdentityConflict": 4,
-        "DocumentIdentityMismatch": 2,
-        "DocumentJobClosed": 2,
-        "DocumentJobNotFound": 1,
-        "DocumentJobNotReady": 1,
-        "DocumentJobStillRetained": 2,
-        "DocumentNamespaceOccupied": 1,
-        "DocumentNotFound": 1,
-        "DocumentRecordCapacity": 2,
-        "DocumentResyncRequired": 1,
-        "DocumentRetired": 2,
-        "DocumentRevisionNotAccepted": 1,
-        "DocumentStillLive": 1,
-        "IndexStaging": 1,
-        "InvalidDocumentIdentity": 1,
-        "InvalidDocumentJob": 8,
-        "InvalidDocumentLimits": 1,
-        "InvalidDocumentState": 3,
-        "PublicationNamespaceNotFound": 1,
-        "PublicationNotFound": 2
-      },
-      "outcomes": {
-        "Advance": [
-          "progress",
-          "accepted",
-          "duplicate"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "acceptedChange()": "<inferred>",
-        "advance()": "<inferred>",
-        "check()": "<inferred>",
-        "collectClosed()": "<inferred>",
-        "collectRejected()": "<inferred>",
-        "collectRetired()": "<inferred>",
-        "configureMergeWindow()": "<inferred>",
-        "create()": "<inferred>",
-        "head()": "<inferred>",
-        "job()": "<inferred>",
-        "live()": "<inferred>",
-        "liveCurrent()": "<inferred>",
-        "open()": "<inferred>",
-        "prepare()": "<inferred>",
-        "readChange()": "<inferred>",
-        "readPath()": "<inferred>",
-        "readRegisterMetadata()": "<inferred>",
-        "readSequence()": "<inferred>",
-        "reject()": "<inferred>",
-        "resynchronize()": "<inferred>",
-        "retire()": "<inferred>",
-        "upload()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 85,
-        "catch": 6
-      },
-      "imports": [
-        "records.zig",
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/records.zig": {
-      "errors": {
-        "InvalidDocumentEncoding": 5,
-        "InvalidDocumentJob": 5,
-        "InvalidDocumentState": 1
-      },
-      "outcomes": {
-        "Job.phase": [
-          "preparing",
-          "building",
-          "accepted",
-          "rejected"
-        ]
-      },
-      "error_sets": {},
-      "error_returns": {
-        "Head.decode()": "<inferred>",
-        "Head.encode()": "<inferred>",
-        "Job.decode()": "<inferred>",
-        "Job.encode()": "<inferred>",
-        "openSnapshot()": "<inferred>",
-        "readDocument()": "<inferred>",
-        "readSpec()": "<inferred>",
-        "snapshot()": "<inferred>",
-        "snapshotChange()": "<inferred>",
-        "snapshotRecord()": "<inferred>",
-        "writeDocument()": "<inferred>",
-        "writeSpec()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 81,
-        "catch": 0
-      },
-      "imports": [
-        "std",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/root.zig": {
-      "errors": {},
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {},
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 0,
-        "catch": 0
-      },
-      "imports": [
-        "Checkpoint.zig",
-        "Client.zig",
-        "JsonValues.zig",
-        "Service.zig",
-        "transit_document",
-        "transit_station"
-      ]
-    },
-    "packages/zig/transit-station-document/src/test_store.zig": {
-      "errors": {
-        "AccessDenied": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "capture()": "<inferred>",
-        "commit()": "<inferred>",
-        "read()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 2,
-        "catch": 0
-      },
-      "imports": [
-        "root.zig",
-        "std"
-      ]
-    },
     "packages/zig/transit-station-flight/src/Replay.zig": {
       "errors": {
         "FlightRemoteFailure": 1,
@@ -47187,7 +46894,7 @@
       "errors": {
         "DocumentRecoveryMissing": 1,
         "IncompatibleDefinition": 2,
-        "InvalidDocumentRecovery": 9
+        "InvalidDocumentRecovery": 10
       },
       "outcomes": {},
       "error_sets": {},
@@ -47201,7 +46908,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 17,
+        "try": 18,
         "catch": 0
       },
       "imports": [

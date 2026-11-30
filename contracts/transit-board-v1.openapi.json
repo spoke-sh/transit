@@ -5236,7 +5236,7 @@
                     "definition": {
                       "type": "string",
                       "enum": [
-                        "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+                        "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
                       ]
                     },
                     "code": {
@@ -7209,7 +7209,7 @@
                   "definition": {
                     "type": "string",
                     "enum": [
-                      "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+                      "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
                     ]
                   },
                   "code": {
@@ -13850,7 +13850,7 @@
                 ],
                 "properties": {
                   "sql_capabilities": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T97"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T85"
                   }
                 }
               },
@@ -13862,7 +13862,7 @@
                 ],
                 "properties": {
                   "suggestions": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T98"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T86"
                   }
                 }
               },
@@ -13874,7 +13874,7 @@
                 ],
                 "properties": {
                   "assistance": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T101"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T89"
                   }
                 }
               },
@@ -13886,7 +13886,7 @@
                 ],
                 "properties": {
                   "compiled": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T110"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T98"
                   }
                 }
               },
@@ -13898,7 +13898,7 @@
                 ],
                 "properties": {
                   "inspection": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T139"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T127"
                   }
                 }
               },
@@ -13910,7 +13910,7 @@
                 ],
                 "properties": {
                   "prepared": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T168"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T156"
                   }
                 }
               },
@@ -13922,7 +13922,7 @@
                 ],
                 "properties": {
                   "receipt": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T170"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T158"
                   }
                 }
               },
@@ -13934,7 +13934,7 @@
                 ],
                 "properties": {
                   "recovered_preparation": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T171"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T159"
                   }
                 }
               },
@@ -13946,7 +13946,7 @@
                 ],
                 "properties": {
                   "observation": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T172"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T160"
                   }
                 }
               },
@@ -13958,7 +13958,7 @@
                 ],
                 "properties": {
                   "status": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T174"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T162"
                   }
                 }
               },
@@ -13970,7 +13970,7 @@
                 ],
                 "properties": {
                   "page": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T216"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T204"
                   }
                 }
               },
@@ -13982,7 +13982,7 @@
                 ],
                 "properties": {
                   "draft": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T262"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T250"
                   }
                 }
               }
@@ -14010,13 +14010,13 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T6"
               },
               "sql": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T93"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T81"
               },
               "budgets": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
               },
               "columns": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T94"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
               }
             },
             "required": [
@@ -14137,10 +14137,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "limits": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
               },
               "active": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
               }
             },
             "required": [
@@ -14167,8 +14167,7 @@
               "batch_rows",
               "columns",
               "kv",
-              "table",
-              "document"
+              "table"
             ],
             "properties": {
               "version": {
@@ -14203,9 +14202,6 @@
               },
               "table": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
-              },
-              "document": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
               }
             },
             "required": [
@@ -14219,8 +14215,7 @@
               "batch_rows",
               "columns",
               "kv",
-              "table",
-              "document"
+              "table"
             ],
             "x-transit-defaults": {
               "version": 1,
@@ -14233,8 +14228,7 @@
               "batch_rows": 8,
               "columns": 128,
               "kv": true,
-              "table": true,
-              "document": true
+              "table": true
             }
           },
           "T8": {
@@ -14312,18 +14306,6 @@
                 "properties": {
                   "table": {
                     "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T17"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "document"
-                ],
-                "properties": {
-                  "document": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
                   }
                 }
               }
@@ -15831,7 +15813,7 @@
           "T61": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T62": {
@@ -16135,201 +16117,6 @@
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
-              "reference",
-              "change_format",
-              "expand",
-              "projections"
-            ],
-            "properties": {
-              "reference": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
-              },
-              "change_format": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T9"
-              },
-              "expand": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T81"
-              },
-              "projections": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T84"
-              }
-            },
-            "required": [
-              "reference",
-              "change_format",
-              "expand",
-              "projections"
-            ],
-            "x-transit-defaults": {
-              "change_format": 1,
-              "expand": null
-            }
-          },
-          "T80": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "resource",
-              "document",
-              "epoch",
-              "type_revision",
-              "revision"
-            ],
-            "properties": {
-              "resource": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
-              },
-              "document": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
-              },
-              "epoch": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
-              },
-              "type_revision": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T9"
-              },
-              "revision": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
-              }
-            },
-            "required": [
-              "resource",
-              "document",
-              "epoch",
-              "type_revision",
-              "revision"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T81": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "T82": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T83"
-            }
-          },
-          "T83": {
-            "type": "string",
-            "maxLength": 1048576
-          },
-          "T84": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T85"
-            }
-          },
-          "T85": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "column",
-              "path",
-              "relative",
-              "mode",
-              "text_bytes",
-              "text_steps"
-            ],
-            "properties": {
-              "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T86"
-              },
-              "path": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
-              },
-              "relative": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T88"
-              },
-              "mode": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T89"
-              },
-              "text_bytes": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T90"
-              },
-              "text_steps": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T90"
-              }
-            },
-            "required": [
-              "column",
-              "path",
-              "relative",
-              "mode",
-              "text_bytes",
-              "text_steps"
-            ],
-            "x-transit-defaults": {
-              "relative": false,
-              "mode": "scalar",
-              "text_bytes": 4096,
-              "text_steps": 4096
-            }
-          },
-          "T86": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "name",
-              "type"
-            ],
-            "properties": {
-              "name": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T83"
-              },
-              "type": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T87"
-              }
-            },
-            "required": [
-              "name",
-              "type"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T87": {
-            "type": "string",
-            "enum": [
-              "int64",
-              "uint64",
-              "float64",
-              "boolean",
-              "utf8",
-              "binary"
-            ]
-          },
-          "T88": {
-            "type": "boolean"
-          },
-          "T89": {
-            "type": "string",
-            "enum": [
-              "scalar",
-              "text",
-              "element_counter",
-              "element_replica"
-            ]
-          },
-          "T90": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 65535,
-            "x-transit-bits": 16,
-            "x-transit-signed": false
-          },
-          "T91": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
               "pages",
               "segments",
               "result_bytes"
@@ -16352,7 +16139,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T92": {
+          "T80": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
@@ -16362,7 +16149,7 @@
               }
             ]
           },
-          "T93": {
+          "T81": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16440,14 +16227,14 @@
               "continuous": false
             }
           },
-          "T94": {
+          "T82": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T95"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T83"
             }
           },
-          "T95": {
+          "T83": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16471,7 +16258,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
               },
               "max_characters": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T96"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T84"
               }
             },
             "required": [
@@ -16487,7 +16274,7 @@
               "max_characters": null
             }
           },
-          "T96": {
+          "T84": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T9"
@@ -16497,7 +16284,7 @@
               }
             ]
           },
-          "T97": {
+          "T85": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16533,7 +16320,7 @@
               "statement_bytes": 1048576
             }
           },
-          "T98": {
+          "T86": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16549,7 +16336,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
               },
               "items": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T99"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T87"
               }
             },
             "required": [
@@ -16559,14 +16346,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T99": {
+          "T87": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T100"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T88"
             }
           },
-          "T100": {
+          "T88": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16587,7 +16374,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T101": {
+          "T89": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16611,13 +16398,13 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T9"
               },
               "coverage": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T102"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T90"
               },
               "status": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T103"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
               },
               "profile": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T104"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
               },
               "resource": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
@@ -16632,10 +16419,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "range": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T105"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T93"
               },
               "items": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T107"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T95"
               }
             },
             "required": [
@@ -16656,14 +16443,14 @@
               "profile": "unified_v1"
             }
           },
-          "T102": {
+          "T90": {
             "type": "string",
             "enum": [
               "complete",
               "limited"
             ]
           },
-          "T103": {
+          "T91": {
             "type": "string",
             "enum": [
               "ready",
@@ -16671,7 +16458,7 @@
               "unsupported"
             ]
           },
-          "T104": {
+          "T92": {
             "type": "string",
             "enum": [
               "unified_v1",
@@ -16681,17 +16468,17 @@
               "direct_document_v1"
             ]
           },
-          "T105": {
+          "T93": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T106"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T94"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T106": {
+          "T94": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16719,14 +16506,14 @@
               "quoted": false
             }
           },
-          "T107": {
+          "T95": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T108"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T96"
             }
           },
-          "T108": {
+          "T96": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16739,7 +16526,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "kind": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T109"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T97"
               },
               "detail": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
@@ -16752,7 +16539,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T109": {
+          "T97": {
             "type": "string",
             "enum": [
               "keyword",
@@ -16763,7 +16550,7 @@
               "meta"
             ]
           },
-          "T110": {
+          "T98": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16782,10 +16569,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T12"
               },
               "plan": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T111"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T99"
               },
               "limits": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
               },
               "contract": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -16804,7 +16591,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T111": {
+          "T99": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16819,28 +16606,28 @@
             ],
             "properties": {
               "collations": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T112"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T100"
               },
               "version": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
               },
               "projection": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T113"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T101"
               },
               "scalar_program": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "output_names": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T114"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T102"
               },
               "limit": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
               },
               "aggregate": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T104"
               },
               "predicate": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T117"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T105"
               }
             },
             "required": [
@@ -16865,7 +16652,7 @@
               }
             }
           },
-          "T112": {
+          "T100": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T48"
@@ -16875,31 +16662,31 @@
               }
             ]
           },
-          "T113": {
+          "T101": {
             "type": "array",
             "maxItems": 128,
             "items": {
               "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T9"
             }
           },
-          "T114": {
+          "T102": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T115"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T103"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T115": {
+          "T103": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
             }
           },
-          "T116": {
+          "T104": {
             "type": "string",
             "enum": [
               "rows",
@@ -16908,7 +16695,7 @@
               "count_values"
             ]
           },
-          "T117": {
+          "T105": {
             "oneOf": [
               {
                 "type": "object",
@@ -16930,7 +16717,7 @@
                 ],
                 "properties": {
                   "state": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T106"
                   }
                 }
               },
@@ -16942,7 +16729,7 @@
                 ],
                 "properties": {
                   "compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T120"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T108"
                   }
                 }
               },
@@ -16954,7 +16741,7 @@
                 ],
                 "properties": {
                   "null_compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T124"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T112"
                   }
                 }
               },
@@ -16966,13 +16753,13 @@
                 ],
                 "properties": {
                   "program": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T125"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T113"
                   }
                 }
               }
             ]
           },
-          "T118": {
+          "T106": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -16984,7 +16771,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T119"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T107"
               }
             },
             "required": [
@@ -16993,7 +16780,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T119": {
+          "T107": {
             "type": "string",
             "enum": [
               "missing",
@@ -17003,7 +16790,7 @@
               "conflict"
             ]
           },
-          "T120": {
+          "T108": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17016,10 +16803,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T109"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T122"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T110"
               }
             },
             "required": [
@@ -17029,7 +16816,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T121": {
+          "T109": {
             "type": "string",
             "enum": [
               "eq",
@@ -17040,7 +16827,7 @@
               "ge"
             ]
           },
-          "T122": {
+          "T110": {
             "oneOf": [
               {
                 "type": "object",
@@ -17170,7 +16957,7 @@
                 ],
                 "properties": {
                   "interval": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T111"
                   }
                 }
               },
@@ -17188,7 +16975,7 @@
               }
             ]
           },
-          "T123": {
+          "T111": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17214,7 +17001,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T124": {
+          "T112": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17226,7 +17013,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T109"
               }
             },
             "required": [
@@ -17235,14 +17022,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T125": {
+          "T113": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T126"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T114"
             }
           },
-          "T126": {
+          "T114": {
             "oneOf": [
               {
                 "type": "object",
@@ -17252,7 +17039,7 @@
                 ],
                 "properties": {
                   "atom": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T127"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T115"
                   }
                 }
               },
@@ -17264,7 +17051,7 @@
                 ],
                 "properties": {
                   "negate": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -17276,7 +17063,7 @@
                 ],
                 "properties": {
                   "conjunction": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -17288,13 +17075,13 @@
                 ],
                 "properties": {
                   "disjunction": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               }
             ]
           },
-          "T127": {
+          "T115": {
             "oneOf": [
               {
                 "type": "object",
@@ -17304,7 +17091,7 @@
                 ],
                 "properties": {
                   "all": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -17316,7 +17103,7 @@
                 ],
                 "properties": {
                   "state": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T129"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T117"
                   }
                 }
               },
@@ -17328,7 +17115,7 @@
                 ],
                 "properties": {
                   "compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T132"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T120"
                   }
                 }
               },
@@ -17340,17 +17127,17 @@
                 ],
                 "properties": {
                   "null_compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T138"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T126"
                   }
                 }
               }
             ]
           },
-          "T128": {
+          "T116": {
             "type": "object",
             "maxProperties": 0
           },
-          "T129": {
+          "T117": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17359,10 +17146,10 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T131"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T119"
               }
             },
             "required": [
@@ -17371,14 +17158,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T130": {
+          "T118": {
             "type": "integer",
             "minimum": 0,
             "maximum": 255,
             "x-transit-bits": 8,
             "x-transit-signed": false
           },
-          "T131": {
+          "T119": {
             "type": "string",
             "enum": [
               "missing",
@@ -17388,7 +17175,7 @@
               "conflict"
             ]
           },
-          "T132": {
+          "T120": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17398,13 +17185,13 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T133"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T134"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T122"
               }
             },
             "required": [
@@ -17414,7 +17201,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T133": {
+          "T121": {
             "type": "string",
             "enum": [
               "eq",
@@ -17425,7 +17212,7 @@
               "ge"
             ]
           },
-          "T134": {
+          "T122": {
             "oneOf": [
               {
                 "type": "object",
@@ -17435,7 +17222,7 @@
                 ],
                 "properties": {
                   "signed": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17447,7 +17234,7 @@
                 ],
                 "properties": {
                   "unsigned": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17459,7 +17246,7 @@
                 ],
                 "properties": {
                   "decimal": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17471,7 +17258,7 @@
                 ],
                 "properties": {
                   "float_bits": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17483,7 +17270,7 @@
                 ],
                 "properties": {
                   "boolean": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T136"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T124"
                   }
                 }
               },
@@ -17495,7 +17282,7 @@
                 ],
                 "properties": {
                   "utf8": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17507,7 +17294,7 @@
                 ],
                 "properties": {
                   "binary": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17519,7 +17306,7 @@
                 ],
                 "properties": {
                   "date_days": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17531,7 +17318,7 @@
                 ],
                 "properties": {
                   "time_nanos": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17543,7 +17330,7 @@
                 ],
                 "properties": {
                   "timestamp_micros": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               },
@@ -17555,7 +17342,7 @@
                 ],
                 "properties": {
                   "interval": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T137"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T125"
                   }
                 }
               },
@@ -17567,20 +17354,20 @@
                 ],
                 "properties": {
                   "uuid": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
                   }
                 }
               }
             ]
           },
-          "T135": {
+          "T123": {
             "type": "string",
             "maxLength": 1048576
           },
-          "T136": {
+          "T124": {
             "type": "boolean"
           },
-          "T137": {
+          "T125": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17590,13 +17377,13 @@
             ],
             "properties": {
               "months": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               },
               "days": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               },
               "nanos": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               }
             },
             "required": [
@@ -17606,7 +17393,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T138": {
+          "T126": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17615,10 +17402,10 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T133"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
               }
             },
             "required": [
@@ -17627,7 +17414,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T139": {
+          "T127": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17647,7 +17434,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
               },
               "scope": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T140"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
               },
               "name": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
@@ -17656,7 +17443,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
               },
               "source_kind": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T141"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T129"
               },
               "contract": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -17671,7 +17458,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "details": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T142"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
               }
             },
             "required": [
@@ -17691,13 +17478,13 @@
               "scope": "configured_source"
             }
           },
-          "T140": {
+          "T128": {
             "type": "string",
             "enum": [
               "configured_source"
             ]
           },
-          "T141": {
+          "T129": {
             "type": "string",
             "enum": [
               "kv",
@@ -17705,7 +17492,7 @@
               "document"
             ]
           },
-          "T142": {
+          "T130": {
             "oneOf": [
               {
                 "type": "object",
@@ -17715,7 +17502,7 @@
                 ],
                 "properties": {
                   "description": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T143"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T131"
                   }
                 }
               },
@@ -17727,7 +17514,7 @@
                 ],
                 "properties": {
                   "tables": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T144"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T132"
                   }
                 }
               },
@@ -17739,13 +17526,13 @@
                 ],
                 "properties": {
                   "explanation": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T145"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T133"
                   }
                 }
               }
             ]
           },
-          "T143": {
+          "T131": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17753,7 +17540,7 @@
             ],
             "properties": {
               "columns": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T94"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
               }
             },
             "required": [
@@ -17761,14 +17548,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T144": {
+          "T132": {
             "type": "array",
             "maxItems": 128,
             "items": {
               "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
             }
           },
-          "T145": {
+          "T133": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17782,25 +17569,25 @@
             ],
             "properties": {
               "operators": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T146"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T134"
               },
               "predicate": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T148"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T136"
               },
               "projection": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T144"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T132"
               },
               "limit": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
               },
               "aggregate": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T104"
               },
               "columns": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T94"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
               },
               "budgets": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
               }
             },
             "required": [
@@ -17814,14 +17601,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T146": {
+          "T134": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T147"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
             }
           },
-          "T147": {
+          "T135": {
             "type": "string",
             "enum": [
               "scan",
@@ -17833,7 +17620,7 @@
               "count_values"
             ]
           },
-          "T148": {
+          "T136": {
             "oneOf": [
               {
                 "type": "object",
@@ -17855,7 +17642,7 @@
                 ],
                 "properties": {
                   "state": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T149"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T137"
                   }
                 }
               },
@@ -17867,7 +17654,7 @@
                 ],
                 "properties": {
                   "compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T150"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T138"
                   }
                 }
               },
@@ -17879,7 +17666,7 @@
                 ],
                 "properties": {
                   "null_compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T151"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T139"
                   }
                 }
               },
@@ -17891,13 +17678,13 @@
                 ],
                 "properties": {
                   "program": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T152"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T140"
                   }
                 }
               }
             ]
           },
-          "T149": {
+          "T137": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17909,7 +17696,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T119"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T107"
               }
             },
             "required": [
@@ -17918,7 +17705,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T150": {
+          "T138": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17931,7 +17718,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T109"
               },
               "type": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T21"
@@ -17944,7 +17731,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T151": {
+          "T139": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -17957,7 +17744,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T109"
               },
               "type": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T21"
@@ -17970,14 +17757,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T152": {
+          "T140": {
             "type": "array",
             "maxItems": 64,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T153"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T141"
             }
           },
-          "T153": {
+          "T141": {
             "oneOf": [
               {
                 "type": "object",
@@ -17987,7 +17774,7 @@
                 ],
                 "properties": {
                   "atom": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T154"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T142"
                   }
                 }
               },
@@ -17999,7 +17786,7 @@
                 ],
                 "properties": {
                   "negate": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18011,7 +17798,7 @@
                 ],
                 "properties": {
                   "conjunction": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18023,13 +17810,13 @@
                 ],
                 "properties": {
                   "disjunction": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               }
             ]
           },
-          "T154": {
+          "T142": {
             "oneOf": [
               {
                 "type": "object",
@@ -18039,7 +17826,7 @@
                 ],
                 "properties": {
                   "all": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18051,7 +17838,7 @@
                 ],
                 "properties": {
                   "state": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T155"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T143"
                   }
                 }
               },
@@ -18063,7 +17850,7 @@
                 ],
                 "properties": {
                   "compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T156"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T144"
                   }
                 }
               },
@@ -18075,13 +17862,13 @@
                 ],
                 "properties": {
                   "null_compare": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T167"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T155"
                   }
                 }
               }
             ]
           },
-          "T155": {
+          "T143": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18090,10 +17877,10 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T131"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T119"
               }
             },
             "required": [
@@ -18102,7 +17889,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T156": {
+          "T144": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18112,13 +17899,13 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T133"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
               },
               "type": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T157"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T145"
               }
             },
             "required": [
@@ -18128,7 +17915,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T157": {
+          "T145": {
             "oneOf": [
               {
                 "type": "object",
@@ -18138,7 +17925,7 @@
                 ],
                 "properties": {
                   "int64": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18150,7 +17937,7 @@
                 ],
                 "properties": {
                   "uint64": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18162,7 +17949,7 @@
                 ],
                 "properties": {
                   "float64": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18174,7 +17961,7 @@
                 ],
                 "properties": {
                   "boolean": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18186,7 +17973,7 @@
                 ],
                 "properties": {
                   "utf8": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18198,7 +17985,7 @@
                 ],
                 "properties": {
                   "binary": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18210,7 +17997,7 @@
                 ],
                 "properties": {
                   "int8": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18222,7 +18009,7 @@
                 ],
                 "properties": {
                   "int16": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18234,7 +18021,7 @@
                 ],
                 "properties": {
                   "int32": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18246,7 +18033,7 @@
                 ],
                 "properties": {
                   "int128": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18258,7 +18045,7 @@
                 ],
                 "properties": {
                   "uint8": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18270,7 +18057,7 @@
                 ],
                 "properties": {
                   "uint16": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18282,7 +18069,7 @@
                 ],
                 "properties": {
                   "uint32": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18294,7 +18081,7 @@
                 ],
                 "properties": {
                   "uint128": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18306,7 +18093,7 @@
                 ],
                 "properties": {
                   "float32": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18318,7 +18105,7 @@
                 ],
                 "properties": {
                   "decimal": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T158"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T146"
                   }
                 }
               },
@@ -18330,7 +18117,7 @@
                 ],
                 "properties": {
                   "date": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18342,7 +18129,7 @@
                 ],
                 "properties": {
                   "time": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18354,7 +18141,7 @@
                 ],
                 "properties": {
                   "timestamp": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T159"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T147"
                   }
                 }
               },
@@ -18366,7 +18153,7 @@
                 ],
                 "properties": {
                   "interval": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18378,7 +18165,7 @@
                 ],
                 "properties": {
                   "uuid": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18402,7 +18189,7 @@
                 ],
                 "properties": {
                   "list": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T160"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T148"
                   }
                 }
               },
@@ -18414,7 +18201,7 @@
                 ],
                 "properties": {
                   "array": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T162"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T150"
                   }
                 }
               },
@@ -18426,7 +18213,7 @@
                 ],
                 "properties": {
                   "map": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T164"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T152"
                   }
                 }
               },
@@ -18450,7 +18237,7 @@
                 ],
                 "properties": {
                   "json": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               },
@@ -18462,7 +18249,7 @@
                 ],
                 "properties": {
                   "range": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T149"
                   }
                 }
               },
@@ -18474,7 +18261,7 @@
                 ],
                 "properties": {
                   "multirange": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T149"
                   }
                 }
               },
@@ -18486,7 +18273,7 @@
                 ],
                 "properties": {
                   "vector": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T165"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T153"
                   }
                 }
               },
@@ -18498,13 +18285,13 @@
                 ],
                 "properties": {
                   "capability": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T128"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T116"
                   }
                 }
               }
             ]
           },
-          "T158": {
+          "T146": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18513,10 +18300,10 @@
             ],
             "properties": {
               "precision": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
               },
               "scale": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T130"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T118"
               }
             },
             "required": [
@@ -18525,14 +18312,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T159": {
+          "T147": {
             "type": "string",
             "enum": [
               "civil",
               "utc"
             ]
           },
-          "T160": {
+          "T148": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18541,10 +18328,10 @@
             ],
             "properties": {
               "type": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T149"
               },
               "nullable": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T136"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T124"
               }
             },
             "required": [
@@ -18555,10 +18342,10 @@
               "nullable": false
             }
           },
-          "T161": {
-            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T157"
+          "T149": {
+            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T145"
           },
-          "T162": {
+          "T150": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18567,10 +18354,10 @@
             ],
             "properties": {
               "element": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T160"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T148"
               },
               "length": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T163"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T151"
               }
             },
             "required": [
@@ -18579,14 +18366,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T163": {
+          "T151": {
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295,
             "x-transit-bits": 32,
             "x-transit-signed": false
           },
-          "T164": {
+          "T152": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18595,10 +18382,10 @@
             ],
             "properties": {
               "key": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T149"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T160"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T148"
               }
             },
             "required": [
@@ -18607,7 +18394,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T165": {
+          "T153": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18616,10 +18403,10 @@
             ],
             "properties": {
               "dimensions": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T163"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T151"
               },
               "element": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T166"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T154"
               }
             },
             "required": [
@@ -18628,7 +18415,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T166": {
+          "T154": {
             "type": "string",
             "enum": [
               "float32",
@@ -18638,7 +18425,7 @@
               "binary"
             ]
           },
-          "T167": {
+          "T155": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18648,13 +18435,13 @@
             ],
             "properties": {
               "column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T135"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T123"
               },
               "op": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T133"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T121"
               },
               "type": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T157"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T145"
               }
             },
             "required": [
@@ -18664,17 +18451,17 @@
             ],
             "x-transit-defaults": {}
           },
-          "T168": {
+          "T156": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T169"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T157"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T169": {
+          "T157": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18690,7 +18477,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T170": {
+          "T158": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18706,17 +18493,17 @@
             ],
             "x-transit-defaults": {}
           },
-          "T171": {
+          "T159": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T170"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T158"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T172": {
+          "T160": {
             "oneOf": [
               {
                 "type": "object",
@@ -18750,29 +18537,29 @@
                 ],
                 "properties": {
                   "rejected": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
                   }
                 }
               }
             ]
           },
-          "T173": {
+          "T161": {
             "type": "string",
             "pattern": "^(?:[0-9a-f]{2})*$",
             "maxLength": 512,
             "x-transit-encoding": "lowercase-hex"
           },
-          "T174": {
+          "T162": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T175"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T163"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T175": {
+          "T163": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18786,25 +18573,25 @@
             ],
             "properties": {
               "reference": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
               },
               "phase": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T176"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T164"
               },
               "correlation": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "manifest": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T177"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T165"
               },
               "collected": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
               },
               "failure": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T178"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T166"
               },
               "diagnostic": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T171"
               }
             },
             "required": [
@@ -18818,7 +18605,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T176": {
+          "T164": {
             "type": "string",
             "enum": [
               "uploading",
@@ -18832,27 +18619,27 @@
               "prepared"
             ]
           },
-          "T177": {
+          "T165": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T178": {
+          "T166": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T179"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T167"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T179": {
+          "T167": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -18864,13 +18651,13 @@
             ],
             "properties": {
               "code": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T180"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T168"
               },
               "stage": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T181"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T169"
               },
               "dimension": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T182"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T170"
               },
               "limit": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
@@ -18888,7 +18675,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T180": {
+          "T168": {
             "type": "string",
             "enum": [
               "policy_denied",
@@ -18979,14 +18766,14 @@
               "invalid_column_semantics"
             ]
           },
-          "T181": {
+          "T169": {
             "type": "string",
             "enum": [
               "admission",
               "execution"
             ]
           },
-          "T182": {
+          "T170": {
             "type": "string",
             "enum": [
               "none",
@@ -18995,17 +18782,17 @@
               "result_bytes"
             ]
           },
-          "T183": {
+          "T171": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T184"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T172"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T184": {
+          "T172": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19031,37 +18818,37 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T61"
               },
               "code": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T185"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
               },
               "category": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T186"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T174"
               },
               "stage": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T187"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T175"
               },
               "outcome": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T188"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T176"
               },
               "evidence": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T189"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T177"
               },
               "message": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T190"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T178"
               },
               "cause": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T191"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T179"
               },
               "identity": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T192"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T180"
               },
               "location": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T197"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T185"
               },
               "facts": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T202"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T190"
               },
               "actions": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T212"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T200"
               }
             },
             "required": [
@@ -19109,12 +18896,12 @@
               ]
             }
           },
-          "T185": {
+          "T173": {
             "type": "string",
             "maxLength": 96,
             "x-transit-max-utf8-bytes": 96
           },
-          "T186": {
+          "T174": {
             "type": "string",
             "enum": [
               "syntax",
@@ -19130,7 +18917,7 @@
               "internal"
             ]
           },
-          "T187": {
+          "T175": {
             "type": "string",
             "enum": [
               "input",
@@ -19149,7 +18936,7 @@
               "control"
             ]
           },
-          "T188": {
+          "T176": {
             "type": "string",
             "enum": [
               "not_applicable",
@@ -19168,7 +18955,7 @@
               "closed_unknown"
             ]
           },
-          "T189": {
+          "T177": {
             "type": "string",
             "enum": [
               "none",
@@ -19178,32 +18965,32 @@
               "domain_status"
             ]
           },
-          "T190": {
+          "T178": {
             "type": "string",
             "maxLength": 384,
             "x-transit-max-utf8-bytes": 384
           },
-          "T191": {
+          "T179": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T185"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T192": {
+          "T180": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T193"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T181"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T193": {
+          "T181": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19215,19 +19002,19 @@
             ],
             "properties": {
               "domain": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T194"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T182"
               },
               "id": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               },
               "realm": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T196"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T184"
               },
               "resource": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T196"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T184"
               },
               "sequence": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T196"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T184"
               }
             },
             "required": [
@@ -19243,7 +19030,7 @@
               "sequence": null
             }
           },
-          "T194": {
+          "T182": {
             "type": "string",
             "enum": [
               "sql",
@@ -19261,32 +19048,32 @@
               "internal"
             ]
           },
-          "T195": {
+          "T183": {
             "type": "string",
             "maxLength": 20,
             "pattern": "^(0|[1-9][0-9]*)$"
           },
-          "T196": {
+          "T184": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T197": {
+          "T185": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T198"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T186"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T198": {
+          "T186": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19301,28 +19088,28 @@
             ],
             "properties": {
               "source": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T199"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T187"
               },
               "source_encoding": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T201"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T189"
               },
               "source_truncated": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
               },
               "statement": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T196"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T184"
               },
               "offset": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               },
               "length": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               },
               "line": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               },
               "byte_column": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
               }
             },
             "required": [
@@ -19342,47 +19129,47 @@
               "statement": null
             }
           },
-          "T199": {
+          "T187": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T200"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T188"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T200": {
+          "T188": {
             "type": "string",
             "maxLength": 512,
             "x-transit-max-utf8-bytes": 512
           },
-          "T201": {
+          "T189": {
             "type": "string",
             "enum": [
               "utf8",
               "escaped_bytes"
             ]
           },
-          "T202": {
+          "T190": {
             "type": "array",
             "minItems": 16,
             "maxItems": 16,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T203"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T191"
             }
           },
-          "T203": {
+          "T191": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T204"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T192"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T204": {
+          "T192": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19393,16 +19180,16 @@
             ],
             "properties": {
               "field": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T205"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T193"
               },
               "origin": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T206"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T194"
               },
               "availability": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T207"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T208"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T196"
               }
             },
             "required": [
@@ -19413,7 +19200,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T205": {
+          "T193": {
             "type": "string",
             "enum": [
               "object",
@@ -19496,7 +19283,7 @@
               "dependency_owner"
             ]
           },
-          "T206": {
+          "T194": {
             "type": "string",
             "enum": [
               "caller",
@@ -19506,7 +19293,7 @@
               "owner"
             ]
           },
-          "T207": {
+          "T195": {
             "type": "string",
             "enum": [
               "provided",
@@ -19517,17 +19304,17 @@
               "inapplicable"
             ]
           },
-          "T208": {
+          "T196": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T209"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T197"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T209": {
+          "T197": {
             "oneOf": [
               {
                 "type": "object",
@@ -19537,7 +19324,7 @@
                 ],
                 "properties": {
                   "text": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T210"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T198"
                   }
                 }
               },
@@ -19549,7 +19336,7 @@
                 ],
                 "properties": {
                   "signed": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T211"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T199"
                   }
                 }
               },
@@ -19561,7 +19348,7 @@
                 ],
                 "properties": {
                   "unsigned": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T195"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T183"
                   }
                 }
               },
@@ -19597,41 +19384,41 @@
                 ],
                 "properties": {
                   "location": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T198"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T186"
                   }
                 }
               }
             ]
           },
-          "T210": {
+          "T198": {
             "type": "string",
             "maxLength": 256,
             "x-transit-max-utf8-bytes": 256
           },
-          "T211": {
+          "T199": {
             "type": "string",
             "maxLength": 20,
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
-          "T212": {
+          "T200": {
             "type": "array",
             "minItems": 4,
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T213"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T201"
             }
           },
-          "T213": {
+          "T201": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T214"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T202"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T214": {
+          "T202": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19640,10 +19427,10 @@
             ],
             "properties": {
               "kind": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T215"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T203"
               },
               "target": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T192"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T180"
               }
             },
             "required": [
@@ -19654,7 +19441,7 @@
               "target": null
             }
           },
-          "T215": {
+          "T203": {
             "type": "string",
             "enum": [
               "correct_input",
@@ -19670,7 +19457,7 @@
               "contact_operator"
             ]
           },
-          "T216": {
+          "T204": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19679,10 +19466,10 @@
             ],
             "properties": {
               "evidence": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T217"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T205"
               },
               "cells": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T230"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T218"
               }
             },
             "required": [
@@ -19691,7 +19478,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T217": {
+          "T205": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19704,10 +19491,10 @@
             ],
             "properties": {
               "manifest": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T218"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T206"
               },
               "columns": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T94"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T82"
               },
               "ordinal": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
@@ -19719,7 +19506,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "next": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
               }
             },
             "required": [
@@ -19732,7 +19519,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T218": {
+          "T206": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19761,7 +19548,7 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
               },
               "source": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T219"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T207"
               },
               "requester": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
@@ -19773,13 +19560,13 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "request": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T173"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T161"
               },
               "basis": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T222"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T210"
               },
               "table_position": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T225"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T213"
               },
               "plan": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -19806,10 +19593,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
               },
               "sum": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T92"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T80"
               },
               "finished": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T228"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T216"
               },
               "chain": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -19838,7 +19625,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T219": {
+          "T207": {
             "oneOf": [
               {
                 "type": "object",
@@ -19848,7 +19635,7 @@
                 ],
                 "properties": {
                   "native": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T220"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T208"
                   }
                 }
               },
@@ -19860,13 +19647,13 @@
                 ],
                 "properties": {
                   "table": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T221"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T209"
                   }
                 }
               }
             ]
           },
-          "T220": {
+          "T208": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19892,7 +19679,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T221": {
+          "T209": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19908,7 +19695,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T222": {
+          "T210": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19918,7 +19705,7 @@
             ],
             "properties": {
               "cut": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T211"
               },
               "contract": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -19934,7 +19721,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T223": {
+          "T211": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -19944,13 +19731,13 @@
             ],
             "properties": {
               "kind": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T141"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T129"
               },
               "resource": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
               },
               "position": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T224"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T212"
               }
             },
             "required": [
@@ -19960,7 +19747,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T224": {
+          "T212": {
             "oneOf": [
               {
                 "type": "object",
@@ -19988,17 +19775,17 @@
               }
             ]
           },
-          "T225": {
+          "T213": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T226"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T214"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T226": {
+          "T214": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -20013,10 +19800,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T3"
               },
               "partition": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T227"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T215"
               },
               "accepted": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T227"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T215"
               },
               "contract": {
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
@@ -20034,44 +19821,44 @@
             ],
             "x-transit-defaults": {}
           },
-          "T227": {
+          "T215": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)$",
             "maxLength": 20,
             "x-transit-encoding": "unsigned-decimal-u64"
           },
-          "T228": {
+          "T216": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T217"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "T229": {
+          "T217": {
             "type": "string",
             "enum": [
               "source_end",
               "limit"
             ]
           },
-          "T230": {
+          "T218": {
             "type": "array",
             "maxItems": 8,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T231"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T219"
             }
           },
-          "T231": {
+          "T219": {
             "type": "array",
             "maxItems": 128,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T232"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T220"
             }
           },
-          "T232": {
+          "T220": {
             "oneOf": [
               {
                 "type": "object",
@@ -20105,7 +19892,7 @@
                 ],
                 "properties": {
                   "type_error": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T233"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T221"
                   }
                 }
               },
@@ -20117,7 +19904,7 @@
                 ],
                 "properties": {
                   "value": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T234"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T222"
                   }
                 }
               },
@@ -20129,13 +19916,13 @@
                 ],
                 "properties": {
                   "conflict": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T253"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
                   }
                 }
               }
             ]
           },
-          "T233": {
+          "T221": {
             "type": "string",
             "enum": [
               "unknown",
@@ -20175,7 +19962,7 @@
               "character"
             ]
           },
-          "T234": {
+          "T222": {
             "oneOf": [
               {
                 "type": "object",
@@ -20185,7 +19972,7 @@
                 ],
                 "properties": {
                   "atom": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T122"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T110"
                   }
                 }
               },
@@ -20197,7 +19984,7 @@
                 ],
                 "properties": {
                   "structure": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20209,7 +19996,7 @@
                 ],
                 "properties": {
                   "list": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20221,7 +20008,7 @@
                 ],
                 "properties": {
                   "array": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20233,7 +20020,7 @@
                 ],
                 "properties": {
                   "map": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T244"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T232"
                   }
                 }
               },
@@ -20245,7 +20032,7 @@
                 ],
                 "properties": {
                   "tagged_union": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T257"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T245"
                   }
                 }
               },
@@ -20269,7 +20056,7 @@
                 ],
                 "properties": {
                   "range": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T259"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T247"
                   }
                 }
               },
@@ -20281,149 +20068,6 @@
                 ],
                 "properties": {
                   "multirange": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T252"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "vector"
-                ],
-                "properties": {
-                  "vector": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
-                  }
-                }
-              }
-            ]
-          },
-          "T235": {
-            "type": "array",
-            "maxItems": 65536,
-            "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T236"
-            }
-          },
-          "T236": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "missing"
-                ],
-                "properties": {
-                  "missing": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T237"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "null"
-                ],
-                "properties": {
-                  "null": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T237"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "type_error"
-                ],
-                "properties": {
-                  "type_error": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T238"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "value"
-                ],
-                "properties": {
-                  "value": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T239"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "conflict"
-                ],
-                "properties": {
-                  "conflict": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T253"
-                  }
-                }
-              }
-            ]
-          },
-          "T237": {
-            "type": "object",
-            "maxProperties": 0
-          },
-          "T238": {
-            "type": "string",
-            "enum": [
-              "unknown",
-              "int64",
-              "uint64",
-              "float64",
-              "boolean",
-              "utf8",
-              "binary",
-              "int8",
-              "int16",
-              "int32",
-              "int128",
-              "uint8",
-              "uint16",
-              "uint32",
-              "uint128",
-              "float32",
-              "decimal",
-              "date",
-              "time",
-              "timestamp",
-              "interval",
-              "uuid",
-              "structure",
-              "list",
-              "array",
-              "map",
-              "tagged_union",
-              "json",
-              "range",
-              "multirange",
-              "vector",
-              "capability",
-              "null_value",
-              "text",
-              "character"
-            ]
-          },
-          "T239": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "atom"
-                ],
-                "properties": {
-                  "atom": {
                     "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T240"
                   }
                 }
@@ -20432,11 +20076,154 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
+                  "vector"
+                ],
+                "properties": {
+                  "vector": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T5"
+                  }
+                }
+              }
+            ]
+          },
+          "T223": {
+            "type": "array",
+            "maxItems": 65536,
+            "items": {
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T224"
+            }
+          },
+          "T224": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "missing"
+                ],
+                "properties": {
+                  "missing": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T225"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "null"
+                ],
+                "properties": {
+                  "null": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T225"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type_error"
+                ],
+                "properties": {
+                  "type_error": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T226"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T227"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "conflict"
+                ],
+                "properties": {
+                  "conflict": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                  }
+                }
+              }
+            ]
+          },
+          "T225": {
+            "type": "object",
+            "maxProperties": 0
+          },
+          "T226": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "int64",
+              "uint64",
+              "float64",
+              "boolean",
+              "utf8",
+              "binary",
+              "int8",
+              "int16",
+              "int32",
+              "int128",
+              "uint8",
+              "uint16",
+              "uint32",
+              "uint128",
+              "float32",
+              "decimal",
+              "date",
+              "time",
+              "timestamp",
+              "interval",
+              "uuid",
+              "structure",
+              "list",
+              "array",
+              "map",
+              "tagged_union",
+              "json",
+              "range",
+              "multirange",
+              "vector",
+              "capability",
+              "null_value",
+              "text",
+              "character"
+            ]
+          },
+          "T227": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "atom"
+                ],
+                "properties": {
+                  "atom": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T228"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
                   "structure"
                 ],
                 "properties": {
                   "structure": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20448,7 +20235,7 @@
                 ],
                 "properties": {
                   "list": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20460,7 +20247,7 @@
                 ],
                 "properties": {
                   "array": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T223"
                   }
                 }
               },
@@ -20472,7 +20259,7 @@
                 ],
                 "properties": {
                   "map": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T244"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T232"
                   }
                 }
               },
@@ -20484,7 +20271,7 @@
                 ],
                 "properties": {
                   "tagged_union": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T246"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T234"
                   }
                 }
               },
@@ -20496,7 +20283,7 @@
                 ],
                 "properties": {
                   "json": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20508,7 +20295,7 @@
                 ],
                 "properties": {
                   "range": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T249"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T237"
                   }
                 }
               },
@@ -20520,7 +20307,7 @@
                 ],
                 "properties": {
                   "multirange": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T252"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T240"
                   }
                 }
               },
@@ -20532,13 +20319,13 @@
                 ],
                 "properties": {
                   "vector": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               }
             ]
           },
-          "T240": {
+          "T228": {
             "oneOf": [
               {
                 "type": "object",
@@ -20548,7 +20335,7 @@
                 ],
                 "properties": {
                   "signed": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20560,7 +20347,7 @@
                 ],
                 "properties": {
                   "unsigned": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20572,7 +20359,7 @@
                 ],
                 "properties": {
                   "decimal": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20584,7 +20371,7 @@
                 ],
                 "properties": {
                   "float_bits": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20596,7 +20383,7 @@
                 ],
                 "properties": {
                   "boolean": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T242"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T230"
                   }
                 }
               },
@@ -20608,7 +20395,7 @@
                 ],
                 "properties": {
                   "utf8": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20620,7 +20407,7 @@
                 ],
                 "properties": {
                   "binary": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20632,7 +20419,7 @@
                 ],
                 "properties": {
                   "date_days": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20644,7 +20431,7 @@
                 ],
                 "properties": {
                   "time_nanos": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20656,7 +20443,7 @@
                 ],
                 "properties": {
                   "timestamp_micros": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               },
@@ -20668,7 +20455,7 @@
                 ],
                 "properties": {
                   "interval": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T243"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T231"
                   }
                 }
               },
@@ -20680,20 +20467,20 @@
                 ],
                 "properties": {
                   "uuid": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
                   }
                 }
               }
             ]
           },
-          "T241": {
+          "T229": {
             "type": "string",
             "maxLength": 1048576
           },
-          "T242": {
+          "T230": {
             "type": "boolean"
           },
-          "T243": {
+          "T231": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -20703,13 +20490,13 @@
             ],
             "properties": {
               "months": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
               },
               "days": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
               },
               "nanos": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
               }
             },
             "required": [
@@ -20719,14 +20506,14 @@
             ],
             "x-transit-defaults": {}
           },
-          "T244": {
+          "T232": {
             "type": "array",
             "maxItems": 65536,
             "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T245"
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T233"
             }
           },
-          "T245": {
+          "T233": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -20735,10 +20522,10 @@
             ],
             "properties": {
               "key": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T240"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T228"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T236"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T224"
               }
             },
             "required": [
@@ -20747,7 +20534,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T246": {
+          "T234": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -20756,10 +20543,10 @@
             ],
             "properties": {
               "index": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T247"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T235"
               },
               "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T248"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T236"
               }
             },
             "required": [
@@ -20768,17 +20555,17 @@
             ],
             "x-transit-defaults": {}
           },
-          "T247": {
+          "T235": {
             "type": "integer",
             "minimum": 0,
             "maximum": 255,
             "x-transit-bits": 8,
             "x-transit-signed": false
           },
-          "T248": {
-            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T236"
+          "T236": {
+            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T224"
           },
-          "T249": {
+          "T237": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -20788,19 +20575,223 @@
             ],
             "properties": {
               "is_empty": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T242"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T230"
               },
               "lower": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T250"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T238"
               },
               "upper": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T250"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T238"
               }
             },
             "required": [
               "is_empty",
               "lower",
               "upper"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T238": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T239"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T239": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "value",
+              "inclusive"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T228"
+              },
+              "inclusive": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T230"
+              }
+            },
+            "required": [
+              "value",
+              "inclusive"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T240": {
+            "type": "array",
+            "maxItems": 65536,
+            "items": {
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T237"
+            }
+          },
+          "T241": {
+            "type": "array",
+            "maxItems": 65536,
+            "items": {
+              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T242"
+            }
+          },
+          "T242": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "counter",
+              "replica",
+              "ordinal",
+              "value"
+            ],
+            "properties": {
+              "counter": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
+              },
+              "replica": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T229"
+              },
+              "ordinal": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T243"
+              },
+              "value": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T244"
+              }
+            },
+            "required": [
+              "counter",
+              "replica",
+              "ordinal",
+              "value"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T243": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "x-transit-bits": 16,
+            "x-transit-signed": false
+          },
+          "T244": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "null"
+                ],
+                "properties": {
+                  "null": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T225"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type_error"
+                ],
+                "properties": {
+                  "type_error": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T226"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T227"
+                  }
+                }
+              }
+            ]
+          },
+          "T245": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "index",
+              "value"
+            ],
+            "properties": {
+              "index": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
+              },
+              "value": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T246"
+              }
+            },
+            "required": [
+              "index",
+              "value"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T246": {
+            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T220"
+          },
+          "T247": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "is_empty",
+              "lower",
+              "upper"
+            ],
+            "properties": {
+              "is_empty": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
+              },
+              "lower": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T248"
+              },
+              "upper": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T248"
+              }
+            },
+            "required": [
+              "is_empty",
+              "lower",
+              "upper"
+            ],
+            "x-transit-defaults": {}
+          },
+          "T248": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T249"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "T249": {
+            "type": "object",
+            "additionalProperties": false,
+            "x-transit-field-order": [
+              "value",
+              "inclusive"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T110"
+              },
+              "inclusive": {
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
+              }
+            },
+            "required": [
+              "value",
+              "inclusive"
             ],
             "x-transit-defaults": {}
           },
@@ -20815,210 +20806,6 @@
             ]
           },
           "T251": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "value",
-              "inclusive"
-            ],
-            "properties": {
-              "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T240"
-              },
-              "inclusive": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T242"
-              }
-            },
-            "required": [
-              "value",
-              "inclusive"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T252": {
-            "type": "array",
-            "maxItems": 65536,
-            "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T249"
-            }
-          },
-          "T253": {
-            "type": "array",
-            "maxItems": 65536,
-            "items": {
-              "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T254"
-            }
-          },
-          "T254": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "counter",
-              "replica",
-              "ordinal",
-              "value"
-            ],
-            "properties": {
-              "counter": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
-              },
-              "replica": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T241"
-              },
-              "ordinal": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T255"
-              },
-              "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T256"
-              }
-            },
-            "required": [
-              "counter",
-              "replica",
-              "ordinal",
-              "value"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T255": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 65535,
-            "x-transit-bits": 16,
-            "x-transit-signed": false
-          },
-          "T256": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "null"
-                ],
-                "properties": {
-                  "null": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T237"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "type_error"
-                ],
-                "properties": {
-                  "type_error": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T238"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "value"
-                ],
-                "properties": {
-                  "value": {
-                    "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T239"
-                  }
-                }
-              }
-            ]
-          },
-          "T257": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "index",
-              "value"
-            ],
-            "properties": {
-              "index": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T8"
-              },
-              "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T258"
-              }
-            },
-            "required": [
-              "index",
-              "value"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T258": {
-            "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T232"
-          },
-          "T259": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "is_empty",
-              "lower",
-              "upper"
-            ],
-            "properties": {
-              "is_empty": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
-              },
-              "lower": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T260"
-              },
-              "upper": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T260"
-              }
-            },
-            "required": [
-              "is_empty",
-              "lower",
-              "upper"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T260": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T261"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "T261": {
-            "type": "object",
-            "additionalProperties": false,
-            "x-transit-field-order": [
-              "value",
-              "inclusive"
-            ],
-            "properties": {
-              "value": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T122"
-              },
-              "inclusive": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T11"
-              }
-            },
-            "required": [
-              "value",
-              "inclusive"
-            ],
-            "x-transit-defaults": {}
-          },
-          "T262": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T263"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "T263": {
             "type": "object",
             "additionalProperties": false,
             "x-transit-field-order": [
@@ -21047,10 +20834,10 @@
                 "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T20"
               },
               "budgets": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T91"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T79"
               },
               "namespaces": {
-                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T264"
+                "$ref": "#/components/schemas/UnifiedQueryResponse/$defs/T252"
               }
             },
             "required": [
@@ -21064,7 +20851,7 @@
             ],
             "x-transit-defaults": {}
           },
-          "T264": {
+          "T252": {
             "type": "array",
             "minItems": 8,
             "maxItems": 8,
@@ -21200,7 +20987,7 @@
           "T5": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T6": {
@@ -21600,7 +21387,7 @@
           "T25": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T26": {
@@ -22016,7 +21803,7 @@
               "consistency"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
               "sources": 2,
               "active_queries": 1,
               "page_rows": 1,
@@ -22029,7 +21816,7 @@
           "T3": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T4": {
@@ -22515,7 +22302,7 @@
               "executed"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
               "executed": false
             }
           },
@@ -22591,7 +22378,7 @@
           "T29": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T30": {
@@ -25731,7 +25518,7 @@
               "requests"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             }
           },
           "T129": {
@@ -25891,7 +25678,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -27314,7 +27101,7 @@
             ],
             "x-transit-defaults": {
               "version": 1,
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
               "max_columns": 128,
               "max_rows": 1024,
               "max_sql_bytes": 1048576,
@@ -27334,7 +27121,7 @@
           "T4": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T5": {
@@ -32234,7 +32021,7 @@
           "T182": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T183": {
@@ -33591,7 +33378,7 @@
           "T239": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T240": {
@@ -34698,7 +34485,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -35119,7 +34906,7 @@
           "T11": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T12": {
@@ -35637,7 +35424,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -36330,7 +36117,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -36496,7 +36283,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -37037,7 +36824,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -37261,7 +37048,7 @@
               "lifetime_ms"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
               "readers": 4,
               "window_rows": 100,
               "window_bytes": 2097152,
@@ -37271,7 +37058,7 @@
           "T2": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T3": {
@@ -37390,7 +37177,7 @@
               "stopped"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             }
           },
           "T10": {
@@ -39147,7 +38934,7 @@
           "T1": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T2": {
@@ -39528,7 +39315,7 @@
               "namespace"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
               "cells": 4,
               "rows": 10000,
               "value_bytes": 16777216,
@@ -39540,7 +39327,7 @@
           "T2": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "T3": {
@@ -39925,7 +39712,7 @@
               "stopped"
             ],
             "x-transit-defaults": {
-              "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             }
           },
           "T23": {
@@ -41668,7 +41455,7 @@
           "definition": {
             "type": "string",
             "enum": [
-              "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b"
+              "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894"
             ]
           },
           "profile": {
@@ -41733,7 +41520,7 @@
           "features"
         ],
         "x-transit-defaults": {
-          "definition": "095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b",
+          "definition": "fec73f17f90c5c7204f8944743898dd58723ce4c7f934f967c142d13fdd27894",
           "profile": "native_v1"
         }
       },
