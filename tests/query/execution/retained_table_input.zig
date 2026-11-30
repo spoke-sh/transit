@@ -363,6 +363,7 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
             if (queued) {
                 const registration = try declareQueryQueue(&arena, fresh, worker, admin, role, job.slot.store, job.slot.upload.?);
                 try verifyBoundJob(&arena, fresh, worker, registration, source.interpretation.interpretation);
+                try verifyBoundPrefix(&arena, fresh, worker, registration, role);
                 _ = try documentDdl(allocator, fresh, "CREATE DOCUMENT captured_notes (id BIGINT PRIMARY KEY, value BIGINT NOT NULL)", 92780, 92781);
                 try documentInsert(allocator, fresh, "INSERT INTO captured_notes VALUES (1, 41), (2, 73)", 92782, 2);
                 const projection = try declareLogicalSource(&arena, fresh, role, .expanded, 92800);
@@ -424,6 +425,47 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
 }
 
 const EmptyCase = enum(u8) { complete, cancel_pending, cancel_prepared };
+
+fn verifyBoundPrefix(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: QueryQueue, role: u64) !void {
+    const a = arena.allocator();
+    const created = try declare(arena, caller, role, 93501, 93502, "bound_prefix");
+    const source: q.direct.DirectKVSelect.Source = .{ .kv = created.interpretation.interpretation, .name = "entries", .prefix = try w.Binary.encode(a, "a"), .limits = request.limits };
+    const absent: KV.BinaryRow = .{ .bytes = null, .revision = null };
+    try KV.commitBinaryRows(arena, caller, source.kv, "transit.test.bound-prefix.v1", &.{ absent.put("a0", "first"), absent.put("a1", "chosen"), absent.put("b0", "chosen") });
+    var template = try q.direct.DirectKVSelect.prepare(a, caller, source, "SELECT key FROM entries WHERE value = $1", .transit, null);
+    defer template.deinit();
+    const operands = [_]?f.Types.Values.Atom{.{ .bytes = "chosen" }};
+    const job = op(caller, 93503);
+    const pin = op(caller, 93504);
+    var other = source;
+    other.prefix = try w.Binary.encode(a, "b");
+    try t.expectError(error.SourceChanged, template.bind(arena, caller, other, job, pin, registration, &operands));
+    const selected = try template.bind(arena, caller, source, job, pin, registration, &operands);
+    const stale = try template.bind(arena, caller, source, op(caller, 93505), op(caller, 93506), registration, &operands);
+    const work = selected.prepared.request;
+    const upload: Upload = .{ .client = caller, .slot = work.slot, .store = registration.upload };
+    try upload.storeRequest(selected.statement);
+    try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = work.slot, .connection = worker.connection }, work.admission));
+    try KV.commitBinaryRows(arena, caller, source.kv, "transit.test.bound-prefix.v1", &.{absent.put("a2", "chosen")});
+    var reader = try Result.Reader.init(.{ .slot = work.slot, .worker = worker });
+    defer reader.deinit();
+    const page = try reader.next(caller, a);
+    try t.expectEqual(@as(?u64, 1), page.total);
+    var schema = try f.LogicalInspect.infer(a, page.arrow, reader.workspace);
+    defer schema.deinit();
+    var rows = try f.LogicalInspect.decode(a, schema.descriptor.type, page.arrow, page.rows, reader.workspace);
+    defer rows.deinit();
+    try t.expectEqualSlices(u8, "a1", rows.rows[0].cells[0].value.atom.bytes);
+    const delayed = stale.prepared.request;
+    const saved: Upload = .{ .client = caller, .slot = delayed.slot, .store = registration.upload };
+    try saved.storeRequest(stale.statement);
+    const delayed_input: Input = .{ .worker = worker, .slot = delayed.slot };
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, .{ .slot = delayed.slot, .connection = worker.connection }, delayed.admission));
+    try t.expectEqual(.closed, (try delayed_input.inspect(arena)).?);
+    var refused = try Result.Reader.init(delayed_input);
+    defer refused.deinit();
+    try t.expectError(error.QueryRejected, refused.next(caller, a));
+}
 
 fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, registration: q.direct.RetainedTableQueue, source: p.DataLifecycle.Definition) !void {
     const allocator = arena.allocator();
