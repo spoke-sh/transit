@@ -232,7 +232,7 @@ pub const Read = struct {
     basis: ?q.Basis = null,
     table_basis: ?q.TableSource.Basis = null,
     pair_basis: ?[2]f.Relational.Cut = null,
-    document_basis: ?q.protocol.DocumentOperation.Read.Collection.Receipt = null,
+    document_basis: ?g.catalog.DirectDocumentData.ReadReceipt = null,
     pub fn init(host: *g.Session, prepared: *Prepared) !Read {
         try validateResult(host, prepared);
         var arena: std.heap.ArenaAllocator = .init(host.allocator);
@@ -284,14 +284,13 @@ pub const Read = struct {
             self.pair_basis = cuts;
         } else if (original.plan.statement.document) |document| {
             // Original-outcome lookup also works after release. Reopening a new
-            // collection here could silently substitute a later Document cut.
+            // pin here could silently substitute a later Document cut.
             const response = try q.direct.DirectDocumentRetention.call(host.table, .{ .original = document.acquisition.work() });
             defer response.deinit();
             const receipt = response.value.result.document_data.receipt orelse return error.MissingResultObservation;
-            if (receipt != .collection_read) return error.SourceChanged;
-            const retained: q.direct.DirectDocumentRetention.Retained = .{ .receipt = .{ .collection = receipt.collection_read }, .authority = job.authority };
+            const retained: q.direct.DirectDocumentRetention.Retained = .{ .receipt = try g.catalog.DirectDocumentData.ReadReceipt.fromOriginal(document.acquisition.work(), receipt), .authority = job.authority };
             if (!std.meta.eql(try retained.fingerprint(job.request.admission), acquired.basis)) return error.SourceChanged;
-            self.document_basis = receipt.collection_read;
+            self.document_basis = retained.receipt;
         } else {
             const grant = job.request.admission.binding;
             self.basis = .{ .cut = .{ .kind = .table, .resource = grant.interpretation.object.scope.resource, .position = .{ .table = acquired.basis } }, .contract = grant.interpretation.digest, .schema = original.plan.source_schema };

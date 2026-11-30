@@ -106,6 +106,15 @@ pub const ReadReceipt = union(enum) {
     revision: doc.Read.Receipt,
     collection: collection.Receipt,
 
+    pub fn fromOriginal(request: Work, outcome: Outcome) !ReadReceipt {
+        try request.requireOutcome(outcome);
+        return switch (outcome) {
+            .read => |r| .{ .revision = r },
+            .collection_read => |r| .{ .collection = r },
+            else => error.InvalidDocumentResponse,
+        };
+    }
+
     pub fn work(self: ReadReceipt) Work {
         return switch (self) {
             .revision => |r| .{ .read = r.request },

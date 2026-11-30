@@ -540,8 +540,10 @@ Status and result reads require the requester's current database, schema and
 source grants. The result service verifies the original source and cursor before
 returning a page. The SQL result carries the Table cut commitment and logical
 source schema fingerprint for a Table. For a Document, SQL retrieves the original
-collection receipt by its acquisition identity and verifies its commitment against
-the retained result. This lookup also works after the worker releases the pin.
+collection or single-revision receipt by its acquisition identity and verifies its
+commitment against the retained result. A projected logical revision carries a
+`document_revision` observation with its target, exact revision and signed read
+cut. This lookup also works after the worker releases the pin.
 Empty and repeated terminal batches carry the same
 coverage and authorization obligations. The SQL account reserves 64 KiB for
 this operation's recovery record. The saved request supplies its execution

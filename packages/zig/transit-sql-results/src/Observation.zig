@@ -23,6 +23,7 @@ pub const Data = union(enum) {
     source: struct { kind: r.fuze.Unified.SourceKind, resource: u64, position: union(enum) { native_revision: u64, table: [32]u8 }, contract: [32]u8, schema: [32]u8 },
     table: Table,
     document: r.protocol.DocumentOperation.Read.Collection.Receipt,
+    document_revision: r.protocol.DocumentOperation.Read.Receipt,
     transaction_document: struct { handle: r.protocol.Transaction.Handle, view: r.protocol.Transaction.DocumentReadView },
     independent_table_snapshots: []const r.fuze.Relational.Cut,
     historical: struct { snapshot: d.Snapshot, sources: []const Table },
@@ -63,6 +64,12 @@ pub fn validate(value: Value) !void {
         return;
     }
     if (value.data == .document) return value.data.document.validate();
+    if (value.data == .document_revision) {
+        const receipt = value.data.document_revision;
+        try receipt.validate();
+        if (receipt.request.from_revision != receipt.through_revision or receipt.request.through_revision != receipt.through_revision) return error.InvalidDocumentRead;
+        return;
+    }
     if (value.data == .transaction_document) {
         const selected = value.data.transaction_document;
         try selected.handle.validate();
@@ -159,6 +166,33 @@ test "historical observations bind selected source cardinality scope and self-jo
     empty_data.data.historical.sources = &.{};
     try t.expectError(error.InvalidHistoricalObservation, validate(empty_data));
 }
+test "projected Document observations identify one exact retained revision" {
+    const t = std.testing;
+    const scope: d.Scope = .{ .realm = 1, .resource = 2, .catalog = 3 };
+    const target: r.protocol.DocumentOperation.Target = .{ .partition = .{
+        .definition = r.protocol.Growth.current_definition,
+        .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 4 }, .revision = 1, .digest = @splat(1) },
+        .partition = 0,
+    }, .document = @splat(2) };
+    const content: d.Content = .{ .bytes = 12, .sha256 = @splat(3) };
+    var receipt: r.protocol.DocumentOperation.Read.Receipt = .{
+        .request = .{ .target = target, .operation = .{ .scope = scope, .principal = 5, .operation = 6 }, .from_revision = 2, .through_revision = 2, .max_steps = 16, .max_bytes = 128 },
+        .cut = .{ .target = target, .merge_epoch = 1, .retained_from = 1, .accepted_revision = 3, .state = content, .accepted = .{ .partition = 7, .next_lsn = 8 } },
+        .through_revision = 2,
+        .source = content,
+        .accepted = .{ .partition = 7, .next_lsn = 9 },
+    };
+    try validate(.{ .data = .{ .document_revision = receipt } });
+    receipt.request.from_revision = 1;
+    try receipt.validate();
+    try t.expectError(error.InvalidDocumentRead, validate(.{ .data = .{ .document_revision = receipt } }));
+    receipt.request.from_revision = 3;
+    receipt.request.through_revision = null;
+    receipt.through_revision = 3;
+    try receipt.validate();
+    try t.expectError(error.InvalidDocumentRead, validate(.{ .data = .{ .document_revision = receipt } }));
+}
+
 pub fn fingerprint(allocator: std.mem.Allocator, value: Value) ![32]u8 {
     try validate(value);
     const bytes = try r.protocol.Json.valueAlloc(allocator, value);

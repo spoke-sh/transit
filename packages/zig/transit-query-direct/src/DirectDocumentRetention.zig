@@ -88,11 +88,7 @@ fn acquire(client: c.DirectTableClient, acquisition: Acquisition) !data.ReadRece
     const response = try call(client, .{ .apply = .{ .work = acquisition.work(), .payload = null } });
     defer response.deinit();
     const receipt = response.value.result.document_data.receipt orelse return error.IncompleteSource;
-    return switch (receipt) {
-        .read => |r| .{ .revision = r },
-        .collection_read => |r| .{ .collection = r },
-        else => error.InvalidDocumentResponse,
-    };
+    return data.ReadReceipt.fromOriginal(acquisition.work(), receipt);
 }
 
 pub fn pin(client: c.DirectTableClient, acquisition: Acquisition) !Retained {
