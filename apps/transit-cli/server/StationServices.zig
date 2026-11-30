@@ -213,7 +213,7 @@ pub const Group = struct {
             } };
             self.slots = slots[0 .. i + 1];
             if (local_workers and service.mode == .lifecycle) slots[i].config.local_stop = directory;
-            try self.access(&slots[i]);
+            slots[i].access_confirmed = try self.access(&slots[i]);
             const config_path = try std.fs.path.join(allocator, &.{ directory, "config.json" });
             try Files.json(init.io, allocator, config_path, slots[i].config);
             const arguments = try @import("../RuntimeRole.zig").arguments(allocator, executable, null, .station, &.{config_path});
