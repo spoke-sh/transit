@@ -2346,6 +2346,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         }
         return save(init, try std.fmt.allocPrint(arena.allocator(), "{s}.checkpoint", .{path}), .{
             .body_bytes = body_bytes,
+            .phase = inspected.phase,
+            .disposition = inspected.disposition,
             .failure = inspected.failure,
             .coverage = inspected.coverage,
             .native = inspected.native.?.id,

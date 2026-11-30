@@ -128,11 +128,27 @@ def run(transit, caller):
         assert received.wait(timeout=90), "the committed request did not reach its peer"
         call_while_serving("station-transaction-freeze-http_other_outbox")
         blocked_at = json.loads(status.read_text())["observed_ms"]
-        wait_status(status, host.process,
-                    lambda view: view["ready"] and view["boot"] == boot and
-                    view["observed_ms"] > blocked_at and view["completed_passes"] == 0, timeout=20)
-        wait_status(other_status, host.process, lambda view: view["ready"] and view["completed_passes"] == 1, timeout=20)
-        assert json.loads(status.read_text())["completed_passes"] == 0
+        try:
+            wait_status(status, host.process,
+                        lambda view: view["ready"] and view["boot"] == boot and
+                        view["observed_ms"] > blocked_at and view["completed_passes"] == 0, timeout=20)
+            wait_status(other_status, host.process,
+                        lambda view: view["ready"] and view["completed_passes"] == 1, timeout=20)
+            assert json.loads(status.read_text())["completed_passes"] == 0
+        except (TimeoutError, AssertionError):
+            # Observe the original capture before releasing its peer or stopping
+            # either signer. Role counters alone cannot distinguish closure from
+            # an observed HTTP reply.
+            try:
+                call_while_serving("station-transaction-httpcheckpoint-http_outbox")
+                evidence = json.loads(Path(f"{base}.checkpoint").read_bytes())
+                failure = evidence["failure"] or {}
+                print("Blocked HTTP capture", dict(phase=evidence["phase"], disposition=evidence["disposition"],
+                      reason=failure.get("reason"), operation=failure.get("operation"),
+                      body_bytes=evidence["body_bytes"]), file=sys.stderr, flush=True)
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as inspection_error:
+                print(f"Blocked HTTP capture inspection failed ({type(inspection_error).__name__})", file=sys.stderr)
+            raise
         release_peer.set()
         wait_status(status, host.process,
                     lambda view: view["ready"] and view["boot"] == boot and view["completed_passes"] == 1,
