@@ -4,6 +4,7 @@ const s = @import("transit_station");
 const http = @import("transit_http_exchange");
 const grpc = @import("transit_grpc_exchange");
 const Capture = http.Capture;
+const Handoff = @import("Handoff.zig");
 const c = s.catalog;
 const p = c.protocol;
 const h = c.DirectHostValues;
@@ -26,7 +27,8 @@ const Config = struct {
     bootstrap: ?struct { pid: u64, generation: u64 } = null,
     park_after_result_ms: u32 = 0,
     action: union(enum) {
-        publish: struct { binding: Binding, proposal: Proposal },
+        call: struct { binding: Binding, proposal: Proposal, route: h.Value(Handoff.Route), step: Handoff.Step },
+        publish: struct { binding: Binding, proposal: Proposal, from_call: h.Value(Handoff.Route) },
         receive: struct { binding: Binding, capture: h.Value(Capture) },
         replay: struct { capture: h.Value(Capture), chain: h.Value([32]u8) },
     },
@@ -69,29 +71,46 @@ pub fn run(init: std.process.Init, family: Family, input: []const u8, inline_boo
                 .grpc => try replay(grpc.Transcript, &scratch, client, capture, chain, &output.interface),
             }
         },
-        .publish, .receive => {
+        .call, .publish, .receive => actor_action: {
             const binding = switch (cfg.action) {
+                .call => |v| v.binding,
                 .publish => |v| v.binding,
                 .receive => |v| v.binding,
                 else => unreachable,
             };
             const capture = try h.native(Capture, allocator, switch (cfg.action) {
+                .call => |v| v.proposal.capture,
                 .publish => |v| v.proposal.capture,
                 .receive => |v| v.capture,
                 else => unreachable,
             });
             const actor = try s.Runner.declare(allocator, try h.native(s.Actor.Input, allocator, binding.actor));
             const activation = try h.native(p.Transaction.Execution, allocator, binding.activation);
-            if (capture.pid != actor.pid or !std.meta.eql(capture.state, actor.state) or !std.meta.eql(client.connection, actor.connection) or
+            if (!std.meta.eql(client.connection, actor.connection) or
                 capture.protocol != (if (family == .http) http.http.protocol_format else grpc.rpc.protocol_format)) return error.InvalidExchangeRecord;
             var runner = try s.Runner.init(init.gpa, client, actor, activation);
             defer runner.deinit();
-            const publishing = cfg.action == .publish;
-            if (publishing) {
-                if (family != std.meta.activeTag(cfg.action.publish.proposal.request)) return error.WrongExchangeProtocol;
-                try prepare(allocator, &scratch, client, capture, cfg.action.publish.proposal);
+            if (cfg.action == .call) {
+                const spec = cfg.action.call;
+                const call = try callBinding(allocator, capture, spec.proposal, spec.route, family);
+                try call.check(actor, capture, spec.step != .accept);
+                try runHandoff(allocator, &scratch, client, &runner, actor, call, spec.step, &output.interface);
+                break :actor_action;
             }
-            var handler: Handler = .{ .capture = capture, .publishing = publishing };
+            if (capture.pid != actor.pid or !std.meta.eql(capture.state, actor.state)) return error.InvalidExchangeRecord;
+            const publishing = cfg.action == .publish;
+            var handler: Handler = .{ .capture = capture, .publishing = publishing, .call_key = try Handoff.ticketKey(allocator, capture.id) };
+            if (publishing) {
+                const spec = cfg.action.publish;
+                if (family != std.meta.activeTag(spec.proposal.request)) return error.WrongExchangeProtocol;
+                const call = try callBinding(allocator, capture, spec.proposal, spec.from_call, family);
+                try call.check(actor, capture, false);
+                const saved = (try s.ControlKV.read(actor.state, &scratch, client, handler.call_key)).bytes orelse return error.MissingExchangeCall;
+                const accepted = try Handoff.ticket(scratch.allocator(), saved, call);
+                try Handoff.enqueue(&scratch, client, capture, accepted);
+                handler.request = try call.commitment();
+                try prepare(allocator, &scratch, client, capture, spec.proposal);
+            }
             const selected = try std.fmt.allocPrint(allocator, "exchange-result-{d}", .{capture.id});
             handler.result_key = selected;
             for (0..64) |_| {
@@ -126,17 +145,66 @@ const Handler = struct {
     capture: Capture,
     publishing: bool,
     result_key: []const u8 = "",
+    call_key: []const u8,
+    request: ?[32]u8 = null,
     fn apply(context: *anyopaque, turn: *s.Turn) !void {
         const self: *@This() = @ptrCast(@alignCast(context));
         if (self.publishing) {
+            const commitment = self.request orelse return error.MissingExchangeCall;
+            const origin = turn.context.origin orelse return error.InvalidExchangeOrigin;
+            if (origin != .external or origin.external != self.capture.writer or
+                !std.mem.eql(u8, turn.input, &commitment)) return error.InvalidExchangeOrigin;
             try self.capture.freezeRequest(turn);
             try turn.journal("exchange request");
         } else {
             const outcome = try self.capture.completeCaller(turn);
-            try turn.put(self.result_key, try p.Json.valueAllocBounded(turn.allocator, outcome, 4096));
+            const bytes = try p.Json.valueAllocBounded(turn.allocator, outcome, 4096);
+            const value = (try turn.get(self.call_key)) orelse return error.MissingExchangeCall;
+            const saved = (try p.Json.parseFromSliceOwned(Handoff.Ticket, turn.allocator, value)).value;
+            if (saved.correlation == 0 or saved.call.id != self.capture.id or saved.call.route.connector.pid != self.capture.pid or
+                !std.meta.eql(saved.call.capture, outcome.capture)) return error.ExchangeCallChanged;
+            try Handoff.reply(turn, saved, bytes);
+            try turn.put(self.result_key, bytes);
         }
     }
 };
+
+fn callBinding(a: std.mem.Allocator, capture: Capture, proposal: Proposal, route: h.Value(Handoff.Route), family: Family) !Handoff.Call {
+    if (std.meta.activeTag(proposal.request) != family) return error.WrongExchangeProtocol;
+    return .{
+        .route = try h.native(Handoff.Route, a, route),
+        .capture = try capture.digest(),
+        .proposal = try p.Json.hashBounded("transit.example.exchange.proposal.v1", proposal, allocator_limit),
+        .id = capture.id,
+    };
+}
+
+fn runHandoff(a: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, client: c.DirectTableClient, runner: *s.Runner, actor: s.Actor.Declaration, call: Handoff.Call, step: Handoff.Step, output: *std.Io.Writer) !void {
+    var handler: Handoff = .{ .step = step, .call = call, .key = try Handoff.ticketKey(a, call.id), .result_key = try Handoff.resultKey(a, call.id) };
+    for (0..64) |_| {
+        _ = scratch.reset(.retain_capacity);
+        const row = try s.ControlKV.read(actor.state, scratch, client, handler.key);
+        if (row.bytes) |value| {
+            const saved = try Handoff.ticket(scratch.allocator(), value, call);
+            if (step != .finish) {
+                try output.print("{{\"correlation\":\"{d}\",\"commitment\":\"{x}\"}}\n", .{ saved.correlation, try call.commitment() });
+                return;
+            }
+            if ((try s.ControlKV.read(actor.state, scratch, client, handler.result_key)).bytes) |bytes| {
+                _ = try Handoff.outcome(scratch.allocator(), bytes, call);
+                try output.writeAll(bytes);
+                try output.writeByte('\n');
+                return;
+            }
+        } else if (step == .finish) return error.MissingExchangeCall;
+        switch (try runner.advanceWaiting(.{ .context = &handler, .run = Handoff.handler }, 20)) {
+            .recovering, .committed => {},
+            .blocked => return error.BlockedProcess,
+            .idle => return error.OutcomeNotDelivered,
+        }
+    }
+    return error.OriginalTurnUnresolved;
+}
 
 fn prepare(a: std.mem.Allocator, scratch: *std.heap.ArenaAllocator, client: c.DirectTableClient, capture: Capture, proposal: Proposal) !void {
     const trust = try h.native(?[32]u8, a, proposal.trust_digest);
@@ -188,6 +256,13 @@ fn replay(comptime Transcript: type, scratch: *std.heap.ArenaAllocator, client: 
             },
         }
     }
+}
+
+pub fn fixedMain(init: std.process.Init, family: Family) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 2) return run(init, family, args[1], false);
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json")) return run(init, family, args[2], true);
+    return error.ExpectedConfiguration;
 }
 
 pub fn main(init: std.process.Init) !void {

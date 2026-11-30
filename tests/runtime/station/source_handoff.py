@@ -40,7 +40,7 @@ def qualify(worker, host, installed, caller, profile, url, restart):
         peer = threading.Thread(target=server.serve_forever)
         peer.start()
         try:
-            Path(base + ".endpoint").write_text(str(server.server_port))
+            Path(base + ".endpoint").write_text(json.dumps(dict(address="127.0.0.1", port=server.server_port)))
             for stage in ("setup", "stage", "freeze", "attach"):
                 subprocess.run([caller, url, f"station-transaction-{stage}-source_http", str(profile)], check=True, timeout=180)
             assert requests == []

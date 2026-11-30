@@ -86,7 +86,7 @@ fn save(init: std.process.Init, path: []const u8, data: anytype) !void {
     defer init.gpa.free(bytes);
     try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = path, .data = bytes });
 }
-fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, path: []const u8, case: Case) !void {
+fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, path: []const u8, case: Case, handoff_profile: ?[]const u8) !void {
     (try client.call(.initialize)).deinit();
     const base: u64 = 700000 + @as(u64, @backingInt(case)) * 1000;
     var output: std.heap.ArenaAllocator = .init(init.gpa);
@@ -113,7 +113,11 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     const outbox = try createLog(init, client, &output, role, base + 5, try std.fmt.allocPrint(allocator, "actor_outbox_{s}", .{@tagName(case)}), .queue);
     const document = if (hasDocument(case)) try createDocument(init, client, &output, role, base + 6, try std.fmt.allocPrint(allocator, "actor_doc_{s}", .{@tagName(case)})) else null;
     const predicate = try Runner.mailboxPredicate(allocator, inbox, pid);
-    const actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .document = document, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .protocol = if (case == .malformed) .envelope else .raw_cast, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
+    var actor: Actor.Declaration = .{ .definition = p.Growth.current_definition, .connection = client.connection, .namespace = 1, .pid = pid, .code = 1, .workload = null, .behavior = @splat(61), .control = control, .state = state, .document = document, .table = created.value.result.ddl.committed.resulting.interpretation, .table_name = try .init(table_name), .inbox = inbox, .journal = journal, .outbox = outbox, .predicate = predicate, .protocol = if (case == .malformed) .envelope else .raw_cast, .lease_ms = 300000, .limits = .{}, .transaction = c.DirectTransaction.default_limits };
+    if (handoff_profile) |profile| {
+        if (case != .http_success and case != .rpc) return error.InvalidCase;
+        try setupExchangeRequester(init, client, admin, role, &output, &actor, profile, path, case);
+    }
     var runner = try Runner.init(init.gpa, client, actor, activation);
     defer runner.deinit();
     try runner.bootstrap();
@@ -122,7 +126,7 @@ fn setup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, ro
     var buffer: [8192]u8 = undefined;
     const payload = try c.storage.LogBatch.encode(Runner.logSchema(inbox.interpretation.object.object), identity, .queue, &.{.{ .cells = &cells }}, &buffer);
     const enqueue: p.StreamQueue.Append = .{ .target = inbox, .operation = identity, .kind = .queue, .producer = null, .rows = 1, .payload = c.storage.LogBatch.content(payload) };
-    _ = try Queue.apply(&output, client, .{ .mutate = .{ .work = .{ .enqueue = enqueue }, .payload = payload } });
+    if (handoff_profile == null) _ = try Queue.apply(&output, client, .{ .mutate = .{ .work = .{ .enqueue = enqueue }, .payload = payload } });
     if (hasCapture(case)) {
         const stream_name = try std.fmt.allocPrint(allocator, "actor_members_{s}", .{@tagName(case)});
         const stream = try createLog(init, client, &output, role, base + 6, stream_name, .stream);
@@ -471,13 +475,13 @@ fn measure(init: std.process.Init, client: c.DirectTableClient, saved: Saved) !v
 }
 const BoundActor = struct { pid: u64, actor: Actor.Declaration, activation: p.Transaction.Execution };
 fn createActor(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition) !BoundActor {
-    return createActorWithColumns(init, client, output, admin, role, worker_principal, base, label, inbox, mailboxes, "id BIGINT PRIMARY KEY");
+    return createActorWithColumns(init, client, output, admin, role, role, worker_principal, base, label, inbox, mailboxes, "id BIGINT PRIMARY KEY");
 }
 
-fn createActorWithColumns(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition, columns: []const u8) !BoundActor {
+fn createActorWithColumns(init: std.process.Init, client: c.DirectTableClient, output: *std.heap.ArenaAllocator, admin: anytype, role: u64, worker_role: u64, worker_principal: u64, base: u64, label: []const u8, inbox: p.StreamQueue.Partition, mailboxes: []const p.StreamQueue.Partition, columns: []const u8) !BoundActor {
     const allocator = output.allocator();
     const pid = try admin.submit(.{ .spawn = .{} });
-    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = role, .privileges = p.permission(.execute) | p.permission(.inspect) } });
+    _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = pid }, .grantee = worker_role, .privileges = p.permission(.execute) | p.permission(.inspect) } });
     _ = try admin.submit(.{ .own = .{ .pid = pid, .expected_generation = 0, .worker = worker_principal } });
     var actor_conn = client.connection;
     actor_conn.principal = worker_principal;
@@ -569,7 +573,7 @@ fn setupExamples(init: std.process.Init, client: c.DirectTableClient, admin: any
     const actors: ExampleActors = .{
         .service = try createActor(init, client, &output, admin, role, 1202, 816000, "sdk_counter", service, &.{requester}),
         .requester = try createActor(init, client, &output, admin, role, client.connection.principal, 817000, "sdk_requester", requester, &.{service}),
-        .table = try createActorWithColumns(init, client, &output, admin, role, client.connection.principal, 818000, "sdk_table", table, &.{}, "id BIGINT PRIMARY KEY, value BIGINT"),
+        .table = try createActorWithColumns(init, client, &output, admin, role, role, client.connection.principal, 818000, "sdk_table", table, &.{}, "id BIGINT PRIMARY KEY, value BIGINT"),
     };
     inline for (.{ "service", "requester", "table" }) |name| {
         const original = @field(actors, name);
@@ -1526,6 +1530,57 @@ fn grantDataObject(admin: anytype, auth_id: u64, grantee: u64, privileges: u64) 
     } });
 }
 
+/// An independent requester receives its own process and data grants. Only the
+/// connector has native effect permission and access to its capture state.
+fn setupExchangeRequester(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, output: *std.heap.ArenaAllocator, connector: *Actor.Declaration, profile: []const u8, path: []const u8, case: Case) !void {
+    const a = output.allocator();
+    const prof = (try std.json.parseFromSlice(ProfileAuthority, a, try std.Io.Dir.cwd().readFileAlloc(init.io, profile, a, .limited(1024 * 1024)), .{ .ignore_unknown_fields = true })).value;
+    const login = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("exchange-requester"), .login = true } })).?;
+    const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(68));
+    const principal = 7448;
+    _ = try admin.change(.{ .bind_credential = .{ .principal = principal, .role = login, .public_key = key.public_key.toBytes() } });
+    try grantDataObject(admin, prof.catalog.authority.database, login, c.TableAuthority.connect);
+    try grantDataObject(admin, prof.catalog.authority.initial_schema_authority, login, c.TableAuthority.usage);
+    const inbox = try createLog(init, client, output, role, 889000, "exchange_requester_inbox", .queue);
+    const requester = try createActorWithColumns(init, client, output, admin, role, login, principal, 890000, "exchange_requester", inbox, &.{connector.inbox}, "id BIGINT PRIMARY KEY");
+    for ([_]d.Definition{ requester.actor.control, requester.actor.state }) |object| {
+        const meta = (try KV.apply(output, client, .{ .observe = object.object })).definition;
+        if (std.meta.eql(object, requester.actor.control)) {
+            _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(meta.authorization), .owner = login } });
+        } else try grantDataObject(admin, meta.authorization, login, c.KVAuthority.inspect | c.KVAuthority.read | c.KVAuthority.write);
+    }
+    const table = try client.call(.{ .lookup = .{ .namespace = 1, .name = requester.actor.table_name.slice() } });
+    defer table.deinit();
+    try grantDataObject(admin, table.value.result.lookup.?.authorization, login, c.TableAuthority.select | c.TableAuthority.insert | c.TableAuthority.update | c.TableAuthority.delete);
+    const mailbox = try std.fmt.allocPrint(a, "actor_inbox_{s}", .{@tagName(case)});
+    for ([_][]const u8{ "exchange_requester_inbox", "actor_journal_exchange_requester", "actor_outbox_exchange_requester", mailbox }, 0..) |name, i| {
+        const log = (try c.DirectLogClient.apply(output, client, .{ .lookup = .{ .namespace = 1, .name = name } })).lookup.?;
+        try grantDataObject(admin, log.declaration.properties.authorization, login, if (i == 0) c.LogAuthority.all_privileges else c.LogAuthority.inspect | c.LogAuthority.append);
+    }
+    var owner = client;
+    owner.connection = requester.actor.connection;
+    owner.key = key;
+    var runner = try Runner.init(init.gpa, owner, requester.actor, requester.activation);
+    defer runner.deinit();
+    try runner.bootstrap();
+    const denied = owner.authority.query(.{ .realm = owner.connection.scope.realm, .principal = principal, .kind = .{ .effects = .{ .pid = connector.pid } } }, key);
+    try t.expectError(error.AccessDenied, denied);
+    try t.expectError(error.AccessDenied, s.ControlKV.read(connector.state, output, owner, "exchange"));
+    connector.protocol = .envelope;
+    connector.mailboxes = try a.dupe(p.StreamQueue.Partition, &.{inbox});
+    const trigger = 891000;
+    try enqueueEnvelope(output, client, inbox, trigger, requester.pid, .{ .kind = .cast, .payload = "exchange" });
+    const original: p.StreamQueue.RecordIdentity = .{ .target = inbox, .operation = op(client, trigger), .ordinal = 0 };
+    const h = c.DirectHostValues;
+    const Endpoint = struct { pid: u64, inbox: p.StreamQueue.Partition };
+    const Route = struct { requester: Endpoint, connector: Endpoint, original: p.StreamQueue.RecordIdentity };
+    const route: Route = .{ .requester = .{ .pid = requester.pid, .inbox = inbox }, .connector = .{ .pid = connector.pid, .inbox = connector.inbox }, .original = original };
+    try save(init, try std.fmt.allocPrint(a, "{s}.requester", .{path}), .{
+        .route = try h.foreign(Route, a, route),
+        .binding = .{ .actor = try h.foreign(Actor.Input, a, requester.actor.input()), .activation = try h.foreign(p.Transaction.Execution, a, requester.activation) },
+    });
+}
+
 fn serverServicesSetup(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile_path: []const u8) !void {
     (try client.call(.initialize)).deinit();
     var output: std.heap.ArenaAllocator = .init(init.gpa);
@@ -2038,7 +2093,8 @@ fn rpcRoute(init: std.process.Init, path: []const u8) !RpcWorker.Route {
 }
 fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorker.http.Transport.Endpoint {
     const file = try std.fmt.allocPrint(init.arena.allocator(), "{s}.endpoint", .{path});
-    const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(32));
+    const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, file, init.arena.allocator(), .limited(512));
+    const peer = (try p.Json.parseFromSliceOwned(struct { address: []const u8, port: u16 }, init.arena.allocator(), raw)).value;
     const trust = switch (case) {
         .http_success, .http_pre_dispatch, .http_authorized, .http_unknown => try std.fmt.allocPrint(init.arena.allocator(), "{s}.pem", .{path}),
         else => null,
@@ -2047,7 +2103,7 @@ fn peerEndpoint(init: std.process.Init, path: []const u8, case: Case) !HttpWorke
     // Queue finishes its transaction. Keep its transport deadline beyond the
     // bounded readiness and verification stages of that schedule.
     const timeout_ms: u32 = if (case == .http_outbox) 300000 else 30000;
-    var endpoint: HttpWorker.http.Transport.Endpoint = .{ .host = "localhost", .address = "127.0.0.1", .tls = trust != null, .ca_file = trust, .port = try std.fmt.parseInt(u16, raw, 10), .timeout_ms = timeout_ms };
+    var endpoint: HttpWorker.http.Transport.Endpoint = .{ .host = "localhost", .address = peer.address, .tls = trust != null, .ca_file = trust, .port = peer.port, .timeout_ms = timeout_ms };
     if (case == .http_followups) endpoint.response_headers = &.{ "location", "content-length" };
     return endpoint;
 }
@@ -2741,7 +2797,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
         }
         if (!example_http) try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
-        try t.expectEqual(@as(u64, 2), (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
+        const inputs: u64 = if (example_http and saved.actor.protocol == .envelope) 3 else 2;
+        try t.expectEqual(inputs, (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
         return;
     }
     if (std.mem.eql(u8, phase, "response")) {
@@ -2990,14 +3047,15 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         other.key = try p.Ed25519.KeyPair.generateDeterministic(@splat(46));
         if (std.mem.eql(u8, phase, "setup")) {
             _ = try admin.change(.{ .bind_credential = .{ .principal = other.connection.principal, .role = role, .public_key = other.key.public_key.toBytes() } });
-            return setup(init, other, admin, role, path, case);
+            return setup(init, other, admin, role, path, case, null);
         }
         return exerciseCapture(init, other, admin, role, try load(init, path), path, phase);
     }
-    if (std.mem.eql(u8, phase, "setup")) {
-        try setup(init, client, admin, role, path, case);
+    const handoff = std.mem.eql(u8, phase, "setuphandoff");
+    if (handoff or std.mem.eql(u8, phase, "setup")) {
+        try setup(init, client, admin, role, path, case, if (handoff) profile else null);
         if (case == .rpc or case == .http_success)
-            try captureReplayAccess(init, client, admin, profile, path, try load(init, path), phase);
+            try captureReplayAccess(init, client, admin, profile, path, try load(init, path), "setup");
         return;
     }
     var saved = try load(init, path);

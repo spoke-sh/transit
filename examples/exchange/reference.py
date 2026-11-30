@@ -167,6 +167,24 @@ class Reference(Compose):
         self.values["node"]["enabled"] = True
         self.deploy()
 
+    def stop_for_recovery(self, service, process):
+        # Hold replacements until the durable store has recovered. Deleting a
+        # Deployment pod alone immediately creates another running executor.
+        self.kube("scale", "deployment/" + service, "--replicas=0", "--current-replicas=1")
+        process.kill()
+        process.wait(timeout=10)
+        deployment = self.get("deployment", service)
+        selector = ",".join(k + "=" + v for k, v in deployment["spec"]["selector"]["matchLabels"].items())
+        self.kube("wait", "--for=delete", "pod", "-l", selector, "--timeout=60s")
+
+    def table_config(self, table):
+        secret = self.get('secret', 'server-root')
+        table = dict(table, registrar=dict(principal=0, seed_file='/secrets/root'))
+        secret['data']['table.json'] = base64.b64encode(json.dumps(table).encode()).decode()
+        self.kube('replace', '-f', '-', input=json.dumps(secret))
+        self.values['node']['config']['external']['table_file'] = '/secrets/table.json'
+        self.deploy()
+
     def wait_pod(self, service):
         self.kube("rollout", "status", "deployment/" + service, "--timeout=180s")
         deployment = self.get("deployment", service)
@@ -347,10 +365,10 @@ class Reference(Compose):
             time.sleep(.2)
         raise TimeoutError("Substrate caller did not register")
 
-    def finish(self, handle):
+    def finish(self, handle, accepts=lambda record: "phase" in record):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            values = [m for m in self.messages(handle) if "phase" in m]
+            values = [m for m in self.messages(handle) if accepts(m)]
             if values:
                 assert len(values) == 1
                 return values[0]
@@ -424,7 +442,7 @@ ip6tables -w -A OUTPUT -j REJECT
                 {"name": "egress", "image": self.pins["kind_node"], "command": ["sh", "-ec", rules],
                  "securityContext": {"runAsUser": 0, "runAsNonRoot": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"], "add": ["NET_ADMIN"]}}},
                 {"name": "probe", "image": self.env["EXCHANGE_PEER_IMAGE"], "args": ["probe", self.authority, *denied], "securityContext": secure}],
-            "containers": [{"name": "connector", "image": self.env["EXCHANGE_CONNECTOR_IMAGE"], "args": ["/connector/config.json"],
+            "containers": [{"name": "connector", "image": self.env["EXCHANGE_CONNECTOR_IMAGE"], "args": list(args) or ["/connector/config.json"],
                 "securityContext": secure, "env": [{"name": "LOG_LEVEL", "value": "warn"}],
                 "resources": {"requests": {"cpu": "100m", "memory": "64Mi"}, "limits": {"cpu": "1", "memory": "512Mi"}},
                 "volumeMounts": [{"name": "files", "mountPath": "/connector", "readOnly": True}, {"name": "activations", "mountPath": "/activations"}]}],
@@ -436,10 +454,12 @@ ip6tables -w -A OUTPUT -j REJECT
                 stdout = self.kube("logs", name, "-c", "connector")
                 if pod["status"]["phase"] != "Succeeded": raise RuntimeError("Connector failed: " + stdout[-3000:])
                 values = [json.loads(line) for line in stdout.splitlines() if line.startswith('{"exchange"')]
-                assert len(values) == 1
+                transactional = args == ("--transactional", "/connector/config.json")
+                if not transactional:
+                    assert len(values) == 1
                 self.kube("delete", "pod", name, "--wait=true")
                 self.kube("delete", "secret", name)
-                return values[0]
+                return None if transactional else values[0]
             time.sleep(.2)
         raise TimeoutError("Reference connector did not finish")
 

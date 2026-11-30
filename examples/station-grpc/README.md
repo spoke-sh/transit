@@ -1,58 +1,33 @@
 # Finite RPC caller
 
-This non-trading Zig application binds a local generated descriptor, publishes a
-finite protobuf batch, records its correlated call and reads the captured reply.
-It has no external RPC transport or credential resolver. Publication progress,
-peer/correlation and authenticated outcomes live in its associated resource.
+This Zig example sends one authenticated bidirectional RPC and reads its
+recorded reply. A requester consumes an application input from its Queue and
+calls the declared connector actor. The two actors record the same proposal
+commitment and correlation under separate credentials. The connector publishes
+the original request into a transactional Exchange, and its effect worker uses
+the pinned route, TLS trust and credential binding to contact the peer.
 
-```sh
-nix develop --command just examples::grpc
-nix develop --command just examples::grpc-bootstrap
-nix develop --command just examples::grpc-compose
-nix develop --command just examples::grpc-reference
-```
+`example-station-grpc CONFIG` executes one signed action. The requester uses
+`call` to record its request and finish its reply. The connector uses `call` to
+accept, `publish` to freeze the request, and `receive` to commit its reply and
+release the caller hold in one turn. A reader with separate grants can use
+`replay` to verify the complete response after the peer has stopped. Each role
+can recover its recorded progress under its original declaration.
+[Configuration and actions](../exchange/DeclaredCaller.zig) · [Shared caller guide](../exchange/README.md)
 
-The shared [operator schedule](../exchange/README.md) runs an independent grpcio
-TLS peer from the pinned environment. The checked-in [schema](exchange.proto)
-defines a finite bidirectional exchange. The caller sends original protobuf with
-binary/Unicode/full-width values and an empty message. Descriptor lookup fixes
-the method path, shape and complete descriptor digest without network reflection.
-The ordinary SDK/worker proofs separately cover all four method shapes.
+The disposable operator compiles the example's protobuf descriptor, binds its
+digest and method shape, and sends a message containing binary data, Unicode
+and a full-width unsigned integer followed by an empty message. It verifies
+the terminal status and the response bytes after server recovery. Its
+independent grpcio peer runs separately from the Zig connector.
+[Schema](exchange.proto) · [Operator schedule](../exchange/placed.py)
 
-`example-station-grpc CONFIG.json` accepts `publish`, `receive` and `replay` modes.
-Configure the authority URL, realm/principal/seed, PID/fresh generation, worker
-PID, immutable publication namespace, endpoint revision and fixed reconciliation
-deadline. `descriptor` contains a hex FileDescriptorSet, `method` its exact path,
-`messages` a finite array of original protobuf hex values, and `metadata` ordered
-literal or versioned-secret entries. The example's literal metadata JSON uses
-text strings; the shared public SDKs also expose arbitrary binary metadata.
-Namespaces cannot be reused with different content. Preserve identical source
-configuration until publication completes and after ownership replacement.
-
-`publish` resumes bounded upload and returns the saved call on repeat. `receive`
-authenticates the original peer and correlation before storing the outcome; a
-separate delivery identity delivers outputs. `replay` reports only the response
-byte count and SHA-256, without printing protobuf or interpreting business values.
-Unknown outcomes cannot open a complete replay. All reads require current grants.
-
-`--bootstrap-json JSON` creates a fresh in-memory key, emits one public
-`growing_bootstrap` registration and waits for the configured exact generation.
-The operator authenticates the physical source before issuing grants and
-ownership. Seed files are forbidden in this mode. Optional `park_after_result_ms`
-(at most 300,000; bootstrap only) keeps a finite caller inspectable after its
-result; it does not extend ownership or deadlines.
-
-Configuration is at most 256 KiB; descriptors at most 64 KiB; messages at most 64,
-16 KiB each and 64 KiB total framed data. Metadata is at most 8 KiB. Publication
-uses ordinary 256-byte chunks and four-mutation turns; no kernel limits change.
-Host files are input, not authoritative state. Uncertain Transit writes retry
-identical signed bytes; exhausted retries require explicit fresh ownership.
-
-The local task proves scoped identities and durable recovery. Compose and
-reference tasks additionally test caller/effect isolation, using the shared
-[placement guide](../station-http/docs/placement.md). Reference requires the owned
-cluster and pinned runtime image to be prepared; it creates a separate namespace
-and leaves the default installation alone. The caller runs in Substrate/gVisor
-and the effect worker in an egress-confined pod. Automatic growing bindings and
-supervision are not implemented by this example. Local timings and the exact
-completed placement proofs are recorded in [tests](../../tests/README.md).
+The local, bootstrap, Compose and Kubernetes/Substrate tasks are listed in
+the [example tasks](../../tasks/examples.just). In bootstrap mode the
+requester emits a fresh public key and waits for the operator to rotate its
+credential and assign its exact PID generation. The reference operator
+verifies the Substrate actor's physical assignment before granting ownership.
+The Compose caller has access to the authority on the client network. Only
+the effect worker joins the peer network and receives its TLS and credential
+files. The Kubernetes task creates a dedicated namespace.
+[Placement and isolation](../station-http/docs/placement.md) · [Proof inventory](../../tests/README.md)

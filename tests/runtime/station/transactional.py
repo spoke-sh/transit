@@ -396,7 +396,7 @@ def exercise_followups(caller, transit, profile, url, restart):
         thread = threading.Thread(target=peer.serve_forever)
         thread.start()
         try:
-            Path(f'{base}.endpoint').write_text(str(peer.server_port))
+            Path(f'{base}.endpoint').write_text(json.dumps(dict(address="127.0.0.1", port=peer.server_port)))
             seed = Path(f'{base}.seed')
             seed.touch(mode=0o600, exist_ok=False)
             seed.write_text(bytes([29] * 32).hex())
@@ -478,7 +478,7 @@ def notification_fault(worker, url, file, phase, fault, restart, seen, tx):
     assert receipts == [receipts[0], receipts[0]] and seen == [tx]
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None, fault=None, declared_example=False):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None, fault=None, declared_example=False, native_directory=None):
     if fault is not None and (case != "http_success" or fault not in ("published", "retirement")):
         raise ValueError("Invalid HTTP notification fault schedule")
     if consumer and (bindings or case != "http_success"):
@@ -539,7 +539,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
         server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
-    Path(f"{base}.endpoint").write_text(str(server.server_port))
+    Path(f"{base}.endpoint").write_text(json.dumps(dict(address="127.0.0.1", port=server.server_port)))
     seed = Path(f"{base}.seed")
     seed.touch(mode=0o600)
     seed.write_text(bytes([29] * 32).hex())
@@ -556,7 +556,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             subprocess.run([caller, url, f"station-transaction-{name}-{case}", str(profile)], check=True, timeout=180)
         def file(suffix):
             return Path(f"{base}.{suffix}")
-        phase("setup")
+        phase("setuphandoff" if declared_example else "setup")
         public = (bindings or consumer) and case == "http_success"
         if public:
             from runtime.station.capture_abi import public_capture
@@ -688,7 +688,7 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
             # expanded header crossing a read boundary cannot evade the check.
             needle = credential.encode()
             retained = 0
-            for artifact in (profile.parent / "native").rglob("*"):
+            for artifact in (native_directory or profile.parent / "native").rglob("*"):
                 if artifact.is_file():
                     retained += 1
                     with artifact.open("rb") as source:
@@ -721,7 +721,7 @@ def exercise_preparation(caller, profile, url, restart, consumer=None):
         peer.bind(("127.0.0.1", 0))
         peer.listen()
         peer.setblocking(False)
-        Path(f"{base}.endpoint").write_text(str(peer.getsockname()[1]))
+        Path(f"{base}.endpoint").write_text(json.dumps(dict(address="127.0.0.1", port=peer.getsockname()[1])))
         with Path(f"{base}.seed").open('x') as seed:
             os.fchmod(seed.fileno(), 0o600)
             seed.write('1d' * 32)

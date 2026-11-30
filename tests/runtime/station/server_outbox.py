@@ -88,7 +88,7 @@ def run(transit, caller):
         host.config["external"]["table_file"] = str(tables)
         start()
         for target, case in ((base, "http_outbox"), (other, "http_other_outbox")):
-            Path(str(target) + ".endpoint").write_text(str(peer.server_port))
+            Path(str(target) + ".endpoint").write_text(json.dumps(dict(address="127.0.0.1", port=peer.server_port)))
             call("station-transaction-setup-" + case)
             call("station-transaction-stage-" + case)
         # Exercise both accepted backlog at boot and a new intent while serving.

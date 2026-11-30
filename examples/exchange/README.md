@@ -1,19 +1,22 @@
 # Finite Exchange callers
 
-Run `just examples::exchange` to publish a request from a declared Station actor,
-settle its notification in the caller's state and replay the captured response
-under an independent read grant. The task runs the Zig application once with
-HTTP and once with gRPC against authenticated local peers. Each run restarts the
-authority, recovers the original request after caller replacement and checks a
-changed route, the terminal status and the response body digest. A saved outcome
-identifies the Exchange, native effect, attempt and terminal coverage.
+Run `just examples::exchange` to make one authenticated HTTP or gRPC request
+from two declared Station actors. The requester consumes the original input
+and calls a connector PID. The connector checks the call's origin and records
+its correlation before publishing the request. Each actor signs with its own
+credential. An independent reader replays the terminal status and verifies the
+digest of the response bytes after the peer stops.
 
 The executable accepts `example-station-exchange http|grpc CONFIG`. The
-configuration selects one of `publish`, `receive` and `replay`. Publish binds the
-complete proposal to one input and endpoint revision. Receive commits its result
-with the caller's turn. Replay requires the reader's credential, capture and
-terminal chain. The [caller](DeclaredCaller.zig) defines the configuration and
-the [operator schedule](declared.py) supplies it.
+`call` action takes a fixed requester and connector route, the original Queue
+record and the complete proposal. Its `request` and `accept` steps record the
+same commitment on both actors. The connector's `publish` step binds that call
+to one capture input and endpoint revision. Its `receive` step commits the
+observed outcome and sends a reply to the original requester. The requester's
+`finish` step checks the reply's native sender and correlation before saving it.
+Repeating a completed step returns the original record. The `replay` action
+takes the reader's credential, capture and terminal chain.
+[Caller configuration](DeclaredCaller.zig) · [Operator schedule](declared.py)
 
 ## Placement examples
 

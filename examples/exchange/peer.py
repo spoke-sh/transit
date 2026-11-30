@@ -40,7 +40,7 @@ class RpcPeer:
             context.send_initial_metadata((("x-tag", "one"), ("x-tag", "two"), ("x-data-bin", b"\x00\xff")))
             yield bytes.fromhex(config["payload"])
             yield b""
-            context.set_trailing_metadata((("x-end", "complete"),))
+            context.set_trailing_metadata((("x-end", "complete"), ("x-replay", "exact")))
 
         self.server.add_generic_rpc_handlers((grpc.method_handlers_generic_handler(
             "transit.examples.Exchange", {"Exchange": grpc.stream_stream_rpc_method_handler(
@@ -74,7 +74,7 @@ def start(config, host="127.0.0.1", port=0, requests=None):
         protocol_version = "HTTP/1.1"
         def log_message(self, *_): pass
         def do_POST(self):
-            if self.path != "/example" or self.headers.get("Authorization") != "Bearer " + config["secret"] or self.rfile.read(int(self.headers["Content-Length"])) != b"hello":
+            if self.path != config["target"] or self.headers.get("Authorization") != "Bearer " + config["secret"] or self.rfile.read(int(self.headers["Content-Length"])) != bytes.fromhex(config["request"]):
                 self.send_error(403)
                 return
             record(self.path)

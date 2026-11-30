@@ -195,7 +195,7 @@ def run(profile="local", bootstrap=False, protocol="http"):
                 Message = message_factory.GetMessageClass(pool.FindMessageTypeByName("transit.examples.Message"))
                 request_payload = Message(body=b"hello\x00\xff",label="λ 🌐",sequence=2**64-1).SerializeToString()
                 payload = Message(body=payload,label="captured λ 🌐",sequence=2**64-1).SerializeToString()
-            peer_config = {"protocol": protocol, "secret": secret, "payload": payload.hex(), "request": request_payload.hex(),
+            peer_config = {"protocol": protocol, "target": "/example", "secret": secret, "payload": payload.hex(), "request": request_payload.hex(),
                 "certificate": str(cert), "private_key": str(private)}
 
             if placement:

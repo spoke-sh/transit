@@ -36,29 +36,11 @@ class Reference(BaseReference):
         self.epochs = {}
         self.relay_host = f'document-reply.{self.namespace}.svc.cluster.local'
 
-    def stop_for_recovery(self, service, process):
-        # Hold replacements until the durable store has recovered. Deleting a
-        # Deployment pod alone immediately creates another running executor.
-        self.kube("scale", "deployment/" + service, "--replicas=0", "--current-replicas=1")
-        process.kill()
-        process.wait(timeout=10)
-        deployment = self.get("deployment", service)
-        selector = ",".join(k + "=" + v for k, v in deployment["spec"]["selector"]["matchLabels"].items())
-        self.kube("wait", "--for=delete", "pod", "-l", selector, "--timeout=60s")
-
     def start(self, service):
         self.setup()
         if self.get("deployment", service)["spec"]["replicas"] == 0:
             self.kube("scale", "deployment/" + service, "--replicas=1", "--current-replicas=0")
         return super().start(service)
-
-    def table_config(self, table):
-        secret = self.get('secret', 'server-root')
-        table = dict(table, registrar=dict(principal=0, seed_file='/secrets/root'))
-        secret['data']['table.json'] = base64.b64encode(json.dumps(table).encode()).decode()
-        self.kube('replace', '-f', '-', input=json.dumps(secret))
-        self.values['node']['config']['external']['table_file'] = '/secrets/table.json'
-        self.deploy()
 
     @contextmanager
     def lost_reply(self, port, operation):

@@ -17,9 +17,9 @@ run name:
 
 # Publish, recover and independently replay signed HTTP and gRPC captures.
 exchange:
-    zig build test-native-authority-fixture direct-table-proof example-station-exchange transit-station-http-worker transit-station-grpc-worker transit -Doptimize=ReleaseSafe
-    python3 -B examples/exchange/declared.py http zig-out/tests/native-authority-fixture zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-http-worker zig-out/bin/transit
-    python3 -B examples/exchange/declared.py grpc zig-out/tests/native-authority-fixture zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-grpc-worker zig-out/bin/transit
+    zig build direct-table-proof example-station-exchange transit-station-http-worker transit-station-grpc-worker transit -Doptimize=ReleaseSafe
+    python3 -B examples/exchange/declared.py http zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-http-worker zig-out/bin/transit
+    python3 -B examples/exchange/declared.py grpc zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-grpc-worker zig-out/bin/transit
 
 # Two independent Document editors, atomic replies and worker/store recovery.
 document:
@@ -48,21 +48,21 @@ http-reference:
 
 # Finite binary RPC caller, independent TLS peer and durable recovery/replay.
 grpc:
-    zig build transit transit-client-host example-station-grpc transit-station-grpc-worker
+    zig build direct-table-proof transit transit-client-host example-station-grpc transit-station-grpc-worker -Doptimize=ReleaseSafe
     python3 -B examples/station-grpc/run.py
 
 grpc-bootstrap:
-    zig build transit transit-client-host example-station-grpc transit-station-grpc-worker
+    zig build direct-table-proof transit transit-client-host example-station-grpc transit-station-grpc-worker -Doptimize=ReleaseSafe
     python3 -B examples/station-grpc/run.py --bootstrap
 
 # RPC effect isolation in separate Compose networks.
 grpc-compose:
-    zig build transit-client-host
+    zig build direct-table-proof transit-client-host -Doptimize=ReleaseSafe
     python3 -B examples/station-grpc/run.py --profile compose
 
 # Substrate caller and egress-confined RPC effect pod in owned reference infra.
 grpc-reference:
-    zig build transit-client-host
+    zig build direct-table-proof example-station-grpc transit-client-host -Doptimize=ReleaseSafe
     python3 -B examples/station-grpc/run.py --profile reference
 
 # Two editors and a writer on a client network isolated from the native disk owner.

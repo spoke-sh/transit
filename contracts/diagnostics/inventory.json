@@ -26381,7 +26381,7 @@
         "IncompleteSource": 1,
         "InvalidKVResponse": 3,
         "InvalidQueryRecord": 1,
-        "QueryDenied": 4,
+        "QueryDenied": 5,
         "Rejected": 1,
         "SourceChanged": 3,
         "TableHistoryGap": 1
@@ -26396,13 +26396,14 @@
         "closePin()": "<inferred>",
         "delegated()": "<inferred>",
         "delegatedClient()": "<inferred>",
+        "executorClient()": "<inferred>",
         "pin()": "<inferred>",
         "readFailure()": "anyerror",
         "snapshot()": "<inferred>"
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 16,
+        "try": 19,
         "catch": 2
       },
       "imports": [

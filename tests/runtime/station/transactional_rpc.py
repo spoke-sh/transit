@@ -56,7 +56,7 @@ def run_outbox(transit, base, url, phase, *, replacement=False):
                 child.wait(timeout=15)
 
 
-def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None, fault=None):
+def qualify(worker, method, shape, handler_type, caller, profile, url, restart, *, status=grpc.StatusCode.OK, interrupt=False, outbox=None, bindings=None, consumer=None, board=None, browser=False, retry=False, policy_consumer=None, fault=None, declared_example=False):
     if consumer and (outbox or interrupt or bindings):
         raise ValueError("An installed caller requires its own uninterrupted Exchange")
     if policy_consumer and (not retry or consumer or outbox or interrupt or bindings):
@@ -123,7 +123,7 @@ def qualify(worker, method, shape, handler_type, caller, profile, url, restart, 
                 scope=dict(method=method_path, shape=shape, descriptor_digest=list(digest), metadata=[item["name"] for item in metadata]),
                 retry_policy=dict(id=11, revision=1, key_metadata="idempotency-key") if retry else None,
                 credentials=[dict(binding="peer", version=1, metadata="authorization")], response_metadata=["x-replay"])))
-            phase("setup")
+            phase("setuphandoff" if declared_example else "setup")
             if policy_consumer:
                 phase("proposal")
                 policy_consumer("attempts", url, base)
