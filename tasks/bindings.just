@@ -55,10 +55,6 @@ go-sdk-test:
     python3 -B tasks/sdk_task.py bindings::go-sdk-test "$@"
 
 [positional-arguments]
-query-failures *args:
-    python3 -B tasks/sdk_task.py bindings::query-failures "$@"
-
-[positional-arguments]
 node-check:
     python3 -B tasks/sdk_task.py bindings::node-check "$@"
 

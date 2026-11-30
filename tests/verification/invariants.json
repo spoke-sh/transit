@@ -1852,7 +1852,7 @@
       ],
       "scenarios": [
         "Sixteen real I/O/open/close repetitions retain one embedded client mapping and remove private extraction files",
-        "Installed Station runners retain both code images after native cleanup",
+        "Installed transactional Station callbacks retain the client and Station code mappings after both owners close",
         "Explicit overrides reuse code and reject changed or missing content without an embedded fallback",
         "Sixteen retained images exhaust admission; a seventeenth distinct image is not mapped"
       ],

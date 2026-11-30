@@ -116,7 +116,6 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::local-native-collection` | Verify native retained roots, compaction and allocation/deletion recovery on disk, then kill real collectors at publication boundaries |
 | `just test::authorization-tables` | Exercise restricted Table isolation, schema/default grants, exact recovery and revocation across restart |
 | `just bindings::authorization` | Focused aggregate for the eight direct catalog task families (ten SDK languages): explicit roles, current revocation and denied raw resource access; ordinary CI runs each through its language suite |
-| `just bindings::query-failures` | Verify installed typed query-failure callbacks, lost receipts and duplicate suppression after replacement; build language artifacts first; select an adapter family with `--family` |
 | `just bindings::feedback LANGUAGE [--scope SCOPE]` | Package and execute one installed SDK boundary with phase timings; default raw scope is the local feedback loop |
 | `just bindings::node-check` | Builds the raw Node client declarations/runtime exports, then checks Station types and host scope/runner units; no pre-existing SDK build is required |
 | `just fmt` | Formats Nix, Zig and frontend source/Markdown; contract regeneration stays explicit |
