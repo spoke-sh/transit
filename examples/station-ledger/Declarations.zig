@@ -72,11 +72,36 @@ fn operationBinding(self: Self, offset: u64) d.Binding {
     return .{ .definition = self.config.definition, .identity = .{ .scope = self.client.connection.scope, .principal = self.client.connection.principal, .operation = self.config.first_operation + offset }, .target = self.object(offset), .action = .create, .expected_definition = null, .expected_data = null, .intent = undefined };
 }
 
+// Each call advances the original admitted creation. A terminal refusal must
+// survive a repeated install with the same object and operation identity.
+const max_declaration_pages = 16;
+fn rejection(reason: anytype) anyerror {
+    return switch (reason) {
+        .name_conflict => error.LedgerNameConflict,
+        .object_conflict => error.LedgerObjectConflict,
+        .stale_definition => error.LedgerDefinitionChanged,
+        else => error.LedgerDeclarationRejected,
+    };
+}
+
+fn complete(observation: c.DirectCatalog.Observation) !bool {
+    return switch (observation) {
+        .committed => true,
+        .admitted, .finalizing => false,
+        .rejected => |op| rejection(op.reason),
+        .cancelled => error.LedgerDeclarationCancelled,
+        .not_observed => error.LedgerDeclarationUnresolved,
+    };
+}
+
 fn kv(self: Self, offset: u64, name: []const u8, owner: u64) !Resource {
     const K = c.DirectKVClient;
     const request = try K.prepareDeclaration(self.arena.allocator(), .{ .binding = self.operationBinding(offset), .namespace = self.config.namespace, .name = try .init(name), .action = .{ .create = .{ .owner = owner, .spec = s.Actor.spec } } });
     _ = try K.apply(self.arena, self.client, .{ .declaration = .{ .declaration = request, .command = .admit, .steps = 1 } });
-    if ((try K.apply(self.arena, self.client, .{ .declaration = .{ .declaration = request, .command = .execute, .steps = 64 } })).declaration.operation != .committed) return error.LedgerDeclarationUnresolved;
+    for (0..max_declaration_pages) |_| {
+        const result = try K.apply(self.arena, self.client, .{ .declaration = .{ .declaration = request, .command = .execute, .steps = 64 } });
+        if (try complete(result.declaration.operation)) break;
+    } else return error.LedgerDeclarationUnresolved;
     // The installer can SET each declared owner role. Inspect through that
     // role, including on reinstallation after worker credentials rotate.
     var reader = self.client;
@@ -96,9 +121,15 @@ fn log(self: Self, offset: u64, name: []const u8, kind: c.DirectLog.Kind, query:
     } } };
     original.intent = try intent.digest(self.arena.allocator());
     _ = try c.DirectLogClient.apply(self.arena, self.client, .{ .admit = .{ .intent = intent, .binding = original } });
-    const completed = (try c.DirectLogClient.apply(self.arena, self.client, .{ .operation = .{ .binding = original, .command = .execute, .steps = 64 } })).operation.operation;
-    if (completed.phase != .complete or completed.resulting == null) return error.LedgerDeclarationUnresolved;
-    const declared = completed.resulting.?;
+    const declared = for (0..max_declaration_pages) |_| {
+        const result = (try c.DirectLogClient.apply(self.arena, self.client, .{ .operation = .{ .binding = original, .command = .execute, .steps = 64 } })).operation.operation;
+        switch (result.phase) {
+            .admitted, .initializing => continue,
+            .complete => break result.resulting orelse return error.LedgerDefinitionChanged,
+            .rejected => return rejection(result.reason),
+            .cancelled => return error.LedgerDeclarationCancelled,
+        }
+    } else return error.LedgerDeclarationUnresolved;
     return .{ .target = .{ .definition = p.Growth.current_definition, .interpretation = declared.stored.declaration.interpretation, .partition = 0 }, .authorization = declared.properties.authorization };
 }
 
@@ -110,10 +141,11 @@ fn table(self: Self, offset: u64, name: []const u8, ledger: bool) !Resource {
     var result = try prepared.bind(self.client.allocator, self.client, self.config.first_operation + offset, self.object(offset).object);
     defer result.deinit();
     (try result.table.admit(self.client)).deinit();
-    const completed = try result.table.operation(self.client, .execute, 64);
-    defer completed.deinit();
-    if (completed.value.result.ddl != .committed) return error.LedgerDeclarationUnresolved;
-    const expected = completed.value.result.ddl.committed.resulting.interpretation;
+    const expected = for (0..max_declaration_pages) |_| {
+        const response = try result.table.operation(self.client, .execute, 64);
+        defer response.deinit();
+        if (try complete(response.value.result.ddl)) break response.value.result.ddl.committed.resulting.interpretation;
+    } else return error.LedgerDeclarationUnresolved;
     const found = try self.client.call(.{ .lookup = .{ .namespace = self.config.namespace, .name = name } });
     defer found.deinit();
     const known = found.value.result.lookup orelse return error.LedgerDefinitionChanged;
