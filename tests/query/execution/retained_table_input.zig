@@ -97,6 +97,16 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
         _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(store.authorization), .owner = worker_role } });
         const slot: Input.Slot = .{ .definition = p.Growth.current_definition, .store = store.interpretation.interpretation, .upload = upload_store.interpretation.interpretation, .job = op(client, 91811), .source = 0, .request = try request.commitment(allocator) };
         const grant = try c.DirectReadDelegation.prepare(client, .{ .definition = slot.definition, .connection = client.connection, .executor = worker.connection.principal, .interpretation = source.interpretation.interpretation, .expected = source.position, .selection = .current, .owner = op(client, 91812), .retention = .snapshot, .purpose = try slot.purpose() });
+        var explicit = worker;
+        explicit.connection.role = worker_role;
+        const bound = try q.direct.DirectTableRetention.delegatedClient(explicit, grant);
+        try t.expect(bound.credential_epoch != null);
+        try t.expectEqualDeep(grant, bound.delegation.?);
+        explicit.credential_epoch = bound.credential_epoch.? + 1;
+        try t.expectError(error.QueryDenied, q.direct.DirectTableRetention.delegatedClient(explicit, grant));
+        explicit.credential_epoch = null;
+        explicit.connection.role = role;
+        try t.expectError(error.QueryDenied, q.direct.DirectTableRetention.delegatedClient(explicit, grant));
         try t.expectError(error.AccessDenied, worker.call(.{ .pin = .{ .object = source.interpretation.interpretation.object, .owner = op(worker, 91850), .expected = source.position } }));
         _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(upload_store.authorization), .grantee = worker_role, .privileges = c.KVAuthority.read } });
         const upload: Upload = .{ .slot = slot, .store = upload_store.interpretation.interpretation, .client = client };

@@ -273,6 +273,9 @@ bytes before submission so a replacement can resolve a lost reply.
 [Query host](../../../apps/transit-query-host/README.md#retained-table-worker)
 · [Direct query component](../../../packages/zig/transit-query-direct/README.md)
 · [SDK requesters](sdks.md#retained-result-requesters)
+A worker registration may select its own login role explicitly. The worker
+checks the signed login identity and binds the delegated source read to that
+credential epoch. Selecting a different role rejects the read.
 
 ## Finite draft evaluation
 

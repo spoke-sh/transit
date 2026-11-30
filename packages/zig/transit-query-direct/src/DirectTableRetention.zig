@@ -57,13 +57,27 @@ pub fn readFailure(client: c.DirectTableClient, err: anyerror) anyerror {
     }
     return err;
 }
-pub fn delegated(self: Remote, grant: Grant) !c.DirectTableClient {
-    const connection = self.client.connection;
-    const original = grant.binding.connection;
-    if (self.client.delegation != null or self.client.closure != null or self.client.borrow != null or connection.principal != grant.binding.executor or connection.role != null or
+/// The delegation protocol signs as the executor's login role. A registration
+/// can spell that role explicitly. Bind the equality check and every delegated
+/// request to the same credential epoch, including across concurrent rotation.
+fn executorClient(client: c.DirectTableClient, executor: u64, original: c.DirectTableProtocol.Connection) !c.DirectTableClient {
+    const connection = client.connection;
+    if (client.delegation != null or client.closure != null or client.borrow != null or connection.principal != executor or
         !std.meta.eql(connection.scope, original.scope) or connection.branch != original.branch or connection.audience != original.audience) return error.QueryDenied;
-    var result = self.client;
+    var result = client;
+    if (connection.role) |selected| {
+        const auth: c.client.AuthorizationClient = .{ .transport = client.authority, .realm = connection.scope.realm, .principal = executor, .key = client.key };
+        const identity = (try auth.read(.identity)).body.authorization.body.identity;
+        if (identity.principal != executor or identity.login_role != selected) return error.QueryDenied;
+        const expected_epoch = client.credential_epoch orelse if (client.observed_epoch) |value| value.* else null;
+        if (expected_epoch) |epoch| if (epoch != identity.credential_epoch) return error.QueryDenied;
+        result.credential_epoch = identity.credential_epoch;
+    }
     result.connection = original;
+    return result;
+}
+pub fn delegated(self: Remote, grant: Grant) !c.DirectTableClient {
+    var result = try executorClient(self.client, grant.binding.executor, grant.binding.connection);
     result.delegation = grant;
     return result;
 }
@@ -132,12 +146,7 @@ pub fn delegatedClient(client: c.DirectTableClient, grant: Grant) !c.DirectTable
 }
 /// Borrowed exchange routes never inherit the coordinator's cleanup capability.
 pub fn borrowedClient(client: c.DirectTableClient, grant: Grant, borrow: Grant.Borrow) !c.DirectTableClient {
-    const connection = client.connection;
-    const original = grant.binding.connection;
-    if (client.delegation != null or client.closure != null or client.borrow != null or connection.principal != borrow.binding.executor or connection.role != null or
-        !std.meta.eql(connection.scope, original.scope) or connection.branch != original.branch or connection.audience != original.audience) return error.QueryDenied;
-    var result = client;
-    result.connection = original;
+    var result = try executorClient(client, borrow.binding.executor, grant.binding.connection);
     result.delegation = grant;
     result.borrow = borrow;
     return result;
