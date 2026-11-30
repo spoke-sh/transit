@@ -74,6 +74,26 @@ pub fn Workspace(comptime Work: type) type {
             return false;
         }
 
+        /// A row page already scheduled under tighter bounds also proves a
+        /// looser visit in the same owner and archive. Store one real pair.
+        /// Combining minima from different visits could skip unverified work.
+        pub fn visitedTablePage(self: *Self, scope: [32]u8, next_lsn: u64, next_segment: u64) !bool {
+            if (next_lsn == 0 or next_segment == 0) return error.InvalidStorageGraph;
+            const identity = try key(scope);
+            if (try self.tree().get(self.state.scopes, identity)) |known| {
+                if (known.len != 16) return error.InvalidStorageGraph;
+                const lsn = std.mem.readInt(u64, known.data[0..8], .big);
+                const segment = std.mem.readInt(u64, known.data[8..16], .big);
+                if (lsn == 0 or segment == 0) return error.InvalidStorageGraph;
+                if (lsn <= next_lsn and segment <= next_segment) return true;
+            }
+            var bounds: [16]u8 = undefined;
+            std.mem.writeInt(u64, bounds[0..8], next_lsn, .big);
+            std.mem.writeInt(u64, bounds[8..16], next_segment, .big);
+            self.state.scopes = try self.tree().put(self.state.scopes, identity, try pages.Value.init(&bounds));
+            return false;
+        }
+
         pub fn mark(self: *Self, object_key: []const u8, expected: Objects.ObjectMeta) !void {
             try @import("Backend.zig").dataKey(object_key);
             const identity = try key(hash(object_key));

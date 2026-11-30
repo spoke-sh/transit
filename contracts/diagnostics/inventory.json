@@ -3001,7 +3001,7 @@
       "errors": {
         "IncompatibleDefinition": 1,
         "InvalidStorageCollection": 1,
-        "InvalidStorageGraph": 10,
+        "InvalidStorageGraph": 13,
         "ObjectNotFound": 2,
         "StorageMaintenanceBudget": 1
       },
@@ -3014,6 +3014,7 @@
         "Workspace().<return>.marked()": "<inferred>",
         "Workspace().<return>.take()": "<inferred>",
         "Workspace().<return>.visited()": "<inferred>",
+        "Workspace().<return>.visitedTablePage()": "<inferred>",
         "encodedMetadata()": "<inferred>",
         "key()": "<inferred>",
         "metadata()": "<inferred>",
@@ -3022,7 +3023,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 32,
+        "try": 36,
         "catch": 1
       },
       "imports": [
@@ -9403,11 +9404,12 @@
         "stepTransactionDirectory()": "<inferred>",
         "stepTransactionWorkspace()": "<inferred>",
         "tablePageScope()": "<inferred>",
-        "timerChunk()": "<inferred>"
+        "timerChunk()": "<inferred>",
+        "visitedTablePage()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 734,
+        "try": 735,
         "catch": 1
       },
       "imports": [

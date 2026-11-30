@@ -245,6 +245,15 @@ fn tablePageScope(context: Context, root: Walk.Root, archive: s.TableArchive.Cov
         else => scope(.{ .table = context, .root = root, .archive = archive, .live_pins = root.kind == .pins and live_pins }),
     };
 }
+fn visitedTablePage(workspace: anytype, context: Context, root: Walk.Root, archive: s.TableArchive.Coverage, live_pins: bool) !bool {
+    if (@hasDecl(@typeInfo(@TypeOf(workspace)).pointer.child, "visitedTablePage") and
+        (root.kind == .rows or root.kind == .scan_rows))
+    {
+        const directory = try scope(.{ .table_row_page = root, .object = context.object, .partition = context.partition, .archive = archive });
+        return workspace.visitedTablePage(directory, context.next_lsn, context.next_segment);
+    }
+    return workspace.visited(try tablePageScope(context, root, archive, live_pins));
+}
 fn markPage(index: *s.TreeStore, workspace: anytype, reference: s.TreeStore.pages.Reference) !void {
     var buffer: [96]u8 = undefined;
     const key = try s.TreeStore.key(reference.location, &buffer);
@@ -1927,7 +1936,7 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
             switch (edge) {
                 .page => |root| {
                     try markPage(index, workspace, root.reference);
-                    if (try workspace.visited(try tablePageScope(context, root, value.archive, value.live_pins))) try value.walk.skip();
+                    if (try visitedTablePage(workspace, context, root, value.archive, value.live_pins)) try value.walk.skip();
                 },
                 .index => |root| try workspace.enqueue(.{ .table_walk = .{ .walk = try Walk.init(context, root), .archive = value.archive, .live_pins = value.live_pins } }),
                 .segment => |content| try enqueueTableContent(workspace, .{ .segment = content }),

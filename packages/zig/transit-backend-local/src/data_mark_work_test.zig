@@ -22,6 +22,15 @@ test "direct mark work reopens paged queues and typed scopes with fixed private 
         var index = try storage.TreeStore.init(fixed.allocator(), objects.objectStore(), 0);
         defer index.deinit();
         var workspace: Workspace = .{ .state = &state, .index = &index };
+        {
+            try index.begin(1024 * 1024);
+            defer index.end();
+            const page = digest("bounded row page");
+            try t.expect(!try workspace.visitedTablePage(page, 4, 8));
+            try t.expect(try workspace.visitedTablePage(page, 6, 9));
+            try t.expect(!try workspace.visitedTablePage(page, 8, 4));
+            try t.expect(!try workspace.visitedTablePage(page, 6, 6));
+        }
         for (0..97) |i| {
             var buffer: [96]u8 = undefined;
             const name = try std.fmt.bufPrint(&buffer, "test-owned/{d}.data", .{i});
@@ -47,6 +56,13 @@ test "direct mark work reopens paged queues and typed scopes with fixed private 
     var index = try storage.TreeStore.init(fixed.allocator(), objects.objectStore(), 0);
     defer index.deinit();
     var workspace: Workspace = .{ .state = &state, .index = &index };
+    {
+        try index.begin(1024 * 1024);
+        defer index.end();
+        try t.expect(try workspace.visitedTablePage(digest("bounded row page"), 7, 7));
+        try t.expect(!try workspace.visitedTablePage(digest("other row page"), 7, 7));
+        try t.expectError(error.InvalidStorageGraph, workspace.visited(digest("bounded row page")));
+    }
     for (0..97) |i| {
         try index.begin(1024 * 1024);
         defer index.end();
