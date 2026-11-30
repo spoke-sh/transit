@@ -5738,6 +5738,26 @@ and retained-metadata checks; the run as a whole remains incomplete. The clean
 core run at `d80f5c1ed` continues independently. No lane or milestone completion
 is inferred from these partial runs.
 
+## Routed Table writes in five hosted console installations — 2026-11-30
+
+The installed persistent-console gate at `7959ce8f2` passed its configured budgets.
+Each installation executed 15 single-row inserts and 30 warm one-row reads.
+The table gives the median console statement timer in milliseconds for each
+installation. The raw samples, driver hashes, installation conditions and gate
+report are in the hosted run. [Console validation artifacts](https://github.com/spoke-sh/transit/actions/runs/46327103121)
+
+| Installation | INSERT | Warm SELECT |
+| --- | ---: | ---: |
+| 0 | 20 | 12 |
+| 1 | 18 | 11 |
+| 2 | 19 | 11 |
+| 3 | 19 | 12 |
+| 4 | 19 | 12 |
+
+One installation exceeded the milestone's 19 ms INSERT target. A comparison
+with the historic multi-turn controls requires matched installation, storage
+and measurement conditions. The measurements cover the runtime revision above.
+
 ## Archived ingestion and growth observations — 2026-10-26
 
 The [ingestion account](https://github.com/spoke-sh/transit/blob/a610ecd5dcff22f2d0177b61b905a8e985252c13/tests/storage_benchmarks/2026-10-26-ingestion/README.md) preserves

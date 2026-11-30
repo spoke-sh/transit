@@ -4,6 +4,11 @@ Finite SQL query execution over authorized direct Tables, exported as
 `transit_query_direct`. The package depends on Catalog, Fuze and the public
 protocol. Its compiled dependency graph excludes Station.
 
+The direct package owns the Table source declaration, its retained scan and
+the observation used for coverage checks. A reader compares the exact Table
+interpretation and partition before comparing accepted positions. The same
+types are available through the public query package.
+
 A private retained query host can record one Table, KV-prefix or Document input in a declared,
 worker-owned, non-null binary KV. `RetainedTableInput` commits a signed
 acquisition and a permanent pin-owner claim together. The purpose binds the

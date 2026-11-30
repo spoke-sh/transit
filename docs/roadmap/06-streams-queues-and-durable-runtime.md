@@ -3860,17 +3860,15 @@ preserves all samples and failures. Snapshot preparation now reconciles a raced
 pin only after proving the original acquisition absent and unable to succeed;
 accepted or uncertain cuts never change identity.
 
-W3/W7 qualification remains open alongside W5/W6 publication batching and a
-combined single-partition commit. Startup and recovery-triggered pending scans,
-separate Catalog acceptance/settlement, cold snapshot replacement and first-publication work still
-cost time. The 190 ms then 19 ms INSERT targets and 10–20 ms warm SELECT target
-are not met by these samples. No runtime TRUNCATE support is added.
+These earlier measurements preceded the routed single-Table commit. The
+[hosted console samples](../history/qualification/performance.md#routed-table-writes-in-five-hosted-console-installations--2026-11-30)
+record later measurements for five installations. Full matched latency
+qualification remains open.
 
 ### Proposed TRUNCATE contract for implementation
 
-TRUNCATE remains unsupported by the current SQL execution contract. Its modeled
-operation fixes the following implementation direction before grammar/runtime
-work and the required current-v1 cutover:
+The original model established the following requirements. The SQL execution
+contract now includes single-Table TRUNCATE. See the [current statement semantics](../handbook/reference/sql/delete.md#removing-every-row).
 
 - Publish an empty successor of the existing Table. Preserve object, definition,
   schema, grants and original operation receipts; never implement it as DROP and
@@ -3897,8 +3895,6 @@ work and the required current-v1 cutover:
   TRUNCATE must not add a separate coordinator.
 
 The model covers empty successors, frontier ordering, retained history and
-original retry identity. It does not deliver parser support, native action tags,
-stored reset/history records, shared result command kinds or runtime execution.
-Those require one coordinated v1 contract/consumer migration and concrete disk,
-console and caller qualification. The 10×/100× INSERT targets remain measurement
-gates, not consequences of a model check.
+original retry identity. The implementation plan records the runtime and
+caller checkpoints alongside the remaining measurement gates.
+[Direct Document and Table checkpoints](streams-queues-runtime-completion.md#direct-document-and-table-write-checkpoints)
