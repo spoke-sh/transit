@@ -203,6 +203,14 @@ fn scope(value: anytype) ![32]u8 {
     std.json.Stringify.value(value, .{}, &writer) catch return error.StorageMaintenanceBudget;
     return r.hash(writer.buffered());
 }
+/// A physical directory consumes only verified tree pages. Its leaf bytes
+/// have no outgoing edges. Repeated catalog revisions can schedule the same
+/// immutable root once per collection. Typed directories still interpret
+/// entries under their own catalog configuration and frontier.
+fn enqueueCatalogWalk(workspace: anytype, walk: c.DirectCatalogWalk) !void {
+    if (walk.root.kind == .pages_only and try workspace.visited(try scope(.{ .catalog_page_root = walk.root.reference }))) return;
+    try workspace.enqueue(.{ .catalog_walk = walk });
+}
 fn markContent(workspace: anytype, key: []const u8, content: d.Content) !void {
     try workspace.mark(key, .{ .size = content.bytes, .sha256 = content.sha256 });
 }
@@ -658,7 +666,7 @@ noinline fn stepHistorical(allocator: std.mem.Allocator, index: *s.TreeStore, wo
             try markContent(workspace, try s.BranchSnapshot.objectKey(manifest.objects.content, &key_buffer), manifest.objects.content);
             // Table live-pin traversal retains the data/archive closure. This
             // additional root protects the branch's own paged source directory.
-            try workspace.enqueue(.{ .catalog_walk = try .init(value.root, .{ .reference = directory.root.entries.?, .kind = .pages_only }) });
+            try enqueueCatalogWalk(workspace, try .init(value.root, .{ .reference = directory.root.entries.?, .kind = .pages_only }));
         },
         else => unreachable,
     }
@@ -678,7 +686,7 @@ noinline fn stepTransaction(allocator: std.mem.Allocator, index: *s.TreeStore, l
                 defer selected.deinit();
                 try selected.restore(begin.objects);
                 try markContent(workspace, try s.TransactionDirectory.objectKey(begin.objects.content, &key_buffer), begin.objects.content);
-                if (selected.root.entries) |reference| try workspace.enqueue(.{ .catalog_walk = try .init(value.root, .{ .reference = reference, .kind = .pages_only }) });
+                if (selected.root.entries) |reference| try enqueueCatalogWalk(workspace, try .init(value.root, .{ .reference = reference, .kind = .pages_only }));
             } else {
                 if (progress.record == null) return true;
                 const control = if (progress.record.?.format == c.DirectTransactionControl.format) try c.DirectTransactionControl.load(allocator, index.store, progress) else null;
@@ -703,7 +711,7 @@ noinline fn stepTransaction(allocator: std.mem.Allocator, index: *s.TreeStore, l
                         defer sources.deinit();
                         try sources.restore(retained.acquired.cut.sources);
                         try markContent(workspace, try s.TransactionDirectory.objectKey(retained.acquired.cut.sources.content, &key_buffer), retained.acquired.cut.sources.content);
-                        if (sources.root.entries) |reference| try workspace.enqueue(.{ .catalog_walk = try .init(value.root, .{ .reference = reference, .kind = .pages_only }) });
+                        if (sources.root.entries) |reference| try enqueueCatalogWalk(workspace, try .init(value.root, .{ .reference = reference, .kind = .pages_only }));
                         if (retained.acquired.catalog) |catalog| try workspace.enqueue(.{ .historical_directory = .{ .catalog = value.root, .owner = begin.identity.begin, .branch = progress.receipt.binding.key.connection.branch, .kind = .retained, .reference = catalog } });
                     },
                     2, 3 => if (if (value.slot == 2 and (control == null or !control.?.cleanup_complete)) retained.tables else if (value.slot == 3) retained.statements else null) |reference| {
@@ -990,7 +998,7 @@ noinline fn stepTransactionDirectory(allocator: std.mem.Allocator, index: *s.Tre
             try directory.restore(value.directory);
             if (!value.started) {
                 try markContent(workspace, try s.TransactionDirectory.objectKey(value.directory.content, &key_buffer), value.directory.content);
-                if (directory.root.entries) |reference| try workspace.enqueue(.{ .catalog_walk = try .init(value.catalog, .{ .reference = reference, .kind = .pages_only }) });
+                if (directory.root.entries) |reference| try enqueueCatalogWalk(workspace, try .init(value.catalog, .{ .reference = reference, .kind = .pages_only }));
                 value.started = true;
                 return false;
             }
@@ -1038,7 +1046,7 @@ noinline fn stepTransactionDirectory(allocator: std.mem.Allocator, index: *s.Tre
                     if (entry.key.len != 32) return error.InvalidTransactionRecord;
                     // Replay validates historical registration transitions. It
                     // needs inventory metadata, never abandoned payload bytes.
-                    if (directory.entries) |reference| try workspace.enqueue(.{ .catalog_walk = try .init(value.root, .{ .reference = reference, .kind = .pages_only }) });
+                    if (directory.entries) |reference| try enqueueCatalogWalk(workspace, try .init(value.root, .{ .reference = reference, .kind = .pages_only }));
                 },
                 .declaration => return error.InvalidTransactionRecord,
             }
@@ -1121,7 +1129,7 @@ noinline fn stepCatalog(allocator: std.mem.Allocator, index: *s.TreeStore, work:
                     const walk = try c.DirectCatalogWalk.init(root, .{ .reference = reference, .kind = kind });
                     if (directory.kind == .transaction_records) {
                         try workspace.enqueue(.{ .transaction_record_directories = .{ .root = root, .walk = walk } });
-                    } else try workspace.enqueue(.{ .catalog_walk = walk });
+                    } else try enqueueCatalogWalk(workspace, walk);
                     return false;
                 }
             }
@@ -1138,7 +1146,11 @@ noinline fn stepCatalog(allocator: std.mem.Allocator, index: *s.TreeStore, work:
                 },
                 .page => |root| {
                     try markPage(index, workspace, root.reference);
-                    if (try workspace.visited(try scope(.{ .catalog = walk.configuration, .next_lsn = walk.next_lsn, .next_partition = walk.next_partition, .root = root }))) try walk.skip();
+                    const subtree = if (root.kind == .pages_only)
+                        try scope(.{ .catalog_page_subtree = root.reference })
+                    else
+                        try scope(.{ .catalog = walk.configuration, .next_lsn = walk.next_lsn, .next_partition = walk.next_partition, .root = root });
+                    if (try workspace.visited(subtree)) try walk.skip();
                 },
                 .declaration => |stored| try workspace.enqueue(.{ .declaration = stored }),
             }
@@ -1989,4 +2001,39 @@ noinline fn stepTable(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.
         else => unreachable,
     }
     return true;
+}
+
+test "only page-only catalog directories share scheduled work across frontiers" {
+    const Schedule = struct {
+        roots: std.AutoHashMap([32]u8, void),
+        directories: std.ArrayList(c.DirectCatalogWalk) = .empty,
+
+        pub fn visited(self: *@This(), digest: [32]u8) !bool {
+            return (try self.roots.getOrPut(digest)).found_existing;
+        }
+        pub fn enqueue(self: *@This(), work: Work) !void {
+            try self.directories.append(std.testing.allocator, work.catalog_walk);
+        }
+    };
+    var schedule: Schedule = .{ .roots = .init(std.testing.allocator) };
+    defer schedule.roots.deinit();
+    defer schedule.directories.deinit(std.testing.allocator);
+    var walk = c.DirectCatalogWalk.initValues(.{ .digest = @splat(1), .location = @splat(2) });
+    walk.root.kind = .pages_only;
+    for (1..4) |lsn| {
+        walk.next_lsn = lsn;
+        try enqueueCatalogWalk(&schedule, walk);
+    }
+    try std.testing.expectEqual(1, schedule.directories.items.len);
+    for ([_]c.DirectCatalogWalk.Kind{ .objects, .values }) |kind| {
+        walk.root.kind = kind;
+        for (1..4) |lsn| {
+            walk.next_lsn = lsn;
+            try enqueueCatalogWalk(&schedule, walk);
+            const scheduled = schedule.directories.items[schedule.directories.items.len - 1];
+            try std.testing.expectEqual(kind, scheduled.root.kind);
+            try std.testing.expectEqual(lsn, scheduled.next_lsn);
+        }
+    }
+    try std.testing.expectEqual(7, schedule.directories.items.len);
 }
