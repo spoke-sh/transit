@@ -213,9 +213,16 @@ class Reference:
         if space_file.exists() and json.loads(space_file.read_text()) != space_identity:
             raise RuntimeError("Substrate atespace incarnation changed")
         write(space_file, space_identity)
+        bootstrap = {"url": "http://" + host + ":8080", "realm": i.load()["realm"], "principal": identity["principal"], "pid": pid, **config}
+        arguments = [json.dumps(bootstrap)]
+        if role != "counter":
+            # Substrate limits each command argument to 4096 bytes. The Station
+            # executable reassembles the exact public declaration before parsing.
+            encoded = json.dumps(bootstrap, ensure_ascii=True, separators=(",", ":"))
+            arguments = [encoded[start:start + 4096] for start in range(0, len(encoded), 4096)]
         template = {"metadata": {"atespace": self.namespace, "name": name}, "workerSelector": {"matchLabels": {"transit.dev/workload": name}},
             "containers": [{"name": container, "image": image, "env": [{"name": "LOG_FORMAT", "value": logging["format"]}, {"name": "LOG_LEVEL", "value": logging["level"]}],
-                "command": ["/bin/" + executable, "--bootstrap-json", json.dumps({"url": "http://" + host + ":8080", "realm": i.load()["realm"], "principal": identity["principal"], "pid": pid, **config})],
+                "command": ["/bin/" + executable, "--bootstrap-json", *arguments],
                 "volumeMounts": [{"name": "runtime-data", "mountPath": "/runtime-data"}]}],
             "volumes": [{"name": "runtime-data", "durableDir": {}}],
             "resources": {"limits": [{"name": "cpu", "quantity": "1"}, {"name": "memory", "quantity": "512Mi"}]},

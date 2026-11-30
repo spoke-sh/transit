@@ -47,9 +47,16 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const once = args.len == 3 and std.mem.eql(u8, args[1], "--once");
     const declare = args.len == 3 and std.mem.eql(u8, args[1], "--declare");
     const local = args.len == 3 and std.mem.eql(u8, args[1], "--transit-bootstrap-v1");
-    const placed = args.len == 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
+    const placed = args.len >= 3 and std.mem.eql(u8, args[1], "--bootstrap-json");
     if (args.len != 2 and !once and !declare and !local and !placed) return error.ExpectedConfiguration;
-    const bytes = if (placed) args[2] else try std.Io.Dir.cwd().readFileAlloc(init.io, args[args.len - 1], allocator, .limited(wire.max_body));
+    const bytes = if (placed) body: {
+        var json: std.Io.Writer.Allocating = .init(allocator);
+        for (args[2..]) |part| {
+            if (part.len > wire.max_body - json.written().len) return error.InvalidBootstrap;
+            try json.writer.writeAll(part);
+        }
+        break :body json.written();
+    } else try std.Io.Dir.cwd().readFileAlloc(init.io, args[args.len - 1], allocator, .limited(wire.max_body));
     var config = if (local) parsed: {
         const supplied = (try p.Json.parseFromSlice(wire.Application.Bootstrap, allocator, bytes)).value;
         try supplied.validate();
