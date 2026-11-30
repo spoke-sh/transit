@@ -175,12 +175,13 @@ fn runtimeAccount(self: *Self, allocator: std.mem.Allocator, entry: Entry) !g.Co
     const record = entry.record;
     var keys: g.Configuration.KeyFiles = undefined;
     inline for (@typeInfo(g.Configuration.KeyFiles).@"struct".field_names) |name| @field(keys, name) = try E.accountPath(self.installation, allocator, record.name, name ++ ".seed");
-    const databases = try allocator.dupe(g.Configuration.Database, &.{.{ .name = record.database, .binding = record.binding }});
-    return .{ .name = record.name, .authentication = if (entry.desired) |desired| desired.authentication else .password, .peer_uid = if (entry.desired != null and entry.desired.?.authentication == .peer) try Discovery.uid() else null, .enabled = entry.desired != null and entry.desired.?.enabled, .verifier_file = try E.accountPath(self.installation, allocator, record.name, "verifier.json"), .execution = try record.execution(allocator, self.installation.config.realm), .generation = record.generation, .keys = keys, .databases = databases, .sources = try self.sources(allocator, entry) };
+    const configured = try self.sources(allocator, entry);
+    const databases = try allocator.dupe(g.Configuration.Database, &.{.{ .name = record.database, .binding = record.binding, .retained_queries = configured.retained }});
+    return .{ .name = record.name, .authentication = if (entry.desired) |desired| desired.authentication else .password, .peer_uid = if (entry.desired != null and entry.desired.?.authentication == .peer) try Discovery.uid() else null, .enabled = entry.desired != null and entry.desired.?.enabled, .verifier_file = try E.accountPath(self.installation, allocator, record.name, "verifier.json"), .execution = try record.execution(allocator, self.installation.config.realm), .generation = record.generation, .keys = keys, .databases = databases, .sources = configured.sources };
 }
-fn sources(self: *Self, allocator: std.mem.Allocator, entry: Entry) ![]const g.Configuration.Source {
-    const desired = entry.desired orelse return &.{};
-    const file = (if (desired.authentication == .peer) self.installation.config.sql.native.sources_file else desired.sources_file) orelse return &.{};
+fn sources(self: *Self, allocator: std.mem.Allocator, entry: Entry) !struct { sources: []const g.Configuration.Source = &.{}, retained: ?g.RegisteredCapture.Route = null } {
+    const desired = entry.desired orelse return .{};
+    const file = (if (desired.authentication == .peer) self.installation.config.sql.native.sources_file else desired.sources_file) orelse return .{};
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     var init = self.installation.init;
@@ -192,7 +193,12 @@ fn sources(self: *Self, allocator: std.mem.Allocator, entry: Entry) ![]const g.C
     const json = try p.Json.valueAlloc(arena.allocator(), declaration.sources);
     const result = try std.json.parseFromSliceLeaky([]g.Configuration.Source, allocator, json, .{ .allocate = .alloc_always });
     for (result) |*source| source.key_file = try std.fs.path.resolve(allocator, &.{ std.fs.path.dirname(file) orelse ".", source.key_file });
-    return result;
+    var retained = declaration.retained_queries;
+    if (retained) |*route| {
+        _ = try route.fingerprint();
+        route.url = try allocator.dupe(u8, route.url);
+    }
+    return .{ .sources = result, .retained = retained };
 }
 fn configuration(self: *Self, allocator: std.mem.Allocator, accounts: []const g.Configuration.Account, admission: bool) !g.Configuration {
     const sql = self.installation.config.sql;

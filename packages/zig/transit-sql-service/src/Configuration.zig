@@ -30,7 +30,7 @@ pub const Native = struct {
     port: ?u16 = null,
     tls: ?struct { certificate_file: []const u8, key_file: []const u8 } = null,
 };
-pub const Database = struct { name: []const u8, binding: g.DatabaseAccount.Binding };
+pub const Database = struct { name: []const u8, binding: g.DatabaseAccount.Binding, retained_queries: ?g.RegisteredCapture.Route = null };
 pub const KeyFiles = struct { table: []const u8 };
 pub const TlsMode = enum { disabled, optional, required };
 pub const Authentication = enum { password, trust, peer };
@@ -129,6 +129,11 @@ pub fn validate(self: Self) !void {
         }
         for (value.databases, 0..) |database, j| {
             try validateName(database.name);
+            if (database.retained_queries) |route| {
+                _ = try route.fingerprint();
+                const conn = route.queue.connection;
+                if (conn.scope.realm != value.execution.realm or conn.scope.resource != database.binding.resource or conn.scope.catalog != database.binding.catalog or conn.audience != database.binding.owner) return error.InvalidGatewayConfiguration;
+            }
             if (!std.meta.eql(database.binding, value.execution.bindings[j])) return error.InvalidGatewayConfiguration;
             for (value.databases[0..j]) |other| if (std.mem.eql(u8, database.name, other.name)) return error.InvalidGatewayConfiguration;
         }

@@ -2110,7 +2110,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 89,
+        "try": 91,
         "catch": 7
       },
       "imports": [
@@ -23386,7 +23386,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c\""
+          "e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c"
         ],
         "Effect.phase": [
           "pending",
@@ -26913,10 +26913,11 @@
       "errors": {
         "InvalidQueryRecord": 4,
         "InvalidQueryRequest": 2,
-        "QueryIdentityMismatch": 8,
+        "QueryIdentityMismatch": 9,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
-        "QueueLeaseFenced": 1
+        "QueueLeaseFenced": 1,
+        "UnsupportedCapturedSource": 1
       },
       "outcomes": {
         "Step": [
@@ -26929,6 +26930,7 @@
       "error_returns": {
         "Request.jsonStringify()": "<inferred>",
         "Request.validate()": "<inferred>",
+        "admitTable()": "<inferred>",
         "appendValidated()": "<inferred>",
         "check()": "<inferred>",
         "claimFor()": "<inferred>",
@@ -26936,6 +26938,7 @@
         "enqueue()": "<inferred>",
         "load()": "<inferred>",
         "operation()": "<inferred>",
+        "prepareBoundTable()": "<inferred>",
         "prepareTable()": "<inferred>",
         "save()": "<inferred>",
         "step()": "<inferred>",
@@ -26945,7 +26948,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 70,
+        "try": 81,
         "catch": 0
       },
       "imports": [
@@ -39409,15 +39412,22 @@
         "MissingCapturedQueryOutcome": 1,
         "QuerySourceUnavailable": 2,
         "QueryUploadIdentityConflict": 1,
+        "SourceChanged": 1,
         "SqlOperationBindingChanged": 4,
         "UnknownSqlSource": 2
       },
-      "outcomes": {},
+      "outcomes": {
+        "Prepared.source": [
+          "unified",
+          "registered"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Read.init()": "<inferred>",
         "Read.next()": "<inferred>",
         "Read.page()": "<inferred>",
+        "Read.registeredPage()": "<inferred>",
         "admit()": "<inferred>",
         "bytes()": "<inferred>",
         "cancel()": "<inferred>",
@@ -39434,7 +39444,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 84,
+        "try": 93,
         "catch": 1
       },
       "imports": [
@@ -39480,7 +39490,7 @@
         "GatewayDatabaseDenied": 1,
         "IncompatibleDefinition": 2,
         "InvalidAuthentication": 3,
-        "InvalidGatewayConfiguration": 23,
+        "InvalidGatewayConfiguration": 24,
         "NativeSqlTlsRequired": 1,
         "UnknownSqlSource": 1
       },
@@ -39509,7 +39519,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 22,
+        "try": 23,
         "catch": 1
       },
       "imports": [
@@ -39824,6 +39834,43 @@
         "std"
       ]
     },
+    "packages/zig/transit-sql-service/src/RegisteredCapture.zig": {
+      "errors": {
+        "CapturedSourceRequired": 1,
+        "Conflict": 1,
+        "GatewayDatabaseDenied": 1,
+        "IncompatibleDefinition": 1,
+        "InvalidGatewayConfiguration": 1,
+        "InvalidQueryRecord": 3,
+        "NotFound": 1,
+        "QueryIdentityMismatch": 1,
+        "SqlOperationBindingChanged": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Original.check()": "<inferred>",
+        "Original.statusProof()": "<inferred>",
+        "Route.fingerprint()": "<inferred>",
+        "admit()": "<inferred>",
+        "authorize()": "<inferred>",
+        "configuration()": "<inferred>",
+        "inspect()": "<inferred>",
+        "itemFor()": "<inferred>",
+        "original()": "<inferred>",
+        "originalOperation()": "<inferred>",
+        "remote()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 57,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-sql-service/src/Registry.zig": {
       "errors": {
         "AccessDenied": 2,
@@ -39848,7 +39895,7 @@
         "OutOfMemory": 1,
         "QueryDenied": 3,
         "ResultIdentityChanged": 1,
-        "SqlAdmissionTokenRequired": 7,
+        "SqlAdmissionTokenRequired": 8,
         "SqlInstanceChanged": 1,
         "SqlMessageTooLarge": 1,
         "SqlOperationBindingChanged": 2,
@@ -39901,7 +39948,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 145,
+        "try": 146,
         "catch": 15
       },
       "imports": [
@@ -40533,6 +40580,7 @@
         "MigrationRunner.zig",
         "OperatorConfiguration.zig",
         "ReadSources.zig",
+        "RegisteredCapture.zig",
         "Registry.zig",
         "Session.zig",
         "SessionRecovery.zig",
@@ -40975,6 +41023,11 @@
           "workload",
           "connector",
           "catalog_view"
+        ],
+        "Progress.dispatched": [
+          "ready",
+          "sending",
+          "enqueued"
         ]
       },
       "error_sets": {},

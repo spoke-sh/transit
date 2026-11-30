@@ -81,7 +81,7 @@ pub const Capture = struct {
     rejected: u8 = 0,
     saved: ?c.DirectRecord.Reference = null,
 };
-pub const Progress = struct { summary: @FieldType(External, "summary") = .none, capture: Capture = .{} };
+pub const Progress = struct { dispatched: enum { ready, sending, enqueued } = .ready, summary: @FieldType(External, "summary") = .none, capture: Capture = .{} };
 pub fn decode(comptime T: type, source: *g.Client.Source, reference_value: c.DirectRecord.Reference) !T {
     var caller = source.client.table(source.client.execution.configuration.bindings[0]);
     caller.connection = reference_value.scope.connection;

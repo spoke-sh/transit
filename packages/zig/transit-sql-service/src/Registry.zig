@@ -655,7 +655,11 @@ fn execute(self: *Self, allocator: std.mem.Allocator, slot: *Slot, input: @Field
         slot.acceptance_possible = true;
         return .{ .operation = try g.CapturedOperations.admit(host, &prepared.source, values, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
     }
-    if (input.captured and prepared.* == .native and !prepared.mutation()) return error.CapturedSourceRequired;
+    if (input.captured and prepared.* == .native and !prepared.mutation()) {
+        if (prepared.native.plan != .select or host.transaction.active()) return error.CapturedSourceRequired;
+        slot.acceptance_possible = true;
+        return .{ .operation = try g.RegisteredCapture.admit(host, &prepared.native.plan.select, values, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };
+    }
     if (prepared.* == .settings and prepared.settings.plan.statement == .reload) {
         slot.acceptance_possible = true;
         return .{ .operation = try g.ConfigurationOperations.admit(host, input.token orelse return error.SqlAdmissionTokenRequired, digest.?) };

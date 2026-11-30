@@ -27,6 +27,7 @@ pub const MigrationDataflow = @import("MigrationDataflow.zig");
 pub const MigrationRunner = @import("MigrationRunner.zig");
 pub const StatementOperations = @import("StatementOperations.zig");
 pub const BatchDisclosure = @import("BatchDisclosure.zig");
+pub const RegisteredCapture = @import("RegisteredCapture.zig");
 pub const CapturedOperations = @import("CapturedOperations.zig");
 pub const CapturedRecovery = @import("CapturedRecovery.zig");
 pub const Configuration = @import("Configuration.zig");

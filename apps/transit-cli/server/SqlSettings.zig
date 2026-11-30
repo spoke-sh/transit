@@ -42,7 +42,7 @@ pub const Account = struct {
     schema: []const u8 = "public",
     pub const json_schema_text_bounds = .{ .name = 63, .role = 63, .password_file = 4096, .sources_file = 4096, .database = 63, .schema = 63 };
 };
-pub const SourceFile = struct { version: u8, definition: @import("transit_query").protocol.Growth.Definition, sources: []const Gateway.Source };
+pub const SourceFile = struct { version: u8, definition: @import("transit_query").protocol.Growth.Definition, sources: []const Gateway.Source, retained_queries: ?@import("transit_sql_service").RegisteredCapture.Route = null };
 pub fn listening(self: Self) bool {
     return self.native.local or self.native.http != null or self.wireListening();
 }

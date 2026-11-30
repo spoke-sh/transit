@@ -1,0 +1,204 @@
+//! SQL capture over an explicitly registered Queue. The account token owns
+//! publication of the compiled statement and its original identities. A worker
+//! owns the input, result and closure in its declared KV.
+const std = @import("std");
+const g = @import("root.zig");
+const f = g.fuze;
+const c = g.catalog;
+const p = c.protocol;
+const d = p.DataLifecycle;
+const ops = g.SessionOperations;
+const api = g.session_protocol;
+const Queue = g.direct.RetainedTableQueue;
+const Result = g.direct.RetainedTableResult;
+const Service = g.direct.RetainedResultService;
+const marker = "RTQUERY1";
+const format = 0x52545131;
+const max_bytes = 64 * 1024;
+
+pub const Route = struct {
+    queue: Queue,
+    url: []const u8,
+    limits: g.direct.DirectTableQuery.Limits,
+
+    pub fn fingerprint(self: Route) ![32]u8 {
+        try self.queue.validate();
+        try self.limits.validate();
+        if (self.url.len == 0 or self.url.len > 4096) return error.InvalidGatewayConfiguration;
+        // Deployment may move a result listener or change the limits for future admissions.
+        // Recovery follows the original Queue and KV definitions and the saved statement budget.
+        return p.Json.hashBounded("transit.sql.retained-query.route.v1", self.queue, 16384);
+    }
+};
+
+pub const Original = struct {
+    definition: p.Growth.Definition,
+    append: d.Operation,
+    plan: Queue.BoundTable,
+    output_schema: c.DirectTableProtocol.Binary,
+
+    fn check(self: Original, host: *g.Session, item: ops.External) !Route {
+        if (self.definition != p.Growth.current_definition or !matches(item)) return error.IncompatibleDefinition;
+        const route = try configuration(host);
+        const request = self.plan.prepared.request;
+        if (!std.meta.eql(try route.fingerprint(), item.source) or !std.meta.eql(item.binding(), try host.account.database(host.database)) or
+            !std.meta.eql(host.table.connection, request.admission.binding.connection) or !std.meta.eql(route.queue.store, request.slot.store) or
+            !std.meta.eql(@as(?d.Definition, route.queue.upload), request.slot.upload) or request.admission.binding.executor != route.queue.connection.principal or
+            !std.meta.eql(try self.plan.statement.commitment(host.allocator), request.slot.request) or
+            !std.meta.eql(try request.slot.purpose(), request.admission.binding.purpose) or
+            request.slot.job.operation != std.mem.readInt(u64, item.original[0..8], .little)) return error.SqlOperationBindingChanged;
+        try host.table.connection.owner(self.append);
+        try request.admission.validate(host.allocator);
+        try self.plan.statement.requireSource(request.admission);
+        return route;
+    }
+
+    fn statusProof(self: Original, host: *g.Session) !Result.Access {
+        return Result.Access.status(host.table, self.plan.prepared.request.slot, &.{.{ .authority = self.plan.prepared.authority, .kind = .table }});
+    }
+};
+
+pub fn configuration(host: *g.Session) !Route {
+    for (host.account.databases) |database| {
+        if (std.mem.eql(u8, database.name, host.database)) return database.retained_queries orelse error.CapturedSourceRequired;
+    }
+    return error.GatewayDatabaseDenied;
+}
+pub fn matches(item: ops.External) bool {
+    return item.kind == .captured and std.mem.eql(u8, item.original[8..], marker);
+}
+pub fn itemFor(host: *g.Session, id: u64) !ops.External {
+    var reader = try host.observer.source();
+    return ops.external(host.runtime.execution, &reader, id);
+}
+pub fn original(host: *g.Session, item: ops.External, allocator: std.mem.Allocator) !Original {
+    var reader = try host.observer.source();
+    const operation = try reader.operation(item.id);
+    const initial = try ops.readInitial(&reader, operation);
+    const ref = initial.body orelse return error.InvalidQueryRecord;
+    if (ref.format != format or ref.content.bytes > max_bytes) return error.InvalidQueryRecord;
+    const bytes = try c.DirectRecord.read(allocator, reader.direct(operation), ref);
+    defer allocator.free(bytes);
+    const value = (try p.Json.parseFromSliceOwned(Original, allocator, bytes)).value;
+    _ = try value.check(host, item);
+    return value;
+}
+fn originalOperation(host: *g.Session, nonce: [16]u8, domain: []const u8) !d.Operation {
+    const digest = try p.Json.hashBounded("transit.sql.retained-query.original.v1", .{ host.table.connection, host.account.execution.account, nonce, domain }, 2048);
+    return .{ .scope = host.table.connection.scope, .principal = host.table.connection.principal, .operation = (std.mem.readInt(u64, digest[0..8], .little) & p.max_counter) | 1 };
+}
+
+pub fn admit(host: *g.Session, template: *const g.direct.DirectTablePrepared, values: []const ?f.Types.Values.Atom, token: api.Token, fingerprint: [32]u8) !api.Operation {
+    try host.runtime.capture_mutex.lock(host.io);
+    defer host.runtime.capture_mutex.unlock(host.io);
+    try host.current();
+    if (try g.ConfigurationOperations.find(host, token, fingerprint)) |ref| return g.StatementOperations.status(host, ref);
+    const route = try configuration(host);
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var nonce: [16]u8 = undefined;
+    try host.io.randomSecure(&nonce);
+    const job = try originalOperation(host, nonce, "job");
+    const pin = try originalOperation(host, nonce, "pin");
+    const append = try originalOperation(host, nonce, "enqueue");
+    if (std.meta.eql(append, job) or std.meta.eql(append, pin)) return error.QueryIdentityMismatch;
+    const plan = try route.queue.prepareBoundTable(a, host.table, .{ .definition = p.Growth.current_definition, .namespace = template.binding.namespace, .table = template.binding.interpretation.interpretation, .job = job, .pin = pin }, template, values, route.limits);
+    var buffer: [f.Types.max_encoding_bytes]u8 = undefined;
+    const data: Original = .{ .definition = p.Growth.current_definition, .append = append, .plan = plan, .output_schema = try .encode(a, try template.output.type.encode(&buffer)) };
+    var identity: [16]u8 = undefined;
+    std.mem.writeInt(u64, identity[0..8], job.operation, .little);
+    identity[8..].* = marker.*;
+    const body = try c.DirectRecord.stage(host.table, host.account.execution.account, format, try p.Json.valueAllocBounded(a, data, max_bytes));
+    try host.current();
+    var reader = try host.observer.source();
+    defer host.runtime.notifyExternal();
+    const reference = try ops.begin(&reader, .{ .nonce = token, .fingerprint = fingerprint, .kind = .captured, .binding = try host.account.database(host.database), .original = identity, .source = try route.fingerprint(), .expected_generation = host.account.generation, .reservation = max_bytes }, body);
+    return inspect(host, try itemFor(host, reference.id), false);
+}
+
+fn remote(host: *g.Session, route: Route, value: Original, cancel: bool) !?Result.Phase {
+    const slot = value.plan.prepared.request.slot;
+    var endpoint = c.client.Client.init(host.allocator, host.io, route.url);
+    defer endpoint.deinit();
+    endpoint.timeout_ms = host.config.request_timeout_ms;
+    const req: Service.Request = .{ .slot = slot, .action = if (cancel) .cancel else .status, .access = if (cancel) try Result.Access.cancel(host.table, slot, value.plan.prepared.authority.database) else try value.statusProof(host) };
+    const response = req.send(&endpoint) catch |err| switch (err) {
+        error.NotFound => return null,
+        error.Conflict => if (endpoint.contended(err)) return null else return err,
+        else => return err,
+    };
+    defer response.deinit();
+    return response.value.outcome.phase;
+}
+
+/// The SQL account can persist a cancellation request while the result worker
+/// is offline. The cancellation winner still comes from the original job.
+pub fn authorize(host: *g.Session, item: ops.External) !void {
+    try host.current();
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    const value = try original(host, item, arena.allocator());
+    const access = try value.statusProof(host);
+    try access.check(host.table.authority, value.plan.prepared.request.slot, .status);
+}
+
+pub fn inspect(host: *g.Session, item: ops.External, advance: bool) !api.Operation {
+    try host.current();
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    const value = try original(host, item, arena.allocator());
+    const route = try configuration(host);
+    const slot = value.plan.prepared.request.slot;
+    const access = try value.statusProof(host);
+    try access.check(host.table.authority, slot, .status);
+    var source = try host.observer.source();
+    const state = try source.operation(item.id);
+    var progress = try ops.progress(&source, state);
+    var phase: @FieldType(api.Operation, "phase") = .ready;
+    var outcome: @FieldType(api.Operation, "outcome") = null;
+    if (!state.pending) {
+        outcome = switch (progress.summary) {
+            .applied => .applied,
+            .cancelled => .cancelled,
+            else => return error.InvalidQueryRecord,
+        };
+        phase = .terminal;
+    } else switch (progress.dispatched) {
+        .ready => if (advance) {
+            if (state.cancel) {
+                progress.summary = .cancelled;
+            } else progress.dispatched = .sending;
+            _ = try ops.save(&source, state, progress, !state.cancel, state.cancel);
+            if (state.cancel) {
+                phase = .terminal;
+                outcome = .cancelled;
+            }
+        },
+        .sending => {
+            phase = .uploading;
+            if (advance) {
+                // The saved dispatch won its CAS before a concurrent cancel.
+                // Reconcile this exact publication even if its reply was lost.
+                _ = try route.queue.submitSelect(&arena, host.table, value.append, value.plan.prepared.request, value.plan.statement);
+                progress.dispatched = .enqueued;
+                _ = try ops.save(&source, state, progress, true, state.cancel);
+            }
+        },
+        .enqueued => {
+            phase = .active;
+            if (try remote(host, route, value, advance and state.cancel)) |observed| {
+                if (observed != .running) {
+                    outcome = if (observed == .complete) .applied else .cancelled;
+                    phase = .terminal;
+                    if (advance) {
+                        progress.summary = if (observed == .complete) .applied else .cancelled;
+                        _ = try ops.save(&source, state, progress, false, state.cancel);
+                    }
+                }
+            }
+        },
+    }
+    try access.check(host.table.authority, slot, .status);
+    return .{ .command = .capture, .identity = .{ .account = host.account.execution.account, .id = item.id, .kind = .captured }, .token = item.nonce, .phase = phase, .blocked = false, .outcome = outcome, .cancellation_requested = state.cancel, .owner_operation = item.original };
+}

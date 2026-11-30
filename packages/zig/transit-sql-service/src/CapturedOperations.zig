@@ -9,11 +9,13 @@ const api = g.session_protocol;
 const ops = g.SessionOperations;
 const recovery = g.CapturedRecovery;
 const saved = q.SavedSubmission;
+const Registered = g.RegisteredCapture;
 
 pub fn load(host: *g.Session, id: u64) !ops.External {
     var reader = try host.observer.source();
     const item = try ops.external(host.runtime.execution, &reader, id);
     if (item.kind != .captured or !std.meta.eql(item.binding(), try host.account.database(host.database))) return error.SqlOperationBindingChanged;
+    if (Registered.matches(item)) return item;
     const source = host.source orelse return error.UnknownSqlSource;
     if (!std.mem.eql(u8, &item.source, &source.fingerprint)) return error.SqlOperationBindingChanged;
     try source.current();
@@ -23,6 +25,7 @@ pub fn select(host: *g.Session, id: u64) !void {
     var reader = try host.observer.source();
     const item = try ops.external(host.runtime.execution, &reader, id);
     if (item.kind != .captured) return error.InvalidSqlOperationReference;
+    if (Registered.matches(item)) return host.selectSource(null);
     for (host.account.sources) |*source| {
         if (!std.mem.eql(u8, source.database, host.database)) continue;
         const key = try q.wire.readKey(host.allocator, host.io, source.key_file);
@@ -89,6 +92,7 @@ fn terminal(phase: q.UnifiedRequest.Phase) bool {
 }
 pub fn status(host: *g.Session, id: u64) !api.Operation {
     const item = try host.fresh(load, .{ host, id });
+    if (Registered.matches(item)) return Registered.inspect(host, item, false);
     const local = try host.fresh(state, .{ host, id });
     const current = try host.fresh(q.UnifiedClient.status, .{ &host.source.?.client, try namespace(item) });
     const cancelled_before_admission = local.cancel == 1 and local.pending == 0 and local.staging == 0 and current == null;
@@ -132,6 +136,7 @@ pub fn resumeOperation(host: *g.Session, id: u64) !api.Operation {
     try host.runtime.capture_mutex.lock(host.io);
     defer host.runtime.capture_mutex.unlock(host.io);
     const item = try host.fresh(load, .{ host, id });
+    if (Registered.matches(item)) return Registered.inspect(host, item, true);
     if (item.phase == .terminal) return status(host, id);
     const local = try host.fresh(state, .{ host, id });
     if (local.pending != 0) {
@@ -171,7 +176,8 @@ pub fn resumeOperation(host: *g.Session, id: u64) !api.Operation {
     return status(host, id);
 }
 pub fn cancel(host: *g.Session, id: u64) !api.Operation {
-    _ = try host.fresh(load, .{ host, id });
+    const item = try host.fresh(load, .{ host, id });
+    if (Registered.matches(item)) try Registered.authorize(host, item);
     try host.fresh(g.DatabaseRuntime.cancel, .{ host.runtime, &host.observer, id });
     return status(host, id);
 }
@@ -180,7 +186,7 @@ pub const Prepared = struct {
     id: u64,
     namespace: u64,
     arena: std.heap.ArenaAllocator,
-    bundle: q.Bundle,
+    source: union(enum) { unified: q.Bundle, registered: Registered.Original },
     output: f.Types.Decoded,
     pub fn deinit(self: *Prepared) void {
         self.output.deinit();
@@ -191,17 +197,23 @@ pub fn prepareResult(host: *g.Session, id: u64) !Prepared {
     const item = try host.fresh(load, .{ host, id });
     const observed = try status(host, id);
     if (observed.phase != .terminal or observed.outcome != .applied) return error.IncompleteResult;
-    const content = try host.fresh(bytes, .{ host, id, @as(u64, 1), @as(usize, q.Bundle.max_bytes) });
-    defer host.allocator.free(content);
     var arena: std.heap.ArenaAllocator = .init(host.allocator);
     errdefer arena.deinit();
+    if (Registered.matches(item)) {
+        const original = try Registered.original(host, item, arena.allocator());
+        const schema = try original.output_schema.decode(arena.allocator(), f.Types.max_encoding_bytes);
+        const output = try f.Types.decode(host.allocator, schema);
+        return .{ .id = id, .namespace = original.plan.prepared.request.slot.job.operation, .arena = arena, .source = .{ .registered = original }, .output = output };
+    }
+    const content = try host.fresh(bytes, .{ host, id, @as(u64, 1), @as(usize, q.Bundle.max_bytes) });
+    defer host.allocator.free(content);
     const bundle = try q.Bundle.decode(arena.allocator(), content);
     var fields: [q.SourceDefinition.max_columns]f.Types.Field = undefined;
-    return .{ .id = id, .namespace = try namespace(item), .arena = arena, .bundle = bundle, .output = try (try bundle.plan.outputSchema(&fields)).clone(host.allocator) };
+    return .{ .id = id, .namespace = try namespace(item), .arena = arena, .source = .{ .unified = bundle }, .output = try (try bundle.plan.outputSchema(&fields)).clone(host.allocator) };
 }
 pub fn validateResult(host: *g.Session, prepared: *Prepared) !void {
     _ = try host.fresh(load, .{ host, prepared.id });
-    _ = try host.fresh(q.UnifiedClient.authorize, .{ &host.source.?.client, prepared.bundle.source });
+    if (prepared.source == .unified) _ = try host.fresh(q.UnifiedClient.authorize, .{ &host.source.?.client, prepared.source.unified.source });
     const observed = try status(host, prepared.id);
     if (observed.phase != .terminal or observed.outcome != .applied) return error.IncompleteResult;
 }
@@ -215,6 +227,7 @@ pub const Read = struct {
     decoded: ?f.LogicalInspect.Batch = null,
     index: usize = 0,
     cursor: ?q.UnifiedResult.Cursor = null,
+    registered_cursor: q.direct.RetainedTableResult.Access.Cursor = .{},
     complete: bool = false,
     basis: ?q.Basis = null,
     table_basis: ?q.TableSource.Basis = null,
@@ -244,6 +257,25 @@ pub const Read = struct {
             return err;
         };
     }
+    fn registeredPage(self: *Read) !void {
+        _ = self.page_arena.reset(.retain_capacity);
+        const host = self.host;
+        const route = try Registered.configuration(host);
+        const original = self.prepared.source.registered;
+        const job = original.plan.prepared;
+        var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = .{ .single = .{ .authority = job.authority, .kind = .table } }, .cursor = self.registered_cursor };
+        var endpoint = q.wire.Client.init(host.allocator, host.io, route.url);
+        defer endpoint.deinit();
+        endpoint.timeout_ms = host.config.request_timeout_ms;
+        const acquired = try reader.next(host.table, &endpoint, self.page_arena.allocator(), self.workspace);
+        if (!std.meta.eql(try self.prepared.output.type.fingerprint(), acquired.schema)) return error.SourceChanged;
+        self.decoded = try f.LogicalInspect.decode(self.page_arena.allocator(), self.prepared.output.type, acquired.arrow, acquired.rows, self.workspace);
+        const grant = job.request.admission.binding;
+        self.basis = .{ .cut = .{ .kind = .table, .resource = grant.interpretation.object.scope.resource, .position = .{ .table = acquired.basis } }, .contract = grant.interpretation.digest, .schema = original.plan.source_schema };
+        self.registered_cursor = reader.cursor;
+        self.complete = reader.cursor.done;
+    }
+
     pub fn next(self: *Read, maximum: u8) !g.ReadBatch {
         try validateResult(self.host, self.prepared);
         var result: g.ReadBatch = .{};
@@ -256,11 +288,15 @@ pub const Read = struct {
                 result.complete = true;
                 return result;
             }
-            const acquired = try self.host.fresh(page, .{self});
-            self.cursor = acquired.next;
-            self.basis = acquired.basis;
-            self.table_basis = acquired.table_basis;
-            self.complete = acquired.next == null;
+            if (self.prepared.source == .registered) {
+                try self.host.fresh(registeredPage, .{self});
+            } else {
+                const acquired = try self.host.fresh(page, .{self});
+                self.cursor = acquired.next;
+                self.basis = acquired.basis;
+                self.table_basis = acquired.table_basis;
+                self.complete = acquired.next == null;
+            }
         }
         const count = @min(maximum, self.decoded.?.rows.len - self.index);
         for (result.rows[0..count], self.decoded.?.rows[self.index..][0..count]) |*to, row| to.* = row.cells;
