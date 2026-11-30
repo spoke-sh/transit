@@ -1922,8 +1922,8 @@
         "Installation.zig",
         "Process.zig",
         "std",
-        "transactional_http_internal",
         "transactional_source_import_internal",
+        "transit_http_exchange",
         "transit_node_role"
       ]
     },
@@ -2377,8 +2377,8 @@
         "QueryResults.zig",
         "station_behavior",
         "std",
-        "transactional_grpc_internal",
-        "transactional_http_internal",
+        "transit_grpc_exchange",
+        "transit_http_exchange",
         "transit_query"
       ]
     },
@@ -2424,8 +2424,8 @@
         "StationRole.zig",
         "station_behavior",
         "std",
-        "transactional_grpc_internal",
-        "transactional_http_internal",
+        "transit_grpc_exchange",
+        "transit_http_exchange",
         "transit_query"
       ]
     },
@@ -2660,7 +2660,7 @@
       "imports": [
         "std",
         "telemetry",
-        "transactional_grpc_internal",
+        "transit_grpc_exchange",
         "transit_station_grpc"
       ]
     },
@@ -2763,7 +2763,7 @@
       "imports": [
         "std",
         "telemetry",
-        "transactional_http_internal",
+        "transit_http_exchange",
         "transit_station_http"
       ]
     },
@@ -16131,7 +16131,7 @@
         "catch": 2
       },
       "imports": [
-        "root.zig",
+        "Evidence.zig",
         "std"
       ]
     },
@@ -16209,6 +16209,56 @@
         "std"
       ]
     },
+    "packages/zig/transit-exchange/src/Evidence.zig": {
+      "errors": {
+        "InvalidExchangeBudget": 1,
+        "InvalidExchangeLimits": 1,
+        "InvalidExchangeRecord": 10
+      },
+      "outcomes": {
+        "FollowupReason": [
+          "retry",
+          "redirect",
+          "reconcile",
+          "cancel"
+        ],
+        "Phase": [
+          "preparing",
+          "capturing",
+          "complete",
+          "unknown",
+          "retired",
+          "ready"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "AttemptBudget.validate()": "<inferred>",
+        "Descriptor.decode()": "<inferred>",
+        "Descriptor.encode()": "<inferred>",
+        "Descriptor.validate()": "<inferred>",
+        "Limits.validate()": "<inferred>",
+        "Member.decode()": "<inferred>",
+        "Member.encode()": "<inferred>",
+        "Member.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 1,
+        "catch": 0
+      },
+      "imports": [
+        "AdmissionRejection.zig",
+        "Failure.zig",
+        "OutcomeDiagnostic.zig",
+        "PolicyDifference.zig",
+        "PreparationFailure.zig",
+        "codec.zig",
+        "station_publication_content",
+        "std",
+        "transit_protocol"
+      ]
+    },
     "packages/zig/transit-exchange/src/Exchange.zig": {
       "errors": {
         "EffectBudgetExceeded": 1,
@@ -16227,7 +16277,7 @@
         "ExchangeUnavailable": 5,
         "IncompleteExchange": 4,
         "InvalidExchangeAttempt": 5,
-        "InvalidExchangeBudget": 4,
+        "InvalidExchangeBudget": 3,
         "InvalidExchangeCoverage": 5,
         "InvalidExchangeFailure": 3,
         "InvalidExchangeIdentity": 5,
@@ -16258,17 +16308,10 @@
         "Dependency.phase": [
           "held",
           "released"
-        ],
-        "FollowupReason": [
-          "retry",
-          "redirect",
-          "reconcile",
-          "cancel"
         ]
       },
       "error_sets": {},
       "error_returns": {
-        "AttemptBudget.validate()": "<inferred>",
         "Control.validate()": "<inferred>",
         "Dependency.validate()": "<inferred>",
         "Lineage.validate()": "<inferred>",
@@ -16357,7 +16400,7 @@
         "catch": 0
       },
       "imports": [
-        "root.zig",
+        "Evidence.zig",
         "std"
       ]
     },
@@ -16382,7 +16425,7 @@
         "catch": 0
       },
       "imports": [
-        "root.zig",
+        "Evidence.zig",
         "std"
       ]
     },
@@ -16420,7 +16463,7 @@
         "catch": 0
       },
       "imports": [
-        "root.zig",
+        "Evidence.zig",
         "std"
       ]
     },
@@ -16470,11 +16513,11 @@
         "ExchangeAttemptBudgetExceeded": 2,
         "ExchangeDependencyReleased": 2,
         "ExchangeIdentityConflict": 3,
-        "ExchangeMemberConflict": 14,
+        "ExchangeMemberConflict": 15,
         "ExchangeMemberPending": 1,
         "ExchangePolicyChanged": 2,
         "ExchangeStillHeld": 3,
-        "ExchangeStillOpen": 3,
+        "ExchangeStillOpen": 4,
         "ExchangeUnavailable": 3,
         "ExpiredReconciliation": 1,
         "IncompatibleDefinition": 1,
@@ -16521,6 +16564,10 @@
           "refused",
           "retired"
         ],
+        "ReplayPolicy": [
+          "captured",
+          "require_unredacted"
+        ],
         "Validation": [
           "http",
           "grpc"
@@ -16565,6 +16612,7 @@
         "nativeObservation()": "<inferred>",
         "notifyCaller()": "<inferred>",
         "observed()": "<inferred>",
+        "observedCursor()": "<inferred>",
         "open()": "<inferred>",
         "openRequest()": "<inferred>",
         "operation()": "<inferred>",
@@ -16591,14 +16639,15 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 298,
+        "try": 299,
         "catch": 0
       },
       "imports": [
         "TransactionalOutbox.zig",
+        "Transcript.zig",
+        "exchange_evidence",
         "station_behavior",
-        "std",
-        "transit_exchange"
+        "std"
       ]
     },
     "packages/zig/transit-exchange/src/TransactionalOutbox.zig": {
@@ -16631,6 +16680,35 @@
       "imports": [
         "TransactionalCapture.zig",
         "station_behavior",
+        "std"
+      ]
+    },
+    "packages/zig/transit-exchange/src/Transcript.zig": {
+      "errors": {
+        "ExchangeReplayComplete": 1,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {
+        "Reader().<return>.Page": [
+          "member",
+          "complete"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Reader().<return>.Page.identity()": "<inferred>",
+        "Reader().<return>.next()": "<inferred>",
+        "Reader().<return>.nextAs()": "<inferred>",
+        "Reader().<return>.nextAs().encode()": "anyerror",
+        "Reader().<return>.open()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 7,
+        "catch": 0
+      },
+      "imports": [
+        "TransactionalCapture.zig",
         "std"
       ]
     },
@@ -16715,55 +16793,32 @@
       },
       "imports": [
         "std",
-        "transit_station"
+        "transit_protocol"
       ]
     },
     "packages/zig/transit-exchange/src/root.zig": {
       "errors": {
-        "InvalidExchangeLimits": 1,
-        "InvalidExchangeRecord": 11
+        "InvalidExchangeRecord": 1
       },
-      "outcomes": {
-        "Phase": [
-          "preparing",
-          "capturing",
-          "complete",
-          "unknown",
-          "retired",
-          "ready"
-        ]
-      },
+      "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "Descriptor.decode()": "<inferred>",
-        "Descriptor.encode()": "<inferred>",
-        "Descriptor.validate()": "<inferred>",
         "Intent.decode()": "<inferred>",
         "Intent.encode()": "<inferred>",
-        "Intent.validate()": "<inferred>",
-        "Limits.validate()": "<inferred>",
-        "Member.decode()": "<inferred>",
-        "Member.encode()": "<inferred>",
-        "Member.validate()": "<inferred>"
+        "Intent.validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 1,
+        "try": 0,
         "catch": 0
       },
       "imports": [
-        "AdmissionRejection.zig",
         "Caller.zig",
         "Client.zig",
         "Exchange.zig",
-        "Failure.zig",
-        "OutcomeDiagnostic.zig",
-        "PolicyDifference.zig",
-        "PreparationFailure.zig",
         "Service.zig",
         "Worker.zig",
-        "codec.zig",
-        "std",
+        "exchange_evidence",
         "transit_station"
       ]
     },
@@ -42758,8 +42813,8 @@
       },
       "imports": [
         "std",
-        "transactional_grpc_internal",
-        "transactional_http_internal"
+        "transit_grpc_exchange",
+        "transit_http_exchange"
       ]
     },
     "packages/zig/transit-station-bindings/src/CatalogAbi.zig": {
@@ -43064,12 +43119,7 @@
     },
     "packages/zig/transit-station-bindings/src/Replay.zig": {
       "errors": {
-        "ExchangeMemberConflict": 1,
-        "ExchangeReplayComplete": 1,
-        "ExchangeStillOpen": 2,
         "InvalidExchangeCursor": 1,
-        "InvalidGrpcCapture": 2,
-        "InvalidHttpCapture": 2,
         "WrongExchangeProtocol": 1
       },
       "outcomes": {
@@ -43082,10 +43132,6 @@
           "http",
           "grpc"
         ],
-        "Open.policy": [
-          "captured",
-          "require_unredacted"
-        ],
         "Result": [
           "opened",
           "member",
@@ -43096,7 +43142,7 @@
           "http",
           "grpc"
         ],
-        "validator": [
+        "transcript": [
           "http",
           "grpc"
         ]
@@ -43104,18 +43150,20 @@
       "error_sets": {},
       "error_returns": {
         "next()": "<inferred>",
+        "next().<struct>.encode()": "<inferred>",
         "open()": "<inferred>",
         "opened()": "<inferred>",
         "requireScope()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 16,
+        "try": 11,
         "catch": 0
       },
       "imports": [
         "std",
-        "transactional_grpc_internal",
+        "transit_grpc_exchange",
+        "transit_http_exchange",
         "transit_station_grpc",
         "transit_station_http"
       ]
@@ -43604,8 +43652,7 @@
     },
     "packages/zig/transit-station-flight/src/TransactionalReplay.zig": {
       "errors": {
-        "FlightReplayFailed": 1,
-        "InvalidFlightCapture": 1
+        "FlightReplayFailed": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -43616,12 +43663,12 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 6,
+        "try": 7,
         "catch": 0
       },
       "imports": [
         "std",
-        "transactional_grpc_internal",
+        "transit_grpc_exchange",
         "transit_station_flight"
       ]
     },
@@ -43998,23 +44045,19 @@
         "GrpcBudgetExceeded": 3,
         "GrpcCredentialCapacity": 1,
         "GrpcCredentialNotGranted": 2,
-        "GrpcReplayFailed": 1,
         "GrpcRequestChanged": 4,
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
-        "InvalidGrpcCapture": 10,
+        "InvalidGrpcCapture": 9,
         "InvalidGrpcCredential": 3,
         "InvalidGrpcPolicy": 4,
         "MissingGrpcTrust": 2
       },
-      "outcomes": {
-        "Replay.Part": [
-          "member",
-          "complete"
-        ]
-      },
+      "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "<struct>.init()": "<inferred>",
+        "<struct>.push()": "<inferred>",
         "Executor.append()": "<inferred>",
         "Executor.check()": "<inferred>",
         "Executor.perform()": "<inferred>",
@@ -44022,8 +44065,6 @@
         "Executor.saveMember()": "<inferred>",
         "Input.read()": "<inferred>",
         "OutboxBinding.validate()": "<inferred>",
-        "Replay.next()": "<inferred>",
-        "Replay.open()": "<inferred>",
         "Route.endpointCommitment()": "<inferred>",
         "Route.endpointDigest()": "<inferred>",
         "Route.policyDigest()": "<inferred>",
@@ -44046,12 +44087,12 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 87,
+        "try": 82,
         "catch": 3
       },
       "imports": [
-        "exchange_transaction_internal",
         "std",
+        "transit_exchange_capture",
         "transit_station_grpc"
       ]
     },
@@ -44338,7 +44379,7 @@
         "HttpRequestTooLarge": 1,
         "IncompatibleDefinition": 1,
         "InvalidExchangeAttempt": 1,
-        "InvalidHttpCapture": 3,
+        "InvalidHttpCapture": 5,
         "InvalidHttpEndpoint": 5,
         "InvalidHttpFraming": 5,
         "InvalidHttpRequest": 12
@@ -44346,6 +44387,8 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "<struct>.init()": "<inferred>",
+        "<struct>.push()": "<inferred>",
         "Binding.validate()": "<inferred>",
         "Exchange.append()": "<inferred>",
         "Exchange.check()": "<inferred>",
@@ -44376,12 +44419,12 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 94,
+        "try": 95,
         "catch": 3
       },
       "imports": [
-        "exchange_transaction_internal",
         "std",
+        "transit_exchange_capture",
         "transit_station_http"
       ]
     },
@@ -44747,12 +44790,11 @@
         "CrossResourceTransaction": 1,
         "IncompletePublication": 1,
         "InvalidPublicationBudget": 3,
-        "InvalidPublicationChunk": 4,
+        "InvalidPublicationChunk": 3,
         "InvalidPublicationDescriptor": 10,
         "InvalidPublicationDigest": 3,
-        "InvalidPublicationFormat": 1,
         "InvalidPublicationIdentity": 4,
-        "InvalidPublicationOrdinal": 2,
+        "InvalidPublicationOrdinal": 1,
         "MissingPublicationChunk": 3,
         "MutationBudgetExceeded": 1,
         "PublicationClosed": 5,
@@ -44765,7 +44807,7 @@
         "PublicationNotPublished": 2,
         "PublicationQuotaExceeded": 1,
         "PublicationReadAfterMutation": 1,
-        "PublicationTooLarge": 2,
+        "PublicationTooLarge": 1,
         "StalePublicationCursor": 1
       },
       "outcomes": {
@@ -44807,10 +44849,6 @@
         "Descriptor.decode()": "<inferred>",
         "Descriptor.encode()": "<inferred>",
         "Descriptor.validate()": "<inferred>",
-        "Digest.next()": "<inferred>",
-        "Digest.of()": "<inferred>",
-        "Spec.size()": "<inferred>",
-        "Spec.validate()": "<inferred>",
         "abandon()": "<inferred>",
         "append()": "<inferred>",
         "basis()": "<inferred>",
@@ -44828,13 +44866,38 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 72,
+        "try": 69,
         "catch": 3
       },
       "imports": [
         "Turn.zig",
+        "station_publication_content",
         "std",
         "transit_client"
+      ]
+    },
+    "packages/zig/transit-station/src/PublicationContent.zig": {
+      "errors": {
+        "InvalidPublicationChunk": 1,
+        "InvalidPublicationFormat": 1,
+        "InvalidPublicationOrdinal": 1,
+        "PublicationTooLarge": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Digest.next()": "<inferred>",
+        "Digest.of()": "<inferred>",
+        "Spec.size()": "<inferred>",
+        "Spec.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "std"
       ]
     },
     "packages/zig/transit-station/src/PublicationParts.zig": {
