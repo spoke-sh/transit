@@ -121,7 +121,6 @@ else:
         provider.write_text(json.dumps(data))
         scan("StaleWorkerIncarnation")  # The fake rejects any unexpected log call.
         assert s.inspect("process", pid)["processes"][0]["owner"] is None
-    print("Runtime upgrade: stale controller/Actor rejection and lost provider response recovery and cold-boot pod reuse rejection passed.")
 
         # A Queue-backed deployment can ask for its first worker with an empty
         # native mailbox. Only a signed native intent records that demand.
@@ -134,6 +133,8 @@ else:
         assert scan().strip() == "intent"
         wanted = s.inspect("process", resident)["processes"][0]["binding"]
         assert wanted["desired"] == "running" and wanted["phase"] == "pending" and wanted["activation"] is None
+
+    print("Runtime upgrade, stale incarnation rejection and independent continuous deployment passed.")
 
 
 if __name__ == "__main__":

@@ -64,8 +64,9 @@ class Applications(Fixture):
                     assert current == frozen, 'Management retry replaced the original request'
                 frozen = current
             first = result.stderr.splitlines()[0] if result.stderr else ''
-            unavailable = first in {f'error: application fixture {mode} failed: {cause}' for cause in (
-                'AuthorityUnavailable', 'AuthorityTimeout', 'HttpConnectionClosing', 'ConnectionRefused')}
+            transport_causes = ('AuthorityUnavailable', 'AuthorityTimeout', 'HttpConnectionClosing', 'ConnectionRefused')
+            unavailable = first in {label for cause in transport_causes for label in (
+                f'error: application fixture {mode} failed: {cause}', f'application: {cause}')}
             if ((mode not in ('status', 'connect') and frozen is None) or (expect and expect in result.stderr)
                     or result.returncode == 0 or not unavailable or time.monotonic() >= deadline):
                 break
