@@ -904,6 +904,17 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     grpc_codegen_test.has_side_effects = true;
     grpc_codegen_test.stdio = .inherit;
     b.step("test-grpc-codegen", "Qualify offline descriptor-generated RPC requests").dependOn(&grpc_codegen_test.step);
+    const declared_caller = b.addExecutable(.{ .name = "example-station-exchange", .root_module = b.createModule(.{
+        .root_source_file = b.path("examples/exchange/DeclaredCaller.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "transit_station", .module = station.module("transit_station") },
+            .{ .name = "transit_http_exchange", .module = station_http.module("transit_http_exchange") },
+            .{ .name = "transit_grpc_exchange", .module = station_grpc.module("transit_grpc_exchange") },
+        },
+    }) });
+    b.step("example-station-exchange", "Install the declared HTTP and RPC caller").dependOn(&b.addInstallArtifact(declared_caller, .{}).step);
     const grpc_caller = b.addExecutable(.{ .name = "example-station-grpc", .root_module = b.createModule(.{ .root_source_file = b.path("examples/station-grpc/main.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_grpc", .module = station_grpc.module("transit_station_grpc") }} }) });
     const install_grpc_caller = b.addInstallArtifact(grpc_caller, .{});
     build_test_step.dependOn(&grpc_caller.step);

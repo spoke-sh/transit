@@ -227,6 +227,18 @@ fn requestMembers(allocator: std.mem.Allocator, capture: Capture, route: Route, 
     return .{ .template = template, .rendered = rendered, .count = bodies + 2 };
 }
 
+/// Read canonical request metadata supplied by a declared caller. Ownership
+/// follows the supplied arena, independently of the caller's encoded bytes.
+pub fn parseDeclaredRequest(allocator: std.mem.Allocator, metadata: []const u8) !http.Request {
+    if (metadata.len > http.Request.maximum_head_bytes) return error.InvalidHttpRequest;
+    const request = (try c.protocol.Json.parseFromSliceOwned(http.Request, allocator, metadata)).value;
+    var canonical: [http.Request.maximum_head_bytes]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&canonical);
+    try request.provenance(&writer);
+    if (!std.mem.eql(u8, metadata, writer.buffered())) return error.InvalidHttpRequest;
+    return request;
+}
+
 /// Prepare one immutable request member per invocation. The application retains
 /// its input until the actor freezes the returned request in its transaction.
 pub fn prepareMember(arena: *std.heap.ArenaAllocator, io: std.Io, client: c.DirectTableClient, capture: Capture, route: Route, req: http.Request, body: []const u8, ordinal: u32) !bool {

@@ -81,11 +81,7 @@ pub fn apply(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, actio
                     const route = try host.native(http.Route, a, req.route);
                     if (route.endpoint.ca_file != null) return error.InvalidHttpEndpoint;
                     const metadata = try req.metadata.decode(a, http.http.Request.maximum_head_bytes);
-                    const request = (try c.protocol.Json.parseFromSliceOwned(http.http.Request, a, metadata)).value;
-                    var canonical: [http.http.Request.maximum_head_bytes]u8 = undefined;
-                    var writer: std.Io.Writer = .fixed(&canonical);
-                    try request.provenance(&writer);
-                    if (!std.mem.eql(u8, metadata, writer.buffered())) return error.InvalidHttpRequest;
+                    const request = try http.parseDeclaredRequest(a, metadata);
                     const body = try req.body.decode(a, http.http.RequestRecord.maximum_body_bytes);
                     if (selected) |child| {
                         const parent = try host.native(Owner, a, child.parent);

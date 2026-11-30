@@ -15,6 +15,12 @@ run name:
     zig build apps examples
     python3 -B examples/local.py {{quote(name)}}
 
+# Publish, recover and independently replay signed HTTP and gRPC captures.
+exchange:
+    zig build test-native-authority-fixture direct-table-proof example-station-exchange transit-station-http-worker transit-station-grpc-worker transit -Doptimize=ReleaseSafe
+    python3 -B examples/exchange/declared.py http zig-out/tests/native-authority-fixture zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-http-worker zig-out/bin/transit
+    python3 -B examples/exchange/declared.py grpc zig-out/tests/native-authority-fixture zig-out/bin/transit-direct-table-proof zig-out/bin/example-station-exchange zig-out/bin/transit-station-grpc-worker zig-out/bin/transit
+
 # Two independent Document editors, atomic replies and worker/store recovery.
 document:
     zig build transit example-station-document

@@ -2568,7 +2568,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         try t.expectError(error.ExchangeStillOpen, RpcWorker.Transcript.open(&arena, client, capture, progress.coverage.chain, .captured));
         return;
     }
-    if (std.mem.eql(u8, phase, "rpcverify") or std.mem.eql(u8, phase, "httpverify") or std.mem.eql(u8, phase, "httpverifypublic")) {
+    if (std.mem.eql(u8, phase, "rpcverify") or std.mem.eql(u8, phase, "httpverify") or std.mem.eql(u8, phase, "httpverifypublic") or std.mem.eql(u8, phase, "httpverifyexample")) {
         const reference: Capture.Directory.Reference = .{ .state = capture.state, .id = capture.id, .declaration = try capture.digest() };
         const observed = try Capture.inspectOutcome(&arena, client, capture.pid, reference.state, reference.id, reference.declaration);
         try t.expectEqual(capture.id, observed.capture_id);
@@ -2660,7 +2660,8 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             }
         }
     }
-    const public_http = std.mem.eql(u8, phase, "httpverifypublic");
+    const example_http = std.mem.eql(u8, phase, "httpverifyexample");
+    const public_http = example_http or std.mem.eql(u8, phase, "httpverifypublic");
     if (public_http or std.mem.eql(u8, phase, "httpverify")) {
         const ok = saved.case == .http_success or saved.case == .http_outbox or saved.case == .http_other_outbox or saved.case == .http_sealed or saved.case == .http_observed;
         const expected: Capture.Disposition = if (ok) .observed else .closed_unknown;
@@ -2695,9 +2696,19 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             }
         }
         try t.expectEqual(@as(usize, if (ok) 8193 else if (saved.case == .http_partial) 4096 else 0), returned);
-        for ([_][]const u8{ "one", "two", "three", "four", "five" }) |key| {
-            const value_row = try s.ControlKV.read(saved.actor.state, &arena, client, key);
-            try t.expectEqualSlices(u8, &large_value, value_row.bytes.?);
+        if (example_http) {
+            const key = try std.fmt.allocPrint(arena.allocator(), "exchange-result-{d}", .{capture.id});
+            const row = try s.ControlKV.read(saved.actor.state, &arena, client, key);
+            const recorded = (try p.Json.parseFromSliceOwned(Capture.Outcome, arena.allocator(), row.bytes orelse return error.MissingExchangeOutcome)).value;
+            try t.expectEqualDeep(try capture.digest(), recorded.capture);
+            try t.expectEqual(effect.id, recorded.effect.?);
+            try t.expectEqual(effect.attempt.?, recorded.attempt.?);
+            try t.expectEqualDeep(cursor.basis, recorded.coverage);
+        } else {
+            for ([_][]const u8{ "one", "two", "three", "four", "five" }) |key| {
+                const value_row = try s.ControlKV.read(saved.actor.state, &arena, client, key);
+                try t.expectEqualSlices(u8, &large_value, value_row.bytes.?);
+            }
         }
         const CompleteHttp = struct {
             cap: Capture,
@@ -2729,7 +2740,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             defer runner.deinit();
             try t.expectEqual(Runner.Result.committed, try advanceComplete(&runner, .{ .context = &completion, .run = CompleteHttp.run }));
         }
-        try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
+        if (!example_http) try t.expectEqualStrings(@tagName(expected), (try s.ControlKV.read(saved.actor.state, &arena, client, "http-result")).bytes.?);
         try t.expectEqual(@as(u64, 2), (try Queue.apply(&arena, client, .{ .observe = saved.actor.inbox })).cut.next);
         return;
     }

@@ -183,7 +183,8 @@
       "test::grpc-faults",
       "test::http-worker",
       "examples::http",
-      "examples::grpc"
+      "examples::grpc",
+      "examples::exchange"
     ]
   },
   "tiers": {

@@ -478,7 +478,7 @@ def notification_fault(worker, url, file, phase, fault, restart, seen, tx):
     assert receipts == [receipts[0], receipts[0]] and seen == [tx]
 
 
-def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None, fault=None):
+def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bindings, *, board=None, browser=False, consumer=None, fault=None, declared_example=False):
     if fault is not None and (case != "http_success" or fault not in ("published", "retirement")):
         raise ValueError("Invalid HTTP notification fault schedule")
     if consumer and (bindings or case != "http_success"):
@@ -662,7 +662,10 @@ def exercise_http(caller, worker, transit_bin, profile, url, restart, case, bind
                 installed_replay(*bindings, file, url, [response_body], 200, "http", phase)
                 if fault != "retirement":
                     public_capture(*bindings, file, url, complete=True)
-            phase("retiredcaller" if fault == "retirement" else "httpverifypublic")
+            if declared_example:
+                phase("httpverifyexample")
+            else:
+                phase("retiredcaller" if fault == "retirement" else "httpverifypublic")
         else:
             phase("retiredcaller" if fault == "retirement" else "httpverify")
         if case in ("http_partial", "http_failure"):
