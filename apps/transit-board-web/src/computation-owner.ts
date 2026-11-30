@@ -50,6 +50,14 @@ export class ComputationOwner {
           };
         } else this.state = { ...this.state, [kind]: value };
         this.publish(this.state);
+        if (
+          kind === "current" &&
+          value.tag === "ready" &&
+          this.state.revision !== null &&
+          !this.selected
+        ) {
+          this.select(this.state.revision);
+        }
       },
     );
   }
@@ -65,8 +73,6 @@ export class ComputationOwner {
     this.state = { ...initialComputation(), revision: this.state.revision };
     this.current = this.observation("current", null);
     this.current.send({ type: "read" });
-    // Revalidate the exact binding before revealing a retained selection.
-    if (this.selection.expected && this.state.revision !== null) this.select(this.state.revision);
   }
   select(revision: string | null) {
     if (this.disposed || this.state.failure) return;
@@ -74,7 +80,9 @@ export class ComputationOwner {
     this.selected = null;
     this.state = { ...this.state, revision, selected: initialObservation() };
     this.publish(this.state);
-    if (revision === null || this.hidden || !this.selection.expected) return;
+    // After denial, visibility changes or refresh, establish fresh access to
+    // the exact current binding before asking for its retained revision.
+    if (revision === null || this.hidden || !this.state.current.value) return;
     this.selected = this.observation("selected", revision);
     this.selected.send({ type: "read" });
   }

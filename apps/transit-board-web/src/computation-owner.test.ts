@@ -94,6 +94,44 @@ test.each(["current", "selected"])(
     owner.dispose();
   },
 );
+test("rechecking access reads the current binding before restoring a retained revision", async () => {
+  vi.useFakeTimers();
+  let deny = false;
+  let finish: ((value: ComputationResponse) => void) | undefined;
+  const read = vi.fn(async (_selection, revision: string | null) => {
+    if (deny) throw new QueryError(403, "Forbidden");
+    if (revision === null) return new Promise<ComputationResponse>((resolve) => (finish = resolve));
+    return response(revision, true);
+  });
+  const owner = new ComputationOwner(
+    { namespace: 1, name: "projection", expected: null },
+    () => {},
+    read,
+  );
+  owner.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  finish!(response("4"));
+  await vi.advanceTimersByTimeAsync(0);
+  owner.select("1");
+  await vi.advanceTimersByTimeAsync(0);
+  deny = true;
+  owner.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(owner.state.failure?.kind).toBe("denied");
+
+  deny = false;
+  read.mockClear();
+  owner.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read.mock.calls.map(([, revision]) => revision)).toEqual([null]);
+  expect(owner.state.selected.value).toBeNull();
+  finish!(response("4"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read.mock.calls.map(([, revision]) => revision)).toEqual([null, "1"]);
+  expect(owner.state.selected.value?.completed?.revision).toBe("1");
+  owner.dispose();
+});
+
 test("missing revision leaves current completion visible without substituting rows", async () => {
   vi.useFakeTimers();
   const owner = new ComputationOwner(
