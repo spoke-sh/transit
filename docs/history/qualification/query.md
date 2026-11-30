@@ -9,6 +9,22 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Retained Document list expansion on local disk — 2026-11-30
+
+The signed service ran four revision queries and a collection query against the
+Document definition introduced in `42ffa46c9`. The revision cases covered a
+causal map, ordered nodes, a list of two maps and an empty list. After two
+authority restarts the expanded rows contained `first` and `second` in order.
+Both rows carried the same 16-byte replica and sequence 1. Their insertion
+ordinals were 2 and 4. The empty list returned the original Arrow schema, zero
+rows and terminal count zero. The physical provider was local disk.
+
+The partition test also reopened a checkpoint and refused relative navigation
+with an altered map identity or an assignment belonging to another element.
+[Signed query cases](../../../tests/query/execution/retained_table_input.zig)
+· [Partition cases](../../../packages/zig/transit-storage/src/document_partition_test.zig)
+· [Service restart schedule](../../../tests/storage/tables/direct_table_service.py)
+
 ## Retained Document jobs on local disk — 2026-11-29
 
 The signed direct service schedule retained a two-row SQL Document collection
