@@ -156,11 +156,9 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
     }
     await route.continue();
   });
-  const retry = page.getByRole("button", {
-    name: "Retry exact submission",
-    exact: true,
-    disabled: false,
-  });
+  const retryName = { name: "Retry exact submission", exact: true };
+  const retry = page.getByRole("button", retryName);
+  const actionableRetry = page.getByRole("button", { ...retryName, disabled: false });
   const submissionDeadline = Date.now() + 120000;
   const recoverUntil = async (complete: () => Promise<boolean>) => {
     while (!(await complete())) {
@@ -170,9 +168,13 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
         return value;
       };
       await expect
-        .poll(async () => (await complete()) || (uncertain !== null && (await retry.isVisible())), {
-          timeout: remaining(),
-        })
+        .poll(
+          async () =>
+            (await complete()) || (uncertain !== null && (await actionableRetry.isVisible())),
+          {
+            timeout: remaining(),
+          },
+        )
         .toBe(true);
       if (await complete()) return;
       const original = uncertain;
@@ -184,15 +186,13 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
           "submit" in request.postDataJSON(),
         { timeout: remaining() },
       );
-      await retry.click({ timeout: remaining() });
+      await actionableRetry.click({ timeout: remaining() });
       expect(JSON.stringify((await sent).postDataJSON())).toBe(original);
     }
   };
   await page.getByRole("button", { name: "Run query", exact: true }).click();
   await recoverUntil(async () => dropped.size > 0);
-  await expect(
-    page.getByRole("button", { name: "Retry exact submission", exact: true }),
-  ).toBeVisible();
+  await expect(retry).toBeVisible();
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
   await page.getByRole("link", { name: "Activity", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
@@ -204,9 +204,7 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
     })
     .click();
   await page.getByRole("button", { name: "Enter resource", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Retry exact submission", exact: true }),
-  ).toBeVisible();
+  await expect(retry).toBeVisible();
   // Click while an actual status read owns the workspace. The saved upload
   // must dispatch exactly once when that read returns.
   holdStatus = true;
