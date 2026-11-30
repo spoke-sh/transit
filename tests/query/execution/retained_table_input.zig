@@ -867,7 +867,13 @@ fn requesterRead(init: std.process.Init, client: c.DirectTableClient, profile: [
         for (batch.rows) |row| try t.expectEqual(@as(i128, cursor.rows), row.cells[0].value.atom.signed);
         cursor = reader.cursor;
     }
+    // The saved grant still selects the original first page. The reader
+    // advanced its own cursor, leaving this independent request untouched.
     request_value.access = grant;
+    const first_again = try request_value.send(&service);
+    defer first_again.deinit();
+    try t.expectEqual(.page, std.meta.activeTag(first_again.value.outcome));
+    request_value.action = .{ .read = cursor };
     try t.expectError(error.AccessDenied, request_value.send(&service));
     request_value.action = .cancel;
     request_value.access = try Result.Access.cancel(viewer, original.slot, original.authority.database);
