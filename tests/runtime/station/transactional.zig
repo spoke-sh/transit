@@ -401,7 +401,23 @@ fn verify(init: std.process.Init, client: c.DirectTableClient, saved: Saved, ind
             const page = (try Queue.apply(&output, client, .{ .page = .{ .cursor = .{ .receipt = found.claim, .next = 0 }, .limits = .{ .rows = 1, .encoded_bytes = 8192 } } })).page;
             try t.expectEqual(@as(usize, 1), page.rows.len);
             try t.expectEqualDeep(enqueue, page.rows[0].operation);
-            try t.expectEqual(@as(p.QueueRead.State, if (expected) .acked else .acquired), page.rows[0].lease.state);
+            const lease = page.rows[0].lease;
+            try lease.requireBasis(page.basis, found.claim);
+            if (!expected and lease.state == .available) {
+                // Maintenance can expire a staged turn's five-minute claim while
+                // its worker is offline. Verify the original attempt and the
+                // exact retry deadline, including after physical collection.
+                const clock = page.basis.time orelse return error.MissingQueueTime;
+                try t.expect(clock.earliest_ms >= lease.original.expires_ms);
+                try t.expectEqual(p.QueueRead.Liveness.fenced, lease.liveness);
+                try t.expectEqual(lease.original.epoch, lease.epoch);
+                try t.expectEqual(lease.original.attempt, lease.attempt);
+                const observed = (try Queue.apply(&output, client, .{ .inspect = .{ .target = saved.actor.inbox, .offset = lease.original.offset } })).inspection.item.?;
+                try t.expectEqual(p.QueueRead.State.available, observed.state);
+                try t.expectEqual(lease.original.expires_ms + 10, observed.visible_ms);
+            } else {
+                try t.expectEqual(@as(p.QueueRead.State, if (expected) .acked else .acquired), lease.state);
+            }
         }
     };
 }
