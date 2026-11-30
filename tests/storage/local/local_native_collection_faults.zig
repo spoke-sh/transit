@@ -98,11 +98,16 @@ fn stationCollection(init: std.process.Init, path: []const u8, phase: []const u8
     }
     const terminal: @TypeOf(initial.phase) = if (marking) .wait else .complete;
     var state = initial;
+    const slice_start = std.Io.Clock.awake.now(init.io);
     for (0..256) |_| {
         if (state.aborted) return error.CollectionAborted;
         if (state.phase == terminal) break;
         if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
         state = (try collector.current()).?;
+        // Individual graph edges can stage many immutable references. Reopen
+        // at the committed cursor while the external watchdog can still report
+        // one stalled step independently of the number of steps in a slice.
+        if (slice_start.durationTo(std.Io.Clock.awake.now(init.io)).toMilliseconds() >= 10000) break;
     }
     if (state.aborted) return error.CollectionAborted;
     if (state.phase == terminal) {
