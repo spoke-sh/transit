@@ -48,16 +48,11 @@ pub fn recover(init: std.process.Init, client: c.DirectTableClient, directory: s
 }
 
 fn documentRelease(client: c.DirectTableClient, pin: sql.ReadCache.DocumentPin, expected: bool) !void {
-    const original = try client.call(.{ .document_data = .{ .original = .{ .collection_read = pin.request } } });
+    const work = pin.request.work();
+    const original = try client.call(.{ .document_data = .{ .original = work } });
     defer original.deinit();
-    const receipt = original.value.result.document_data.receipt.?.collection_read;
-    var operation = pin.request.operation;
-    operation.operation = pin.release_operation;
-    const released = try client.call(.{ .document_data = .{ .original = .{ .collection_release = .{
-        .target = pin.request.target,
-        .operation = operation,
-        .read = receipt.handle(),
-    } } } });
+    const receipt = try c.DirectDocumentData.ReadReceipt.fromOriginal(work, original.value.result.document_data.receipt.?);
+    const released = try client.call(.{ .document_data = .{ .original = receipt.release(pin.releaseOwner()) } });
     defer released.deinit();
     try t.expectEqual(expected, released.value.result.document_data.receipt != null);
 }
@@ -117,8 +112,8 @@ pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir:
     try t.expectEqual(@as(u64, 1), decision.value.result.document_data.receipt.?.rows.changed);
 
     const fresh = try pins.acquireDocument(client, declared);
-    try t.expect(empty.document.?.receipt.?.cut.heads_digest == null);
-    try t.expect(fresh.document.?.receipt.?.cut.heads_digest != null);
+    try t.expect(empty.document.?.receipt.?.collection.cut.heads_digest == null);
+    try t.expect(fresh.document.?.receipt.?.collection.cut.heads_digest != null);
     try t.expect(!std.meta.eql(empty.owner(), fresh.owner()));
     // Collection and release advance the WAL without changing the visible rows.
     const warm = try pins.acquireDocument(client, declared);
@@ -140,17 +135,34 @@ pub fn documentRefresh(init: std.process.Init, client: c.DirectTableClient, dir:
     try t.expect(!pins.retirement_pending.load(.acquire));
     try t.expect(try pins.inspect(client, 0) == null);
     try documentRelease(client, fresh.document.?, false);
-    // The enclosing process exits with the new pin still borrowed.
+    const collection = fresh.document.?.receipt.?.collection;
+    const cursor = try client.call(.{ .document_data = .{ .collection_cursor = collection } });
+    defer cursor.deinit();
+    const page = try client.call(.{ .document_data = .{ .collection_page = .{ .cursor = cursor.value.result.document_data.collection_cursor, .receipt = collection } } });
+    defer page.deinit();
+    const cut = page.value.result.document_data.collection_page.heads[0].?.live.cut;
+    const selection: sql.direct.DirectDocumentRetention.Revision = .{ .target = cut.target, .revision = 1, .max_steps = declared.limits.read_steps, .max_bytes = declared.limits.read_bytes };
+    const held = try pins.acquireRevision(client, selection);
+    const revision = held.document.?.receipt.?.revision;
+    try t.expectEqualDeep(cut, revision.cut);
+    try t.expectEqualDeep(cut.accepted, revision.request.expected.?);
+    try pins.close(client, held);
+    try documentRelease(client, held.document.?, true);
+    const pending = try pins.acquireRevision(client, selection);
+    try t.expect(!std.meta.eql(held.owner(), pending.owner()));
+    try documentRelease(client, pending.document.?, false);
+    // The process exits with the collection and the second revision still borrowed.
 }
 
 pub fn documentReopen(init: std.process.Init, client: c.DirectTableClient, dir: std.Io.Dir) !void {
     var pins = try sql.ReadCache.init(init.gpa, init.io, dir, gateway, 2);
     defer pins.deinit();
-    try t.expect(try pins.inspect(client, 0) == null);
-    const record = (try pins.inspect(client, 1)).?;
-    try t.expect(record.document.?.receipt == null);
-    try t.expect(!try pins.tick(client));
-    try t.expect(try pins.tick(client));
-    try t.expect(try pins.inspect(client, 1) == null);
-    try documentRelease(client, record.document.?, true);
+    for ([_]std.meta.Tag(sql.direct.DirectDocumentRetention.Acquisition){ .revision, .collection }, 0..) |kind, slot| {
+        const record = (try pins.inspect(client, slot)).?;
+        try t.expectEqual(kind, std.meta.activeTag(record.document.?.request));
+        try t.expect(record.document.?.receipt == null);
+        try t.expect(try pins.tick(client));
+        try t.expect(try pins.inspect(client, slot) == null);
+        try documentRelease(client, record.document.?, true);
+    }
 }

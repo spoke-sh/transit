@@ -993,7 +993,7 @@ noinline fn openDocumentSelectRead(self: *Self, read: *Read, statement: *g.State
     if (statement.inspection) return error.ExpectedGatewayRead;
     const receipt = if (self.table.transaction == null) blk: {
         read.pins[0] = try self.runtime.read_pins.?.acquireDocument(self.table, prepared.definition.stored.declaration);
-        break :blk read.pins[0].?.document.?.receipt.?;
+        break :blk read.pins[0].?.document.?.receipt.?.collection;
     } else null;
     read.value = .{ .document = try prepared.open(self.table, receipt, values, .{ .requests = 10000, .rows = 10000, .result_bytes = 16 * 1024 * 1024 }, .{}) };
 }

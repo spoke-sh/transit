@@ -21,6 +21,39 @@ pub const Acquisition = union(enum) {
     }
 };
 
+/// A named projection may follow the current revision or select one historical
+/// revision. Binding freezes both the revision and the head used to locate it.
+pub const Revision = struct {
+    target: doc.Target,
+    revision: ?u64,
+    max_steps: u32,
+    max_bytes: u32,
+
+    pub fn validate(self: Revision) !void {
+        try self.target.validate();
+        if (self.revision == 0 or self.max_steps == 0 or self.max_bytes == 0) return error.InvalidDocumentRead;
+    }
+    pub fn observe(self: Revision, client: c.DirectTableClient) !doc.Cut {
+        try self.validate();
+        try client.connection.object(self.target.partition.interpretation.object);
+        const response = try call(client, .{ .head = self.target });
+        defer response.deinit();
+        const head = response.value.result.document_data.head orelse return error.DocumentHistoryUnavailable;
+        if (head != .live) return error.DocumentHistoryUnavailable;
+        const cut = head.live.cut;
+        try cut.requireRevision(self.revision orelse cut.accepted_revision);
+        return cut;
+    }
+    pub fn bind(self: Revision, client: c.DirectTableClient, operation: q.protocol.DataLifecycle.Operation) !doc.Read.Request {
+        try client.connection.owner(operation);
+        const cut = try self.observe(client);
+        const revision = self.revision orelse cut.accepted_revision;
+        const request: doc.Read.Request = .{ .target = self.target, .operation = operation, .from_revision = revision, .through_revision = revision, .expected = cut.accepted, .max_steps = self.max_steps, .max_bytes = self.max_bytes };
+        try request.validate();
+        return request;
+    }
+};
+
 pub const Projection = struct {
     /// Selectors are ordered exactly like the fields of the canonical Fuze STRUCT.
     selectors: []const q.DirectDocumentProjection.Selector,

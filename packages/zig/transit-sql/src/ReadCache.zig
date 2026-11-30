@@ -25,25 +25,34 @@ pub const StreamPin = struct {
     }
 };
 const Collection = p.DocumentOperation.Read.Collection;
+const Document = g.direct.DirectDocumentRetention;
 pub const DocumentPin = struct {
     connection: w.Connection,
-    request: Collection.Request,
+    request: Document.Acquisition,
     release_operation: u64,
-    receipt: ?Collection.Receipt = null,
+    receipt: ?c.DirectDocumentData.ReadReceipt = null,
 
-    fn releaseOwner(self: DocumentPin) p.DataLifecycle.Operation {
-        var operation = self.request.operation;
+    pub fn releaseOwner(self: DocumentPin) p.DataLifecycle.Operation {
+        var operation = self.request.work().identity();
         operation.operation = self.release_operation;
         return operation;
     }
     fn validate(self: DocumentPin) !void {
         try self.connection.validate();
-        try self.request.validate();
+        const work = self.request.work();
+        try work.validate();
         try self.releaseOwner().validate();
-        if (self.release_operation == self.request.operation.operation or self.connection.principal != self.request.operation.principal or
-            !std.meta.eql(self.connection.scope, self.request.operation.scope) or self.connection.branch != self.request.target.interpretation.object.branch)
-            return error.InvalidSqlReadRecovery;
-        if (self.receipt) |receipt| try receipt.requireRequest(self.request);
+        try self.connection.owner(work.identity());
+        try self.connection.object(work.target().interpretation.object);
+        if (self.release_operation == work.identity().operation) return error.InvalidSqlReadRecovery;
+        if (self.request == .revision) {
+            const r = self.request.revision;
+            if (r.expected == null or r.collection != null or r.through_revision != r.from_revision) return error.InvalidSqlReadRecovery;
+        }
+        if (self.receipt) |receipt| {
+            try receipt.validate();
+            if (!std.meta.eql(receipt.work(), work)) return error.InvalidSqlReadRecovery;
+        }
     }
 };
 pub const Record = struct {
@@ -80,7 +89,8 @@ pub const Record = struct {
         if (self.table) |table| try table.validate();
         if (self.document) |pin| {
             try pin.validate();
-            if (self.stream != null or self.handle != null or self.operation != pin.request.operation.operation) return error.InvalidSqlReadRecovery;
+            if (pin.request == .revision and !std.meta.eql(pin.request.revision.expected.?, self.expected)) return error.InvalidSqlReadRecovery;
+            if (self.stream != null or self.handle != null or self.operation != pin.request.work().identity().operation) return error.InvalidSqlReadRecovery;
         }
         try self.owner().validate();
         try self.expected.validate();
@@ -229,21 +239,29 @@ noinline fn releaseStream(client: c.DirectTableClient, stream: StreamPin) !void 
         else => return error.InvalidStreamResponse,
     }
 }
-noinline fn pinDocument(client: c.DirectTableClient, request: Collection.Request) !Collection.Receipt {
-    const response = try client.call(.{ .document_data = .{ .apply = .{ .work = .{ .collection_read = request }, .payload = null } } });
+noinline fn pinDocument(client: c.DirectTableClient, request: Document.Acquisition) !c.DirectDocumentData.ReadReceipt {
+    const work = request.work();
+    const response = try client.call(.{ .document_data = .{ .apply = .{ .work = work, .payload = null } } });
     defer response.deinit();
     if (response.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
-    return response.value.result.document_data.receipt.?.collection_read;
+    return c.DirectDocumentData.ReadReceipt.fromOriginal(work, response.value.result.document_data.receipt orelse return error.InvalidDocumentResponse);
 }
 noinline fn releaseDocument(client: c.DirectTableClient, pin: DocumentPin) !void {
-    // An interrupted acquisition retains the original request. Settle that
-    // identity before releasing it, including when its reply was lost.
-    const receipt = pin.receipt orelse try pinDocument(client, pin.request);
-    const released = try client.call(.{ .document_data = .{ .apply = .{ .work = .{ .collection_release = .{
-        .target = pin.request.target,
-        .operation = pin.releaseOwner(),
-        .read = receipt.handle(),
-    } }, .payload = null } } });
+    const receipt = pin.receipt orelse original: {
+        if (pin.request == .revision) {
+            // The partition fences this request to its recorded head. A signed
+            // missed frontier excludes a late acquisition under this identity.
+            const result = try Document.call(client, .{ .read_eligibility = .{ .work = pin.request.work(), .expected = pin.request.revision.expected.? } });
+            defer result.deinit();
+            switch (result.value.result.document_data.read_eligibility.state) {
+                .unavailable => return,
+                .waiting => return error.IncompleteSource,
+                .original, .eligible => {},
+            }
+        }
+        break :original try pinDocument(client, pin.request);
+    };
+    const released = try client.call(.{ .document_data = .{ .apply = .{ .work = receipt.release(pin.releaseOwner()), .payload = null } } });
     defer released.deinit();
     if (released.value.result.document_data == .recovering) return error.DocumentRecoveryRequired;
 }
@@ -471,8 +489,8 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
             continue;
         };
         const pin = entry.record.document orelse continue;
-        if (!std.meta.eql(pin.connection, client.connection) or !std.meta.eql(pin.request.target, target)) continue;
-        const retained = pin.receipt orelse return error.InvalidSqlReadRecovery;
+        if (pin.request != .collection or !std.meta.eql(pin.connection, client.connection) or !std.meta.eql(pin.request.collection.target, target)) continue;
+        const retained = (pin.receipt orelse return error.InvalidSqlReadRecovery).collection;
         // Opening or closing another pin can advance the observed position
         // without changing the directory. Each result still names its original cut.
         if (entry.status == .current and retained.cut.changed_next_lsn == cut.changed_next_lsn and std.meta.eql(retained.cut.heads_digest, cut.heads_digest)) {
@@ -485,33 +503,57 @@ pub fn acquireDocument(self: *Self, client: c.DirectTableClient, declared: p.Doc
     // Publish the new pin in a spare slot when possible. The cleanup worker
     // can settle the older release once all readers of that cut have closed.
     const vacant = try self.vacate(client, spare orelse replace);
-    var random: [16]u8 = undefined;
-    try self.io.randomSecure(&random);
-    const operation = std.mem.readInt(u64, random[0..8], .little) % p.max_counter + 1;
-    var release_operation = std.mem.readInt(u64, random[8..16], .little) % p.max_counter + 1;
-    if (release_operation == operation) release_operation = operation % p.max_counter + 1;
+    const ids = try self.documentOperations(client);
     const request: Collection.Request = .{
         .target = target,
-        .operation = .{ .principal = client.connection.principal, .scope = client.connection.scope, .operation = operation },
+        .operation = ids.acquire,
         .max_steps = declared.limits.read_steps,
         .max_bytes = declared.limits.read_bytes,
         .page_heads = Collection.max_page_heads,
         .page_bytes = @min(declared.limits.read_bytes, 64 * 1024),
     };
-    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = null, .document = .{ .connection = client.connection, .request = request, .release_operation = release_operation }, .operation = operation, .changed_lsn = cut.changed_next_lsn, .expected = cut.observed, .handle = null, .state = .active };
-    try record.validate();
-    const state = if (vacant.state) |previous| try self.write(client, previous, record) else try self.bindInitial(client, vacant.index, record);
-    record.document.?.receipt = try pinDocument(client, request);
+    const record = try self.publishDocument(client, vacant, .{ .collection = request }, ids.release, cut.observed, cut.changed_next_lsn);
     for (&self.entries) |*slot| if (slot.*) |*entry| {
         const pin = entry.record.document orelse continue;
-        if (entry.status == .current and std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.target, target)) {
+        if (entry.status == .current and entry.record.operation != record.operation and pin.request == .collection and std.meta.eql(pin.connection, client.connection) and std.meta.eql(pin.request.collection.target, target)) {
             entry.status = .superseded;
             if (entry.users == 0) self.notifyRetirement();
         }
     };
+    return record;
+}
+
+const DocumentOperations = struct { acquire: p.DataLifecycle.Operation, release: u64 };
+fn documentOperations(self: *Self, client: c.DirectTableClient) !DocumentOperations {
+    var random: [16]u8 = undefined;
+    try self.io.randomSecure(&random);
+    const operation = std.mem.readInt(u64, random[0..8], .little) % p.max_counter + 1;
+    var release_operation = std.mem.readInt(u64, random[8..16], .little) % p.max_counter + 1;
+    if (release_operation == operation) release_operation = operation % p.max_counter + 1;
+    return .{ .acquire = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = operation }, .release = release_operation };
+}
+fn publishDocument(self: *Self, client: c.DirectTableClient, vacant: Vacant, request: Document.Acquisition, release_operation: u64, expected: p.DataLifecycle.Position, changed_lsn: u64) !Record {
+    var record: Record = .{ .definition = p.Growth.current_definition, .gateway = self.gateway, .generation = self.generation, .table = null, .document = .{ .connection = client.connection, .request = request, .release_operation = release_operation }, .operation = request.work().identity().operation, .changed_lsn = changed_lsn, .expected = expected, .handle = null, .state = .active };
+    try record.validate();
+    const state = if (vacant.state) |previous| try self.write(client, previous, record) else try self.bindInitial(client, vacant.index, record);
+    record.document.?.receipt = try pinDocument(client, request);
     self.entries[vacant.index] = .{ .record = record, .state = state, .users = 1 };
     return record;
 }
+
+/// An interactive revision has one reader. Persist its exact acquire and
+/// release identities before pinning. Closing or replacement settles that pin.
+pub fn acquireRevision(self: *Self, client: c.DirectTableClient, revision: Document.Revision) !Record {
+    if (client.transaction != null) return error.InvalidTransactionRead;
+    const ids = try self.documentOperations(client);
+    const request = try revision.bind(client, ids.acquire);
+    try self.mutex.lock(self.io);
+    defer self.mutex.unlock(self.io);
+    errdefer self.requireCleanup();
+    const vacant = try self.vacate(client, null);
+    return self.publishDocument(client, vacant, .{ .revision = request }, ids.release, request.expected.?, request.expected.?.next_lsn);
+}
+
 /// A connection releases only its in-memory borrow. Durable cache pins survive
 /// between statements and are evicted under pressure or reconciled after restart.
 pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
@@ -524,7 +566,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
         if (entry.status == .superseded and entry.users == 0) self.notifyRetirement();
-        if (entry.record.stream != null and entry.users == 0) {
+        if (entry.users == 0 and (entry.record.stream != null or (entry.record.document != null and entry.record.document.?.request == .revision))) {
             var closing = entry.*;
             slot.* = null;
             closing.record.state = .closing;
