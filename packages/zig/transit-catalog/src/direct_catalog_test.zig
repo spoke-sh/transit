@@ -2846,7 +2846,7 @@ test "catalog directory walk retains seed declarations across bounded page paths
     try catalog.store.index.begin(64 * 1024 * 1024);
     defer catalog.store.index.end();
     for (100..173) |id| {
-        const entry: r.Entry = .{ .object = id, .partition = id, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
+        const entry: r.Entry = .{ .object = id, .partition = id, .seed = null, .log = null, .document = null, .descriptor = null, .connector = null };
         reference = try catalog.store.tree().put(reference, try r.idKey(id), try r.pageValue(entry));
     }
     basis.next_partition = 173;
@@ -2879,7 +2879,7 @@ test "catalog directory walk retains seed declarations across bounded page paths
     try t.expect(try skip.next(t.allocator, &index) == null);
 
     // A typed object directory must not reinterpret a mismatched object key.
-    const foreign: r.Entry = .{ .object = 99, .partition = 99, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = null };
+    const foreign: r.Entry = .{ .object = 99, .partition = 99, .seed = null, .log = null, .document = null, .descriptor = null, .connector = null };
     const invalid = try catalog.store.tree().put(null, try r.idKey(98), try r.pageValue(foreign));
     var corrupt = try c.DirectCatalogWalk.init(basis, .{ .reference = invalid, .kind = .objects });
     try t.expect((try corrupt.next(t.allocator, &index)).? == .page);
@@ -6297,8 +6297,7 @@ test "catalog Document tree publishes only verified partition genesis and resume
     var catalog = try owner(&wal, &objects);
     defer catalog.deinit();
     var access: Access = .{ .missing_document = true, .exclusive = true };
-    var policy = access.policy();
-    policy.native_resource = null;
+    const policy = access.policy();
     try catalog.initialize(policy);
     const request = try documentTreeCreation(17, 100, "manuscripts", 3);
     const intent = request.intent;
@@ -11788,7 +11787,7 @@ test "SOURCE maximum control record stays within the unchanged sixteen KiB WAL b
         defer t.allocator.free(encoded);
         if (encoded.len + 40 > 16 * 1024) std.debug.print("SOURCE {s} maximum record: {d} bytes\n", .{ @tagName(action), encoded.len + 40 });
         try t.expect(encoded.len + 40 <= 16 * 1024);
-        var entry: r.Entry = .{ .object = 1, .partition = 0, .seed = null, .resource = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = 1, .state = operation.resulting } };
+        var entry: r.Entry = .{ .object = 1, .partition = 0, .seed = null, .log = null, .document = null, .descriptor = null, .connector = .{ .at = 1, .state = operation.resulting } };
         connectorMaximumWidths(r.Entry, &entry);
         const page = try r.pageValue(entry);
         try t.expectEqualDeep(entry, try r.fromValue(r.Entry, t.allocator, page));
