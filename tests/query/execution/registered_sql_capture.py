@@ -214,4 +214,5 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
             client.http.close()
         stop()
     print('Native SQL recovered the original account token and bound SELECT across gateway replacement, '
-          'then returned the Table, joined Table and Document rows with their original observations.', flush=True)
+          'then returned Table, joined Table and Document results. The named projection counted two list elements '
+          'under its original requester from a fresh default session.', flush=True)

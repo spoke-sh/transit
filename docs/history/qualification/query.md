@@ -9,6 +9,24 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Named Document projection and SQL gateway replacement — 2026-11-30
+
+The native gateway and proof caller built from `cb74b3d85` ran the
+`retained-host` schedule with the fixture construction correction in
+`60341ef99`. Principal 106 selected two list elements through the named
+`notes` source. The terminal aggregate was 2. Repeating the fetch returned the
+same rows and single-revision receipt. A second query captured the same
+parameter while the registered worker was suspended. After gateway replacement,
+the account resolved the original token in its default session and read the
+result under the recorded source requester. Its pin differed from the
+interactive pin and both receipts named the same Document cut. The Table,
+joined Table and collection schedules also completed. The first attempt
+stopped while importing the Python fixture.
+
+The separate `document-pin-refresh` and `document-pin-reopen` schedules
+passed on the same binaries. They exercised acquisition and release of an
+independent single-revision pin alongside the collection cache on local disk.
+
 ## Registered Document revision queries on local disk — 2026-11-30
 
 With the Queue clock fixture at `3361d1847` and the direct caller at
