@@ -632,7 +632,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqualDeep(mutation.lineage.replica.?, sync.predecessor.?.replica);
     try t.expect((try owner.resynchronize(target, @splat(0xe9), policy.guard())).predecessor == null);
     const path: []const []const u8 = &.{ "nested", &long_name };
-    var cursor = try owner.causalCursor(read, path, policy.guard());
+    var cursor = try owner.causalCursor(read, path, null, policy.guard());
     var tampered = cursor;
     tampered.offset = 240;
     try t.expectError(error.InvalidDocumentCursor, owner.readCausalPage(tampered, path, policy.guard()));
@@ -648,23 +648,23 @@ test "document partition evaluates causal trees pages large values and recovers 
     }
     try t.expectEqual(long_value.len, consumed);
     try t.expect(cursor.complete);
-    var null_cursor = try owner.causalCursor(read, &.{"f0"}, policy.guard());
+    var null_cursor = try owner.causalCursor(read, &.{"f0"}, null, policy.guard());
     const null_page = (try owner.readCausalPage(null_cursor, &.{"f0"}, policy.guard())).?;
     try t.expectEqual(.null_value, null_page.status);
     null_cursor = null_page.cursor;
     try t.expect((try owner.readCausalPage(null_cursor, &.{"f0"}, policy.guard())) == null);
-    const missing = try owner.causalCursor(read, &.{"absent"}, policy.guard());
+    const missing = try owner.causalCursor(read, &.{"absent"}, null, policy.guard());
     try t.expectEqual(.missing, (try owner.readCausalPage(missing, &.{"absent"}, policy.guard())).?.status);
-    const wrong_type = try owner.causalCursor(read, &.{ "f0", "child" }, policy.guard());
+    const wrong_type = try owner.causalCursor(read, &.{ "f0", "child" }, null, policy.guard());
     try t.expectEqual(.type_error, (try owner.readCausalPage(wrong_type, &.{ "f0", "child" }, policy.guard())).?.status);
-    const fresh = try owner.causalCursor(read, path, policy.guard());
+    const fresh = try owner.causalCursor(read, path, null, policy.guard());
     policy.deny_at = policy.calls + 2;
     try t.expectError(error.PermissionDenied, owner.readCausalPage(fresh, path, policy.guard()));
     policy.deny_at = std.math.maxInt(usize);
     const short_read = try owner.beginRead(.{ .target = target, .operation = operation(5), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 100 }, policy.guard());
-    try t.expectError(error.DocumentReadLimitExceeded, owner.readCausalPage(try owner.causalCursor(short_read, path, policy.guard()), path, policy.guard()));
+    try t.expectError(error.DocumentReadLimitExceeded, owner.readCausalPage(try owner.causalCursor(short_read, path, null, policy.guard()), path, policy.guard()));
     const short_steps = try owner.beginRead(.{ .target = target, .operation = operation(20), .from_revision = 1, .through_revision = 1, .max_steps = 1, .max_bytes = 6000 }, policy.guard());
-    try t.expectError(error.DocumentReadLimitExceeded, owner.readCausalPage(try owner.causalCursor(short_steps, path, policy.guard()), path, policy.guard()));
+    try t.expectError(error.DocumentReadLimitExceeded, owner.readCausalPage(try owner.causalCursor(short_steps, path, null, policy.guard()), path, policy.guard()));
     var foreign_buffer: [16384]u8 = undefined;
     @memcpy(foreign_buffer[0..bytes.len], bytes);
     foreign_buffer[8] ^= 1;
@@ -713,7 +713,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     const absent = try owner.readTransaction(t.allocator, tx_source, tx_pin, null, .{ .causal_path = .{ .target = target, .path = &.{"absent_field"} } }, policy.guard());
     try t.expectEqual(.missing, absent.causal_path.status.?);
     try t.expectEqual(0, absent.causal_path.alternatives);
-    const conflict_first = (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, policy.guard()), path, policy.guard())).?;
+    const conflict_first = (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, null, policy.guard()), path, policy.guard())).?;
     try t.expectEqual(.conflict, conflict_first.status);
     try t.expectEqual(@as(u32, 2), conflict_first.alternatives);
     try t.expectEqual(@as(u16, 0), conflict_first.data.len);
@@ -766,7 +766,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqualDeep(tx_conflict, (try owner.readTransaction(t.allocator, try owner.inspectTransactionPin(tx_pin, policy.guard()), tx_pin, null, read_path, policy.guard())).causal_path);
     try owner.releaseTransactionPin(tx_pin, policy.guard());
     try t.expectEqualDeep(epoch_two, try owner.publishCheckpoint(checkpoint, checkpoint_bytes, policy.guard()));
-    try t.expectEqualDeep(conflict_first, (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, policy.guard()), path, policy.guard())).?);
+    try t.expectEqualDeep(conflict_first, (try owner.readCausalPage(try owner.causalCursor(conflict_read, path, null, policy.guard()), path, policy.guard())).?);
     const checkpoint_read = try owner.beginRead(.{ .target = target, .operation = operation(102), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
     try t.expectEqualDeep(epoch_two.cut, (try owner.acceptedChange(t.allocator, checkpoint_read, 6000, policy.guard())).checkpoint);
     const old_change = (try owner.acceptedChange(t.allocator, conflict_read, 6000, policy.guard())).mutation;
@@ -774,7 +774,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqualDeep(third, old_change.receipt);
     try t.expectEqualSlices(u8, concurrent_bytes, old_change.payload);
     try t.expect((try owner.resynchronize(target, header.replica, policy.guard())).predecessor == null);
-    const restored = (try owner.readCausalPage(try owner.causalCursor(checkpoint_read, path, policy.guard()), path, policy.guard())).?;
+    const restored = (try owner.readCausalPage(try owner.causalCursor(checkpoint_read, path, null, policy.guard()), path, policy.guard())).?;
     try t.expectEqual(.conflict, restored.status);
     try t.expectEqual(2, restored.alternatives);
     try t.expect(std.mem.allEqual(u8, &restored.dot.?.replica, 0));
@@ -782,7 +782,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     try t.expectEqualStrings("concurrent", restored_last.data.slice());
     try t.expect(restored.dot.?.sequence < restored_last.dot.?.sequence);
     const nested_path = [_][]const u8{"nested"};
-    const parent = (try owner.readCausalPage(try owner.causalCursor(checkpoint_read, &nested_path, policy.guard()), &nested_path, policy.guard())).?.dot.?;
+    const parent = (try owner.readCausalPage(try owner.causalCursor(checkpoint_read, &nested_path, null, policy.guard()), &nested_path, policy.guard())).?.dot.?;
     var observed: [52]u8 = undefined;
     observed[0..26].* = restored.dot.?.bytes();
     observed[26..52].* = restored_last.dot.?.bytes();
@@ -804,7 +804,7 @@ test "document partition evaluates causal trees pages large values and recovers 
     const historical = try owner.beginRead(.{ .target = target, .operation = operation(104), .from_revision = 3, .through_revision = 3, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
     try t.expectEqual(4, historical.cut.accepted_revision);
     try t.expectEqualDeep(epoch_two.cut, (try owner.acceptedChange(t.allocator, historical, 6000, policy.guard())).checkpoint);
-    try t.expectEqualDeep(restored.dot, (try owner.readCausalPage(try owner.causalCursor(historical, path, policy.guard()), path, policy.guard())).?.dot);
+    try t.expectEqualDeep(restored.dot, (try owner.readCausalPage(try owner.causalCursor(historical, path, null, policy.guard()), path, policy.guard())).?.dot);
     try t.expectEqualDeep(epoch_mutation.lineage.replica.?, (try owner.resynchronize(target, header.replica, policy.guard())).predecessor.?.replica);
     policy.deny_at = policy.calls + 1;
     try t.expectError(error.PermissionDenied, owner.acceptedChange(t.allocator, read, 6000, policy.guard()));
@@ -832,7 +832,7 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
     _ = try s.DocumentInitialization.initialize(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard());
     var owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
     defer owner.deinit();
-    const header: logical.Header = .{ .definition = p.Growth.definition_bytes, .document = @splat(0x81), .replica = @splat(0x91), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 10 };
+    const header: logical.Header = .{ .definition = p.Growth.definition_bytes, .document = @splat(0x81), .replica = @splat(0x91), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 15 };
     const a = header.dot(0);
     const b = header.dot(1);
     const first_span = header.dot(2);
@@ -850,6 +850,11 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
         .{ .object = a, .sequence = .{ .erase = .{ .span = first_span, .start = 0, .end = 239 } }, .value = null },
         .{ .object = a, .sequence = .{ .insert = .{ .span = first_span, .offset = 239 } }, .value = .{ .kind = .string, .bytes = "é" } },
         .{ .object = b, .sequence = .{ .insert = .{} }, .value = .{ .kind = .null_value } },
+        .{ .field = "maps", .value = .{ .kind = .list } },
+        .{ .object = header.dot(10), .sequence = .{ .insert = .{} }, .value = .{ .kind = .map } },
+        .{ .object = header.dot(11), .field = "name", .value = .{ .kind = .string, .bytes = "inside" } },
+        .{ .object = header.dot(11), .field = "parts", .value = .{ .kind = .text } },
+        .{ .object = header.dot(13), .sequence = .{ .insert = .{} }, .value = .{ .kind = .string, .bytes = "part" } },
     };
     var buffer: [4096]u8 = undefined;
     const bytes = try logical.encode(header, &ops, &buffer);
@@ -858,11 +863,11 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
     const accepted = try owner.applyCausal(mutation, bytes, policy.guard());
     try t.expectEqual(1, accepted.unresolved_conflicts);
     const read = try owner.beginRead(.{ .target = target, .operation = operation(3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
-    const initial = try owner.sequenceCursor(read, &.{"text"}, 0, policy.guard());
+    const initial = try owner.sequenceCursor(read, &.{"text"}, 0, null, policy.guard());
     var tampered = initial;
     tampered.object = b;
     try t.expectError(error.InvalidDocumentCursor, owner.readSequencePage(tampered, policy.guard()));
-    try t.expectError(error.DocumentSequenceMissing, owner.sequenceCursor(read, &.{"list"}, 1, policy.guard()));
+    try t.expectError(error.DocumentSequenceMissing, owner.sequenceCursor(read, &.{"list"}, 1, null, policy.guard()));
     const cut = read.cut;
     var checkpoint_buffer: [s.DocumentLogicalState.max_bytes]u8 = undefined;
     const baseline = try owner.previewCheckpoint(target, cut, &checkpoint_buffer, policy.guard());
@@ -871,7 +876,7 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
     owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
     const after = try owner.beginRead(.{ .target = target, .operation = operation(5), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
     for ([_]doc.Read.Receipt{ read, after }, 0..) |pinned, i| {
-        var cursor = try owner.sequenceCursor(pinned, &.{"text"}, 0, policy.guard());
+        var cursor = try owner.sequenceCursor(pinned, &.{"text"}, 0, null, policy.guard());
         if (i == 0) try t.expectEqualDeep(initial, cursor) else try t.expect(std.mem.allEqual(u8, &cursor.object.replica, 0));
         var text_bytes: [32]u8 = undefined;
         var length: usize = 0;
@@ -892,7 +897,31 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
         policy.deny_at = policy.calls + 2;
         try t.expectError(error.PermissionDenied, owner.readSequencePage(cursor, policy.guard()));
         policy.deny_at = std.math.maxInt(usize);
-        var items = try owner.sequenceCursor(pinned, &.{"list"}, 0, policy.guard());
+        var maps = try owner.sequenceCursor(pinned, &.{"maps"}, 0, null, policy.guard());
+        var selected: ?s.DocumentPartition.SequenceMap = null;
+        while (try owner.readSequencePage(maps, policy.guard())) |page| {
+            if (page.part == .element) {
+                try t.expectEqual(.map, page.part.element.kind);
+                selected = .{ .cursor = maps, .assignment = page.part.element.assignment };
+                break;
+            }
+            maps = page.cursor;
+        }
+        const parent = selected orelse return error.MissingMapElement;
+        const field = try owner.causalCursor(pinned, &.{"name"}, parent, policy.guard());
+        const value_page = (try owner.readCausalPage(field, &.{"name"}, policy.guard())).?;
+        try t.expectEqualStrings("inside", value_page.data.slice());
+        try t.expect(try owner.readCausalPage(value_page.cursor, &.{"name"}, policy.guard()) == null);
+        var foreign = field;
+        foreign.object = .root;
+        try t.expectError(error.InvalidDocumentCursor, owner.readCausalPage(foreign, &.{"name"}, policy.guard()));
+        var wrong = parent;
+        wrong.assignment = b;
+        try t.expectError(error.DocumentSequenceMissing, owner.causalCursor(pinned, &.{"name"}, wrong, policy.guard()));
+        const nested = try owner.sequenceCursor(pinned, &.{"parts"}, 0, parent, policy.guard());
+        try t.expectEqual(.text, nested.kind);
+        try t.expect(nested.steps > maps.steps);
+        var items = try owner.sequenceCursor(pinned, &.{"list"}, 0, null, policy.guard());
         var found: usize = 0;
         while (try owner.readSequencePage(items, policy.guard())) |page| {
             if (page.part == .element) {

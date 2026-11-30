@@ -257,7 +257,11 @@ closure. The requester's delegation binds the job, source ordinal, upload
 location, statement and limits. For KV, it also binds the exact binary prefix
 and source frontier. Rows expose the original typed key and value in binary key
 order. For Documents, select a declared SQL row collection or project typed fields from an exact revision. Each output field selects a
-causal path or an ordered node. All fields use the same revision pin and share
+causal path or an ordered node. A revision query can expand one causal list into
+rows in its retained order. A field can read from the Document root, the current
+element or a path inside its map. It can also return the insertion's replica,
+sequence and ordinal to identify that element across edits. An empty list yields
+zero rows. All fields use the same revision pin and share
 the request, byte and traversal budgets. The sealed request
 identifies the selection and the signed acquisition fixes the read range and
 budgets. A row collection retains the original SQL schema. An explicitly bound

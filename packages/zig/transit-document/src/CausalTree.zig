@@ -88,8 +88,12 @@ pub fn CausalTree(comptime Index: type) type {
         pub const Status = enum { value, null_value, missing, type_error, conflict };
         pub const View = struct { status: Status, depth: u16, encountered: ?m.Kind = null, slot: ?Index.Key = null, count: u32 = 0 };
         pub fn lookup(self: *Self, store: anytype, path: []const []const u8) !View {
-            if (path.len == 0 or path.len > self.limits.depth) return error.DocumentPathCapacity;
-            var object: m.Dot = .root;
+            return self.lookupFrom(store, .root, path);
+        }
+        pub fn lookupFrom(self: *Self, store: anytype, start: m.Dot, path: []const []const u8) !View {
+            const depth_ = try self.depth(store, start);
+            if (depth_ > self.limits.depth or path.len == 0 or path.len > self.limits.depth - depth_) return error.DocumentPathCapacity;
+            var object = start;
             for (path, 0..) |name, i| {
                 if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalOperation;
                 const path_depth: u16 = @intCast(i + 1);

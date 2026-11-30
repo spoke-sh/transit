@@ -13,6 +13,7 @@ const Scan = struct {
     receipt: c.DirectDocumentData.ReadReceipt,
     data: union(enum) {
         rows: c.DirectDocumentRows,
+        expansion: *q.DirectDocumentProjection.Expansion,
         projection: struct { output: std.heap.ArenaAllocator, cells: []const f.Types.Values.Cell, requests: u64 },
     },
     request_limit: u64,
@@ -21,6 +22,7 @@ const Scan = struct {
     pub fn deinit(self: *Scan) void {
         switch (self.data) {
             .rows => |*rows| rows.deinit(),
+            .expansion => |source| source.deinit(),
             .projection => |*value| value.output.deinit(),
         }
         self.* = undefined;
@@ -36,6 +38,11 @@ const Scan = struct {
                 self.complete = value == null;
                 return value;
             },
+            .expansion => |source| {
+                const cells = try source.next();
+                self.complete = cells == null;
+                return cells;
+            },
             .projection => |*value| {
                 self.complete = true;
                 return value.cells;
@@ -45,6 +52,7 @@ const Scan = struct {
     pub fn check(self: *Scan, client: c.DirectTableClient) !void {
         const count = switch (self.data) {
             .rows => |*r| &r.requests,
+            .expansion => |source| &source.requests,
             .projection => |*v| &v.requests,
         };
         if (count.* > self.request_limit or self.request_limit - count.* < 2) return error.QueryPageBudget;
@@ -100,6 +108,10 @@ pub fn open(client: c.DirectTableClient, retained: Remote.Retained, projection: 
             defer descriptor.deinit();
             var plan = try statement.compile(allocator, name, descriptor.type, basis, &.{}, .{}, null);
             errdefer plan.deinit();
+            if (selection.expand != null) {
+                scan.data = .{ .expansion = try q.DirectDocumentProjection.Expansion.init(allocator, client, r, selection, limits) };
+                break :logical plan;
+            }
             var output = std.heap.ArenaAllocator.init(allocator);
             errdefer output.deinit();
             var scratch = std.heap.ArenaAllocator.init(allocator);

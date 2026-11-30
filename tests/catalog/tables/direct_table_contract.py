@@ -13,7 +13,7 @@ import jsonschema
 from interfaces.http.serving import Key
 
 root = ROOT
-definition = "bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce"
+definition = "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b"
 raw = sys.stdin.buffer.read()
 schema = json.loads(raw)
 jsonschema.Draft202012Validator.check_schema(schema)

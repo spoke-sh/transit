@@ -6936,11 +6936,11 @@
         "DocumentReadMissing": 1,
         "DocumentSingleRevisionRequired": 1,
         "InvalidDocumentAuthority": 4,
-        "InvalidDocumentCursor": 7,
+        "InvalidDocumentCursor": 8,
         "InvalidDocumentMutation": 2,
         "InvalidDocumentRead": 2,
         "InvalidDocumentReplicaState": 1,
-        "InvalidDocumentResponse": 65,
+        "InvalidDocumentResponse": 68,
         "InvalidDocumentRow": 1,
         "InvalidDocumentStatement": 1,
         "TableDelegationDenied": 1,
@@ -7047,7 +7047,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 155,
+        "try": 159,
         "catch": 1
       },
       "imports": [
@@ -15395,6 +15395,7 @@
         "CausalTree().<return>.fieldKey()": "<inferred>",
         "CausalTree().<return>.get()": "<inferred>",
         "CausalTree().<return>.lookup()": "<inferred>",
+        "CausalTree().<return>.lookupFrom()": "<inferred>",
         "CausalTree().<return>.partKey()": "<inferred>",
         "CausalTree().<return>.put()": "<inferred>",
         "CausalTree().<return>.readSequence()": "<inferred>",
@@ -15406,7 +15407,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 60,
+        "try": 61,
         "catch": 2
       },
       "imports": [
@@ -23384,7 +23385,7 @@
           "deadline"
         ],
         "Definition": [
-          "bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce"
+          "e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b"
         ],
         "Effect.phase": [
           "pending",
@@ -25817,11 +25818,14 @@
     "packages/zig/transit-query-direct/src/DirectDocumentProjection.zig": {
       "errors": {
         "DocumentConflictLimitExceeded": 1,
-        "DocumentPartitionRecovering": 5,
-        "DocumentProjectionCapacity": 1,
+        "DocumentPartitionRecovering": 7,
+        "DocumentProjectionCapacity": 2,
         "DocumentSingleRevisionRequired": 1,
-        "InvalidDocumentProjection": 1,
-        "InvalidDocumentResponse": 34,
+        "InvalidDocumentProjection": 8,
+        "InvalidDocumentResponse": 42,
+        "QueryExpansionConflict": 1,
+        "QueryExpansionMissing": 1,
+        "QueryExpansionTypeError": 1,
         "QueryPageBudget": 3,
         "QueryResultBudget": 7,
         "QueryWorkBudget": 2,
@@ -25830,26 +25834,38 @@
       "outcomes": {
         "Selector": [
           "causal_path",
+          "element_path",
+          "element_identity",
           "ordered_node"
+        ],
+        "Selector.element_identity": [
+          "replica",
+          "sequence",
+          "ordinal"
         ]
       },
       "error_sets": {},
       "error_returns": {
+        "Expansion.init()": "<inferred>",
+        "Expansion.next()": "<inferred>",
+        "Item.cell()": "anyerror",
         "QueryRun.charge()": "<inferred>",
         "QueryRun.fetch()": "<inferred>",
         "QueryRun.newCells()": "<inferred>",
         "Selection.validate()": "<inferred>",
         "Selector.validate()": "<inferred>",
+        "elementValue()": "anyerror",
         "encodedSize()": "<inferred>",
+        "nextElement()": "<inferred>",
         "orderedCell()": "<inferred>",
         "read()": "<inferred>",
         "readOrdered()": "<inferred>",
         "scalar()": "<inferred>",
         "sequenceValue()": "anyerror"
       },
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 3,
       "propagation": {
-        "try": 40,
+        "try": 62,
         "catch": 0
       },
       "imports": [
@@ -25862,7 +25878,7 @@
         "DocumentRecoveryRequired": 1,
         "DocumentSingleRevisionRequired": 1,
         "IncompleteSource": 2,
-        "InvalidDocumentProjection": 2,
+        "InvalidDocumentProjection": 3,
         "InvalidDocumentResponse": 1,
         "InvalidQueryRequest": 2
       },
@@ -25885,7 +25901,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 15,
+        "try": 16,
         "catch": 1
       },
       "imports": [
@@ -26589,6 +26605,7 @@
       "outcomes": {
         "Scan.data": [
           "rows",
+          "expansion",
           "projection"
         ]
       },
@@ -26603,7 +26620,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 18,
+        "try": 20,
         "catch": 0
       },
       "imports": [
@@ -46626,19 +46643,19 @@
         "DocumentRevisionBeyondCut": 3,
         "DocumentRevisionConflict": 5,
         "DocumentRevisionExhausted": 1,
-        "DocumentSequenceMissing": 3,
+        "DocumentSequenceMissing": 5,
         "DocumentSingleRevisionRequired": 4,
         "DocumentStateObjectMissing": 1,
         "DocumentStatementScanLimit": 3,
         "DocumentTransactionSourceMissing": 2,
         "DocumentTransactionSourceReleased": 2,
-        "DocumentTypeError": 2,
+        "DocumentTypeError": 3,
         "DuplicatePrimaryKey": 2,
         "IncompatibleDefinition": 2,
         "InvalidDocumentArchive": 2,
         "InvalidDocumentCheckpoint": 3,
         "InvalidDocumentCollection": 3,
-        "InvalidDocumentCursor": 17,
+        "InvalidDocumentCursor": 18,
         "InvalidDocumentLineage": 8,
         "InvalidDocumentMerge": 1,
         "InvalidDocumentMutation": 3,
@@ -46773,6 +46790,8 @@
         "logicalCheckpoint()": "<inferred>",
         "lookupHead()": "<inferred>",
         "lookupHeadAt()": "<inferred>",
+        "mapOrigin()": "<inferred>",
+        "mapPathHash()": "<inferred>",
         "nextPosition()": "<inferred>",
         "observeHead()": "<inferred>",
         "observeRowKey()": "<inferred>",
@@ -46837,7 +46856,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 782,
+        "try": 786,
         "catch": 13
       },
       "imports": [

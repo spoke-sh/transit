@@ -162,9 +162,9 @@ pub const Request = union(enum) {
     checkpoint_preview: struct { target: doc.Target, expected: doc.Cut },
     cursor: doc.Read.Receipt,
     revision: doc.Read.Cursor,
-    causal_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8 },
+    causal_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8, parent: ?P.SequenceMap = null },
     causal_page: struct { receipt: doc.Read.Receipt, path: []const []const u8, cursor: P.CausalCursor },
-    sequence_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8, selected: u32 },
+    sequence_cursor: struct { receipt: doc.Read.Receipt, path: []const []const u8, selected: u32, parent: ?P.SequenceMap = null },
     sequence_child: struct { receipt: doc.Read.Receipt, cursor: P.SequenceCursor, assignment: @FieldType(P.SequenceCursor, "object") },
     sequence_page: struct { receipt: doc.Read.Receipt, cursor: P.SequenceCursor },
     ordered_cursor: struct { receipt: doc.Read.Receipt, selection: P.OrderedSelection },
@@ -259,7 +259,13 @@ pub const Request = union(enum) {
                 try checkPath(v.path);
                 if (@hasField(@TypeOf(v), "cursor")) {
                     try checkRead(v.receipt, v.cursor);
-                    if (!std.meta.eql(try P.pathHash(v.path), v.cursor.path)) return error.InvalidDocumentCursor;
+                    try v.cursor.object.validate(true);
+                    if (!std.meta.eql(try P.mapPathHash(v.cursor.object, v.path), v.cursor.path)) return error.InvalidDocumentCursor;
+                } else if (v.parent) |parent| {
+                    try parent.assignment.validate(false);
+                    try checkRead(v.receipt, parent.cursor);
+                    try checkSequence(parent.cursor);
+                    if (parent.cursor.kind != .list or parent.cursor.complete or parent.cursor.offset != 0) return error.InvalidDocumentCursor;
                 }
             },
             inline .sequence_page, .sequence_child => |v, tag| {
@@ -443,16 +449,24 @@ pub const Result = union(enum) {
                 if (self != .causal_cursor) return error.InvalidDocumentResponse;
                 const got = self.causal_cursor;
                 try checkRead(v.receipt, got);
-                if (!std.meta.eql(try P.pathHash(v.path), got.path) or got.complete or got.assignment != 0 or got.offset != 0 or got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
+                const object: @TypeOf(got.object) = if (v.parent) |parent| parent.assignment else .root;
+                if (!got.object.eql(object) or !std.meta.eql(try P.mapPathHash(object, v.path), got.path) or
+                    got.complete or got.assignment != 0 or got.offset != 0) return error.InvalidDocumentResponse;
+                if (v.parent) |parent| {
+                    if (got.steps <= parent.cursor.steps or got.bytes != parent.cursor.bytes) return error.InvalidDocumentResponse;
+                } else if (got.steps != 0 or got.bytes != 0) return error.InvalidDocumentResponse;
             },
             .sequence_cursor => |v| {
                 if (self != .sequence_cursor) return error.InvalidDocumentResponse;
                 const got = self.sequence_cursor;
                 try checkRead(v.receipt, got);
                 try checkSequence(got);
-                if (!std.meta.eql(try P.pathHash(v.path), got.path) or got.selected != v.selected or
+                const object: @TypeOf(got.object) = if (v.parent) |parent| parent.assignment else .root;
+                if (!std.meta.eql(try P.mapPathHash(object, v.path), got.path) or got.selected != v.selected or
                     !std.meta.eql(got.traversal, @as(@FieldType(P.SequenceCursor, "traversal"), .{})) or
-                    got.element != null or got.complete or got.bytes != 0) return error.InvalidDocumentResponse;
+                    got.element != null or got.complete or got.bytes != (if (v.parent) |parent| parent.cursor.bytes else 0))
+                    return error.InvalidDocumentResponse;
+                if (v.parent) |parent| if (got.steps <= parent.cursor.steps) return error.InvalidDocumentResponse;
             },
             .sequence_child => |v| {
                 if (self != .sequence_cursor) return error.InvalidDocumentResponse;
@@ -529,7 +543,7 @@ pub const Result = union(enum) {
                     page.offset > page.total_bytes or page.data.len > page.total_bytes - page.offset or
                     !std.mem.allEqual(u8, page.data.data[page.data.len..], 0)) return error.InvalidDocumentResponse;
                 if (comptime tag == .causal_page) {
-                    if (!std.meta.eql(v.cursor.path, page.cursor.path) or (page.dot == null) != (page.kind == null) or
+                    if (!page.cursor.object.eql(v.cursor.object) or !std.meta.eql(v.cursor.path, page.cursor.path) or (page.dot == null) != (page.kind == null) or
                         page.data.len != page.cursor.bytes - v.cursor.bytes or page.cursor.assignment < v.cursor.assignment or
                         page.cursor.assignment > page.alternatives) return error.InvalidDocumentResponse;
                     if (page.depth == 0 or page.depth > v.path.len or
@@ -727,9 +741,9 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
             defer step.deinit(scratch);
             break :blk .{ .revision = .{ .revision = step.revision, .state = try w.Binary.encode(output, step.state), .cursor = step.cursor } };
         },
-        .causal_cursor => |v| .{ .causal_cursor = try owner.causalCursor(v.receipt, v.path, current.guard) },
+        .causal_cursor => |v| .{ .causal_cursor = try owner.causalCursor(v.receipt, v.path, v.parent, current.guard) },
         .causal_page => |v| .{ .causal_page = try owner.readCausalPage(v.cursor, v.path, current.guard) },
-        .sequence_cursor => |v| .{ .sequence_cursor = try owner.sequenceCursor(v.receipt, v.path, v.selected, current.guard) },
+        .sequence_cursor => |v| .{ .sequence_cursor = try owner.sequenceCursor(v.receipt, v.path, v.selected, v.parent, current.guard) },
         .sequence_child => |v| .{ .sequence_cursor = try owner.childSequenceCursor(v.cursor, v.assignment, current.guard) },
         .sequence_page => |v| .{ .sequence_page = try owner.readSequencePage(v.cursor, current.guard) },
         .ordered_cursor => |v| .{ .ordered_cursor = try owner.orderedCursor(v.receipt, v.selection, current.guard) },

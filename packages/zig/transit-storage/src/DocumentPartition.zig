@@ -1569,6 +1569,7 @@ pub fn readNextRevision(
 /// A storage-component cursor for one pinned revision and one exact typed map
 /// path. Byte offsets may split UTF-8; consumers assemble the declared value.
 pub const CausalCursor = struct {
+    object: LogicalChange.Dot,
     read: doc.Read.Handle,
     revision: u64,
     path: [32]u8,
@@ -1630,13 +1631,40 @@ fn signPage(self: *Self, value: anytype, comptime domain: []const u8) !@TypeOf(v
 fn signCausal(self: *Self, value: CausalCursor) !CausalCursor {
     return self.signPage(value, "transit.document.causal.page.v1");
 }
-pub fn causalCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, guard: Guard) !CausalCursor {
+/// A relative read selects the map assignment actually visible at a retained
+/// list position. A bare object dot cannot establish reachability.
+pub const SequenceMap = struct { cursor: SequenceCursor, assignment: LogicalChange.Dot };
+const MapOrigin = struct { object: LogicalChange.Dot = .root, steps: u32 = 0, bytes: u32 = 0 };
+
+fn mapOrigin(self: *Self, receipt: doc.Read.Receipt, parent: ?SequenceMap, guard: Guard) !MapOrigin {
+    const selected = parent orelse return .{};
+    const cursor = selected.cursor;
+    if (!std.meta.eql(cursor.read, receipt.handle()) or cursor.revision != receipt.through_revision or
+        cursor.kind != .list or cursor.offset != 0) return error.InvalidDocumentCursor;
+    const page = try self.readSequencePage(cursor, guard) orelse return error.DocumentSequenceMissing;
+    if (page.part != .element or !page.part.element.assignment.eql(selected.assignment)) return error.DocumentSequenceMissing;
+    if (page.part.element.kind != .map) return error.DocumentTypeError;
+    return .{ .object = selected.assignment, .steps = page.cursor.steps, .bytes = page.cursor.bytes };
+}
+
+pub fn mapPathHash(object: LogicalChange.Dot, path: []const []const u8) ![32]u8 {
+    const names = try pathHash(path);
+    if (object.eql(.root)) return names;
+    var digest = std.crypto.hash.sha2.Sha256.init(.{});
+    digest.update("transit.document.sequence.map.v1" ++ "\x00");
+    digest.update(&object.bytes());
+    digest.update(&names);
+    return digest.finalResult();
+}
+
+pub fn causalCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, parent: ?SequenceMap, guard: Guard) !CausalCursor {
     _ = try self.readCursor(receipt, guard);
     if (receipt.request.from_revision != receipt.through_revision) return error.DocumentSingleRevisionRequired;
+    const origin = try self.mapOrigin(receipt, parent, guard);
     defer _ = self.scratch.reset(.retain_capacity);
     const source = try Read.load(self.scratch.allocator(), self.objects, receipt.source);
     try requireCausalPath(path, source.limits);
-    const result = try self.signCausal(.{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try pathHash(path) });
+    const result = try self.signCausal(.{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try mapPathHash(origin.object, path), .object = origin.object, .steps = origin.steps, .bytes = origin.bytes });
     try authorize(guard);
     return result;
 }
@@ -1653,7 +1681,7 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
     try authorize(guard);
     try self.requireReady();
     const signed = try self.signCausal(cursor);
-    if (!std.crypto.timing_safe.eql([32]u8, signed.authentication, cursor.authentication) or !std.mem.eql(u8, &cursor.path, &try pathHash(path))) return error.InvalidDocumentCursor;
+    if (!std.crypto.timing_safe.eql([32]u8, signed.authentication, cursor.authentication) or !std.mem.eql(u8, &cursor.path, &try mapPathHash(cursor.object, path))) return error.InvalidDocumentCursor;
     const pin = try self.requireLivePin(cursor.read);
     const source = try Read.load(self.scratch.allocator(), self.objects, pin.source);
     try self.requirePartition(source.cut.target.partition);
@@ -1669,7 +1697,7 @@ fn readCausalPageInner(self: *Self, cursor: CausalCursor, path: []const []const 
     try source.cut.target.requireHistorical(state.target);
     if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
     var logical_tree: LogicalTree = .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = source.limits.path_depth, .conflicts = source.limits.unresolved_conflicts, .steps = source.request.max_steps - cursor.steps } };
-    const view = logical_tree.lookup(&self.logical_store, path) catch |err| switch (err) {
+    const view = logical_tree.lookupFrom(&self.logical_store, cursor.object, path) catch |err| switch (err) {
         error.DocumentEvaluationBudget => return error.DocumentReadLimitExceeded,
         else => return err,
     };
@@ -1743,13 +1771,14 @@ fn pinnedCausalTree(self: *Self, source: Read.Source, revision: u64, steps: u32)
     if (state.layout != .causal_map) return error.DocumentLogicalLayoutMismatch;
     return .{ .index = .{ .root = state.index }, .summary = .{ .conflicts = state.conflicts }, .limits = .{ .depth = source.limits.path_depth, .conflicts = source.limits.unresolved_conflicts, .steps = source.request.max_steps - steps } };
 }
-pub fn sequenceCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, selected: u32, guard: Guard) !SequenceCursor {
+pub fn sequenceCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []const u8, selected: u32, parent: ?SequenceMap, guard: Guard) !SequenceCursor {
     _ = try self.readCursor(receipt, guard);
+    const origin = try self.mapOrigin(receipt, parent, guard);
     defer _ = self.scratch.reset(.retain_capacity);
     const source = try Read.load(self.scratch.allocator(), self.objects, receipt.source);
     try requireCausalPath(path, source.limits);
-    var logical_tree = try self.pinnedCausalTree(source, receipt.through_revision, 0);
-    const view = try logical_tree.lookup(&self.logical_store, path);
+    var logical_tree = try self.pinnedCausalTree(source, receipt.through_revision, origin.steps);
+    const view = try logical_tree.lookupFrom(&self.logical_store, origin.object, path);
     if (view.slot == null or view.depth != path.len or selected >= view.count) return error.DocumentSequenceMissing;
     const assignment = try logical_tree.assignmentAt(&self.logical_store, view.slot.?, selected);
     const kind: Sequence.Kind = switch (assignment.value.kind) {
@@ -1757,7 +1786,7 @@ pub fn sequenceCursor(self: *Self, receipt: doc.Read.Receipt, path: []const []co
         .list => .list,
         else => return error.DocumentTypeError,
     };
-    const result = try self.signPage(SequenceCursor{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try pathHash(path), .selected = selected, .object = assignment.dot, .kind = kind, .steps = logical_tree.work }, "transit.document.sequence.page.v1");
+    const result = try self.signPage(SequenceCursor{ .read = receipt.handle(), .revision = receipt.through_revision, .path = try mapPathHash(origin.object, path), .selected = selected, .object = assignment.dot, .kind = kind, .steps = origin.steps + logical_tree.work, .bytes = origin.bytes }, "transit.document.sequence.page.v1");
     try authorize(guard);
     return result;
 }

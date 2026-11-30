@@ -775,10 +775,17 @@ fn documentInsert(allocator: std.mem.Allocator, client: c.DirectTableClient, sta
     try t.expectEqual(expected, decision.value.result.document_data.receipt.?.rows.changed);
 }
 
-fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, profile: p.DocumentOperation.Profile, object: u64) !DocumentJob {
+fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, worker: c.DirectTableClient, role: u64, original: Input.Slot, kind: enum { causal, ordered, expanded, empty }, object: u64) !DocumentJob {
     const allocator = arena.allocator();
-    const ordered = profile == .versioned;
-    const name = if (ordered) "ordered_notes" else "causal_notes";
+    const ordered = kind == .ordered;
+    const expands = kind == .expanded or kind == .empty;
+    const profile: p.DocumentOperation.Profile = if (ordered) .versioned else .causal_crdt;
+    const name = switch (kind) {
+        .causal => "causal_notes",
+        .ordered => "ordered_notes",
+        .expanded => "expanded_notes",
+        .empty => "empty_notes",
+    };
     const columns = [_]f.TableSchema.Column{.{ .id = 1, .name = "key", .type = .int64, .nullable = false }};
     const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = try .init(name), .action = .{ .create = .{
         .owner = role,
@@ -791,34 +798,66 @@ fn prepareLogicalJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClien
     const created = (try c.DirectDocumentTreeClient.apply(arena, caller, .{ .operation = .{ .binding = create.binding, .command = .execute, .steps = 16 } })).operation.operation.resulting.?;
     const target: p.DocumentOperation.Target = .{ .partition = .{ .definition = original.definition, .interpretation = created.stored.declaration.interpretation, .partition = 0 }, .document = @splat(9) };
     var raw: [2048]u8 = undefined;
+    const change = c.storage.LogicalDocumentChange;
+    const header: change.Header = .{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = if (kind == .expanded) 6 else 2 };
     const bytes = if (ordered) try c.storage.OrderedDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .epoch = 1, .expected_revision = 0, .nodes = 3, .parts = 0 }, &.{}, &.{
         .{ .depth = 0, .kind = .map },
         .{ .depth = 1, .name = "name", .kind = .string, .value = "ordered" },
         .{ .depth = 1, .name = "active", .kind = .boolean, .value = "\x01" },
-    }, &raw) else try c.storage.LogicalDocumentChange.encode(.{ .definition = p.Growth.definition_bytes, .document = target.document, .replica = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0, .operations = 2 }, &.{
+    }, &raw) else if (kind == .expanded) try change.encode(header, &.{
+        .{ .field = "items", .value = .{ .kind = .list } },
+        .{ .field = "active", .value = .{ .kind = .boolean, .bytes = "\x01" } },
+        .{ .object = header.dot(0), .sequence = .{ .insert = .{} }, .value = .{ .kind = .map } },
+        .{ .object = header.dot(2), .field = "name", .value = .{ .kind = .string, .bytes = "first" } },
+        .{ .object = header.dot(0), .sequence = .{ .insert = .{ .span = header.dot(2), .offset = 1 } }, .value = .{ .kind = .map } },
+        .{ .object = header.dot(4), .field = "name", .value = .{ .kind = .string, .bytes = "second" } },
+    }, &raw) else if (kind == .empty) try change.encode(header, &.{
+        .{ .field = "items", .value = .{ .kind = .list } },
+        .{ .field = "active", .value = .{ .kind = .boolean, .bytes = "\x01" } },
+    }, &raw) else try change.encode(header, &.{
         .{ .field = "name", .value = .{ .kind = .string, .bytes = "causal" } },
         .{ .field = "active", .value = .{ .kind = .boolean, .bytes = "\x01" } },
     }, &raw);
-    const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = if (ordered) 1 else 2, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
+    const mutation: p.DocumentOperation.Mutation = .{ .operation = op(caller, object + 2), .target = target, .payload = c.storage.LogBatch.content(bytes), .operations = if (ordered) 1 else header.operations, .lineage = .{ .profile = profile, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .raw_span = null, .replica = if (ordered) null else .{ .id = @splat(9), .epoch = 1, .sequence = 1, .preceding_sequence = 0 } } };
     _ = try c.DirectDocumentClient.apply(arena, caller, .{ .apply = .{ .work = .{ .mutation = mutation }, .payload = try w.Binary.encode(allocator, bytes) } });
     const head = (try c.DirectDocumentClient.apply(arena, caller, .{ .head = target })).head.?.live.cut;
     const acquisition: q.direct.DirectDocumentRetention.Acquisition = .{ .revision = .{ .target = target, .operation = op(caller, object + 3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 262144 } };
-    const schema: f.Types.Type = .{ .structure = &.{ .{ .name = "label", .type = .utf8 }, .{ .name = "enabled", .type = .boolean } } };
+    const fields = [_]f.Types.Field{
+        .{ .name = "label", .type = .utf8 },     .{ .name = "enabled", .type = .boolean },
+        .{ .name = "replica", .type = .binary }, .{ .name = "sequence", .type = .uint64 },
+        .{ .name = "ordinal", .type = .uint64 },
+    };
+    const schema: f.Types.Type = .{ .structure = if (expands) &fields else fields[0..2] };
     var buffer: [1024]u8 = undefined;
     const projection: q.direct.DirectDocumentRetention.Projection = .{
-        .selectors = if (ordered) &.{ .{ .ordered_node = 1 }, .{ .ordered_node = 2 } } else &.{ .{ .causal_path = &.{"name"} }, .{ .causal_path = &.{"active"} } },
+        .selectors = switch (kind) {
+            .ordered => &.{ .{ .ordered_node = 1 }, .{ .ordered_node = 2 } },
+            .expanded, .empty => &.{
+                .{ .element_path = &.{"name"} },   .{ .causal_path = &.{"active"} },
+                .{ .element_identity = .replica }, .{ .element_identity = .sequence },
+                .{ .element_identity = .ordinal },
+            },
+            .causal => &.{ .{ .causal_path = &.{"name"} }, .{ .causal_path = &.{"active"} } },
+        },
+        .expand = if (expands) &.{"items"} else null,
         .schema = try w.Binary.encode(allocator, try schema.encode(&buffer)),
     };
     var invalid = projection;
+    if (projection.expand != null) {
+        invalid.expand = null;
+        try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
+        invalid = projection;
+    }
     invalid.selectors = invalid.selectors[0..1];
     try t.expectError(error.InvalidDocumentProjection, invalid.decode(allocator));
     const source_basis = try Select.Statement.basis(target.partition.interpretation, head.accepted, acquisition.work().identity());
-    var template = try f.LogicalPrepared.init(allocator, try std.fmt.allocPrint(allocator, "SELECT enabled, label FROM {s} WHERE enabled = $1", .{name}), name, schema, source_basis, null);
+    const select = if (expands) "enabled, label, replica, sequence, ordinal" else "enabled, label";
+    var template = try f.LogicalPrepared.init(allocator, try std.fmt.allocPrint(allocator, "SELECT {s} FROM {s} WHERE enabled = $1", .{ select, name }), name, schema, source_basis, null);
     defer template.deinit();
     var bound = try template.bind(allocator, name, schema, source_basis, &.{.{ .boolean = true }}, null);
     defer bound.deinit();
     var encoded: [f.LogicalPlanCodec.max_bytes]u8 = undefined;
-    const selected: Select.Request = .{ .name = name, .plan = try w.Binary.encode(allocator, try f.LogicalPlanCodec.encode(bound.plan, &encoded)), .limits = .{ .requests = 256, .rows = 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
+    const selected: Select.Request = .{ .name = name, .plan = try w.Binary.encode(allocator, try f.LogicalPlanCodec.encode(bound.plan, &encoded)), .limits = .{ .requests = 256, .rows = if (kind == .expanded) 2 else 1, .result_bytes = 65536 }, .document = .{ .acquisition = acquisition, .projection = projection } };
     var slot = original;
     slot.job = op(caller, object + 4);
     slot.request = try selected.commitment(allocator);
@@ -884,8 +923,10 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         _ = try admin.change(.{ .transfer_object = .{ .object = ref, .owner = role } });
         try t.expect(!try writer.commit());
         const logical = [_]DocumentJob{
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .causal_crdt, 92300),
-            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .versioned, 92400),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .causal, 92300),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .ordered, 92400),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .expanded, 92500),
+            try prepareLogicalJob(&arena, caller, worker, role, input.slot, .empty, 92600),
         };
         try dir.writeFile(init.io, .{ .sub_path = logical_file, .data = try p.Json.valueAlloc(allocator, logical) });
         return;
@@ -917,19 +958,29 @@ fn documentJob(init: std.process.Init, caller: c.DirectTableClient, worker: c.Di
         }
     }
     try t.expect(seen[0] and seen[1]);
-    const jobs = (try p.Json.parseFromSliceOwned([2]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(32768)))).value;
-    for (jobs, [_][]const u8{ "causal", "ordered" }) |job, expected| {
+    const jobs = (try p.Json.parseFromSliceOwned([4]DocumentJob, allocator, try dir.readFileAlloc(init.io, logical_file, allocator, .limited(65536)))).value;
+    for (jobs, [_][]const []const u8{ &.{"causal"}, &.{"ordered"}, &.{ "first", "second" }, &.{} }) |job, expected| {
         try t.expectEqual(.complete, try q.direct.RetainedTableJob.run(worker, .{ .slot = job.slot, .connection = worker.connection }, job.grant));
         var logical = try Result.Reader.init(.{ .slot = job.slot, .worker = worker });
         defer logical.deinit();
         const page = try logical.next(caller, allocator);
-        try t.expectEqual(@as(u64, 1), page.total.?);
+        try t.expectEqual(expected.len, page.total.?);
+        try t.expectEqual(expected.len, page.rows);
         var schema = try f.LogicalInspect.infer(allocator, page.arrow, logical.workspace);
         defer schema.deinit();
-        var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, 1, logical.workspace);
+        try t.expectEqualStrings("enabled", schema.descriptor.type.structure[0].name);
+        try t.expectEqualStrings("label", schema.descriptor.type.structure[1].name);
+        var records = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, page.rows, logical.workspace);
         defer records.deinit();
-        try t.expect(records.rows[0].cells[0].value.atom.boolean);
-        try t.expectEqualStrings(expected, records.rows[0].cells[1].value.atom.bytes);
+        for (records.rows, expected, 0..) |row, label, index| {
+            try t.expect(row.cells[0].value.atom.boolean);
+            try t.expectEqualStrings(label, row.cells[1].value.atom.bytes);
+            if (job.request.document.?.projection.?.expand != null) {
+                try t.expectEqualSlices(u8, &@as([16]u8, @splat(9)), row.cells[2].value.atom.bytes);
+                try t.expectEqual(1, row.cells[3].value.atom.unsigned);
+                try t.expectEqual(2 + index * 2, row.cells[4].value.atom.unsigned);
+            }
+        }
     }
 }
 

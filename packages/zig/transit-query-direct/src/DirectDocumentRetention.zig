@@ -24,6 +24,7 @@ pub const Acquisition = union(enum) {
 pub const Projection = struct {
     /// Selectors are ordered exactly like the fields of the canonical Fuze STRUCT.
     selectors: []const q.DirectDocumentProjection.Selector,
+    expand: ?[]const []const u8 = null,
     schema: c.DirectTableProtocol.Binary,
 
     pub fn decode(self: Projection, allocator: std.mem.Allocator) !q.fuze.Types.Decoded {
@@ -33,7 +34,12 @@ pub const Projection = struct {
         var schema = try q.fuze.Types.decode(allocator, bytes);
         errdefer schema.deinit();
         if (schema.type != .structure or schema.type.structure.len != self.selectors.len) return error.InvalidDocumentProjection;
-        for (self.selectors, schema.type.structure) |selector, field| try selector.validate(field);
+        if (self.expand) |path| try c.DirectDocumentData.checkPath(path);
+        for (self.selectors, schema.type.structure) |selector, field| {
+            if (((selector == .element_path or selector == .element_identity) and self.expand == null) or (selector == .ordered_node and self.expand != null))
+                return error.InvalidDocumentProjection;
+            try selector.validate(field);
+        }
         return schema;
     }
 };

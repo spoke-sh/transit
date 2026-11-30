@@ -385,6 +385,15 @@ projection. Ordered numeric lexemes and explicit ordered conflict containers
 are available through the ordered reader. Scalar projection refuses them.
 The caller owns the revision pin and its release.
 
+For a retained job, set the Document projection's `expand` to the path of
+a causal list. An `element_identity` selector projects the insertion's 16-byte
+replica as binary, or its sequence or ordinal as an unsigned 64-bit integer.
+The identity survives a later assignment to that element. The `element_path` selectors address the current element
+with an empty path, or fields inside that map with a nonempty path. A
+`causal_path` selector still starts at the revision's root. The reader
+produces one row per visible element in sequence order, carries all conflicting
+assignments and checks the same live pin through terminal coverage. The
+request and traversal budgets cover the whole scan.
 
 A requester can submit a signed `RetainedResultService.Request` to a query
 Queue's configured result endpoint. Create the read proof with

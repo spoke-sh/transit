@@ -349,6 +349,13 @@ byte chooses one of the following forms.
 | 1, set | Stable list element dot. The assigned value replaces its observed alternatives. Other alternatives survive. |
 | 2, erase | Original insertion dot and little-endian `u32` half-open start and end. Lists use the interval [0, 1). Text endpoints must be UTF-8 scalar boundaries within that insertion. The observed set is empty and the value tag is 255. |
 
+A relative causal field or sequence cursor accepts a signed list position and
+the exact map assignment visible there. The position must belong to the same
+live single-revision receipt. The owner verifies that assignment before signing
+the relative cursor. Each continuation authenticates the map identity and its
+field path and charges the inherited byte and traversal counters. A relative
+path cannot reopen an unlinked map by naming its dot.
+
 Inserts at the same anchor are visited in descending order of birth epoch,
 replica sequence, replica ID and operation ordinal. Checkpoint translation
 preserves that ordering. Erasing original content preserves concurrent children

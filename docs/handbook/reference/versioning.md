@@ -108,7 +108,8 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`bc25f5308fe70a062d75b5b46f293eb5d6a8a09641416d09f40ded21b04cc5ce`.
+`e9ff7ce1f15b1af028cee10951f900b608ab2d4dacaf1494d95ed0a13533292b`.
+Retained Document jobs bind the list path and field selectors. Relative cursors authenticate the selected map assignment on the original revision.
 Query admission records each source's policy objects before acquiring its pin.
 The KV hold response binds its eligibility observation to those objects.
 This definition binds each local installation to its original database audience
