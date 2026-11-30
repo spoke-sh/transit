@@ -122,7 +122,7 @@ def start(fixture, index, started, retained, sample):
         result, = fixture.console('INSERT INTO items (id, value) VALUES (1, 73);')
         assert int(result['completion']['counts']['changed']) == 1, result
     identity = {key: fixture.record()[key] for key in
-                ('installation', 'root_public', 'provision', 'authorization_steps')}
+                ('installation', 'root_public', 'service_grants', 'authorization_steps')}
     if retained is not None:
         assert identity == retained, 'restart replaced retained installation identity'
     fixture.stop()  # Join and flush the bounded diagnostic sink before reading.

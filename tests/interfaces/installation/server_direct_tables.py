@@ -287,7 +287,7 @@ def run(cli, node, host, board, gateway):
         fixture.ready(timeout=300)
         after = fixture.record()
         assert_document_rows(fixture)
-        for name in ('default_table', 'table_registrar_receipt', 'provision', 'authorization_steps'):
+        for name in ('default_table', 'table_registrar_receipt', 'service_grants', 'authorization_steps'):
             assert before[name] == after[name], name
         assert 'application_archive' in schemas()
         original_schema = fixture.sql_session(dict(status=dict(operation=created_schema['identity'])))['operation']
