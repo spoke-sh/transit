@@ -291,7 +291,7 @@ class ConsoleLatencyGate(unittest.TestCase):
                         cycle=cycle,
                         case=case,
                         index=index,
-                        process_count=7,
+                        process_count=4,
                         threads=budgets['resources']['threads_max'],
                         pss_bytes=budgets['resources']['pss_bytes_max'],
                     ))

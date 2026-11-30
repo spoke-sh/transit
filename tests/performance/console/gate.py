@@ -15,6 +15,8 @@ from performance.mutations.mutation_latency import distribution
 from runner.paths import ROOT
 
 DEFINITION = 'transit.console.latency-budgets.v1'
+# Console, server supervisor, native node and SQL gateway in the database profile.
+DATABASE_PROCESSES = 4
 BUDGETS = Path(__file__).with_name('budgets.json')
 DEFAULT_WORKLOAD = {
     'startup_restarts': 2,
@@ -277,8 +279,8 @@ def extract_metrics(startup_records, statement_records, workload=None):
         class_metrics[class_name] = round(float(distribution(values)['p50_ms']), 3)
 
     process_counts = {row.get('process_count') for row in resources}
-    require(len(process_counts) == 1 and next(iter(process_counts)) == 7,
-            f'Expected constant 7 owned processes across statement resources, got {sorted(process_counts)}')
+    require(process_counts == {DATABASE_PROCESSES},
+            f'Expected constant {DATABASE_PROCESSES} owned processes across statement resources, got {sorted(process_counts)}')
     by_cycle = {}
     for row in resources:
         pss = row.get('pss_bytes')
@@ -301,7 +303,7 @@ def extract_metrics(startup_records, statement_records, workload=None):
         'statement_classes': class_metrics,
         'statements': statement_metrics,
         'resources': {
-            'process_count': 7,
+            'process_count': DATABASE_PROCESSES,
             'threads_max': max(row['threads'] for row in resources),
             'pss_bytes_max': max(row['pss_bytes'] for row in resources),
             'cycle_pss_growth_ratio': growth_ratio,
@@ -385,7 +387,7 @@ def freeze_budgets(runs, *, max_regression_pct=20.0, fast_read_threshold_ms=50.0
         },
         'statements': {case: statement_baselines[case] for case in STATEMENT_CASES},
         'resources': {
-            'process_count': 7,
+            'process_count': DATABASE_PROCESSES,
             'threads_max': max(item['resources']['threads_max'] for item in extracted),
             'pss_bytes_max': max(item['resources']['pss_bytes_max'] for item in extracted),
             'cycle_pss_growth_ratio': max(item['resources']['cycle_pss_growth_ratio'] for item in extracted),

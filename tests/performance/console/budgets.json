@@ -98,7 +98,7 @@
     "queue_claim_after_ack": 145.0
   },
   "resources": {
-    "process_count": 7,
+    "process_count": 4,
     "threads_max": 202,
     "pss_bytes_max": 1243122688,
     "cycle_pss_growth_ratio": 1.0247,
