@@ -850,10 +850,12 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
                 initial_storage = settings.get("storage", {})
-                def actor_restart(maintenance=False):
+                def actor_restart(maintenance=False, *, offline=None):
                     nonlocal authority
                     authority.kill()
                     authority.wait(timeout=15)
+                    if offline is not None:
+                        offline(settings)
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 25, "operation_timeout_ms": 10000}
                         settings["storage"] = initial_storage | {"maintenance": {"collection_every_records": 1_000_000_000,

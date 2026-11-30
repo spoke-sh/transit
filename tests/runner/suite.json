@@ -69,6 +69,7 @@
       "test::direct-state-transaction",
       "test::direct-mixed-transaction",
       "test::station-transaction",
+      "test::station-collection",
       "test::direct-queue-transfer",
       "test::direct-automatic-queue-transfer",
       "test::direct-log-token",

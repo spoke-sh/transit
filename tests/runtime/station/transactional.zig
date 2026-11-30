@@ -1109,7 +1109,47 @@ fn exerciseTimersAndPool(init: std.process.Init, client: c.DirectTableClient, ad
     });
     try t.expectError(error.UnexpectedObserverTicket, observer_restarted.step(100));
 
-    // 5. Zero-worker idle Pool: 1,000 durable actors in paged KV over 4 active Runner slots.
+    try exercisePool(init, client, admin, role, null);
+}
+
+const active_indices = [_]usize{ 0, 137, 289, 412, 577, 701, 864, 999 };
+const PoolPopulation = struct { template: Actor.Declaration, pids: [1000]u64 };
+
+fn makePoolDeclaration(alloc: std.mem.Allocator, template: Actor.Declaration, pid: u64) !Actor.Declaration {
+    var decl = template;
+    decl.pid = pid;
+    decl.predicate = try Runner.mailboxPredicate(alloc, template.inbox, pid);
+    return decl;
+}
+
+fn verifyPool(init: std.process.Init, client: c.DirectTableClient, profile: []const u8) !void {
+    const path = try examplePath(init, profile, "pool-population");
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, path, init.arena.allocator(), .limited(1024 * 1024));
+    const population = (try p.Json.parseFromSlice(PoolPopulation, init.arena.allocator(), bytes)).value;
+    var page: std.heap.ArenaAllocator = .init(init.gpa);
+    defer page.deinit();
+    for (population.pids, 0..) |pid, index| {
+        _ = page.reset(.retain_capacity);
+        const actor = try makePoolDeclaration(page.allocator(), population.template, pid);
+        const row = try KV.readBinaryRow(&page, client, actor.control, &Actor.key(pid));
+        const head = (try p.Json.parseFromSlice(Actor.Head, page.allocator(), row.bytes orelse return error.MissingActorHead)).value;
+        try head.validate(actor, page.allocator());
+        const active = std.mem.indexOfScalar(usize, &active_indices, index) != null;
+        try t.expect(head.initialized and head.pending == null and !head.retired and !head.blocked);
+        try t.expectEqual(@as(u64, @intFromBool(active)), head.completed);
+        if (active) {
+            const key = try std.fmt.allocPrint(page.allocator(), "actor:{d}", .{pid});
+            const state = try KV.readBinaryRow(&page, client, actor.state, key);
+            try t.expectEqualStrings(try std.fmt.allocPrint(page.allocator(), "payload-{d}", .{index}), state.bytes orelse return error.MissingActorState);
+        }
+    }
+}
+
+fn exercisePool(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, profile: ?[]const u8) !void {
+    (try client.call(.initialize)).deinit();
+    var output: std.heap.ArenaAllocator = .init(init.gpa);
+    defer output.deinit();
+    // Zero-worker idle Pool: 1,000 durable actors in paged KV over 4 active Runner slots.
     const pool_inbox = try createLog(init, client, &output, role, 836001, "pool_shared_inbox", .queue);
     const seed_actor = try createActor(init, client, &output, admin, role, 101, 837000, "pool_seed", pool_inbox, &.{});
     {
@@ -1118,7 +1158,6 @@ fn exerciseTimersAndPool(init: std.process.Init, client: c.DirectTableClient, ad
         try seed_runner.bootstrap();
     }
 
-    const active_indices = [_]usize{ 0, 137, 289, 412, 577, 701, 864, 999 };
     var pids: [1000]u64 = undefined;
     pids[0] = seed_actor.pid;
     for (1..1000) |idx| {
@@ -1136,15 +1175,6 @@ fn exerciseTimersAndPool(init: std.process.Init, client: c.DirectTableClient, ad
             pids[idx] = 900_000 + idx;
         }
     }
-
-    const makePoolDeclaration = struct {
-        fn build(alloc: std.mem.Allocator, template: Actor.Declaration, pid: u64) !Actor.Declaration {
-            var decl = template;
-            decl.pid = pid;
-            decl.predicate = try Runner.mailboxPredicate(alloc, template.inbox, pid);
-            return decl;
-        }
-    }.build;
 
     // Persist the remaining 999 initialized Actor.Head rows in two paged KV batches.
     for ([_]struct { start: usize, end: usize, op_num: u64 }{
@@ -1240,6 +1270,7 @@ fn exerciseTimersAndPool(init: std.process.Init, client: c.DirectTableClient, ad
     pool.shutdown();
     try t.expectEqual(@as(usize, 0), pool.activeCount());
     try t.expectError(error.PoolStopped, pool.step(10));
+    if (profile) |file| try save(init, try examplePath(init, file, "pool-population"), PoolPopulation{ .template = seed_actor.actor, .pids = pids });
 }
 
 fn exerciseServices(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64) !void {
@@ -3034,6 +3065,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
     if (std.mem.eql(u8, command, "examples-setup")) return setupExamples(init, client, admin, role, profile);
     if (std.mem.eql(u8, command, "examples-observe")) return observeExamples(init, client, profile);
     if (std.mem.eql(u8, command, "calls")) return exerciseCalls(init, client, admin, role);
+    if (std.mem.eql(u8, command, "pool-create")) return exercisePool(init, client, admin, role, profile);
+    if (std.mem.eql(u8, command, "pool-verify")) return verifyPool(init, client, profile);
     if (std.mem.eql(u8, command, "timers_pool")) return exerciseTimersAndPool(init, client, admin, role);
     if (std.mem.eql(u8, command, "services")) return exerciseServices(init, client, admin, role);
     if (std.mem.eql(u8, command, "server_services_setup")) return serverServicesSetup(init, client, admin, role, profile);

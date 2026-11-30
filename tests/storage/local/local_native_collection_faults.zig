@@ -58,10 +58,51 @@ fn emit(init: std.process.Init, value: anytype) !void {
 }
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 4 and std.mem.eql(u8, args[2], "station")) return stationCollection(init, args[1], args[3]);
     if (args.len == 4) return run(init, args, false);
     if (args.len == 5 and std.mem.eql(u8, args[4], "direct")) return run(init, args, true);
     return error.InvalidArguments;
 }
+/// The installed proof stops its exclusive node before handing this owner the
+/// directory. Reopen precisely that genesis and use its real wall-clock grace.
+fn stationCollection(init: std.process.Init, path: []const u8, phase: []const u8) !void {
+    var owner = try local.Backend.open(init.gpa, init.io, .cwd(), path, .{});
+    defer owner.deinit();
+    var pages = try local.PageStore.init(&owner, 1);
+    defer pages.deinit();
+    var journal: local.Store = .{ .backend = &owner };
+    var engine = try Engine.open(&journal, &pages, .{ .realm = 42, .root_key = (try key()).public_key.toBytes(), .max_clock_error_ms = 10000 });
+    var now: u64 = @intCast(std.Io.Clock.real.now(init.io).toMilliseconds());
+    engine.clock = .{ .context = &now, .read = clock };
+    var collector: local.DataCollection.Collector(catalog.DirectStorageGraph) = .{ .backend = &owner };
+    const orphan = "table-segments/station-unreferenced.tseg";
+    const later = "table-segments/station-after-fence.tseg";
+    if (std.mem.eql(u8, phase, "cut")) {
+        try owner.put(orphan, "pre-cut allocation", true);
+        const activity = (try owner.data_allocations.current()).source_activity;
+        const fence = try submit(&engine, .{ .storage_fence = {} });
+        try collector.startAtActivity(&engine, fence, activity);
+        try owner.put(later, "post-cut allocation", true);
+        const cut = (try collector.current()).?;
+        return emit(init, .{ .position = cut.cut.position, .grace_until_ms = cut.grace_until_ms });
+    }
+    const marking = std.mem.eql(u8, phase, "mark");
+    if (!marking and !std.mem.eql(u8, phase, "sweep")) return error.InvalidArguments;
+    const initial = (try collector.current()) orelse return error.NoStorageFence;
+    if (initial.phase != (if (marking) @as(@TypeOf(initial.phase), .mark) else .wait)) return error.WrongCollectionPhase;
+    if (!marking) _ = try submit(&engine, .{ .storage_fence = {} });
+    while (true) {
+        const state = (try collector.current()).?;
+        if (state.aborted) return error.CollectionAborted;
+        if (state.phase == (if (marking) @as(@TypeOf(state.phase), .wait) else .complete)) {
+            if (try owner.objects.objectStore().head(later) == null) return error.LostNewAllocation;
+            if ((try owner.objects.objectStore().head(orphan) != null) != marking) return error.WrongOrphanDisposition;
+            return emit(init, .{ .position = state.cut.position, .phase = state.phase, .reclaimed_objects = state.reclaimed_objects });
+        }
+        if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
+    }
+}
+
 fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) !void {
     Fault.real = init.io;
     var vtable = init.io.vtable.*;

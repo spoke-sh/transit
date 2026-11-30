@@ -745,7 +745,7 @@ def exercise_preparation(caller, profile, url, restart, consumer=None):
     return dict(case="preparation", peer_connections=0, native_effects=0, owner_sigkill_restarts=5, passed=True)
 
 
-def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings, scenarios=None):
+def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_bin=None, *bindings, scenarios=None, interrupted=None):
     selected = os.environ.get("TRANSIT_STATION_TRANSACTION_CASES")
     cases = scenarios if scenarios is not None else tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
@@ -804,6 +804,8 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
                     if child.poll() is None:
                         child.kill()
                         child.wait(timeout=15)
+            if interrupted is not None:
+                interrupted()
         elif case == "small":
             remaining = {"lookup": 5, "checkpoint": 5}
 

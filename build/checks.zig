@@ -1681,6 +1681,15 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     source_proof.has_side_effects = true;
     source_proof.stdio = .inherit;
     b.step("test-transactional-source", "Recover the protected SOURCE publication and authenticated Exchange hold").dependOn(&source_proof.step);
+    const station_collection = b.addSystemCommand(&.{ "python3", "-B" });
+    station_collection.addFileArg(b.path("tests/runner/launch.py"));
+    station_collection.addFileArg(b.path("tests/runtime/station/collection.py"));
+    station_collection.addArtifactArg(authority_fixture);
+    station_collection.addArtifactArg(direct_table_client);
+    station_collection.addArtifactArg(local_collection_faults);
+    station_collection.has_side_effects = true;
+    station_collection.stdio = .inherit;
+    b.step("test-station-collection", "Recover staged Station work and its actor population after direct collection").dependOn(&station_collection.step);
     transactional_station.has_side_effects = true;
     transactional_station.stdio = .inherit;
     b.step("test-station-transaction", "Prove private transactional behavior and original recovery over installed disk owners").dependOn(&transactional_station.step);

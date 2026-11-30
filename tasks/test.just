@@ -48,6 +48,9 @@ server-transactional-outbox:
 station-transaction:
     zig build test-station-transaction -Doptimize=ReleaseSafe
 
+station-collection:
+    zig build test-station-collection -Doptimize=ReleaseSafe
+
 # Matched 128-byte handler workload; writes safe evidence to a fresh directory.
 station-transaction-baseline output:
     TRANSIT_STATION_TRANSACTION_BASELINE={{quote(output)}} zig build test-station-transaction -Doptimize=ReleaseSafe
