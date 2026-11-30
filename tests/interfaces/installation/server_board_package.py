@@ -189,7 +189,7 @@ def run(package):
         report = fixture.ready()
         assert report['board_url'] == fixture.board_url
         assert b'<script' in fixture.request('/')
-        assert len([entry for entry in fixture.atlas()['resources']['entries'] if entry]) == 2
+        assert not any(fixture.atlas()['resources']['entries'])
         record = fixture.record()
         # Cold provisioning can consume an automatic restart. Begin the three
         # deliberate role failures in a fresh manager with the same installation

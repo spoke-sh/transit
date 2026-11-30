@@ -303,7 +303,7 @@ def run(cli, node, host, board, gateway):
         assert atom(fixture.console('SELECT COUNT(*) FROM items;\n')[-1], 'unsigned') == '1'
         fixture.stop()
         success = True
-        print('Direct installed SQL: default Table, CRUD/DDL and namespace lifecycle while query worker is stopped, inert preparation, stale schema rejection, RESTRICT, conditional outcomes, abrupt restart, no bootstrap recreation and name reuse passed.', flush=True)
+        print('Direct installed SQL: default Table, CRUD/DDL and namespace lifecycle without query actors or a delivery process, inert preparation, stale schema rejection, RESTRICT, conditional outcomes, abrupt restart, no bootstrap recreation and name reuse passed.', flush=True)
     finally:
         fixture.cleanup()
         if success:

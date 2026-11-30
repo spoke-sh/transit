@@ -12,7 +12,6 @@ pub const maintenance = 23;
 pub const installer = 24;
 pub const board = 25;
 pub const table_registrar = 26;
-pub const limits: q.Bundle.Limits = .{ .pages = 1000, .segments = 128, .result_bytes = 1048576 };
 pub const Record = struct {
     version: u8 = 1,
     definition: g.Definition,
