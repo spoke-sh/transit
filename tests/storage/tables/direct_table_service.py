@@ -217,6 +217,63 @@ class ApplicationFaults:
         return None
 
 
+def configure_queue_transfers(settings, root):
+    database_seed = root / "queue-transfer.seed"
+    database_seed.write_text("1d" * 32)
+    database_seed.chmod(0o600)
+    settings["table"]["queue_transfers"] = {
+        "principal": 101, "seed_file": str(database_seed), "account": [0x51] * 32,
+        "limits": {"resident_bytes": 16 * 1024 * 1024, "workspace_bytes": 1024 * 1024,
+                   "participants": 2, "statements": 1, "savepoints": 1},
+        "budget": {"bytes": 16 * 1024},
+    }
+
+
+def settle_queue_transfer(caller, endpoint, profile, saved, restart):
+    """Verify the original transfer and destination claim through worker replacement."""
+    root = Path(profile).parent
+    mode = "automatic-queue-transfer"
+    saved_path = Path(f"{profile}.{mode}")
+    deadline = time.monotonic() + 180
+    restart_observation = None
+    original = None
+    observations = []
+    while True:
+        assert time.monotonic() < deadline, observations
+        result = subprocess.run([caller, endpoint, mode + "-observe", str(profile)],
+                                timeout=min(30, deadline - time.monotonic()), capture_output=True, text=True)
+        with (root / "automatic-transfer-observe.stderr").open("a") as output:
+            output.write(result.stderr)
+        assert result.returncode == 0, result.stderr[-12000:]
+        observed = json.loads(result.stdout)
+        observations.append(observed)
+        with (root / "automatic-transfer-observations.jsonl").open("a") as output:
+            output.write(json.dumps(observed) + "\n")
+        assert saved_path.read_bytes() == saved
+        if observed["observed"]:
+            receipt = Path(str(saved_path) + ".receipt").read_bytes()
+            if original is None:
+                original = receipt
+            assert receipt == original
+            if restart_observation is None:
+                # Record the phase actually observed; process death
+                # here does not claim an unobserved append boundary.
+                restart_observation = observed
+                restart()
+                continue
+            if observed["committed"] and observed["cleanup_complete"] and not observed["pending"]:
+                break
+        time.sleep(.1)
+    subprocess.run([caller, endpoint, mode + "-verify", str(profile)], check=True, timeout=180)
+    destination_claim = Path(str(saved_path) + ".destination-claim").read_bytes()
+    restart()
+    subprocess.run([caller, endpoint, mode + "-reopen", str(profile)], check=True, timeout=180)
+    assert Path(str(saved_path) + ".receipt").read_bytes() == original
+    assert Path(str(saved_path) + ".destination-claim").read_bytes() == destination_claim
+    assert saved_path.read_bytes() == saved
+    return original, destination_claim, restart_observation, observations
+
+
 def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, retained_consumer=None, station_storage=None, retained_finish_pages=None):
     retained_host = mode == "retained-host"
     if retained_host:
@@ -854,8 +911,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                     nonlocal authority
                     authority.kill()
                     authority.wait(timeout=15)
-                    if offline is not None:
-                        offline(settings)
+                    observation = offline(settings) if offline is not None else None
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 25, "operation_timeout_ms": 10000}
                         settings["storage"] = initial_storage | {"maintenance": {"collection_every_records": 1_000_000_000,
@@ -870,6 +926,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                             settings.pop("storage", None)
                     config.write_text(json.dumps(settings))
                     authority = start()
+                    return observation
                 if os.environ.get("TRANSIT_STATION_TRANSACTION_BASELINE"):
                     from performance.load.station_transaction import measure
                     measure(node, caller, root, profile, url, actor_restart, lambda: authority)
@@ -915,61 +972,19 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                 subprocess.run([caller, endpoint, mode + "-prepare", str(profile)], check=True, timeout=180)
                 saved_path = Path(str(profile) + "." + mode)
                 saved = saved_path.read_bytes()
-                database_seed = root / "queue-transfer.seed"
-                database_seed.write_text("1d" * 32)
-                database_seed.chmod(0o600)
-                settings["table"]["queue_transfers"] = {
-                    "principal": 101, "seed_file": str(database_seed), "account": [0x51] * 32,
-                    "limits": {"resident_bytes": 16 * 1024 * 1024, "workspace_bytes": 1024 * 1024,
-                               "participants": 2, "statements": 1, "savepoints": 1},
-                    "budget": {"bytes": 16 * 1024},
-                }
+                configure_queue_transfers(settings, root)
                 settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 50, "operation_timeout_ms": 2000}
                 config.write_text(json.dumps(settings))
                 authority.kill()
                 authority.wait(timeout=15)
                 authority = start()
-                deadline = time.monotonic() + 180
-                restart_observation = None
-                original = None
-                observations = []
-                while True:
-                    assert time.monotonic() < deadline, observations
-                    result = subprocess.run([caller, endpoint, mode + "-observe", str(profile)],
-                                            timeout=min(30, deadline - time.monotonic()), capture_output=True, text=True)
-                    with (root / "automatic-transfer-observe.stderr").open("a") as output:
-                        output.write(result.stderr)
-                    assert result.returncode == 0, result.stderr[-12000:]
-                    observed = json.loads(result.stdout)
-                    observations.append(observed)
-                    with (root / "automatic-transfer-observations.jsonl").open("a") as output:
-                        output.write(json.dumps(observed) + "\n")
-                    assert saved_path.read_bytes() == saved
-                    if observed["observed"]:
-                        receipt = Path(str(saved_path) + ".receipt").read_bytes()
-                        if original is None:
-                            original = receipt
-                        assert receipt == original
-                        if restart_observation is None:
-                            # Record the phase actually observed; process death
-                            # here does not claim an unobserved append boundary.
-                            restart_observation = observed
-                            authority.kill()
-                            authority.wait(timeout=15)
-                            authority = start()
-                            continue
-                        if observed["committed"] and observed["cleanup_complete"] and not observed["pending"]:
-                            break
-                    time.sleep(.1)
-                subprocess.run([caller, endpoint, mode + "-verify", str(profile)], check=True, timeout=180)
-                destination_claim = Path(str(saved_path) + ".destination-claim").read_bytes()
-                authority.kill()
-                authority.wait(timeout=15)
-                authority = start()
-                subprocess.run([caller, endpoint, mode + "-reopen", str(profile)], check=True, timeout=180)
-                assert Path(str(saved_path) + ".receipt").read_bytes() == original
-                assert Path(str(saved_path) + ".destination-claim").read_bytes() == destination_claim
-                assert saved_path.read_bytes() == saved
+                def restart_transfer():
+                    nonlocal authority
+                    authority.kill()
+                    authority.wait(timeout=15)
+                    authority = start()
+                original, destination_claim, restart_observation, observations = settle_queue_transfer(
+                    caller, endpoint, profile, saved, restart_transfer)
                 assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
                 print(json.dumps(dict(profile="automatic_queue_transfer", source=provenance(ROOT),
                                       binaries=[identity(Path(path)) for path in (node, caller)],

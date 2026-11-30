@@ -6,7 +6,7 @@ import sys
 import time
 
 from runtime.station.transactional import exercise
-from storage.tables.direct_table_service import run
+from storage.tables.direct_table_service import configure_queue_transfers, run, settle_queue_transfer
 
 
 def main(node, caller, collector):
@@ -14,15 +14,19 @@ def main(node, caller, collector):
         def pool(phase):
             subprocess.run([caller, url, f"station-transaction-pool-{phase}", str(profile)], check=True, timeout=300)
 
-        def collect(phase):
-            records = []
+        def transfer(phase):
+            subprocess.run([caller, url, f"automatic-queue-transfer-{phase}", str(profile)], check=True, timeout=180)
 
+        def collect(phase):
             def offline(settings):
                 output = subprocess.check_output([collector, settings["local_directory"], "station", phase], timeout=1200)
-                records.append(json.loads(output))
+                observation = json.loads(output)
+                print(json.dumps(dict(collection=phase, **observation)), flush=True)
+                if phase == "mark":
+                    configure_queue_transfers(settings, Path(profile).parent)
+                return observation
 
-            restart(offline=offline)
-            return records[0]
+            return restart(maintenance=(phase == "mark"), offline=offline)
 
         def collect_with_pending_turn():
             cut = collect("cut")
@@ -31,13 +35,19 @@ def main(node, caller, collector):
             exercise(node, caller, Path(profile).parent, profile, url, restart, scenarios=("small",))
             mark = collect("mark")
             assert mark["position"] == cut["position"] and mark["phase"] == "wait"
+            # Resume the dead-letter worker from its first observed original,
+            # and retain its single destination claim across the physical sweep.
+            settle_queue_transfer(caller, url, profile, transfer_basis, lambda: restart(maintenance=True))
             pool("verify")
             time.sleep(max(0, (cut["grace_until_ms"] + 1) / 1000 - time.time()))
             sweep = collect("sweep")
             assert sweep["position"] == cut["position"] and sweep["phase"] == "complete"
             assert sweep["reclaimed_objects"] > 0
+            transfer("reopen")
 
         pool("create")
+        transfer("prepare")
+        transfer_basis = Path(f"{profile}.automatic-queue-transfer").read_bytes()
         exercise(node, caller, Path(profile).parent, profile, url, restart,
                  scenarios=("staged",), interrupted=collect_with_pending_turn)
         pool("verify")
