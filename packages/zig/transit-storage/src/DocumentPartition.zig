@@ -1379,6 +1379,7 @@ pub fn readEligibility(self: *Self, request: anytype, expected: d.Position, guar
     try authorize(guard);
     try self.requireReady();
     const revision = @TypeOf(request) == doc.Read.Request;
+    if (revision) if (request.expected) |original| if (!std.meta.eql(original, expected)) return error.DocumentReadConflict;
     const target = if (revision) request.target.partition else request.target;
     try self.requirePartition(target);
     const now = self.root.position();
@@ -1423,9 +1424,11 @@ pub fn beginRead(
     return self.beginReadAt(request, null, guard);
 }
 
-pub fn beginReadAt(self: *Self, request: doc.Read.Request, expected: ?d.Position, guard: Guard) !doc.Read.Receipt {
+pub fn beginReadAt(self: *Self, request: doc.Read.Request, delegated: ?d.Position, guard: Guard) !doc.Read.Receipt {
     defer _ = self.scratch.reset(.retain_capacity);
     try request.validate();
+    if (delegated) |position| if (request.expected) |original| if (!std.meta.eql(original, position)) return error.DocumentReadConflict;
+    const expected = request.expected orelse delegated;
     try self.requirePartition(request.target.partition);
     try authorize(guard);
     try self.requireReady();

@@ -11,6 +11,8 @@ pub const Request = struct {
     operation: d.Operation,
     from_revision: u64,
     through_revision: ?u64,
+    /// Optional exact head frontier observed by the requester before pinning.
+    expected: ?d.Position = null,
     max_steps: u32,
     max_bytes: u32,
 
@@ -20,6 +22,10 @@ pub const Request = struct {
 
     pub fn validate(self: Request) !void {
         try self.target.requireOperation(self.operation);
+        if (self.expected) |position| {
+            try position.validate();
+            if (position.next_lsn == 0) return error.InvalidDocumentRead;
+        }
         if (self.collection) |pin| {
             try pin.validate();
             if (!std.meta.eql(pin.owner.scope, self.operation.scope) or pin.owner.principal != self.operation.principal or
@@ -37,6 +43,7 @@ pub const Request = struct {
     pub fn requireRange(self: Request, cut: doc.Cut, through: u64) !void {
         try self.validate();
         try self.target.requireHistorical(cut.target);
+        if (self.expected) |position| if (!std.meta.eql(position, cut.accepted)) return error.DocumentReadConflict;
         try cut.requireRevision(self.from_revision);
         try cut.requireRevision(through);
         if (through < self.from_revision or through != (self.through_revision orelse cut.accepted_revision) or

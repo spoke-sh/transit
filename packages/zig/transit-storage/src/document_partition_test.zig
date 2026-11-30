@@ -862,7 +862,8 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
     const mutation: doc.Mutation = .{ .target = target, .operation = operation(2), .lineage = .{ .profile = .causal_crdt, .merge_epoch = 1, .base_revision = 0, .parent_revision = null, .replica = .{ .id = header.replica, .epoch = 1, .sequence = 1, .preceding_sequence = 0 }, .raw_span = null }, .operations = header.operations, .payload = .{ .bytes = bytes.len, .sha256 = hashBytes(bytes) } };
     const accepted = try owner.applyCausal(mutation, bytes, policy.guard());
     try t.expectEqual(1, accepted.unresolved_conflicts);
-    const read = try owner.beginRead(.{ .target = target, .operation = operation(3), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    const original: doc.Read.Request = .{ .target = target, .operation = operation(3), .from_revision = 1, .through_revision = 1, .expected = accepted.accepted, .max_steps = 4096, .max_bytes = 6000 };
+    const read = try owner.beginRead(original, policy.guard());
     const initial = try owner.sequenceCursor(read, &.{"text"}, 0, null, policy.guard());
     var tampered = initial;
     tampered.object = b;
@@ -875,6 +876,13 @@ test "document list and text pages preserve anchors conflicts UTF-8 and signed p
     owner.deinit();
     owner = try s.DocumentPartition.open(t.allocator, wal.log(), objects.objectStore(), init_req, policy.guard(), .{ .read_secret = @splat(7) });
     const after = try owner.beginRead(.{ .target = target, .operation = operation(5), .from_revision = 1, .through_revision = 1, .max_steps = 4096, .max_bytes = 6000 }, policy.guard());
+    try t.expectEqualDeep(read, try owner.beginRead(original, policy.guard()));
+    var late = original;
+    late.operation = operation(90);
+    try t.expectError(error.DocumentReadConflict, owner.beginRead(late, policy.guard()));
+    try t.expectError(error.DocumentReadConflict, owner.beginReadAt(late, after.cut.accepted, policy.guard()));
+    try t.expectEqual(.unavailable, try owner.readEligibility(late, original.expected.?, policy.guard()));
+    try t.expect(try owner.originalOutcome(late.operation, policy.guard()) == null);
     for ([_]doc.Read.Receipt{ read, after }, 0..) |pinned, i| {
         var cursor = try owner.sequenceCursor(pinned, &.{"text"}, 0, null, policy.guard());
         if (i == 0) try t.expectEqualDeep(initial, cursor) else try t.expect(std.mem.allEqual(u8, &cursor.object.replica, 0));

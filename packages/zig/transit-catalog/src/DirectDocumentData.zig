@@ -243,6 +243,7 @@ pub const Request = union(enum) {
                 if (v.work != .read and v.work != .collection_read) return error.InvalidDocumentRead;
                 try v.work.validate();
                 try v.expected.validate();
+                if (v.work == .read) if (v.work.read.expected) |original| if (!std.meta.eql(original, v.expected)) return error.DocumentReadConflict;
                 if (v.expected.next_lsn == 0) return error.InvalidDocumentRead;
             },
             .resynchronize => |v| {

@@ -137,7 +137,8 @@ the index-work and object-tier budgets. Preparation can stage immutable
 candidate objects. The fenced checkpoint record publishes the selected state.
 
 `DocumentRead.Request` opens a bounded revision-range pin (`from_revision`,
-optional `through_revision`, `max_steps`, `max_bytes`) under a
+optional `through_revision`, optional exact head position `expected`, `max_steps`,
+`max_bytes`) under a
 `DataLifecycle.Operation`. `Receipt` binds the original `request`, the pinned
 `cut`, resolved `through_revision`, `source` (`DataLifecycle.Content`), and
 `accepted` (`DataLifecycle.Position`). `Cursor` binds `read` (`Handle`),
@@ -145,6 +146,10 @@ cumulative `Coverage` (`cut`, `from_revision`, `through_revision`,
 `next_revision`, `steps`, `bytes`, `complete`), and a non-zero 32-byte
 `authentication` tag (`HMAC-SHA256` in storage). `Release` and `ReleaseReceipt`
 record explicit pin release by the owning principal using a distinct operation.
+A read with an expected position can acquire only that head. An accepted retry
+returns its original receipt after a later edit or checkpoint. A new acquisition
+against the superseded head rejects, including an attempt to supply a different
+frontier through executor delegation.
 
 The direct storage owner enforces `max_steps` and `max_bytes` cumulatively across
 the pinned range. It refuses the next revision with `DocumentReadLimitExceeded`
