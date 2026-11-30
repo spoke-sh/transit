@@ -59,7 +59,7 @@ fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     if ((local or placed) == (config.seed_file != null) or (placed and config.generation != 0)) return error.InvalidBootstrap;
     const actor = try station.Runner.declare(allocator, config.declaration.actor);
     if (actor.pid != config.pid or actor.connection.scope.realm != config.realm) return error.InvalidLedgerBinding;
-    var application = try Application.init(config.declaration.application, actor);
+    var application = try Application.init(config.declaration.application, actor, diagnostics);
     var key = if (config.seed_file) |path| try wire.readKey(init.gpa, init.io, path) else key: {
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);

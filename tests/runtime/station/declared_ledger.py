@@ -80,9 +80,29 @@ def exercise(binary, server, caller, profile, url, restart):
                 assert get == refused[0], "The refused registry point read changed during retry"
                 refused.append(get)
         return False
-    with CapacityProxy(url, before_direct=refuse_state_read) as proxy:
-        invoke("--once", "coordinator-read-pressure", dict(actors["coordinator"], url=proxy.url))
+    # Drop the first successful BEGIN and batch replies after the owner has
+    # acknowledged them. The same live turn must resolve both original writes.
+    lost = {}
+    confirmed = set()
+    def lose_reply(envelope, reply):
+        action = envelope["action"]
+        transaction = action.get("transaction", {}) if isinstance(action, dict) else {}
+        for kind in ("begin", "batch"):
+            if kind not in transaction or kind in confirmed:
+                continue
+            value = (transaction[kind], reply["result"]["transaction"])
+            if kind in lost:
+                assert lost[kind] == value, f"The repeated {kind} changed its binding or outcome"
+                confirmed.add(kind)
+                return False
+            lost[kind] = value
+            return True
+        return False
+    with CapacityProxy(url, before_direct=refuse_state_read, hold_direct=lose_reply) as proxy:
+        proxy.resume.set()  # Close the two selected connections immediately.
+        invoke("--once", "coordinator-recovery", dict(actors["coordinator"], url=proxy.url))
         assert proxy.refusals == 1 and len(refused) == 2
+        assert confirmed == {"begin", "batch"}
     send("ledger", 842001, "7")
     step("ledger")
     send("ledger", 842002, "5")

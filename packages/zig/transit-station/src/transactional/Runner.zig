@@ -100,12 +100,24 @@ fn reset(self: *Self) !void {
 fn op(self: *Self, turn: u64, label: []const u8, ordinal: u64) d.Operation {
     return Actor.operation(self.client.connection, self.digest, turn, label, ordinal);
 }
+// Only callers retaining a complete original operation or a pinned read use this
+// predicate. Transport loss carries no evidence that a mutation was rejected.
+fn unavailable(err: anyerror) bool {
+    return c.client.Client.unavailable(err) and err != error.AuthorityTransportDenied;
+}
+// A full admission lane cannot drain during a tight burst of identical retries.
+fn pauseCapacity(self: *Self, attempt: usize) !void {
+    const service = self.client.service;
+    if (attempt < 3 and (service.last_rejection == .HttpCapacity or service.last_rejection == .ControlCapacity))
+        try service.http.io.sleep(.fromMilliseconds(@as(u32, 100) << @intCast(attempt)), .awake);
+}
 fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..4) |attempt| {
         return KV.apply(output, self.tableClient(), action) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!unavailable(err)) return err;
             last_err = err;
+            try self.pauseCapacity(attempt);
             continue;
         };
     }
@@ -113,11 +125,12 @@ fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV
 }
 fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..4) |attempt| {
         const response = if (action == .wait) c.DirectQueueClient.apply(output, self.tableClient(), action) else c.DirectQueueClient.applyAfterReplay(output, self.tableClient(), action);
         return response catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!unavailable(err)) return err;
             last_err = err;
+            try self.pauseCapacity(attempt);
             continue;
         };
     }
@@ -126,13 +139,16 @@ fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQue
 fn applyTx(self: *Self, tx: *Transaction, action: Transaction.Action) !Transaction.Result {
     var current = action;
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..4) |attempt| {
         return tx.apply(self.tableClient(), current) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!unavailable(err)) return err;
             last_err = err;
-            if (current == .begin) return err;
-            if (tx.state.hasPendingWork() or tx.state.command != null) {
-                current = .{ .advance = 64 };
+            try self.pauseCapacity(attempt);
+            switch (current) {
+                .write, .write_batch, .savepoint, .settle => if (tx.state.hasPendingWork() or tx.state.command != null) {
+                    current = .{ .advance = 64 };
+                },
+                else => {},
             }
             continue;
         };
@@ -322,19 +338,7 @@ fn openWaiting(self: *Self, failure: Failure, milliseconds: ?u32) !Dispatch {
     self.active = active;
     var transferred = false;
     defer if (!transferred) self.closeScope();
-    _ = tx.apply(self.tableClient(), .begin) catch |err| retry_begin: {
-        if (err != error.AuthorityUnavailable) return err;
-        var last_err: anyerror = err;
-        for (0..4) |_| {
-            _ = (c.DirectTransactionClient{ .catalog = self.tableClient() }).begin(tx.state.begin) catch |retry_err| {
-                if (retry_err != error.AuthorityUnavailable) return retry_err;
-                last_err = retry_err;
-                continue;
-            };
-            break :retry_begin;
-        }
-        return last_err;
-    };
+    _ = try self.applyTx(tx, .begin);
     try self.point(.begin);
 
     if (loaded.head.held_input) |held| {
@@ -521,7 +525,7 @@ const Reader = struct {
             self.cached_table = null;
         }
     }
-    // Retry a refused point read at the original transaction and statement
+    // Repeat an unavailable point read at the original transaction and statement
     // basis. No application callback or provisional write is repeated here.
     fn pointRead(self: *@This(), action: Transaction.Read.Action) !Transaction.Read.Result {
         const runner = self.runner;
@@ -530,9 +534,8 @@ const Reader = struct {
         while (true) {
             return self.transaction.read(client, &runner.output, action) catch |err| {
                 if (err == error.TransactionConflict) self.conflict_detected = true;
-                if (attempt == 3 or err != error.AuthorityUnavailable or
-                    (client.service.last_rejection != .HttpCapacity and client.service.last_rejection != .ControlCapacity)) return err;
-                try client.service.http.io.sleep(.fromMilliseconds(@as(u32, 100) << attempt), .awake);
+                if (attempt == 3 or !unavailable(err)) return err;
+                try runner.pauseCapacity(attempt);
                 attempt += 1;
                 continue;
             };
@@ -633,6 +636,7 @@ const Reader = struct {
 const Journal = struct {
     runner: *Self,
     loaded: *Loaded,
+    original_saved: bool = false,
     fn transaction(self: *@This()) !Transaction {
         const pending = self.loaded.head.pending.?;
         return Transaction.borrowed(.{
@@ -650,6 +654,9 @@ const Journal = struct {
     }
     fn save(raw: *anyopaque, previous: Transaction.State, state: Transaction.State, event: Transaction.Event) !void {
         const self: *@This() = @ptrCast(@alignCast(raw));
+        // A lost BEGIN reply resumes that BEGIN without issuing a second
+        // head mutation. A failed initial checkpoint must complete first.
+        if (event == .original and self.original_saved) return;
         const pending = self.loaded.head.pending.?;
         if (pending.next_statement != previous.last_statement or !std.meta.eql(pending.statement, previous.statement) or !std.meta.eql(pending.batch, previous.batch))
             return error.ActorProgressConflict;
@@ -667,7 +674,10 @@ const Journal = struct {
         self.loaded.head.pending.?.statement = state.statement;
         self.loaded.head.pending.?.batch = state.batch;
         try self.runner.save(self.loaded);
-        if (event == .original) try self.runner.point(.head);
+        if (event == .original) {
+            try self.runner.point(.head);
+            self.original_saved = true;
+        }
         if (event == .statement or event == .batch) try self.runner.point(.staged);
     }
 };

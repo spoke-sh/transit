@@ -35,12 +35,13 @@ pub const Binding = struct {
 
 binding: Binding,
 table: c.TableAuthority.Name,
+diagnostics: *c.client.observability.telemetry.Runtime,
 
-pub fn init(binding: Binding, actor: station.Actor.Declaration) !Self {
+pub fn init(binding: Binding, actor: station.Actor.Declaration, diagnostics: *c.client.observability.telemetry.Runtime) !Self {
     const local = binding.local();
     if (actor.pid != local.pid or !std.meta.eql(actor.inbox, local.inbox) or actor.protocol != .envelope or
         !std.mem.eql(u8, &actor.behavior, &try binding.identity())) return error.InvalidLedgerBinding;
-    return .{ .binding = binding, .table = actor.table_name };
+    return .{ .binding = binding, .table = actor.table_name, .diagnostics = diagnostics };
 }
 
 pub fn handler(self: *Self) station.Runner.Handler {
@@ -50,11 +51,15 @@ pub fn handler(self: *Self) station.Runner.Handler {
 fn dispatch(raw: *anyopaque, turn: *station.Turn) !void {
     const self: *Self = @ptrCast(@alignCast(raw));
     const frame = turn.context.envelope orelse return error.InvalidLedgerInput;
-    switch (self.binding.role) {
-        .ledger => try self.ledger(turn, frame),
-        .requester => try self.requester(turn, frame),
-        .coordinator => try self.coordinator(turn, frame),
-    }
+    const outcome = switch (self.binding.role) {
+        .ledger => self.ledger(turn, frame),
+        .requester => self.requester(turn, frame),
+        .coordinator => self.coordinator(turn, frame),
+    };
+    outcome catch |err| {
+        self.diagnostics.event(.{ .name = "station.turn.handler", .level = .warn, .operation = @tagName(self.binding.role), .outcome = .failed, .error_type = @errorName(err) });
+        return err;
+    };
 }
 
 fn operator(self: *const Self, turn: *station.Turn) !void {
