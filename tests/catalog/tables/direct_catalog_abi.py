@@ -139,7 +139,7 @@ def project_causal_document(client, query, definition, connection, schema, famil
                                     payload=dict(base64=base64.b64encode(body).decode()))))['receipt']['mutation']
     assert accepted['accepted_revision'] == '1'
     read = dict(target=target, operation={**owner, 'operation': str(int(owner['operation'])-1)},
-                from_revision='1', through_revision='1', max_steps=4096, max_bytes=262144, collection=None)
+                from_revision='1', through_revision='1', expected=None, max_steps=4096, max_bytes=262144, collection=None)
     receipt = data(dict(apply=dict(cancel_rows=False, work=dict(read=read), payload=None)))['receipt']['read']
     observed = data(dict(resynchronize=sync_request))['resynchronize']
     assert observed['replica'] == replica.hex() and observed['head']['live']['cut'] == receipt['cut']
@@ -209,7 +209,7 @@ def recover_document_pin(client, query, original):
     basis = members['heads'][0]['live']['cut']
     assert basis == head['live']['cut']
     child_request = dict(target=basis['target'], operation=operation(4), from_revision=basis['accepted_revision'],
-                         through_revision=basis['accepted_revision'], max_steps=4096, max_bytes=262144,
+                         through_revision=basis['accepted_revision'], expected=basis['accepted'], max_steps=4096, max_bytes=262144,
                          collection=start['read'])
     child = apply('read', child_request)
     assert child['request'] == child_request and child['cut'] == basis
