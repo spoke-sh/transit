@@ -1873,7 +1873,8 @@
         "QueryCancelled": 1,
         "QueryClosed": 1,
         "QueryDenied": 1,
-        "QueryNotFound": 1
+        "QueryNotFound": 1,
+        "QueryRejected": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -26886,7 +26887,11 @@
         "MissingQueryAdmission": 1,
         "MissingQueryUpload": 1,
         "MissingRelationalWorkspace": 1,
-        "QueryIdentityMismatch": 4
+        "QueryIdentityMismatch": 4,
+        "QueryPageBudget": 1,
+        "QueryResultBudget": 1,
+        "RelationalResidentBudget": 1,
+        "SourceChanged": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -26899,9 +26904,9 @@
         "settle()": "<inferred>",
         "settleVector()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 3,
       "propagation": {
-        "try": 31,
+        "try": 34,
         "catch": 7
       },
       "imports": [
@@ -26960,22 +26965,29 @@
       "errors": {
         "AuthorityUnavailable": 1,
         "Conflict": 1,
-        "IncompleteQueryResult": 8,
+        "IncompleteQueryResult": 7,
         "InvalidQueryBudget": 2,
-        "InvalidQueryRecord": 3,
+        "InvalidQueryRecord": 6,
         "InvalidTableResponse": 1,
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
         "QueryClosed": 1,
         "QueryIdentityMismatch": 5,
         "QueryPageBudget": 1,
+        "QueryRejected": 3,
         "SourceChanged": 5
       },
       "outcomes": {
+        "Budget": [
+          "requests",
+          "result",
+          "resident"
+        ],
         "Phase": [
           "running",
           "complete",
-          "cancelled"
+          "cancelled",
+          "rejected"
         ],
         "Writer.stream": [
           "single",
@@ -26985,10 +26997,12 @@
       "error_sets": {},
       "error_returns": {
         "Page.digest()": "<inferred>",
-        "Reader.authorize()": "<inferred>",
+        "Reader.authorizedHead()": "<inferred>",
         "Reader.init()": "<inferred>",
+        "Reader.loadHead()": "<inferred>",
         "Reader.next()": "<inferred>",
         "Reader.nextSigned()": "<inferred>",
+        "Reader.requirements()": "<inferred>",
         "Reader.statusSigned()": "<inferred>",
         "VectorRows.fill()": "<inferred>",
         "Writer.commit()": "<inferred>",
@@ -27002,11 +27016,13 @@
         "headOf()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
-        "phase()": "<inferred>"
+        "phase()": "<inferred>",
+        "rejectBudget()": "<inferred>",
+        "rejectMissedTablePin()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 87,
+        "try": 109,
         "catch": 4
       },
       "imports": [

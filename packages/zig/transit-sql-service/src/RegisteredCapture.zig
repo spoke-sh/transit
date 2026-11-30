@@ -161,6 +161,7 @@ pub fn inspect(host: *g.Session, item: ops.External, advance: bool) !api.Operati
         outcome = switch (progress.summary) {
             .applied => .applied,
             .cancelled => .cancelled,
+            .rejected => .rejected,
             else => return error.InvalidQueryRecord,
         };
         phase = .terminal;
@@ -189,10 +190,20 @@ pub fn inspect(host: *g.Session, item: ops.External, advance: bool) !api.Operati
             phase = .active;
             if (try remote(host, route, value, advance and state.cancel)) |observed| {
                 if (observed != .running) {
-                    outcome = if (observed == .complete) .applied else .cancelled;
+                    outcome = switch (observed) {
+                        .complete => .applied,
+                        .cancelled => .cancelled,
+                        .rejected => .rejected,
+                        .running => unreachable,
+                    };
                     phase = .terminal;
                     if (advance) {
-                        progress.summary = if (observed == .complete) .applied else .cancelled;
+                        progress.summary = switch (observed) {
+                            .complete => .applied,
+                            .cancelled => .cancelled,
+                            .rejected => .rejected,
+                            .running => unreachable,
+                        };
                         _ = try ops.save(&source, state, progress, false, state.cancel);
                     }
                 }

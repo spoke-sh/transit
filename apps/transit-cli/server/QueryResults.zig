@@ -57,7 +57,7 @@ fn failure(request: *std.http.Server.Request, wire: *q.wire.Client, action: Resu
     if (q.wire.Client.unavailable(err)) return http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}");
     return switch (err) {
         error.AccessDenied, error.QueryDenied, error.Forbidden => http.respond(request, .forbidden, "{\"err\":\"Forbidden\"}"),
-        error.QueryCancelled, error.QueryClosed => http.respond(request, .gone, "{\"err\":\"QueryClosed\"}"),
+        error.QueryCancelled, error.QueryClosed, error.QueryRejected => http.respond(request, .gone, "{\"err\":\"QueryClosed\"}"),
         error.QueryNotFound => http.respond(request, .not_found, "{\"err\":\"NotFound\"}"),
         error.IncompleteQueryResult, error.IncompleteSource => http.respond(request, .conflict, "{\"err\":\"Conflict\"}"),
         error.OutOfMemory => http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}"),

@@ -50265,7 +50265,8 @@
           "enum": [
             "running",
             "complete",
-            "cancelled"
+            "cancelled",
+            "rejected"
           ]
         },
         "T121": {

@@ -13,7 +13,8 @@ const Change = c.storage.KVPartition.Change;
 const domain = "transit.query.retained-result.write.v1";
 const max_record = 2 * f.LogicalArrow.segment_bytes;
 const zero: [32]u8 = @splat(0);
-pub const Phase = enum { running, complete, cancelled };
+pub const Phase = enum { running, complete, cancelled, rejected };
+pub const Budget = enum { requests, result, resident };
 const Head = struct {
     slot: Input.Slot,
     basis: [32]u8,
@@ -23,6 +24,8 @@ const Head = struct {
     rows: u64,
     chain: [32]u8,
     phase: Phase,
+    missed_pin: ?c.DirectTableProtocol.PinState = null,
+    exhausted: ?Budget = null,
 };
 pub const Page = struct {
     index: u64,
@@ -47,7 +50,14 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
     if (bytes.len > 8192) return error.InvalidQueryRecord;
     const head = (try p.Json.parseFromSliceOwned(Head, allocator, bytes)).value;
     if (!std.meta.eql(head.slot, input.slot) or head.page_rows > q.DirectTableQuery.Batch.max_rows or
-        (head.page_rows == 0 and (head.pages != 0 or head.phase != .cancelled)) or (head.pages == 0 and (head.rows != 0 or head.phase == .complete or !std.mem.eql(u8, &head.chain, &zero)))) return error.InvalidQueryRecord;
+        (head.page_rows == 0 and (head.pages != 0 or (head.phase != .cancelled and head.phase != .rejected))) or (head.pages == 0 and (head.rows != 0 or head.phase == .complete or !std.mem.eql(u8, &head.chain, &zero)))) return error.InvalidQueryRecord;
+    if ((head.missed_pin != null and head.exhausted != null) or (head.phase == .rejected) != (head.missed_pin != null or head.exhausted != null)) return error.InvalidQueryRecord;
+    if (head.missed_pin) |pin| {
+        if (pin.handle != null or pin.released or head.pages != 0 or head.page_rows != 0 or !std.meta.eql(head.basis, zero) or !std.meta.eql(head.schema, zero)) return error.InvalidQueryRecord;
+        try pin.interpretation.validate();
+        try pin.position.validate();
+        try pin.authority.validate();
+    }
     return head;
 }
 /// Private worker status contains no result data or terminal count.
@@ -158,6 +168,7 @@ pub const Writer = struct {
         const known = try headOf(input, try load(input, &scratch, null), scratch.allocator());
         const width = if (known) |head| blk: {
             if (head.phase == .cancelled) return error.QueryCancelled;
+            if (head.phase == .rejected) return error.QueryRejected;
             if (head.page_rows > page_rows) return error.QueryPageBudget;
             break :blk head.page_rows;
         } else page_rows;
@@ -208,6 +219,7 @@ pub const Writer = struct {
         const page_row = try load(input, arena, page.index);
         var head = (try headOf(input, head_row, allocator)) orelse start(input, basis, fingerprint, self.page_rows);
         if (head.phase == .cancelled) return error.QueryCancelled;
+        if (head.phase == .rejected) return error.QueryRejected;
         if (head.page_rows != self.page_rows) return error.QueryIdentityMismatch;
         if (!std.mem.eql(u8, &head.basis, &basis) or !std.mem.eql(u8, &head.schema, &fingerprint)) return error.SourceChanged;
         const encoded = try p.Json.valueAllocBounded(allocator, Record{ .page = page, .payload = try .encode(allocator, bytes) }, max_record);
@@ -326,6 +338,61 @@ pub fn cancelSigned(input: Input, access: Access, arena: *std.heap.ArenaAllocato
     return .cancelled;
 }
 
+/// Deterministic execution limits are terminal only for the exact recorded
+/// program, budgets and signed input cuts. Retain any partial page chain and
+/// forbid disclosure of that prefix as a complete answer.
+pub fn rejectBudget(input: Input, arena: *std.heap.ArenaAllocator, budget: Budget) !Phase {
+    const row = try load(input, arena, null);
+    const prior = try headOf(input, row, arena.allocator());
+    if (prior) |head| if (head.phase != .running) return head.phase;
+    const original = try evidence(input, try input.vectorOf(arena), arena, true);
+    var head = prior orelse start(input, original.basis, zero, 0);
+    if (!std.meta.eql(head.basis, original.basis)) return error.SourceChanged;
+    head.phase = .rejected;
+    head.exhausted = budget;
+    const head_key = try key(input.slot, null);
+    const changes = try arena.allocator().alloc(Change, original.changes.len + 1);
+    @memcpy(changes[0..original.changes.len], original.changes);
+    changes[original.changes.len] = row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192));
+    try KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes, original.guard);
+    return .rejected;
+}
+
+/// A failed transport or pin attempt cannot decide the job. Inspect the
+/// original pin under its signed grant. An absent handle plus an irreversible
+/// change is a witness that even a delayed copy can no longer acquire the cut.
+pub fn rejectMissedTablePin(input: Input, arena: *std.heap.ArenaAllocator) !?Phase {
+    const closing = try input.prepareClose(arena);
+    if (closing.phase != .acquiring or closing.retained != null or closing.change == null) return null;
+    const grant = closing.grant;
+    const binding = grant.binding;
+    if (binding.document != null or binding.kv_prefix != null or binding.copied_from != null or binding.retention != .snapshot) return null;
+    const client = try q.DirectTableRetention.delegatedClient(input.worker, grant);
+    const response = try client.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
+    defer response.deinit();
+    const observed = response.value.result.pin_state;
+    if (!missed(binding, observed)) return null;
+
+    const row = try load(input, arena, null);
+    if (try headOf(input, row, arena.allocator())) |head| return if (head.phase == .running) null else head.phase;
+    var head = start(input, zero, zero, 0);
+    head.phase = .rejected;
+    head.missed_pin = observed;
+    const head_key = try key(input.slot, null);
+    const changes = [_]Change{ closing.change.?, row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192)) };
+    const guard = try observed.authority.readGuard(.{ .signed = grant.proof }, .table);
+    try KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, &changes, guard);
+    return .rejected;
+}
+
+fn missed(binding: c.DirectReadDelegation.Binding, observed: c.DirectTableProtocol.PinState) bool {
+    return observed.handle == null and !observed.released and
+        observed.position.partition == binding.expected.partition and
+        std.meta.eql(observed.interpretation.object, binding.interpretation.object) and
+        (observed.retired or observed.interpretation.revision > binding.interpretation.revision or
+            (binding.selection == .exact and observed.position.next_lsn > binding.expected.next_lsn));
+}
+
 pub const Reader = struct {
     input: Input,
     scratch: std.heap.ArenaAllocator,
@@ -343,42 +410,61 @@ pub const Reader = struct {
     /// before exposing progress and again after buffering raw result bytes.
     pub fn next(self: *Reader, viewer: c.DirectTableClient, output: std.mem.Allocator) !Batch {
         _ = self.scratch.reset(.retain_capacity);
-        const arena = &self.scratch;
-        const input = self.input;
-        const original = try evidence(input, try input.vectorOf(arena), arena, false);
-        const access = try Access.readGuard(viewer, input.slot, self.cursor, original.guard);
+        const head = try self.loadHead();
+        const required = try self.requirements(head);
+        const access = try Access.readGuard(viewer, self.input.slot, self.cursor, required.guard);
         return self.nextSigned(access, output);
     }
 
-    fn authorize(self: *Reader, access: Access, action: Access.Action) !Evidence {
+    fn loadHead(self: *Reader) !?Head {
+        const row = try load(self.input, &self.scratch, null);
+        return headOf(self.input, row, self.scratch.allocator());
+    }
+
+    fn requirements(self: *Reader, head: ?Head) !Evidence {
         const input = self.input;
-        try access.check(input.worker.authority, input.slot, action);
-        _ = self.scratch.reset(.retain_capacity);
+        if (head) |found| if (found.missed_pin) |observed| {
+            const grant = try input.admission(&self.scratch);
+            if (!missed(grant.binding, observed)) return error.InvalidQueryRecord;
+            return .{ .connection = grant.binding.connection, .guard = try observed.authority.readGuard(.{ .signed = grant.proof }, .table), .basis = zero, .changes = &.{} };
+        };
         const original = try evidence(input, try input.vectorOf(&self.scratch), &self.scratch, false);
-        var required = original.guard;
-        required.subject = access.guard.subject;
-        try access.require(original.connection, required);
+        if (head) |found| if (!std.meta.eql(found.basis, original.basis)) return error.SourceChanged;
         return original;
     }
 
+    fn authorizedHead(self: *Reader, access: Access, action: Access.Action) !?Head {
+        try access.check(self.input.worker.authority, self.input.slot, action);
+        _ = self.scratch.reset(.retain_capacity);
+        const head = try self.loadHead();
+        const original = try self.requirements(head);
+        var guard = original.guard;
+        guard.subject = access.guard.subject;
+        try access.require(original.connection, guard);
+        return head;
+    }
+
     pub fn statusSigned(self: *Reader, access: Access) !Phase {
-        const original = try self.authorize(access, .status);
-        const input = self.input;
-        const head = try headOf(input, try load(input, &self.scratch, null), self.scratch.allocator());
-        if (head) |found| if (!std.meta.eql(found.basis, original.basis)) return error.SourceChanged;
-        try access.check(input.worker.authority, input.slot, .status);
+        const head = try self.authorizedHead(access, .status);
+        try access.check(self.input.worker.authority, self.input.slot, .status);
         return if (head) |found| found.phase else .running;
     }
 
     pub fn nextSigned(self: *Reader, access: Access, output: std.mem.Allocator) !Batch {
         const input = self.input;
         const action: Access.Action = .{ .read = self.cursor };
-        const original = try self.authorize(access, action);
         const arena = &self.scratch;
-        const head = (try headOf(input, try load(input, arena, null), arena.allocator())) orelse return error.IncompleteQueryResult;
-        if (head.phase == .cancelled) return error.QueryCancelled;
-        if (head.phase != .complete) return error.IncompleteQueryResult;
-        if (!std.mem.eql(u8, &head.basis, &original.basis)) return error.SourceChanged;
+        const found = try self.authorizedHead(access, action);
+        if (found == null or found.?.phase != .complete) {
+            try access.check(input.worker.authority, input.slot, action);
+            return switch (if (found) |head| head.phase else Phase.running) {
+                .running => error.IncompleteQueryResult,
+                .cancelled => error.QueryCancelled,
+                .rejected => error.QueryRejected,
+                .complete => unreachable,
+            };
+        }
+        const head = found.?;
         const source: Access.Source = .{ .basis = head.basis, .schema = head.schema };
         if (self.cursor.source) |expected| if (!std.meta.eql(expected, source)) return error.QueryIdentityMismatch;
         if (self.cursor.done) {

@@ -65,7 +65,12 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
         request = try upload.request(&arena);
         try request.?.requireSource(try input.admission(&arena));
     }
-    if (phase == .acquiring) _ = input.acquireSource(&arena) catch |err| return resolve(input, &arena, err);
+    if (phase == .acquiring) _ = input.acquireSource(&arena) catch |err| {
+        if (err == error.SourceChanged) {
+            if (try Result.rejectMissedTablePin(input, &arena)) |terminal| return settle(input, &arena, terminal);
+        }
+        return resolve(input, &arena, err);
+    };
     var writer = Result.Writer.open(input, request.?, binding.page_rows) catch |err| return resolve(input, &arena, err);
     defer writer.deinit();
     while (true) {
@@ -75,7 +80,16 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
     }
 }
 
+fn exhausted(err: anyerror) ?Result.Budget {
+    return switch (err) {
+        error.QueryPageBudget => .requests,
+        error.QueryResultBudget => .result,
+        error.RelationalResidentBudget => .resident,
+        else => null,
+    };
+}
 fn resolve(input: Input, arena: *std.heap.ArenaAllocator, err: anyerror) anyerror!Result.Phase {
+    if (exhausted(err)) |budget| return settle(input, arena, try Result.rejectBudget(input, arena, budget));
     const observed = (Result.phase(input, arena) catch return err) orelse return err;
     if (observed == .running) return err;
     return settle(input, arena, observed);
@@ -100,6 +114,7 @@ fn runVector(vector: Input.Vector, upload: q.RetainedSelectUpload, width: u8, ad
     try space.io.randomSecure(&suffix);
     const name = try std.fmt.allocPrint(arena.allocator(), "retained-{x}", .{&suffix});
     const phase = executeVector(vector, arena, space.io, dir, name, .{ .sql = request.sql, .sources = selection.sources, .options = selection.options }, width) catch |err| blk: {
+        if (exhausted(err)) |budget| break :blk try Result.rejectBudget(input, arena, budget);
         const actual = (Result.phase(input, arena) catch return err) orelse return err;
         if (actual == .running) return err;
         break :blk actual;

@@ -533,8 +533,13 @@ returning a page. The SQL result carries the Table cut commitment and logical
 source schema fingerprint. Empty and repeated terminal batches carry the same
 coverage and authorization obligations. The SQL account reserves 64 KiB for
 this operation's recovery record. The saved request supplies its execution
-budgets. Historical Tables, projected schemas and views require their own
-capture support.
+budgets. The worker can record a rejected result when a signed observation
+proves that the original Table pin is absent and its required frontier or
+definition has advanced. Exhausting the saved request, result or relational
+memory budget also rejects the job. The Queue can then process its successor.
+A rejected operation has no readable result, including any pages it staged
+before rejection. Historical Tables, projected schemas and views require their
+own capture support.
 
 For an explicitly selected Query source, captured execution requires its
 service-owned binding and a token. Catalog accepts the exact compiled bundle and original Query namespace before native

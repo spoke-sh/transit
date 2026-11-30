@@ -421,6 +421,10 @@ fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, 
     const selection: q.direct.RetainedTableQueue.TableSelection = .{ .definition = p.Growth.current_definition, .namespace = 1, .table = source, .job = op(caller, 92751), .pin = op(caller, 92752) };
     const values = [_]?f.Types.Values.Atom{.{ .signed = 1 }};
     const bound = try registration.prepareBoundTable(allocator, caller, selection, &template, &values, request.limits);
+    var stale_selection = selection;
+    stale_selection.job = op(caller, 92754);
+    stale_selection.pin = op(caller, 92755);
+    const stale = try registration.prepareBoundTable(allocator, caller, stale_selection, &template, &values, request.limits);
     const job = bound.prepared.request;
     const sealed: Upload = .{ .client = caller, .slot = job.slot, .store = registration.upload };
     try sealed.storeRequest(bound.statement);
@@ -434,6 +438,40 @@ fn verifyBoundJob(arena: *std.heap.ArenaAllocator, caller: c.DirectTableClient, 
     var batch = try f.LogicalInspect.decode(allocator, schema.descriptor.type, page.arrow, 1, result.workspace);
     defer batch.deinit();
     try t.expectEqual(@as(i128, 1), batch.rows[0].cells[0].value.atom.signed);
+
+    // The first job pinned and released the Table before this second original
+    // reached the worker. Its exact frontier is now permanently unavailable.
+    const missed = stale.prepared.request;
+    const stale_upload: Upload = .{ .client = caller, .slot = missed.slot, .store = registration.upload };
+    try stale_upload.storeRequest(stale.statement);
+    const binding: q.direct.RetainedTableJob.Binding = .{ .slot = missed.slot, .connection = worker.connection };
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, binding, missed.admission));
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, binding, null));
+    const closed: Input = .{ .slot = missed.slot, .worker = worker };
+    try t.expectEqual(.closed, (try closed.inspect(arena)).?);
+    var refused = try Result.Reader.init(closed);
+    defer refused.deinit();
+    const sources = [_]Result.Access.ReadSource{.{ .authority = stale.prepared.authority, .kind = .table }};
+    try t.expectError(error.QueryRejected, refused.next(caller, allocator));
+    try t.expectEqual(.rejected, try refused.statusSigned(try Result.Access.status(caller, missed.slot, &sources)));
+    try t.expectError(error.QueryDenied, refused.statusSigned(try Result.Access.cancel(caller, missed.slot, stale.prepared.authority.database)));
+
+    var small = request.limits;
+    small.result_bytes = 1;
+    var limited_selection = selection;
+    limited_selection.job = op(caller, 92756);
+    limited_selection.pin = op(caller, 92757);
+    const limited = try registration.prepareBoundTable(allocator, caller, limited_selection, &template, &values, small);
+    const admission = limited.prepared.request;
+    const upload: Upload = .{ .client = caller, .slot = admission.slot, .store = registration.upload };
+    try upload.storeRequest(limited.statement);
+    const limited_binding: q.direct.RetainedTableJob.Binding = .{ .slot = admission.slot, .connection = worker.connection };
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, limited_binding, admission.admission));
+    try t.expectEqual(.rejected, try q.direct.RetainedTableJob.run(worker, limited_binding, null));
+    var exhausted = try Result.Reader.init(.{ .slot = admission.slot, .worker = worker });
+    defer exhausted.deinit();
+    try t.expectEqual(.rejected, try exhausted.statusSigned(try Result.Access.status(caller, admission.slot, &.{.{ .authority = limited.prepared.authority, .kind = .table }})));
+    try t.expectError(error.QueryRejected, exhausted.next(caller, allocator));
 }
 
 fn verifyEmpty(arena: *std.heap.ArenaAllocator, original: Input, initial: c.DirectReadDelegation.Binding, caller: c.DirectTableClient, admin: anytype, role: u64, selected: EmptyCase) !void {
