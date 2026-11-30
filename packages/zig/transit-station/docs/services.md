@@ -108,7 +108,9 @@ transactions and native `Transaction.Execution` / `Transaction.Origin` fences:
   `write_batch` as state and outbound mailbox mutations. `Observer` claims due
   tickets via `QueueWait`, checks authoritative `Queue.current_time` and native
   process liveness, and delivers idempotent `TMO1`/`SUP1` frames without KV
-  page scans. `Pool` multiplexes bounded active `Runner` slots over shared
+  page scans. When a service rotates between child and timer watches, an idle
+  timer check uses a one-millisecond Queue wait and preserves the accepted cut.
+  `Pool` multiplexes bounded active `Runner` slots over shared
   `key_fifo` inboxes while keeping idle actors at zero resident `Runner` memory.
 - **Transactional `Registry` and `Supervisor`:** `Registry` preserves scoped
   `Subject` grants, `expected_revision` CAS, durable tombstones and single-turn

@@ -1687,6 +1687,17 @@ fn serverServicesSetup(init: std.process.Init, client: c.DirectTableClient, admi
     try obs_ctrl.check();
     try t.expectEqual(@as(u64, 0), (try client.authority.query(.{ .realm = 42, .principal = 1211, .kind = .identity }, key_obs)).principal_sequence);
 
+    // Multiplexing a child with an idle Timer Queue must preserve the same
+    // accepted cut while other actors use it in serializable transactions.
+    var child_watch = sub_obs_watch;
+    child_watch.timers = null;
+    const watches = [_]s.ServiceController.Watch{ child_watch, .{ .connection = obs_conn, .timers = timers_queue } };
+    var multiplexed = try s.ServiceController.init(init.gpa, client.authority, client.service, client.connection.scope.realm, 1211, key_obs, .observe, &watches, 30000, 105);
+    defer multiplexed.deinit();
+    const idle_cut = (try Queue.apply(&output, client, .{ .observe = timers_queue })).cut;
+    for (0..watches.len) |_| try t.expect(!try multiplexed.step(100));
+    try t.expectEqualDeep(idle_cut, (try Queue.apply(&output, client, .{ .observe = timers_queue })).cut);
+
     var sub_life_ctrl = try s.ServiceController.init(init.gpa, client.authority, client.service, client.connection.scope.realm, 1212, key_sub_life, .lifecycle, &.{sub_life_watch}, 30000, 102);
     defer sub_life_ctrl.deinit();
     try sub_life_ctrl.check();

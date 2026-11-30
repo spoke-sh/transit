@@ -428,7 +428,9 @@ pub fn step(self: *Self, wait_ms: ?u32) !bool {
                 if (try self.stepObserveChild(caller, watch, ch)) progressed = true;
             }
             if (watch.timers) |tmr| {
-                const effective_wait: ?u32 = if (!progressed and self.watches.len == 1) wait_ms else null;
+                // An empty immediate claim changes the Queue cut and can abort
+                // an unrelated actor that declared the same Timer Queue.
+                const effective_wait = if (!progressed and self.watches.len == 1) wait_ms orelse 1 else 1;
                 if (try self.stepTimers(caller, tmr, effective_wait)) progressed = true;
             }
             return progressed;
@@ -437,7 +439,7 @@ pub fn step(self: *Self, wait_ms: ?u32) !bool {
     }
 }
 
-fn stepTimers(self: *Self, caller: c.DirectTableClient, timers: p.StreamQueue.Partition, wait_ms: ?u32) !bool {
+fn stepTimers(self: *Self, caller: c.DirectTableClient, timers: p.StreamQueue.Partition, wait_ms: u32) !bool {
     var inspector: Observer.NativeInspector = .{
         .client = self.native,
         .realm = self.realm,
