@@ -24,14 +24,6 @@ def run(node, catalog, gateway):
             binaries=[identity(Path(binary)) for binary in (node, catalog, gateway)])
         (root/'identity.json').write_text(json.dumps(installation_identity))
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        port = free_port()
-        direct = f'http://127.0.0.1:{port}'
-        public = json.loads(subprocess.check_output([catalog, 'public'], timeout=10))
-        config = root/'node.json'
-        settings = dict(profile='native_v1', genesis=dict(realm=46, root_key=public,
-                        max_clock_error_ms=10000), local_directory=str(root/'native'),
-                        port=port, resident_pages=8, request_timeout_ms=10000)
-        config.write_text(json.dumps(settings))
         armed = None
         accepted = None
         committed = None
@@ -186,8 +178,8 @@ def run(node, catalog, gateway):
                     connection.close()
                     upstream.conn = None
                     failures.append(repr(error))
-        def start_proxy():
-            server = ThreadingHTTPServer(('127.0.0.1', 0), Proxy)
+        def start_proxy(proxy_port=0):
+            server = ThreadingHTTPServer(('127.0.0.1', proxy_port), Proxy)
             # server_close joins every handler after the helper closes its
             # sockets, including attempts queued behind the commit boundary.
             server.daemon_threads = False
@@ -195,6 +187,14 @@ def run(node, catalog, gateway):
             serving.start()
             return server, serving, f'http://127.0.0.1:{server.server_port}'
         proxy, thread, url = start_proxy()
+        port = free_port()
+        direct = f'http://127.0.0.1:{port}'
+        public = json.loads(subprocess.check_output([catalog, 'public'], timeout=10))
+        config = root/'node.json'
+        settings = dict(profile='native_v1', genesis=dict(realm=46, root_key=public,
+                        max_clock_error_ms=10000), local_directory=str(root/'native'),
+                        port=port, resident_pages=8, request_timeout_ms=10000)
+        config.write_text(json.dumps(settings))
         log = (root/'node.log').open('w+')
         authority = None
         started = time.monotonic()
@@ -236,7 +236,7 @@ def run(node, catalog, gateway):
                 assert not thread.is_alive()
                 commit_cut.clear()
                 commit_fault_active = False
-                proxy, thread, url = start_proxy()
+                proxy, thread, url = start_proxy(proxy.server_port)
             authority = start()
             call(catalog, 'provision')
             authority.terminate(); authority.wait(timeout=10)
