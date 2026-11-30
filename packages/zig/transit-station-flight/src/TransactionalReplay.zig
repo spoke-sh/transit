@@ -5,11 +5,11 @@ const rpc = @import("transactional_grpc_internal");
 const c = rpc.Capture.catalog;
 const Self = @This();
 
-transcript: rpc.Replay,
+transcript: rpc.Transcript,
 decoder: flight.Replay.Decoder = .{},
 
 pub fn open(arena: *std.heap.ArenaAllocator, capture: rpc.Capture, reader: c.DirectTableClient) !Self {
-    return .{ .transcript = try rpc.Replay.open(arena, capture, reader, .captured) };
+    return .{ .transcript = try rpc.Transcript.open(arena, reader, capture, null, .captured) };
 }
 
 pub fn next(self: *Self, scratch: *std.heap.ArenaAllocator, workspace: []u8, reader: c.DirectTableClient) !?flight.Replay.Event {
@@ -18,7 +18,7 @@ pub fn next(self: *Self, scratch: *std.heap.ArenaAllocator, workspace: []u8, rea
     errdefer self.decoder.failed = true;
     while (true) {
         _ = scratch.reset(.retain_capacity);
-        const part = try self.transcript.next(scratch, reader) orelse return error.InvalidFlightCapture;
+        const part = try self.transcript.next(scratch, reader);
         switch (part) {
             .member => |member| {
                 if (try self.decoder.accept(member.kind, member.bytes, workspace)) |event| {
@@ -27,7 +27,11 @@ pub fn next(self: *Self, scratch: *std.heap.ArenaAllocator, workspace: []u8, rea
                     return event;
                 }
             },
-            .complete => |verified| return try self.decoder.finish(verified),
+            .complete => |verified| {
+                const terminal = try self.decoder.finish(verified.terminal);
+                _ = try self.transcript.capture.open(scratch, reader);
+                return terminal;
+            },
         }
     }
 }

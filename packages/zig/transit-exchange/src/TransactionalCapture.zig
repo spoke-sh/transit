@@ -6,6 +6,8 @@ const s = @import("station_behavior");
 pub const catalog = s.catalog;
 pub const Directory = s.EffectDirectory;
 pub const Outbox = @import("TransactionalOutbox.zig");
+pub const Transcript = @import("Transcript.zig").Reader;
+pub const ReplayPolicy = enum { captured, require_unredacted };
 const c = catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;
@@ -919,6 +921,13 @@ pub const Cursor = struct { principal: u64, capture: Digest, through: Coverage, 
 pub fn open(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !Cursor {
     const loaded = try self.authorized(arena, reader);
     return .{ .principal = reader.connection.principal, .capture = try self.digest(), .through = Coverage.empty, .basis = loaded.head.coverage, .disposition = loaded.head.disposition, .terminal = loaded.head.terminal };
+}
+/// Select an exact completed transcript under the reader's current grants.
+pub fn observedCursor(self: Self, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient, chain: ?Digest) !Cursor {
+    const cursor = try self.open(arena, reader);
+    if (chain) |expected| if (!std.meta.eql(cursor.basis.chain, expected)) return error.ExchangeMemberConflict;
+    if (cursor.terminal == null or cursor.disposition != .observed) return error.ExchangeStillOpen;
+    return cursor;
 }
 pub const Page = union(enum) {
     member: struct { evidence: x.Member, bytes: []const u8 },

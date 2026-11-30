@@ -2,6 +2,23 @@
 const std = @import("std");
 pub const rpc = @import("transit_station_grpc");
 pub const Capture = @import("exchange_transaction_internal");
+pub const Transcript = Capture.Transcript(struct {
+    pub const format = rpc.protocol_format;
+    pub const Kind = rpc.Kind;
+    pub const Completion = rpc.Capture.Completion;
+    pub const Validator = rpc.Replay.Validator;
+
+    pub fn init(terminal: Capture.Terminal, policy: Capture.ReplayPolicy) !Validator {
+        if (terminal.kind != @backingInt(Kind.completion)) return error.InvalidGrpcCapture;
+        return .{ .terminal_code = terminal.code, .policy = if (policy == .captured) .captured else .require_unredacted };
+    }
+
+    pub fn push(validator: *Validator, number: u32, bytes: []const u8) !Kind {
+        const kind = std.enums.fromInt(Kind, number) orelse return error.InvalidGrpcCapture;
+        try validator.push(kind, bytes, true);
+        return kind;
+    }
+});
 const c = Capture.catalog;
 const p = c.protocol;
 
@@ -384,37 +401,3 @@ pub fn run(init: std.process.Init, path: []const u8) !void {
     defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
     _ = try advance(init.gpa, init.io, .{ .authority = &authority, .service = &data, .connection = config.binding.connection, .allocator = init.gpa, .key = key }, config.binding, config.files);
 }
-
-/// A bounded replay cursor. The owning host resets its arena after consuming
-/// the returned member. No transport endpoint or credential resolver is needed.
-pub const Replay = struct {
-    capture: Capture,
-    cursor: Capture.Cursor,
-    validator: rpc.Replay.Validator,
-    done: bool = false,
-    failed: bool = false,
-    pub const Part = union(enum) { member: struct { kind: rpc.Kind, bytes: []const u8 }, complete: rpc.Capture.Completion };
-
-    pub fn open(arena: *std.heap.ArenaAllocator, capture: Capture, reader: c.DirectTableClient, policy: rpc.Replay.Policy) !Replay {
-        const cursor = try capture.open(arena, reader);
-        if (capture.protocol != rpc.protocol_format or cursor.disposition != .observed or cursor.terminal == null or
-            cursor.terminal.?.kind != @backingInt(rpc.Kind.completion)) return error.InvalidGrpcCapture;
-        return .{ .capture = capture, .cursor = cursor, .validator = .{ .terminal_code = cursor.terminal.?.code, .policy = policy } };
-    }
-    pub fn next(self: *Replay, arena: *std.heap.ArenaAllocator, reader: c.DirectTableClient) !?Part {
-        if (self.failed) return error.GrpcReplayFailed;
-        if (self.done) return null;
-        errdefer self.failed = true;
-        const buffered = try self.capture.buffer(arena, reader, self.cursor);
-        const part = try buffered.disclose(self.capture, arena, reader, &self.cursor);
-        if (part == .end) {
-            const completion = try self.validator.finish();
-            if (part.end.disposition != .observed or part.end.terminal == null or part.end.terminal.?.code != try completion.terminalCode()) return error.InvalidGrpcCapture;
-            self.done = true;
-            return .{ .complete = completion };
-        }
-        const kind = std.enums.fromInt(rpc.Kind, part.member.evidence.kind) orelse return error.InvalidGrpcCapture;
-        try self.validator.push(kind, part.member.bytes, true);
-        return .{ .member = .{ .kind = kind, .bytes = part.member.bytes } };
-    }
-};

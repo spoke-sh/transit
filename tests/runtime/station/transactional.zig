@@ -2565,7 +2565,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
     if (std.mem.eql(u8, phase, "rpcunknown")) {
         const progress = try capture.inspect(&arena, client);
         try t.expectEqual(Capture.Disposition.closed_unknown, progress.disposition.?);
-        try t.expectError(error.InvalidGrpcCapture, RpcWorker.Replay.open(&arena, capture, client, .captured));
+        try t.expectError(error.ExchangeStillOpen, RpcWorker.Transcript.open(&arena, client, capture, progress.coverage.chain, .captured));
         return;
     }
     if (std.mem.eql(u8, phase, "rpcverify") or std.mem.eql(u8, phase, "httpverify") or std.mem.eql(u8, phase, "httpverifypublic")) {
@@ -2606,7 +2606,7 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
             .chain = try c.DirectHostValues.foreign([32]u8, a, cursor.basis.chain),
         });
         if (http_reference) return;
-        var replay = try RpcWorker.Replay.open(&arena, capture, client, .captured);
+        var replay = try RpcWorker.Transcript.open(&arena, client, capture, cursor.basis.chain, .captured);
         const expected = try rpcFile(init, path, "expected", RpcWorker.rpc.Batch.maximum_bytes);
         const sha = try rpcFile(init, path, "secret-sha256", 32);
         const status = try std.fmt.parseInt(u32, try rpcFile(init, path, "status", 2), 10);
@@ -2616,12 +2616,12 @@ fn exerciseCapture(init: std.process.Init, client: c.DirectTableClient, admin: a
         var trailer = false;
         while (true) {
             _ = arena.reset(.retain_capacity);
-            const part = (try replay.next(&arena, client)) orelse return error.MissingRpcCompletion;
+            const part = try replay.next(&arena, client);
             if (part == .complete) {
                 try t.expect(trailer and remaining == 0 and offset == expected.len);
-                try t.expectEqual(messages, part.complete.received_messages);
-                try t.expectEqual(status, part.complete.status);
-                try t.expect(try replay.next(&arena, client) == null);
+                try t.expectEqual(messages, part.complete.terminal.received_messages);
+                try t.expectEqual(status, part.complete.terminal.status);
+                try t.expectError(error.ExchangeReplayComplete, replay.next(&arena, client));
                 return;
             }
             // A redacted metadata value may never be materialized by replay.

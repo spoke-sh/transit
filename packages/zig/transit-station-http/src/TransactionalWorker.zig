@@ -3,6 +3,23 @@
 const std = @import("std");
 pub const http = @import("transit_station_http");
 pub const Capture = @import("exchange_transaction_internal");
+pub const Transcript = Capture.Transcript(struct {
+    pub const format = http.protocol_format;
+    pub const Kind = http.Kind;
+    pub const Completion = http.Completion;
+    pub const Validator = http.Replay.Validator;
+
+    pub fn init(terminal: Capture.Terminal, policy: Capture.ReplayPolicy) !Validator {
+        if (terminal.kind != @backingInt(Kind.completion)) return error.InvalidHttpCapture;
+        return .{ .terminal_status = terminal.code, .policy = if (policy == .captured) .captured else .require_unredacted };
+    }
+
+    pub fn push(validator: *Validator, number: u32, bytes: []const u8) !Kind {
+        const kind = std.enums.fromInt(Kind, number) orelse return error.InvalidHttpCapture;
+        try validator.push(kind, bytes);
+        return kind;
+    }
+});
 const c = Capture.catalog;
 const p = c.protocol;
 pub const Followups = struct {
