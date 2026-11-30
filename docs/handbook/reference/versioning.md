@@ -108,8 +108,11 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831`.
-Retained result heads record the execution failure on the original signed input\nbasis, including an invalid list expansion. Retained Document jobs bind the list path and field selectors. Relative cursors authenticate the selected map assignment on the original revision.
+`286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d`.
+A single-revision Document read can bind its acquisition to an observed head.
+SQL result observations carry the original revision receipt. Retained result
+heads record the execution failure on the original signed input
+basis, including an invalid list expansion. Retained Document jobs bind the list path and field selectors. Relative cursors authenticate the selected map assignment on the original revision.
 Query admission records each source's policy objects before acquiring its pin.
 The KV hold response binds its eligibility observation to those objects.
 This definition binds each local installation to its original database audience

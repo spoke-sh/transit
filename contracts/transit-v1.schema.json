@@ -3,7 +3,7 @@
   "title": "Transit native protocol v1",
   "x-transit": {
     "version": 1,
-    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831",
+    "definition": "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d",
     "request_domain": "transit.request.v1\u0000",
     "query_domain": "transit.query.v1\u0000",
     "identity_maximum": 9007199254740991,
@@ -74,7 +74,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
           ]
         },
         "realm": {
@@ -2117,7 +2117,7 @@
                                             "definition": {
                                               "type": "string",
                                               "enum": [
-                                                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                               ]
                                             },
                                             "realm": {
@@ -2880,7 +2880,7 @@
                                 "definition": {
                                   "type": "string",
                                   "enum": [
-                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                   ]
                                 },
                                 "interpretation": {
@@ -3884,7 +3884,7 @@
                                                 "definition": {
                                                   "type": "string",
                                                   "enum": [
-                                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                   ]
                                                 },
                                                 "realm": {
@@ -5301,7 +5301,7 @@
       ],
       "x-transit-defaults": {
         "version": 1,
-        "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+        "definition": "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
       }
     },
     "SignedRequest": {
@@ -5334,7 +5334,7 @@
             "definition": {
               "type": "string",
               "enum": [
-                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
               ]
             },
             "realm": {
@@ -7377,7 +7377,7 @@
                                                 "definition": {
                                                   "type": "string",
                                                   "enum": [
-                                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                   ]
                                                 },
                                                 "realm": {
@@ -8140,7 +8140,7 @@
                                     "definition": {
                                       "type": "string",
                                       "enum": [
-                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                       ]
                                     },
                                     "interpretation": {
@@ -9144,7 +9144,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                       ]
                                                     },
                                                     "realm": {
@@ -10614,7 +10614,7 @@
             "definition": {
               "type": "string",
               "enum": [
-                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
               ]
             },
             "realm": {
@@ -12657,7 +12657,7 @@
                                                 "definition": {
                                                   "type": "string",
                                                   "enum": [
-                                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                   ]
                                                 },
                                                 "realm": {
@@ -13420,7 +13420,7 @@
                                     "definition": {
                                       "type": "string",
                                       "enum": [
-                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                       ]
                                     },
                                     "interpretation": {
@@ -14424,7 +14424,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                       ]
                                                     },
                                                     "realm": {
@@ -15908,7 +15908,7 @@
             "definition": {
               "type": "string",
               "enum": [
-                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
               ]
             },
             "realm": {
@@ -29549,7 +29549,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
           ]
         },
         "realm": {
@@ -30904,7 +30904,7 @@
                                             "definition": {
                                               "type": "string",
                                               "enum": [
-                                                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                               ]
                                             },
                                             "realm": {
@@ -31094,7 +31094,7 @@
                                                 "definition": {
                                                   "type": "string",
                                                   "enum": [
-                                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                   ]
                                                 },
                                                 "realm": {
@@ -31953,7 +31953,7 @@
                                 "definition": {
                                   "type": "string",
                                   "enum": [
-                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                   ]
                                 },
                                 "realm": {
@@ -33996,7 +33996,7 @@
                                                                     "definition": {
                                                                       "type": "string",
                                                                       "enum": [
-                                                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                                       ]
                                                                     },
                                                                     "realm": {
@@ -34759,7 +34759,7 @@
                                                         "definition": {
                                                           "type": "string",
                                                           "enum": [
-                                                            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                           ]
                                                         },
                                                         "interpretation": {
@@ -35763,7 +35763,7 @@
                                                                         "definition": {
                                                                           "type": "string",
                                                                           "enum": [
-                                                                            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                                            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                                           ]
                                                                         },
                                                                         "realm": {
@@ -37180,7 +37180,7 @@
                               ],
                               "x-transit-defaults": {
                                 "version": 1,
-                                "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                "definition": "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                               }
                             }
                           }
@@ -38878,7 +38878,7 @@
       ],
       "x-transit-defaults": {
         "version": 1,
-        "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+        "definition": "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
       }
     },
     "SignedQuery": {
@@ -38910,7 +38910,7 @@
             "definition": {
               "type": "string",
               "enum": [
-                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
               ]
             },
             "realm": {
@@ -40265,7 +40265,7 @@
                                                 "definition": {
                                                   "type": "string",
                                                   "enum": [
-                                                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                   ]
                                                 },
                                                 "realm": {
@@ -40455,7 +40455,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                       ]
                                                     },
                                                     "realm": {
@@ -41314,7 +41314,7 @@
                                     "definition": {
                                       "type": "string",
                                       "enum": [
-                                        "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                        "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                       ]
                                     },
                                     "realm": {
@@ -43357,7 +43357,7 @@
                                                                         "definition": {
                                                                           "type": "string",
                                                                           "enum": [
-                                                                            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                                            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                                           ]
                                                                         },
                                                                         "realm": {
@@ -44120,7 +44120,7 @@
                                                             "definition": {
                                                               "type": "string",
                                                               "enum": [
-                                                                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                               ]
                                                             },
                                                             "interpretation": {
@@ -45124,7 +45124,7 @@
                                                                             "definition": {
                                                                               "type": "string",
                                                                               "enum": [
-                                                                                "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                                                                "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                                                               ]
                                                                             },
                                                                             "realm": {
@@ -46541,7 +46541,7 @@
                                   ],
                                   "x-transit-defaults": {
                                     "version": 1,
-                                    "definition": "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                                    "definition": "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                                   }
                                 }
                               }
@@ -48283,7 +48283,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
           ]
         },
         "realm": {
@@ -62207,7 +62207,7 @@
                 "definition": {
                   "type": "string",
                   "enum": [
-                    "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+                    "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
                   ]
                 },
                 "realm": {
@@ -62323,7 +62323,7 @@
         "definition": {
           "type": "string",
           "enum": [
-            "a5b4efb8ac11d2cb1bd5c15719aa162ed1a3a65a0b8e61157a7752fe74901831"
+            "286539df757c7f57c89acd4cebefe54c99980629450b9d858501b5346d625b4d"
           ]
         },
         "realm": {
