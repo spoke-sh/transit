@@ -38,11 +38,6 @@ fn identity(action: b.Action) ?p.DataLifecycle.Operation {
             .operation => |operation| (operation.binding.native() catch return null).identity(),
             else => null,
         },
-        .resources => |value| switch (value) {
-            .preview => |binding| (binding.native() catch return null).identity(),
-            .operation => |operation| (operation.binding.native() catch return null).identity(),
-            else => null,
-        },
         .administration => |value| switch (value) {
             .preview_namespace => |binding| (binding.native() catch return null).identity(),
             .namespace_operation => |operation| (operation.binding.native() catch return null).identity(),
@@ -66,11 +61,6 @@ fn stage(action: b.Action) d.Stage {
             .prepare, .prepare_change, .prepare_source, .preview, .admit => .prepare,
         },
         .dependencies => |value| if (value != .operation or value.operation.command == .inspect) .read else .prepare,
-        .resources => |value| switch (value) {
-            .lookup, .list => .read,
-            .operation => |operation| if (operation.command == .inspect) .read else .prepare,
-            .preview => .prepare,
-        },
         .administration => |value| switch (value) {
             .compile_namespace, .compile_policy => .compile,
             .namespace_operation => |operation| if (operation.command == .inspect) .read else .prepare,

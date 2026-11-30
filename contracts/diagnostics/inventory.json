@@ -9755,7 +9755,7 @@
       "open_error_set_uses": 3,
       "propagation": {
         "try": 10,
-        "catch": 12
+        "catch": 10
       },
       "imports": [
         "CallerCodes.zig",
@@ -40815,7 +40815,7 @@
         "InvalidStreamSliceBounds": 1,
         "InvalidTransactionRead": 1,
         "LogOffsetBeyondCut": 2,
-        "SqlReadCacheInUse": 1,
+        "SqlReadCacheInUse": 2,
         "SqlReadLeaseCapacity": 2,
         "StaleGatewayCoordinator": 1,
         "StreamOffsetTrimmed": 1,
@@ -40824,6 +40824,11 @@
         "TableSnapshotNotPinned": 1
       },
       "outcomes": {
+        "Entry.status": [
+          "current",
+          "superseded",
+          "retiring"
+        ],
         "Record.state": [
           "active",
           "closing"
@@ -40849,6 +40854,7 @@
         "bindInitial()": "<inferred>",
         "close()": "<inferred>",
         "drain()": "<inferred>",
+        "finishRetirement()": "<inferred>",
         "init()": "<inferred>",
         "inspect()": "<inferred>",
         "key()": "<inferred>",
@@ -40861,14 +40867,14 @@
         "releaseCachedSnapshot()": "<inferred>",
         "releaseDocument()": "<inferred>",
         "releaseStream()": "<inferred>",
-        "releaseSuperseded()": "<inferred>",
         "retireSuperseded()": "<inferred>",
+        "settleRetirement()": "<inferred>",
         "tick()": "<inferred>",
         "tickLocked()": "<inferred>",
         "vacate()": "<inferred>",
         "write()": "<inferred>"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 1,
       "propagation": {
         "try": 91,
         "catch": 2
