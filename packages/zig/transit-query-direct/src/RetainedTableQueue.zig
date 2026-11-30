@@ -101,6 +101,7 @@ pub fn prepareTable(self: Self, allocator: std.mem.Allocator, publisher: c.Direc
 
 pub const BoundSelect = struct {
     source_schema: [32]u8,
+    second: ?struct { authority: c.DirectReadAuthority, schema: [32]u8 } = null,
     statement: Select.Request,
     prepared: Prepared,
 };
@@ -172,6 +173,54 @@ pub fn prepareBoundDocument(self: Self, output: std.mem.Allocator, publisher: c.
     const slot: q.RetainedTableInput.Slot = .{ .definition = p.Growth.current_definition, .store = self.store, .upload = self.upload, .job = job, .source = 0, .request = try statement.commitment(allocator) };
     const grant = try slot.admitSelect(publisher, statement, .{ .source = declared.interpretation, .position = position, .executor = self.connection.principal, .pin = pin, .document_release = release.operation });
     return .{ .source_schema = try compiled.plan.schema.fingerprint(), .statement = statement, .prepared = .{ .request = .{ .slot = slot, .admission = grant }, .authority = current.authority } };
+}
+
+/// Each joined input has its own exact frontier and pin operation. The upload
+/// binds ordered names, operands and budgets before the publisher enqueues it.
+pub fn prepareBoundTables(self: Self, output: std.mem.Allocator, publisher: c.DirectTableClient, template: *const q.DirectRelationalCompilation, sql: []const u8, values: []const ?q.fuze.Types.Values.Atom, job: d.Operation, pins: [2]d.Operation, options: q.DirectRelationalQuery.Options) !BoundSelect {
+    try self.validate();
+    try publisher.connection.owner(job);
+    try template.validate(publisher);
+    if (publisher.transaction != null or template.catalog != null or template.syntax.targets.len != 2 or options.consistency != .per_resource_snapshot_vector) return error.UnsupportedCapturedSource;
+    const Vector = q.DirectRelationalQuery.VectorRequest;
+    const sources = try output.alloc(Vector.Source, 2);
+    const members = try output.alloc(q.RetainedTableInput.Admission, 2);
+    var authorities: [2]c.DirectReadAuthority = undefined;
+    var positions: [2]d.Position = undefined;
+    var schemas: [2][32]u8 = undefined;
+    for (template.syntax.targets, sources, 0..) |target, *source, i| {
+        const binding = template.bindings[i];
+        try publisher.connection.owner(pins[i]);
+        if (std.meta.eql(job, pins[i]) or std.meta.eql(pins[0], pins[1])) return error.QueryIdentityMismatch;
+        if (template.streams[i] != null or template.projections[i] != null or binding.interpretation.kind != .table) return error.UnsupportedCapturedSource;
+        const response = try publisher.call(.{ .observe = .{ .namespace = binding.namespace, .interpretation = binding.interpretation.interpretation, .rows = null } });
+        defer response.deinit();
+        const current = response.value.result.observation;
+        if (!std.mem.eql(u8, current.definition.name.slice(), target.name) or !std.meta.eql(current.definition.interpretation, binding.interpretation)) return error.SourceChanged;
+        source.* = .{ .name = current.definition.name, .schema = if (target.schema) |name| try .init(name) else null };
+        authorities[i] = current.authority;
+        positions[i] = current.definition.position;
+        schemas[i] = binding.interpretation.schema_fingerprint;
+    }
+    if (template.parameterTypes().len != values.len) return error.ParameterCountMismatch;
+    const operands = try output.alloc(Vector.Operand, values.len);
+    var bytes: [q.fuze.TableSchema.max_bytes]u8 = undefined;
+    for (operands, values, template.parameterTypes()) |*operand, value, kind| {
+        const cell: q.fuze.Types.Values.Cell = if (value) |atom| .{ .value = .{ .atom = atom } } else .null;
+        operand.* = try .encode(output, try q.fuze.Types.Codec.encode(cell, .{ .name = "", .type = kind, .nullable = true }, &bytes));
+    }
+    const selection: Vector.Selection = .{ .sources = sources, .operands = operands, .options = options };
+    const statement: Select.Request = .{ .name = sources[0].name.slice(), .sql = try output.dupe(u8, sql), .limits = selection.limits(), .vector = selection };
+    const first: q.RetainedTableInput.Slot = .{ .definition = p.Growth.current_definition, .store = self.store, .upload = self.upload, .job = job, .source = 0, .request = try statement.commitment(output) };
+    for (members, 0..) |*member, i| {
+        var slot = first;
+        slot.source = @intCast(i);
+        member.* = .{ .grant = try c.DirectReadDelegation.prepare(publisher, .{ .definition = first.definition, .connection = publisher.connection, .executor = self.connection.principal, .interpretation = template.bindings[i].interpretation.interpretation, .expected = positions[i], .selection = .exact, .owner = pins[i], .retention = .snapshot, .purpose = try slot.purpose() }) };
+    }
+    const subject: p.Authorization.Subject = .{ .signed = members[0].grant.proof };
+    const first_guard = try authorities[0].readGuard(subject, .table);
+    const access = try q.RetainedTableInput.Vector.Access.sign(publisher, try first_guard.merge(try authorities[1].readGuard(subject, .table)));
+    return .{ .statement = statement, .source_schema = schemas[0], .second = .{ .schema = schemas[1], .authority = authorities[1] }, .prepared = .{ .authority = authorities[0], .request = .{ .slot = first, .admission = members[0].grant, .vector = .{ .members = members, .access = access } } } };
 }
 
 fn admitTable(self: Self, allocator: std.mem.Allocator, publisher: c.DirectTableClient, selection: TableSelection, statement: Select.Request, current: c.DirectTableProtocol.Current) !Prepared {

@@ -18,10 +18,12 @@ pub const Budget = enum { requests, result, resident };
 const MissedPin = union(enum) {
     table: c.DirectTableProtocol.PinState,
     document: c.DirectDocumentData.ReadEligibility,
+    table_pair: struct { ordinal: u8, states: [2]c.DirectTableProtocol.PinState },
 
     fn guard(self: MissedPin, grant: c.DirectReadDelegation) !p.Authorization.Guard {
         const binding = grant.binding;
         return switch (self) {
+            .table_pair => error.InvalidQueryRecord,
             .table => |observed| if (binding.document == null and binding.kv_prefix == null and missed(binding, observed))
                 observed.authority.readGuard(.{ .signed = grant.proof }, .table)
             else
@@ -32,6 +34,22 @@ const MissedPin = union(enum) {
             else
                 error.InvalidQueryRecord,
         };
+    }
+    fn pairGuard(self: MissedPin, vector: Input.Vector, arena: *std.heap.ArenaAllocator) !p.Authorization.Guard {
+        const pair = self.table_pair;
+        const first = try vector.first.admission(arena);
+        const subject: p.Authorization.Subject = .{ .signed = first.proof };
+        var combined: p.Authorization.Guard = undefined;
+        for (pair.states, 0..) |state, i| {
+            const grant = try vector.member(i).admission(arena);
+            if (grant.binding.kv_prefix != null or grant.binding.document != null or
+                !std.meta.eql(grant.binding.interpretation.object, state.interpretation.object) or
+                (i == pair.ordinal and !missed(grant.binding, state))) return error.InvalidQueryRecord;
+            const guard_i = try state.authority.readGuard(subject, .table);
+            combined = if (i == 0) guard_i else try combined.merge(guard_i);
+        }
+        if (!std.meta.eql(combined, (try vector.originalAccess(arena)).guard)) return error.QueryIdentityMismatch;
+        return combined;
     }
 };
 
@@ -75,6 +93,14 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
     if (head.missed_pin) |pin| {
         if (head.pages != 0 or head.page_rows != 0 or !std.meta.eql(head.basis, zero) or !std.meta.eql(head.schema, zero)) return error.InvalidQueryRecord;
         switch (pin) {
+            .table_pair => |pair| {
+                if (pair.ordinal >= pair.states.len or pair.states[pair.ordinal].released or pair.states[pair.ordinal].handle != null) return error.InvalidQueryRecord;
+                for (pair.states) |observed| {
+                    try observed.interpretation.validate();
+                    try observed.position.validate();
+                    try observed.authority.validate();
+                }
+            },
             .table => |observed| {
                 if (observed.handle != null or observed.released) return error.InvalidQueryRecord;
                 try observed.interpretation.validate();
@@ -110,6 +136,7 @@ fn start(input: Input, basis: [32]u8, schema: [32]u8, page_rows: u8) Head {
 }
 
 const Evidence = struct {
+    commitments: ?Input.Vector.Commitments = null,
     basis: [32]u8,
     connection: c.DirectTableProtocol.Connection,
     guard: p.Authorization.Guard,
@@ -119,7 +146,7 @@ const Evidence = struct {
 fn evidence(input: Input, vector: ?Input.Vector, arena: *std.heap.ArenaAllocator, active: bool) !Evidence {
     if (vector) |sources| {
         const fence = try sources.evidence(arena, active);
-        return .{ .basis = fence.basis, .connection = fence.connection, .guard = fence.access.guard, .changes = fence.members };
+        return .{ .commitments = fence.commitments, .basis = fence.basis, .connection = fence.connection, .guard = fence.access.guard, .changes = fence.members };
     }
     const original = try arena.allocator().create(Input.Receipt);
     original.* = try input.receipt(arena);
@@ -413,16 +440,40 @@ pub fn rejectMissedPin(input: Input, arena: *std.heap.ArenaAllocator) !?Phase {
         if (!missed(binding, observed)) return null;
         break :table .{ .table = observed };
     };
-    const guard = try missed_source.guard(grant);
+    return recordMissed(input, arena, missed_source, try missed_source.guard(grant), &.{closing.change.?});
+}
 
+/// Verify the ordered original pin states. Only irreversible loss of the
+/// selected Table frontier closes the other source and rejects the job.
+pub fn rejectMissedTablePair(vector: Input.Vector, arena: *std.heap.ArenaAllocator, ordinal: usize) !?Phase {
+    var states: [2]c.DirectTableProtocol.PinState = undefined;
+    if (ordinal >= states.len or (try vector.count(arena)) != states.len) return error.InvalidQueryRecord;
+    for (&states, 0..) |*state, i| {
+        const source = vector.member(i);
+        const grant = try source.admission(arena);
+        if (grant.binding.kv_prefix != null or grant.binding.document != null or grant.binding.copied_from != null or grant.binding.retention != .snapshot) return null;
+        const client = try q.DirectTableRetention.delegatedClient(source.worker, grant);
+        const response = try client.call(q.DirectTableRetention.statusAction(grant));
+        defer response.deinit();
+        state.* = response.value.result.pin_state;
+        if (i == ordinal and !missed(grant.binding, state.*)) return null;
+    }
+    const witness: MissedPin = .{ .table_pair = .{ .ordinal = @intCast(ordinal), .states = states } };
+    return recordMissed(vector.first, arena, witness, try witness.pairGuard(vector, arena), try vector.prepareClose(arena));
+}
+
+fn recordMissed(input: Input, arena: *std.heap.ArenaAllocator, witness: MissedPin, guard: p.Authorization.Guard, closing: []const Change) !?Phase {
     const row = try load(input, arena, null);
     if (try headOf(input, row, arena.allocator())) |head| return if (head.phase == .running) null else head.phase;
+    if (closing.len == 0) return null;
     var head = start(input, zero, zero, 0);
     head.phase = .rejected;
-    head.missed_pin = missed_source;
+    head.missed_pin = witness;
     const head_key = try key(input.slot, null);
-    const changes = [_]Change{ closing.change.?, row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192)) };
-    try KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, &changes, guard);
+    const changes = try arena.allocator().alloc(Change, closing.len + 1);
+    changes[0] = row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192));
+    @memcpy(changes[1..], closing);
+    try KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, changes, guard);
     return .rejected;
 }
 
@@ -440,7 +491,7 @@ pub const Reader = struct {
     workspace: []u8,
     cursor: Access.Cursor = .{},
 
-    pub const Batch = struct { arrow: []const u8, rows: u8, total: ?u64, basis: [32]u8, schema: [32]u8 };
+    pub const Batch = struct { commitments: ?Input.Vector.Commitments = null, arrow: []const u8, rows: u8, total: ?u64, basis: [32]u8, schema: [32]u8 };
 
     pub fn init(input: Input) !Reader {
         const allocator = input.worker.allocator;
@@ -466,14 +517,16 @@ pub const Reader = struct {
         const input = self.input;
         if (head) |found| if (found.missed_pin) |observed| {
             const grant = try input.admission(&self.scratch);
-            return .{ .connection = grant.binding.connection, .guard = try observed.guard(grant), .basis = zero, .changes = &.{} };
+            const guard = if (observed == .table_pair) try observed.pairGuard(.{ .first = input }, &self.scratch) else try observed.guard(grant);
+            return .{ .connection = grant.binding.connection, .guard = guard, .basis = zero, .changes = &.{} };
         };
         const original = try evidence(input, try input.vectorOf(&self.scratch), &self.scratch, false);
         if (head) |found| if (!std.meta.eql(found.basis, original.basis)) return error.SourceChanged;
         return original;
     }
 
-    fn authorizedHead(self: *Reader, access: Access, action: Access.Action) !?Head {
+    const Authorized = struct { head: ?Head, commitments: ?Input.Vector.Commitments };
+    fn authorizedHead(self: *Reader, access: Access, action: Access.Action) !Authorized {
         try access.check(self.input.worker.authority, self.input.slot, action);
         _ = self.scratch.reset(.retain_capacity);
         const head = try self.loadHead();
@@ -481,11 +534,11 @@ pub const Reader = struct {
         var guard = original.guard;
         guard.subject = access.guard.subject;
         try access.require(original.connection, guard);
-        return head;
+        return .{ .head = head, .commitments = original.commitments };
     }
 
     pub fn statusSigned(self: *Reader, access: Access) !Phase {
-        const head = try self.authorizedHead(access, .status);
+        const head = (try self.authorizedHead(access, .status)).head;
         try access.check(self.input.worker.authority, self.input.slot, .status);
         return if (head) |found| found.phase else .running;
     }
@@ -494,7 +547,8 @@ pub const Reader = struct {
         const input = self.input;
         const action: Access.Action = .{ .read = self.cursor };
         const arena = &self.scratch;
-        const found = try self.authorizedHead(access, action);
+        const authorized = try self.authorizedHead(access, action);
+        const found = authorized.head;
         if (found == null or found.?.phase != .complete) {
             try access.check(input.worker.authority, input.slot, action);
             return switch (if (found) |head| head.phase else Phase.running) {
@@ -510,7 +564,7 @@ pub const Reader = struct {
         if (self.cursor.done) {
             if (self.cursor.index != head.pages or self.cursor.rows != head.rows or !std.mem.eql(u8, &self.cursor.previous, &head.chain)) return error.IncompleteQueryResult;
             try access.check(input.worker.authority, input.slot, action);
-            return .{ .arrow = &.{}, .rows = 0, .total = head.rows, .basis = head.basis, .schema = head.schema };
+            return .{ .commitments = authorized.commitments, .arrow = &.{}, .rows = 0, .total = head.rows, .basis = head.basis, .schema = head.schema };
         }
         const row = try load(input, arena, self.cursor.index);
         const bytes = row.bytes orelse return error.IncompleteQueryResult;
@@ -534,7 +588,7 @@ pub const Reader = struct {
         self.cursor.previous = digest;
         self.cursor.rows = next_rows;
         self.cursor.done = page.terminal;
-        return .{ .arrow = result, .rows = page.rows, .total = if (self.cursor.done) self.cursor.rows else null, .basis = head.basis, .schema = head.schema };
+        return .{ .commitments = authorized.commitments, .arrow = result, .rows = page.rows, .total = if (self.cursor.done) self.cursor.rows else null, .basis = head.basis, .schema = head.schema };
     }
 
     pub fn deinit(self: *Reader) void {

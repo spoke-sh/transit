@@ -180,7 +180,9 @@ The SQL account uses its existing data credential to sign captures for a current
 Table or single-partition SQL-row Document. Read access is checked on the selected object.
 The installed server accepts this registration in the account's sources file,
 beside `sources`. An empty `sources` array is valid for a database that only
-uses the registered worker.
+uses the registered worker. A captured two-Table join uses
+that same Queue and result listener. Each source needs its own signed read grant.
+The result carries both original snapshot coordinates in query order.
 
 ## Signed operator controls
 

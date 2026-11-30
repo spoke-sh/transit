@@ -4,6 +4,7 @@ const q = @import("root.zig");
 const c = q.catalog;
 const R = q.RetainedTableResult;
 const Access = R.Access;
+const Vector = q.RetainedTableInput.Vector;
 
 pub const route = "/query/v1/result";
 pub const max_request = 16 * 1024;
@@ -25,7 +26,7 @@ pub const Request = struct {
             .read => |cursor| page: {
                 reader.cursor = cursor;
                 const batch = try reader.nextSigned(self.access, arena.allocator());
-                break :page .{ .page = .{ .cursor = reader.cursor, .basis = batch.basis, .schema = batch.schema, .rows = batch.rows, .total = batch.total, .arrow = try c.DirectTableProtocol.Binary.encode(arena.allocator(), batch.arrow) } };
+                break :page .{ .page = .{ .cursor = reader.cursor, .commitments = batch.commitments, .basis = batch.basis, .schema = batch.schema, .rows = batch.rows, .total = batch.total, .arrow = try c.DirectTableProtocol.Binary.encode(arena.allocator(), batch.arrow) } };
             },
         };
         return .{ .context = self.access.guard.subject.signed.claim.context, .outcome = outcome };
@@ -54,10 +55,11 @@ pub const Request = struct {
 /// authenticated response, cursor chain, Arrow schema and row coverage.
 pub const Reader = struct {
     slot: q.RetainedTableInput.Slot,
-    sources: union(enum) { single: Access.ReadSource, pair: [2]Access.ReadSource },
+    sources: Sources,
     cursor: Access.Cursor = .{},
 
-    pub const Batch = struct { basis: [32]u8, schema: [32]u8, rows: u8, total: ?u64, arrow: []const u8 };
+    pub const Sources = union(enum) { single: Access.ReadSource, pair: [2]Access.ReadSource };
+    pub const Batch = struct { commitments: ?Vector.Commitments, basis: [32]u8, schema: [32]u8, rows: u8, total: ?u64, arrow: []const u8 };
 
     /// The caller owns the decoded IPC in output and can reset it after the
     /// batch is consumed. A repeated terminal read still checks current access.
@@ -70,13 +72,15 @@ pub const Reader = struct {
         const reply = try req.send(endpoint);
         defer reply.deinit();
         const page = reply.value.outcome.page;
+        if ((self.sources == .pair) != (page.commitments != null)) return error.QueryIdentityMismatch;
         const bytes = try page.decode(output, workspace, self.slot, self.cursor);
         self.cursor = page.cursor;
-        return .{ .basis = page.basis, .schema = page.schema, .rows = page.rows, .total = page.total, .arrow = bytes };
+        return .{ .commitments = page.commitments, .basis = page.basis, .schema = page.schema, .rows = page.rows, .total = page.total, .arrow = bytes };
     }
 };
 
 pub const Page = struct {
+    commitments: ?Vector.Commitments = null,
     cursor: Access.Cursor,
     basis: [32]u8,
     schema: [32]u8,
@@ -84,10 +88,24 @@ pub const Page = struct {
     total: ?u64,
     arrow: c.DirectTableProtocol.Binary,
 
+    pub fn jsonStringify(self: Page, out: anytype) !void {
+        try out.beginObject();
+        inline for (.{ "cursor", "basis", "schema", "rows", "total", "arrow" }) |field| {
+            try out.objectField(field);
+            try q.protocol.Json.write(@field(self, field), out);
+        }
+        if (self.commitments) |members| {
+            try out.objectField("commitments");
+            try q.protocol.Json.write(members, out);
+        }
+        try out.endObject();
+    }
+
     /// Verify row coverage, the schema of the actual IPC bytes and the page
     /// commitment before advancing the caller's cursor. A terminal repeat has
     /// no IPC and confirms the already verified count and chain.
     pub fn decode(self: Page, allocator: std.mem.Allocator, workspace: []u8, slot: q.RetainedTableInput.Slot, previous: Access.Cursor) ![]const u8 {
+        if (self.commitments) |members| if (!std.meta.eql(try Vector.basisOf(slot, members), self.basis)) return error.QueryIdentityMismatch;
         try previous.validate();
         try self.cursor.validate();
         const source: Access.Source = .{ .basis = self.basis, .schema = self.schema };

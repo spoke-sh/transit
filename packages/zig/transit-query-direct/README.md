@@ -80,6 +80,12 @@ terminal result. Its KV cursor records the exact acknowledgement and claim
 before Queue settlement and advances only after release. The resulting Arrow
 pages use the same requester disclosure checks as explicitly activated jobs.
 
+A SQL caller can publish a two-Table join with bound operands through the
+registered Queue. Each Table contributes an exact cut and read grant.
+The worker takes both cuts into its bounded spill workspace and returns
+Arrow pages under both current grants. Each page identifies the ordered
+source commitments, including after release of both pins.
+
 The [public captured job](../transit-query/docs/captured-retention.md) owns
 its submission, result authorization and lifecycle.
 

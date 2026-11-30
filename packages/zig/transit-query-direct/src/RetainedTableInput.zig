@@ -238,6 +238,10 @@ pub const Vector = struct {
         return self.manifestOf(arena, row.bytes orelse return error.QueryNotFound);
     }
 
+    pub fn originalAccess(self: Vector, arena: *std.heap.ArenaAllocator) !Access {
+        return (try self.manifestRow(arena)).access;
+    }
+
     pub fn count(self: Vector, arena: *std.heap.ArenaAllocator) !usize {
         return (try self.manifestRow(arena)).count;
     }
@@ -274,7 +278,14 @@ pub const Vector = struct {
         try KV.commitBinaryRows(arena, first.worker, first.slot.store, "transit.query.retained-vector.admit.v1", changes[0 .. 1 + 2 * originals.len]);
     }
 
+    pub const Commitments = [max_sources][32]u8;
+
+    pub fn basisOf(slot: Slot, commitments: Commitments) ![32]u8 {
+        return q.protocol.Json.hashBounded("transit.query.retained-vector.basis.v1", .{ slot, commitments[0..] }, max_record_bytes);
+    }
+
     pub const Fence = struct {
+        commitments: Commitments,
         basis: [32]u8,
         access: Access,
         connection: c.DirectTableProtocol.Connection,
@@ -294,7 +305,8 @@ pub const Vector = struct {
         const length = manifest.count;
         const changes = try arena.allocator().alloc(Change, length);
         const receipts = try arena.allocator().alloc(Receipt, length);
-        var cuts: [max_sources][32]u8 = undefined;
+        if (length != max_sources) return error.InvalidRelationalSources;
+        var cuts: Commitments = undefined;
         var combined: q.protocol.Authorization.Guard = undefined;
         for (receipts, 0..) |*entry, i| {
             entry.* = try self.member(i).receipt(arena);
@@ -309,7 +321,8 @@ pub const Vector = struct {
         }
         if (!std.meta.eql(combined, manifest.access.guard)) return error.QueryIdentityMismatch;
         return .{
-            .basis = try q.protocol.Json.hashBounded("transit.query.retained-vector.basis.v1", .{ self.first.slot, cuts[0..length] }, max_record_bytes),
+            .basis = try basisOf(self.first.slot, cuts),
+            .commitments = cuts,
             .access = manifest.access,
             .connection = receipts[0].grant.binding.connection,
             .members = if (require_active) changes else &.{},

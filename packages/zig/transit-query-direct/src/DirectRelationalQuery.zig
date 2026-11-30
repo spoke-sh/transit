@@ -95,13 +95,16 @@ pub fn openBoundPreparedPins(allocator: std.mem.Allocator, io: std.Io, directory
     return self;
 }
 pub const VectorRequest = struct {
-    pub const Source = struct { name: q.catalog.TableAuthority.Name, prefix: ?q.catalog.DirectTableProtocol.Binary = null };
+    pub const Source = struct { name: q.catalog.TableAuthority.Name, schema: ?q.catalog.TableAuthority.Name = null, prefix: ?q.catalog.DirectTableProtocol.Binary = null };
+    pub const Operand = q.catalog.DirectTableProtocol.Binary;
     sql: []const u8,
     sources: []const Source,
+    operands: []const Operand = &.{},
     options: Options,
 
     pub const Selection = struct {
         sources: []const Source,
+        operands: []const Operand = &.{},
         options: Options,
 
         pub fn limits(self: Selection) q.DirectTableQuery.Limits {
@@ -112,19 +115,26 @@ pub const VectorRequest = struct {
             try statement.validate();
             if (statement.bytes == 0 or statement.bytes > f.Sql.max_statement_bytes or self.sources.len != r.max_sources or
                 self.options.consistency != .per_resource_snapshot_vector or self.options.requests == 0 or self.options.spill_work == 0) return error.InvalidQueryRequest;
-            var descriptions: [r.max_sources]struct { name: []const u8, prefix: ?[32]u8 } = undefined;
+            var descriptions: [r.max_sources]struct { name: []const u8, schema: ?[]const u8, prefix: ?[32]u8 } = undefined;
             for (self.sources, &descriptions) |source, *out| {
                 try source.name.validate();
-                out.* = .{ .name = source.name.slice(), .prefix = if (source.prefix) |prefix| try q.catalog.DirectKV.Prefix.signedPrefix(prefix) else null };
+                if (source.schema) |name| try name.validate();
+                out.* = .{ .name = source.name.slice(), .schema = if (source.schema) |name| name.slice() else null, .prefix = if (source.prefix) |prefix| try q.catalog.DirectKV.Prefix.signedPrefix(prefix) else null };
             }
-            const encoded = try q.protocol.Json.valueAllocBounded(allocator, .{ .format = "retained-relational-vector-v1", .statement = statement, .sources = descriptions, .options = self.options }, 4096);
+            if (self.operands.len > f.RelationalSql.Parameters.max) return error.InvalidQueryRequest;
+            var hash = std.crypto.hash.sha2.Sha256.init(.{});
+            for (self.operands) |operand| {
+                const content = q.storage.LogBatch.content(operand.base64);
+                hash.update(&content.sha256);
+            }
+            const encoded = try q.protocol.Json.valueAllocBounded(allocator, .{ .format = "retained-relational-vector-v1", .statement = statement, .sources = descriptions, .operands = hash.finalResult(), .options = self.options }, 4096);
             defer allocator.free(encoded);
             return q.storage.LogBatch.content(encoded);
         }
     };
 
     pub fn selection(self: VectorRequest) Selection {
-        return .{ .sources = self.sources, .options = self.options };
+        return .{ .sources = self.sources, .operands = self.operands, .options = self.options };
     }
 
     pub fn commitment(self: VectorRequest, allocator: std.mem.Allocator) !q.protocol.DataLifecycle.Content {
@@ -160,7 +170,7 @@ pub fn openVector(allocator: std.mem.Allocator, io: std.Io, directory: std.Io.Di
     errdefer self.tables.deinit();
     var sources: [r.max_sources]r.Source = undefined;
     for (syntax.targets, request.sources, &sources, 0..) |target, requested, *source, i| {
-        if (target.schema != null or target.stream_slice != null or !std.mem.eql(u8, target.name, requested.name.slice())) return error.RelationalSourceChanged;
+        if (!std.mem.eql(u8, target.schema orelse "", if (requested.schema) |name| name.slice() else "") or target.stream_slice != null or !std.mem.eql(u8, target.name, requested.name.slice())) return error.RelationalSourceChanged;
         const active = try original.member(i).pinned(&scratch);
         const prefix = if (requested.prefix) |wire| try q.catalog.DirectKV.Prefix.signedPrefix(wire) else null;
         if (!std.meta.eql(prefix, active.client.delegation.?.binding.kv_prefix)) return error.QueryIdentityMismatch;
@@ -180,7 +190,24 @@ pub fn openVector(allocator: std.mem.Allocator, io: std.Io, directory: std.Io.Di
             .schema = try schema_value.fingerprint(),
         };
     }
-    const plan = try syntax.bind(&sources, .interactive, options.budgets, null);
+    var parameters: f.RelationalSql.Parameters = .{};
+    const a = scratch.allocator();
+    const template = try syntax.bindParameters(a, &sources, .interactive, options.budgets, null, &parameters, null);
+    if (parameters.count != request.operands.len) return error.ParameterCountMismatch;
+    const plan = if (request.operands.len == 0) template else bound: {
+        const values = try a.alloc(?f.Types.Values.Atom, request.operands.len);
+        for (request.operands, parameters.slice(), values) |operand, kind, *value| {
+            const bytes = try operand.decode(a, f.TableSchema.max_bytes);
+            const cell = try f.Types.Codec.decodeBoundInto(a, .{ .name = "", .type = kind, .nullable = true }, bytes);
+            value.* = switch (cell) {
+                .null => null,
+                .value => |v| if (v == .atom) v.atom else return error.ParameterTypeMismatch,
+                else => return error.ParameterTypeMismatch,
+            };
+        }
+        var checked: f.RelationalSql.Parameters = .{};
+        break :bound try syntax.bindParameters(a, &sources, .interactive, options.budgets, null, &checked, values);
+    };
     const buffer = try scratch.allocator().alloc(u8, f.RelationalCodec.max_bytes);
     self.owned = try f.RelationalCodec.decode(owned, try f.RelationalCodec.encode(plan, buffer));
     errdefer self.owned.deinit();

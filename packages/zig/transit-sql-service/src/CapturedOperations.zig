@@ -231,6 +231,7 @@ pub const Read = struct {
     complete: bool = false,
     basis: ?q.Basis = null,
     table_basis: ?q.TableSource.Basis = null,
+    pair_basis: ?[2]f.Relational.Cut = null,
     document_basis: ?q.protocol.DocumentOperation.Read.Collection.Receipt = null,
     pub fn init(host: *g.Session, prepared: *Prepared) !Read {
         try validateResult(host, prepared);
@@ -264,13 +265,24 @@ pub const Read = struct {
         const route = try Registered.configuration(host);
         const original = self.prepared.source.registered;
         const job = original.plan.prepared;
-        var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = .{ .single = original.source() }, .cursor = self.registered_cursor };
+        var reader: q.direct.RetainedResultService.Reader = .{ .slot = job.request.slot, .sources = original.sources(), .cursor = self.registered_cursor };
         var endpoint = q.wire.Client.init(host.allocator, host.io, route.url);
         defer endpoint.deinit();
         endpoint.timeout_ms = host.config.request_timeout_ms;
         const acquired = try reader.next(host.table, &endpoint, self.page_arena.allocator(), self.workspace);
         if (!std.meta.eql(try self.prepared.output.type.fingerprint(), acquired.schema)) return error.SourceChanged;
-        if (original.plan.statement.document) |document| {
+        if (job.request.vector) |vector| {
+            const commitments = acquired.commitments orelse return error.MissingResultObservation;
+            const schemas = [2][32]u8{ original.plan.source_schema, (original.plan.second orelse return error.SourceChanged).schema };
+            var cuts: [2]f.Relational.Cut = undefined;
+            for (&cuts, vector.members, commitments, schemas) |*cut, member, commitment, schema| {
+                const binding = member.grant.binding;
+                if (binding.selection != .exact or binding.kv_prefix != null or binding.document != null) return error.SourceChanged;
+                const object = binding.interpretation.object;
+                cut.* = .{ .domain = .{ .table_partition = .{ .branch = object.branch, .object = object.object, .partition = binding.expected.partition } }, .resource = object.scope.resource, .revision = binding.expected.next_lsn, .commitment = commitment, .schema = schema };
+            }
+            self.pair_basis = cuts;
+        } else if (original.plan.statement.document) |document| {
             // Original-outcome lookup also works after release. Reopening a new
             // collection here could silently substitute a later Document cut.
             const response = try q.direct.DirectDocumentRetention.call(host.table, .{ .original = document.acquisition.work() });

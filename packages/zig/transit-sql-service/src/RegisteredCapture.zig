@@ -48,17 +48,28 @@ pub const Original = struct {
             !std.meta.eql(try request.slot.purpose(), request.admission.binding.purpose) or
             request.slot.job.operation != std.mem.readInt(u64, item.original[0..8], .little)) return error.SqlOperationBindingChanged;
         try host.table.connection.owner(self.append);
-        try request.admission.validate(host.allocator);
-        try self.plan.statement.requireSource(request.admission);
+        try request.validate(route.queue, self.append, host.allocator);
+        if (request.vector) |vector| {
+            if (self.plan.second == null) return error.SqlOperationBindingChanged;
+            try vector.requireSelection(self.plan.statement);
+        } else {
+            if (self.plan.second != null) return error.SqlOperationBindingChanged;
+            try self.plan.statement.requireSource(request.admission);
+        }
         return route;
     }
 
-    pub fn source(self: Original) Result.Access.ReadSource {
-        return .{ .authority = self.plan.prepared.authority, .kind = if (self.plan.statement.document != null) .document else .table };
+    pub fn sources(self: Original) Service.Reader.Sources {
+        const first: Result.Access.ReadSource = .{ .authority = self.plan.prepared.authority, .kind = if (self.plan.statement.document != null) .document else .table };
+        return if (self.plan.second) |other| .{ .pair = .{ first, .{ .authority = other.authority, .kind = .table } } } else .{ .single = first };
     }
 
     fn statusProof(self: Original, host: *g.Session) !Result.Access {
-        return Result.Access.status(host.table, self.plan.prepared.request.slot, &.{self.source()});
+        const slot = self.plan.prepared.request.slot;
+        return switch (self.sources()) {
+            .single => |source| Result.Access.status(host.table, slot, &.{source}),
+            .pair => |pair| Result.Access.status(host.table, slot, &pair),
+        };
     }
 };
 
@@ -109,6 +120,17 @@ pub fn admit(host: *g.Session, statement: *const g.Statement, values: []const ?f
     if (std.meta.eql(append, job) or std.meta.eql(append, pin)) return error.QueryIdentityMismatch;
     const plan = switch (statement.plan) {
         .select => |*template| try route.queue.prepareBoundTable(a, host.table, .{ .definition = p.Growth.current_definition, .namespace = template.binding.namespace, .table = template.binding.interpretation.interpretation, .job = job, .pin = pin }, template, values, route.limits),
+        .relational => |template| pair: {
+            const second = try originalOperation(host, nonce, "second-pin");
+            if (std.meta.eql(append, second)) return error.QueryIdentityMismatch;
+            var options = host.readOptions();
+            options.dialect = host.dialect;
+            options.consistency = .per_resource_snapshot_vector;
+            options.requests = @min(options.requests, route.limits.requests);
+            options.budgets.output_rows = @min(options.budgets.output_rows, route.limits.rows);
+            options.budgets.result_bytes = @min(options.budgets.result_bytes, route.limits.result_bytes);
+            break :pair try route.queue.prepareBoundTables(a, host.table, template, statement.text, values, job, .{ pin, second }, options);
+        },
         .document_select => |*template| doc: {
             const release = try originalOperation(host, nonce, "release");
             if (std.meta.eql(append, release)) return error.QueryIdentityMismatch;
@@ -116,10 +138,7 @@ pub fn admit(host: *g.Session, statement: *const g.Statement, values: []const ?f
         },
         else => return error.CapturedSourceRequired,
     };
-    const output_type = switch (statement.plan) {
-        inline .select, .document_select => |*template| template.output.type,
-        else => unreachable,
-    };
+    const output_type = (statement.output orelse return error.MissingResultObservation).type;
     var buffer: [f.Types.max_encoding_bytes]u8 = undefined;
     const data: Original = .{ .definition = p.Growth.current_definition, .append = append, .plan = plan, .output_schema = try .encode(a, try output_type.encode(&buffer)) };
     var identity: [16]u8 = undefined;

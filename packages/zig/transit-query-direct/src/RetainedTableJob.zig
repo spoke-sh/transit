@@ -121,7 +121,7 @@ fn runVector(vector: Input.Vector, upload: q.RetainedSelectUpload, width: u8, ad
     var suffix: [16]u8 = undefined;
     try space.io.randomSecure(&suffix);
     const name = try std.fmt.allocPrint(arena.allocator(), "retained-{x}", .{&suffix});
-    const phase = executeVector(vector, arena, space.io, dir, name, .{ .sql = request.sql, .sources = selection.sources, .options = selection.options }, width) catch |err| blk: {
+    const phase = executeVector(vector, arena, space.io, dir, name, .{ .sql = request.sql, .sources = selection.sources, .operands = selection.operands, .options = selection.options }, width) catch |err| blk: {
         if (exhausted(err)) |budget| break :blk try Result.rejectBudget(input, arena, budget);
         const actual = (Result.phase(input, arena) catch return err) orelse return err;
         if (actual == .running) return err;
@@ -131,7 +131,14 @@ fn runVector(vector: Input.Vector, upload: q.RetainedSelectUpload, width: u8, ad
 }
 
 fn executeVector(vector: Input.Vector, arena: *std.heap.ArenaAllocator, io: std.Io, directory: std.Io.Dir, name: []const u8, request: q.DirectRelationalQuery.VectorRequest, width: u8) !Result.Phase {
-    for (0..try vector.count(arena)) |i| _ = try vector.member(i).acquireSource(arena);
+    for (0..try vector.count(arena)) |i| {
+        _ = vector.member(i).acquireSource(arena) catch |err| {
+            if (err == error.SourceChanged) {
+                if (try Result.rejectMissedTablePair(vector, arena, i)) |terminal| return terminal;
+            }
+            return err;
+        };
+    }
     var writer = try Result.Writer.openVector(io, directory, name, vector, request, width);
     defer writer.deinit();
     while (true) {

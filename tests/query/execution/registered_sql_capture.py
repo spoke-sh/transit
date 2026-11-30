@@ -117,6 +117,44 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
         client.call(dict(close_result=batch['cursor']))
 
+        for sql_text in ('CREATE TABLE captured_keys (id BIGINT PRIMARY KEY)',
+                         'INSERT INTO captured_keys VALUES (1)'):
+            write = client.call(dict(execute=dict(sql=sql_text, parameters=[], token=list(os.urandom(16)))))
+            client.terminal(write['operation'])
+        pair_request = dict(request, sql=('SELECT s.id AS id FROM samples AS s '
+                                          'INNER JOIN captured_keys AS k ON s.id = k.id '
+                                          'WHERE k.id = $1 ORDER BY id ASC'),
+                            token=list(os.urandom(16)))
+        worker.send_signal(signal.SIGSTOP)
+        pair_job = client.call(dict(execute=pair_request))['operation']
+        assert pair_job['identity']['kind'] == 'captured'
+        client.http.close()
+        stop()
+        client = start(3)
+        worker.send_signal(signal.SIGCONT)
+        pair_completed = client.terminal(status(pair_request['token']), outcomes=('applied',))
+        assert pair_completed['identity'] == pair_job['identity']
+        assert client.call(dict(execute=pair_request))['operation'] == pair_completed
+        client.call(dict(execute=dict(pair_request, parameters=[parameter(0)])), error='SqlTokenConflict')
+        batch = client.call(dict(result=pair_completed['identity']))['batch']
+        assert batch['complete'] and batch['rows'] == [[(bytes([3]) + struct.pack('<q', 1)).hex()]], batch
+        cuts = batch['observation']['data']['independent_table_snapshots']
+        assert len(cuts) == 2 and cuts[0]['domain'] != cuts[1]['domain'], cuts
+        assert all('table_partition' in cut['domain'] and cut['revision'] > 0 for cut in cuts), cuts
+        assert cuts[0]['commitment'] != cuts[1]['commitment'], cuts
+        assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
+        client.call(dict(close_result=batch['cursor']))
+
+        worker.send_signal(signal.SIGSTOP)
+        missed = dict(pair_request, token=list(os.urandom(16)))
+        missed_job = client.call(dict(execute=missed))['operation']
+        mutation = client.execute('INSERT INTO captured_keys VALUES (2)', list(os.urandom(16)))
+        client.terminal(mutation['operation'])
+        worker.send_signal(signal.SIGCONT)
+        refused = client.terminal(status(missed['token']), outcomes=('rejected',))
+        assert refused['identity'] == missed_job['identity']
+        assert client.call(dict(execute=missed))['operation'] == refused
+
         # Both admissions observe the same Document frontier. Only the first
         # acquisition at the partition can retain it. Losing the race must
         # settle the other original and let the Queue advance.
@@ -137,4 +175,4 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
             client.http.close()
         stop()
     print('Native SQL recovered the original account token and bound SELECT across gateway replacement, '
-          'then returned the Table and Document rows with their original observations.', flush=True)
+          'then returned the Table, joined Table and Document rows with their original observations.', flush=True)

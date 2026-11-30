@@ -516,15 +516,24 @@ rejected and partial. Observation does not reload. Resume submits the original
 owner request; configuration cancellation is unsupported. This does not create a
 cross-domain transaction.
 
-A database with a registered finite-query Queue accepts a native SELECT over
-one current Table or one single-partition SQL-row Document using
-`execute` with `captured: true` and a caller token. The session must be outside a transaction. Admission stores the exact Fuze plan
-with its typed operands, output schema, source definition, observed frontier,
-signed pin request, Query job and enqueue operation. The SQL account's token
-binds all of them before upload. A replacement gateway resolves the same
+A database with a registered finite-query Queue accepts a native SELECT over a
+current Table, two joined current Tables, or a single-partition SQL-row Document.
+Use `execute` with `captured: true` and an original caller token outside a transaction.
+Admission freezes the source definitions, frontiers, typed operands, output
+schema, signed acquisition requests, job and Queue append. For a join, the
+account stores the relational SQL, dialect and budgets with both ordered source
+grants. The executor binds those operands against the two retained schemas.
+The SQL token binds this work before upload. A replacement gateway resolves the same
 publication and Queue append. A pending cancellation can close before dispatch.
 Once dispatch has started, recovery settles the original enqueue and requests
 cancellation of that job. A missing reply leaves the outcome unresolved.
+
+A joined result reports both independent Table snapshot coordinates in query
+source order. The result reader verifies the ordered member commitments against
+the original job and checks current SELECT rights on both sources. If an exact
+Table frontier becomes irreversibly unavailable before acquisition, the worker
+records the missed original and closes the other pin. A transport error alone
+leaves the query pending.
 
 The Queue executor retains the input and Arrow result in its registered KV.
 Status and result reads require the requester's current database, schema and
