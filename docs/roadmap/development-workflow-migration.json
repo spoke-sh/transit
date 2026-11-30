@@ -2618,13 +2618,20 @@
     },
     {
       "source": "tests/document.zig",
-      "destination": "tests/runtime/document/document.zig",
-      "owner": "runtime",
+      "destination": null,
+      "owner": "evidence",
       "role": "executable",
       "reference_consumers": [
         "build.zig",
         "tests/runner/layout.json"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/document.zig",
+        "sha256": "c25e07e7963471c154feedc8e178474a01e53a0231eaecb383eace78232571cb"
+      },
+      "retirement": "The Station Document service was retired. Direct partition recovery runs in tests/runtime/document/document.py, signed revision and collection schedules in tests/query/execution/retained_table_input.zig, and neutral requester proofs in tests/catalog/tables/direct_catalog_abi.py."
     },
     {
       "source": "tests/document_board.py",
@@ -2638,8 +2645,8 @@
     },
     {
       "source": "tests/document_contract.py",
-      "destination": "tests/runtime/document/document_contract.py",
-      "owner": "runtime",
+      "destination": null,
+      "owner": "evidence",
       "role": "oracle",
       "reference_consumers": [
         "build.zig",
@@ -2647,7 +2654,14 @@
         "examples/station-document/run.py",
         "tests/runner/layout.json",
         "tests/sdk_document_runner.py"
-      ]
+      ],
+      "disposition": "archive",
+      "archive": {
+        "revision": "a610ecd5dcff22f2d0177b61b905a8e985252c13",
+        "path": "tests/document_contract.py",
+        "sha256": "825f31d90383735fbc45bae14a4b825e86e7dfbb63346088a38f217a576a5f9a"
+      },
+      "retirement": "The Station Document service was retired. Direct partition recovery runs in tests/runtime/document/document.py, signed revision and collection schedules in tests/query/execution/retained_table_input.zig, and neutral requester proofs in tests/catalog/tables/direct_catalog_abi.py."
     },
     {
       "source": "tests/dotnet_client_sdk.py",
