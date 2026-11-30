@@ -106,6 +106,20 @@ def verify_capture(cli, endpoint, profile, registration, result_port, worker):
         assert receipt['request']['target'] == receipt['cut']['target']
         assert receipt['accepted']['next_lsn'] == receipt['cut']['observed']['next_lsn'] + 1
         assert client.call(dict(fetch=dict(cursor=batch['cursor'], batch=0)))['batch'] == batch
+        client.call(dict(close_result=batch['cursor']))
+
+        # Both admissions observe the same Document frontier. Only the first
+        # acquisition at the partition can retain it. Losing the race must
+        # settle the other original and let the Queue advance.
+        worker.send_signal(signal.SIGSTOP)
+        competing = [dict(doc_request, token=list(os.urandom(16))) for _ in range(2)]
+        originals = [client.call(dict(execute=r))['operation'] for r in competing]
+        assert originals[0]['identity'] != originals[1]['identity']
+        worker.send_signal(signal.SIGCONT)
+        terminal = [client.terminal(op, outcomes=('applied', 'rejected')) for op in originals]
+        assert sorted(op['outcome'] for op in terminal) == ['applied', 'rejected'], terminal
+        for repeat, result in zip(competing, terminal):
+            assert client.call(dict(execute=repeat))['operation'] == result
         client.close()
     finally:
         if worker.poll() is None:

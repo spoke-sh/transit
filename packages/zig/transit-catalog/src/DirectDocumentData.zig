@@ -289,11 +289,18 @@ pub const Request = union(enum) {
     }
 };
 
+pub const ReadEligibility = struct {
+    operation: d.Operation,
+    expected: d.Position,
+    state: enum { original, waiting, eligible, unavailable },
+    authority: c.DirectReadAuthority,
+};
+
 pub const Result = union(enum) {
     recovering: P.RecoveryProgress,
     receipt: ?Outcome,
     retained_source: RetainedSource,
-    read_eligibility: enum { original, waiting, eligible, unavailable },
+    read_eligibility: ReadEligibility,
     head: ?collection.Head,
     guard: p.Transaction.DocumentGuard,
     observation: struct { guard: p.Transaction.DocumentGuard, authority: c.DirectReadAuthority },
@@ -331,7 +338,10 @@ pub const Result = union(enum) {
             return;
         }
         switch (request) {
-            .read_eligibility => if (self != .read_eligibility) return error.InvalidDocumentResponse,
+            .read_eligibility => |v| {
+                if (self != .read_eligibility or !std.meta.eql(self.read_eligibility.operation, v.work.identity()) or !std.meta.eql(self.read_eligibility.expected, v.expected)) return error.InvalidDocumentResponse;
+                try self.read_eligibility.authority.validate();
+            },
             .retained_source => |receipt| {
                 if (self != .retained_source) return error.InvalidDocumentResponse;
                 try self.retained_source.authority.validate();
@@ -618,20 +628,22 @@ pub fn execute(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *
     const result: Result = switch (request) {
         .read_eligibility => |v| blk: {
             try c.OperationBinding.document(scratch, catalog.data_objects, v.work, false);
+            var observed: ReadEligibility = .{ .operation = v.work.identity(), .expected = v.expected, .state = .original, .authority = try readAuthority(current.requirements) };
             if (try owner.originalOutcome(v.work.identity(), current.guard)) |found| {
                 try v.work.requireOutcome(found);
                 if (delegation) |grant| try (Result{ .receipt = found }).requireDelegatedCut(grant);
-                break :blk .{ .read_eligibility = .original };
+                break :blk .{ .read_eligibility = observed };
             }
             const status = switch (v.work) {
                 inline .read, .collection_read => |r| try owner.readEligibility(r, v.expected, current.guard),
                 else => unreachable,
             };
-            break :blk .{ .read_eligibility = switch (status) {
+            observed.state = switch (status) {
                 .eligible => .eligible,
                 .waiting => .waiting,
                 .unavailable => .unavailable,
-            } };
+            };
+            break :blk .{ .read_eligibility = observed };
         },
         .retained_source => |receipt| blk: {
             var source: RetainedSource = .{ .authority = try readAuthority(current.requirements), .rows = null };

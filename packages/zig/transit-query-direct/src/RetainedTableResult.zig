@@ -15,6 +15,26 @@ const max_record = 2 * f.LogicalArrow.segment_bytes;
 const zero: [32]u8 = @splat(0);
 pub const Phase = enum { running, complete, cancelled, rejected };
 pub const Budget = enum { requests, result, resident };
+const MissedPin = union(enum) {
+    table: c.DirectTableProtocol.PinState,
+    document: c.DirectDocumentData.ReadEligibility,
+
+    fn guard(self: MissedPin, grant: c.DirectReadDelegation) !p.Authorization.Guard {
+        const binding = grant.binding;
+        return switch (self) {
+            .table => |observed| if (binding.document == null and binding.kv_prefix == null and missed(binding, observed))
+                observed.authority.readGuard(.{ .signed = grant.proof }, .table)
+            else
+                error.InvalidQueryRecord,
+            .document => |observed| if (binding.document != null and observed.state == .unavailable and
+                std.meta.eql(binding.owner, observed.operation) and std.meta.eql(binding.expected, observed.expected))
+                observed.authority.readGuard(.{ .signed = grant.proof }, .document)
+            else
+                error.InvalidQueryRecord,
+        };
+    }
+};
+
 const Head = struct {
     slot: Input.Slot,
     basis: [32]u8,
@@ -24,7 +44,7 @@ const Head = struct {
     rows: u64,
     chain: [32]u8,
     phase: Phase,
-    missed_pin: ?c.DirectTableProtocol.PinState = null,
+    missed_pin: ?MissedPin = null,
     exhausted: ?Budget = null,
 };
 pub const Page = struct {
@@ -53,10 +73,22 @@ fn headOf(input: Input, row: KV.BinaryRow, allocator: std.mem.Allocator) !?Head 
         (head.page_rows == 0 and (head.pages != 0 or (head.phase != .cancelled and head.phase != .rejected))) or (head.pages == 0 and (head.rows != 0 or head.phase == .complete or !std.mem.eql(u8, &head.chain, &zero)))) return error.InvalidQueryRecord;
     if ((head.missed_pin != null and head.exhausted != null) or (head.phase == .rejected) != (head.missed_pin != null or head.exhausted != null)) return error.InvalidQueryRecord;
     if (head.missed_pin) |pin| {
-        if (pin.handle != null or pin.released or head.pages != 0 or head.page_rows != 0 or !std.meta.eql(head.basis, zero) or !std.meta.eql(head.schema, zero)) return error.InvalidQueryRecord;
-        try pin.interpretation.validate();
-        try pin.position.validate();
-        try pin.authority.validate();
+        if (head.pages != 0 or head.page_rows != 0 or !std.meta.eql(head.basis, zero) or !std.meta.eql(head.schema, zero)) return error.InvalidQueryRecord;
+        switch (pin) {
+            .table => |observed| {
+                if (observed.handle != null or observed.released) return error.InvalidQueryRecord;
+                try observed.interpretation.validate();
+                try observed.position.validate();
+            },
+            .document => |observed| {
+                if (observed.state != .unavailable) return error.InvalidQueryRecord;
+                try observed.operation.validate();
+                try observed.expected.validate();
+            },
+        }
+        switch (pin) {
+            inline else => |observed| try observed.authority.validate(),
+        }
     }
     return head;
 }
@@ -361,26 +393,35 @@ pub fn rejectBudget(input: Input, arena: *std.heap.ArenaAllocator, budget: Budge
 /// A failed transport or pin attempt cannot decide the job. Inspect the
 /// original pin under its signed grant. An absent handle plus an irreversible
 /// change is a witness that even a delayed copy can no longer acquire the cut.
-pub fn rejectMissedTablePin(input: Input, arena: *std.heap.ArenaAllocator) !?Phase {
+pub fn rejectMissedPin(input: Input, arena: *std.heap.ArenaAllocator) !?Phase {
     const closing = try input.prepareClose(arena);
     if (closing.phase != .acquiring or closing.retained != null or closing.change == null) return null;
     const grant = closing.grant;
     const binding = grant.binding;
-    if (binding.document != null or binding.kv_prefix != null or binding.copied_from != null or binding.retention != .snapshot) return null;
+    if (binding.kv_prefix != null or binding.copied_from != null or binding.retention != .snapshot) return null;
     const client = try q.DirectTableRetention.delegatedClient(input.worker, grant);
-    const response = try client.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
-    defer response.deinit();
-    const observed = response.value.result.pin_state;
-    if (!missed(binding, observed)) return null;
+    const missed_source: MissedPin = if (closing.document) |acquisition| doc: {
+        const response = try q.DirectDocumentRetention.call(client, .{ .read_eligibility = .{ .work = acquisition.work(), .expected = binding.expected } });
+        defer response.deinit();
+        const observed = response.value.result.document_data.read_eligibility;
+        if (observed.state != .unavailable) return null;
+        break :doc .{ .document = observed };
+    } else table: {
+        const response = try client.call(.{ .pin_status = .{ .object = binding.interpretation.object, .owner = binding.owner } });
+        defer response.deinit();
+        const observed = response.value.result.pin_state;
+        if (!missed(binding, observed)) return null;
+        break :table .{ .table = observed };
+    };
+    const guard = try missed_source.guard(grant);
 
     const row = try load(input, arena, null);
     if (try headOf(input, row, arena.allocator())) |head| return if (head.phase == .running) null else head.phase;
     var head = start(input, zero, zero, 0);
     head.phase = .rejected;
-    head.missed_pin = observed;
+    head.missed_pin = missed_source;
     const head_key = try key(input.slot, null);
     const changes = [_]Change{ closing.change.?, row.put(&head_key, try p.Json.valueAllocBounded(arena.allocator(), head, 8192)) };
-    const guard = try observed.authority.readGuard(.{ .signed = grant.proof }, .table);
     try KV.commitGuardedBinaryRows(arena, input.worker, input.slot.store, domain, &changes, guard);
     return .rejected;
 }
@@ -425,8 +466,7 @@ pub const Reader = struct {
         const input = self.input;
         if (head) |found| if (found.missed_pin) |observed| {
             const grant = try input.admission(&self.scratch);
-            if (!missed(grant.binding, observed)) return error.InvalidQueryRecord;
-            return .{ .connection = grant.binding.connection, .guard = try observed.authority.readGuard(.{ .signed = grant.proof }, .table), .basis = zero, .changes = &.{} };
+            return .{ .connection = grant.binding.connection, .guard = try observed.guard(grant), .basis = zero, .changes = &.{} };
         };
         const original = try evidence(input, try input.vectorOf(&self.scratch), &self.scratch, false);
         if (head) |found| if (!std.meta.eql(found.basis, original.basis)) return error.SourceChanged;

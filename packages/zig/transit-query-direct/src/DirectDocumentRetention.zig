@@ -96,7 +96,7 @@ pub fn close(client: c.DirectTableClient, grant: Grant, acquisition: Acquisition
     const receipt = if (known) |original| original.receipt else original: {
         const observed = try call(client, .{ .read_eligibility = .{ .work = acquisition.work(), .expected = grant.binding.expected } });
         defer observed.deinit();
-        switch (observed.value.result.document_data.read_eligibility) {
+        switch (observed.value.result.document_data.read_eligibility.state) {
             .unavailable => return,
             .waiting => return error.IncompleteSource,
             .original, .eligible => break :original try acquire(client, acquisition),

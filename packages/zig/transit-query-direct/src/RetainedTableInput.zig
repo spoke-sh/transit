@@ -448,6 +448,7 @@ pub fn receipt(self: Input, arena: *std.heap.ArenaAllocator) !Receipt {
 
 pub const Closing = struct {
     grant: Grant,
+    document: ?Document.Acquisition,
     retained: ?Source,
     phase: Phase,
     change: ?c.storage.KVPartition.Change = null,
@@ -458,7 +459,7 @@ pub const Closing = struct {
 pub fn prepareClose(self: Input, arena: *std.heap.ArenaAllocator) !Closing {
     const prior = try self.require(arena);
     var state = prior.state;
-    var result: Closing = .{ .grant = state.grant, .retained = state.retained, .phase = state.phase };
+    var result: Closing = .{ .grant = state.grant, .document = state.document, .retained = state.retained, .phase = state.phase };
     if (state.phase != .closed and state.phase != .closing) {
         state.phase = .closing;
         try state.validate(arena.allocator(), self.slot);

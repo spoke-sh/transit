@@ -67,7 +67,7 @@ pub fn runIn(client: c.DirectTableClient, binding: Binding, admission: ?c.Direct
     }
     if (phase == .acquiring) _ = input.acquireSource(&arena) catch |err| {
         if (err == error.SourceChanged) {
-            if (try Result.rejectMissedTablePin(input, &arena)) |terminal| return settle(input, &arena, terminal);
+            if (try Result.rejectMissedPin(input, &arena)) |terminal| return settle(input, &arena, terminal);
         }
         return resolve(input, &arena, err);
     };

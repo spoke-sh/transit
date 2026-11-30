@@ -275,8 +275,10 @@ independently acquired cuts form an ordered source vector. A complete result
 records that vector with its Arrow schema and row count before releasing the pins.
 
 An installed requester can check whether its job is running, complete,
-cancelled or rejected. A worker can reject a request whose exact Table frontier
-is no longer available or whose execution exhausts the saved result or work budget. The status request checks current read rights on every original
+cancelled or rejected. A worker records rejection when the original Table pin or Document read can
+no longer acquire its signed frontier, or when execution exhausts the saved
+result or work budget. An unresolved acquisition remains pending. The status
+request checks current read rights on every original
 source before returning the phase. Opening the result separately verifies its
 schema, pages and terminal count.
 
