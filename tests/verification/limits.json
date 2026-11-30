@@ -367,13 +367,6 @@
       "meaning": "One complete saved direct Table intent with mandatory definition and canonical request; not a retained-history or Table cardinality limit."
     },
     {
-      "source": "packages/zig/transit-station/src/TableStatement.zig",
-      "symbol": "max_insert_batch",
-      "expression": "8",
-      "classification": "working-set",
-      "meaning": "Finite INSERT scheduling batch; uses the existing private candidate record/byte ceilings and native four-write turns, independent of query vectors and total Table size."
-    },
-    {
       "source": "packages/zig/transit-station/src/TableCandidate.zig",
       "symbol": "max_nodes",
       "expression": "3 * (2 * (Index.max_level + 1) + 1)",

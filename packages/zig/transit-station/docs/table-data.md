@@ -113,9 +113,7 @@ its progress/receipt with the returned Table publication. Re-reading a terminal
 receipt is not permission to repeat application effects. This API does not
 establish atomic publication across several Table heads or resources.
 
-The receipt records the owning coordinator: point DML, finite statement or ALTER.
-The matching cancellation path checks that route before changing a reservation;
-callers cannot select another path from the same raw operation identity.
+The receipt binds the point operation to its original reservation.
 
 `cancel` closes reserved work and releases the busy head without reusing IDs or
 erasing receipts. Candidate pages and unfinished storage quota await separate
@@ -130,19 +128,7 @@ resulting row/key constraints under the captured head. Recovery reads its saved
 receipt before any new key lookup. The DML compiler qualifies this path only when
 every predicate condition is part of that exact key equality.
 
-`TableStatement.step` owns finite multi-row publication over a bound DML plan.
-It freezes the original head, builds up to eight INSERT rows in one private
-candidate, or processes one frozen UPDATE/DELETE row. INSERT batches stage only
-the final root's reachable records, without publishing each intermediate index.
-The eight-row scheduling bound is independent of query execution vector size.
-It saves a bounded candidate root/cursor between batches. A final INSERT batch
-can publish directly once all its records are staged. Readers see the original root
-until all rows pass and a single final commit publishes the successor and counts.
-A later duplicate rejects the whole candidate. Predicates read the original rows;
-key changes cannot change selection or cause revisits. No-op and unselected rows
-advance progress without data writes. Current authorization and native fencing
-still belong to the enclosing owner. `cancel` preserves exact terminal evidence,
-the old live root and consumed record IDs; physical cleanup remains separate.
+The database executes schema changes and multi-row DML against the bound Table partition. See the [direct Table contract](../../../../contracts/DIRECT_TABLE_V1.md).
 
 `TableCleanup.step` collects only the exclusive interval of a rejected or
 cancelled receipt. It rejects active/applied work, checks the head's record floor
@@ -153,17 +139,3 @@ bounded chunk collection. Quota is released through Publication's existing owner
 The separate cursor survives interruption and cannot change ranges or intent.
 Accepted roots, schema records, Table heads and permanent descriptors are retained.
 Current cleanup authority remains the enclosing owner's responsibility.
-
-`TableAlter.step` derives a schema transition from the exact original schema and
-one selected change. Metadata changes share the old root; validation-only changes
-check every frozen row; physical changes build a complete successor with the same
-row identities and rebuilt keys. This Publication-backed owner has one row decoder
-per head, so ADD/DROP COLUMN and other row-layout changes, including nullability
-and character limits in the decoder, use that bounded rewrite.
-The direct TablePartition owner separately retains physical schema generations
-for lazy projection. Schema staging finishes before source row reads.
-The final turn swaps schema/root and saves the outcome together. A later-row
-constraint or exact-conversion failure preserves the original head and records
-its specific rejection. Interrupted work uses the shared progress/cancellation
-and closed-candidate cleanup owners. Catalog name changes and dependencies still
-belong to catalog admission, not this schema publication helper.

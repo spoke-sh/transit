@@ -23386,7 +23386,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c\""
+          "e1c435f29f79546c2e8c10cd3594a938e6f42c800390a4baae639a07f55eab8c"
         ],
         "Effect.phase": [
           "pending",
@@ -26913,10 +26913,11 @@
       "errors": {
         "InvalidQueryRecord": 4,
         "InvalidQueryRequest": 2,
-        "QueryIdentityMismatch": 8,
+        "QueryIdentityMismatch": 9,
         "QueryQueueUnresolved": 5,
         "QueueLeaseExpired": 1,
-        "QueueLeaseFenced": 1
+        "QueueLeaseFenced": 1,
+        "UnsupportedCapturedSource": 1
       },
       "outcomes": {
         "Step": [
@@ -26929,6 +26930,7 @@
       "error_returns": {
         "Request.jsonStringify()": "<inferred>",
         "Request.validate()": "<inferred>",
+        "admitTable()": "<inferred>",
         "appendValidated()": "<inferred>",
         "check()": "<inferred>",
         "claimFor()": "<inferred>",
@@ -26936,6 +26938,7 @@
         "enqueue()": "<inferred>",
         "load()": "<inferred>",
         "operation()": "<inferred>",
+        "prepareBoundTable()": "<inferred>",
         "prepareTable()": "<inferred>",
         "save()": "<inferred>",
         "step()": "<inferred>",
@@ -26945,7 +26948,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 70,
+        "try": 81,
         "catch": 0
       },
       "imports": [
@@ -44570,7 +44573,6 @@
         "Query.zig",
         "Registry.zig",
         "Supervisor.zig",
-        "TableAlter.zig",
         "TableCandidate.zig",
         "TableChanges.zig",
         "TableCleanup.zig",
@@ -44580,7 +44582,6 @@
         "TableHistory.zig",
         "TablePages.zig",
         "TableReader.zig",
-        "TableStatement.zig",
         "TableWrite.zig",
         "TestBlocks.zig",
         "Turn.zig",
@@ -45127,55 +45128,6 @@
         "transit_client"
       ]
     },
-    "packages/zig/transit-station/src/TableAlter.zig": {
-      "errors": {
-        "CharacterLimitExceeded": 1,
-        "Inexact": 1,
-        "InvalidTableStatementProgress": 7,
-        "InvalidTableWrite": 1,
-        "InvalidTableWriteStatus": 1,
-        "MissingRequiredField": 1,
-        "MutationBudgetExceeded": 2,
-        "NullNotAllowed": 1,
-        "Overflow": 1,
-        "RowExists": 3,
-        "RowIdentityExists": 2,
-        "TableBusy": 1,
-        "TableCapacity": 2,
-        "TableRetired": 1,
-        "TableSchemaChanged": 1,
-        "UnknownColumn": 1
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Request.reference()": "<inferred>",
-        "add()": "<inferred>",
-        "advance()": "<inferred>",
-        "finish()": "<inferred>",
-        "schemaReference()": "<inferred>",
-        "stageAll()": "<inferred>",
-        "step()": "<inferred>"
-      },
-      "open_error_set_uses": 1,
-      "propagation": {
-        "try": 41,
-        "catch": 8
-      },
-      "imports": [
-        "Publication.zig",
-        "TableCandidate.zig",
-        "TableData.zig",
-        "TableHead.zig",
-        "TablePages.zig",
-        "TableStatement.zig",
-        "TableWrite.zig",
-        "Turn.zig",
-        "std",
-        "transit_client",
-        "transit_fuze"
-      ]
-    },
     "packages/zig/transit-station/src/TableCandidate.zig": {
       "errors": {
         "InvalidTableCandidate": 12,
@@ -45535,70 +45487,6 @@
         "transit_fuze"
       ]
     },
-    "packages/zig/transit-station/src/TableStatement.zig": {
-      "errors": {
-        "EndOfStream": 1,
-        "IncompatibleTableStorage": 1,
-        "InvalidTableHead": 1,
-        "InvalidTableStatementProgress": 15,
-        "InvalidTableWrite": 1,
-        "InvalidTableWriteStatus": 2,
-        "MutationBudgetExceeded": 3,
-        "RowExists": 6,
-        "RowIdentityExists": 2,
-        "TableBusy": 1,
-        "TableCandidateCapacity": 1,
-        "TableCapacity": 2,
-        "TableRetired": 1,
-        "TableSchemaChanged": 1,
-        "TableWriteBasisChanged": 1,
-        "TableWriteNotFound": 1,
-        "UnsupportedTableAction": 4
-      },
-      "outcomes": {},
-      "error_sets": {},
-      "error_returns": {
-        "Progress.decode()": "<inferred>",
-        "Progress.encode()": "<inferred>",
-        "Progress.load()": "<inferred>",
-        "Progress.parse()": "<inferred>",
-        "Progress.save()": "<inferred>",
-        "Progress.validate()": "<inferred>",
-        "Request.reference()": "<inferred>",
-        "add()": "<inferred>",
-        "advance()": "<inferred>",
-        "apply()": "<inferred>",
-        "cancel()": "<inferred>",
-        "cancelAlter()": "<inferred>",
-        "cancelRoute()": "<inferred>",
-        "close()": "<inferred>",
-        "closeDetailed()": "<inferred>",
-        "finish()": "<inferred>",
-        "publish()": "<inferred>",
-        "record()": "<inferred>",
-        "rows()": "<inferred>",
-        "stageAll()": "<inferred>",
-        "step()": "<inferred>",
-        "validateCandidate()": "<inferred>"
-      },
-      "open_error_set_uses": 0,
-      "propagation": {
-        "try": 99,
-        "catch": 10
-      },
-      "imports": [
-        "ImmutableIndex.zig",
-        "TableCandidate.zig",
-        "TableData.zig",
-        "TableHead.zig",
-        "TablePages.zig",
-        "TableWrite.zig",
-        "Turn.zig",
-        "std",
-        "transit_client",
-        "transit_fuze"
-      ]
-    },
     "packages/zig/transit-station/src/TableWrite.zig": {
       "errors": {
         "CrossResourceTransaction": 1,
@@ -45607,7 +45495,7 @@
         "InvalidTableHead": 1,
         "InvalidTableIndex": 1,
         "InvalidTableWrite": 4,
-        "InvalidTableWriteStatus": 19,
+        "InvalidTableWriteStatus": 16,
         "MutationBudgetExceeded": 7,
         "RowExists": 3,
         "RowIdentityExists": 2,
@@ -45627,11 +45515,6 @@
           "delete",
           "patch",
           "delete_key"
-        ],
-        "Status.Route": [
-          "point",
-          "statement",
-          "alter"
         ],
         "Status.rejection": [
           "none",
