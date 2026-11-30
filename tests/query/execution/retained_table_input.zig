@@ -379,6 +379,8 @@ pub fn run(init: std.process.Init, client: c.DirectTableClient, admin: anytype, 
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.select-declarations", .{profile}), .data = try p.Json.valueAlloc(allocator, declarations) });
                 const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(61));
                 _ = try admin.change(.{ .bind_credential = .{ .principal = 106, .role = role, .public_key = requester_key.public_key.toBytes() } });
+                const kv_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(62));
+                _ = try admin.change(.{ .bind_credential = .{ .principal = 107, .role = role, .public_key = kv_key.public_key.toBytes() } });
                 try dir.writeFile(init.io, .{ .sub_path = try std.fmt.allocPrint(allocator, "{s}.sql-projection", .{profile}), .data = try p.Json.valueAlloc(allocator, projection) });
                 const prepared = try registration.prepareTable(arena.allocator(), fresh, .{ .definition = job.slot.definition, .namespace = 1, .table = source.interpretation.interpretation, .job = job.slot.job, .pin = binding.owner }, request);
                 try t.expectEqualDeep(job.slot, prepared.request.slot);
