@@ -156,7 +156,11 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
     }
     await route.continue();
   });
-  const retry = page.getByRole("button", { name: "Retry exact submission", exact: true });
+  const retry = page.getByRole("button", {
+    name: "Retry exact submission",
+    exact: true,
+    disabled: false,
+  });
   const submissionDeadline = Date.now() + 120000;
   const recoverUntil = async (complete: () => Promise<boolean>) => {
     while (!(await complete())) {
@@ -168,8 +172,7 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
       await expect
         .poll(
           async () =>
-            (await complete()) ||
-            (uncertain !== null && (await retry.isVisible()) && (await retry.isEnabled())),
+            (await complete()) || (uncertain !== null && (await retry.isVisible())),
           { timeout: remaining() },
         )
         .toBe(true);
