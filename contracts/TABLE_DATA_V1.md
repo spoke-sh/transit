@@ -161,7 +161,7 @@ Before replacing revision `n`, the owner records its exact predecessor. It can
 stage this immutable record in an earlier turn; current head revision `n` does
 not admit a successor merely because archive record `n` exists. Once the head
 advances to `n+1`, the predecessor is already durable. Conflicting history cannot
-be overwritten. This includes point/finite changes, reservation progress, no-op
+be overwritten. This includes point changes, reservation progress, no-op
 outcomes, ALTER, cancellation and retirement. Original terminal retry produces
 no new revision. Failed candidate cleanup never collects accepted history.
 
@@ -229,7 +229,7 @@ A request contains resource, principal, operation, complete captured schema and
 one typed row insertion/replacement or row-identity deletion. Insert identity is
 `(principal + 1, operation, 0)`; root principal zero remains distinguishable and
 the row identity survives later key changes. SQL column assignments and
-predicate/multi-row selection require their separate statement owner. This
+predicate/multi-row selection require their database statement owner. See [direct Table operations](DIRECT_TABLE_V1.md). This
 single-row helper does not admit a loop of independently accepted rows as one
 atomic multi-row SQL statement.
 
@@ -264,16 +264,12 @@ integers are little-endian. States are building=1, applied=2, rejected=3 and
 cancelled=4. Rejections are none=0, row exists=1, row identity exists=2,
 NULL not allowed=3, missing required field=4, character limit exceeded=5,
 numeric overflow=6 and inexact conversion=7.
-Routes are point=1, finite statement=2 and ALTER=3. The route byte is mandatory;
-missing/unknown routes reject. The point coordinator admits at most one match,
-while ALTER reports zero DML counts. Cancellation dispatch uses this recorded
-route; a caller-selected DML path cannot close an ALTER behind its catalog owner.
+The receipt requires point route 1. The decoder rejects every other route.
 Building has zero completion input; terminal input is nonzero and no earlier
 than admission. Counts are full-width, with changed no greater than matched;
 single-row publication returns at most one. Rejection/cancellation have zero
 counts. Building requires a nonempty reserved range. The point coordinator records
-its one-row candidate counts; finite statements keep provisional counts in their
-private progress record and expose terminal counts only at publication. Unknown flags,
+its one-row candidate counts. Unknown flags,
 inconsistent counts/identity, truncation and foreign definitions reject.
 
 The execution witness records the actual rejecting row and column before its
@@ -332,65 +328,6 @@ does not reclaim bytes, reuse IDs, change earlier results or erase recovery
 evidence. Native caller/SQL admission and disk-fault qualification are separate
 from this captured-turn coordinator.
 
-## Atomic finite statements
-
-`TableStatement` accepts a bound `TableDml.Plan` and the same authenticated
-resource/principal/operation identity. Its request digest hashes the domain
-`transit.table.statement.v1\0`, raw shared native definition, three IDs as u64le,
-the 32-byte enclosing-owner binding and the complete typed DML fingerprint.
-That binding is part of exact intent, never a grant or trusted caller hash.
-It shares `STW1` outcome keys with point
-writes: changing coordinator or intent at an occupied identity rejects.
-
-Admission reserves a bounded immutable record interval and records the busy
-head, receipt and candidate progress with the predecessor archive atomically.
-The live schema/data root stays unchanged. Admission uses three small metadata
-mutations and one predecessor block;
-INSERT starts row staging on a continuation. Its saved cursor stays at the start
-until the complete batch is staged. Every later
-step verifies that exact head revision, pending identity,
-range and schema. INSERT assigns row identities `(principal+1, operation, ordinal)`.
-Candidate reconstruction reads the captured committed source even when admission
-has private reservation writes. The overlay supplies newly computed records;
-private reservations never become a readable publication basis.
-UPDATE/DELETE traverse the original immutable root in row-identity order and
-evaluate the complete predicate against original rows. Updated keys never change
-selection or cause revisits; inserted candidates do not extend the frozen source.
-
-UPDATE/DELETE process at most one source row per step. INSERT builds up to eight
-rows in the same bounded overlay, stopping sooner if its existing record or byte
-budget is exhausted. This scheduling bound does not define a query vector size.
-Only the batch's final reachable records are staged; intermediate index paths
-are discarded. Every restarted stage reconstructs the same batch and IDs.
-Unselected rows and same-value updates advance only progress. Changed rows stage
-their complete reachable pages before advancing the candidate root/cursor/counts
-and reserving a new interval. Each interval contains `TableCandidate.max_records`
-IDs; unused IDs stay consumed. This is a finite operation budget, not a collection
-cardinality bound. The candidate accumulates in durable immutable pages, not RAM.
-Native turns retain four metadata mutations plus sixteen block mutations and
-128 KiB of block bytes. A block-only turn may precede the progress advance;
-predecessors use the block budget. The last INSERT batch can complete directly once
-all its records are staged. Lost proposals repeat the same batch/row and reserved
-IDs; a saved cursor never points beyond unpublished candidate pages.
-
-Completion atomically swaps the live root, updates row count, clears pending work,
-saves terminal matched/changed counts and removes progress. A duplicate key or row
-identity at any row rejects the entire statement and clears pending work while
-keeping the original live root and zero terminal counts. Cancellation has the
-same visibility boundary. Both retain candidate pages and ID floors for separate
-cleanup. Other failures restore the private proposal and leave admitted work
-available for exact reconciliation; no failure implicitly means rollback.
-
-Progress keys are `00 47`, object/principal/operation:u64be. `STG1` contains magic,
-raw native definition, request digest (32 bytes), head revision:u64le, optional
-index reference in the same representation as `STH1`, optional 20-byte row cursor
-(presence:u8 plus big-endian identity), insert ordinal:u32le, matched:u64le and
-changed:u64le. The largest keyed-root record is 229 bytes. Counts, flags, reference
-shape, source range and intent are checked before continuation. Progress is owner
-state, never caller-supplied proof that a prefix committed. The original live head
-is the frozen source until final publication. Retained roots keep their schema;
-terminal reconciliation does not reopen or rebind a later head.
-
 ## Closed candidate cleanup
 
 `TableCleanup.step` admits only an exact rejected/cancelled `STW1` receipt. Its
@@ -417,40 +354,3 @@ heads and ID floors never change. Completion is repeatable and performs no new
 writes. This removes current candidate storage; protected older provider roots
 retain their own bytes. It makes no physical-erasure promise and is not a collector
 for accepted historical versions or dropped Tables.
-
-## Schema evolution publication
-
-`TableAlter` accepts an exact original schema and one selected
-`TableEvolution.Change`. It derives the successor and its work classification
-itself; callers cannot assert that an arbitrary successor needs no validation.
-The request digest hashes `transit.table.alter.v1\0`, the raw shared definition,
-resource/principal/operation:u64le, and the full before/after schema fingerprints.
-It uses the same exact outcome identity and current-policy boundary as other
-Table work. Catalog rename/dependency decisions remain outside this helper.
-
-Admission freezes the live head and reserves the successor schema ID followed
-by one complete row-overlay interval. Schema bytes finish Publication staging
-before any later row read; private publication never bypasses committed cursor
-rules. Metadata changes retain the original data root. Validation-only changes
-read every original row and keep that root only if all pass. Physical changes
-build a new row/key index from the empty root, one stable row identity at a time.
-Defaults apply only to new columns; renamed/defaulted existing cells retain their
-values. Key type changes rebuild the key index with exact converted values.
-
-The shared `STG1` cursor records processed/rewritten rows, candidate root and
-expected head revision. Completed staging advances the cursor and nonreuse floor
-atomically. Concurrent DML/DDL sees the busy head. A successful final decision
-replaces schema and data references together, preserves total row count, clears
-pending work, saves the terminal receipt and removes progress. DDL terminal
-matched/changed counts are zero; its internal validation counts are not DML
-affected-row counts. No intermediate schema or rewritten prefix becomes live.
-
-Late NOT NULL, missing required values, character-length violations, overflow,
-inexact conversion or key conflicts save a precise rejection with the old live
-schema/data unchanged. Cancellation closes the same reservation. Both can use
-closed-candidate cleanup, including the unpublished schema. Allocation, source
-read and unexpected failures restore the private proposal without inventing a
-terminal result. Exact terminal reconciliation precedes current-head reads and
-retains the original failure even after its conflicting data changes. Old heads
-continue to decode against their own immutable schema and root under current
-read authority. New work bound to a superseded schema rejects instead of rebinding.

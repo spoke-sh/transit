@@ -28,13 +28,9 @@ def fixtures():
     status += struct.pack('<QQQQQQQBBB', 12, 15, 1, 2, 5, 1, 1, 2, 0, 1)
     status += bytes(95)  # mandatory empty execution witness
     assert len(status) == 254
-    rejected = status[:100] + struct.pack('<QQQQQQQBBB', 12, 15, 1, 2, 5, 0, 0, 3, 1, 2)
-    rejected += b'\1' + struct.pack('>QQI', 2, 21, 4) + struct.pack('<QBB', 0, 1, 0) + b'5' + bytes(63)
+    rejected = status[:100] + struct.pack('<QQQQQQQBBB', 12, 15, 1, 2, 5, 0, 0, 3, 1, 1)
+    rejected += b'\1' + struct.pack('>QQI', 2, 21, 0) + struct.pack('<QBB', 0, 1, 0) + b'5' + bytes(63)
     assert len(rejected) == 254
-    progress = b'STG1' + contract + bytes([51]) * 32 + struct.pack('<Q', 8) + b'\1'
-    progress += index + bytes([0, len(minimum)]) + minimum + struct.pack('<Q', 3)
-    progress += b'\1' + struct.pack('>QQI', 2, 30, 1) + struct.pack('<IQQ', 0, 2, 1)
-    assert len(progress) == 197
     cleanup = b'STX1' + contract + bytes([51]) * 32 + struct.pack('<QQQB', 2, 600, 199, 2)
     assert len(cleanup) == 93
     return {
@@ -51,8 +47,6 @@ def fixtures():
         'write_key_hex': (b'\0W' + struct.pack('>QQQ', 9, 1, 21)).hex(),
         'write_status_hex': status.hex(),
         'write_rejection_hex': rejected.hex(),
-        'statement_progress_hex': progress.hex(),
-        'statement_progress_key_hex': (b'\0G' + struct.pack('>QQQ', 9, 1, 21)).hex(),
         'cleanup_hex': cleanup.hex(),
         'cleanup_key_hex': (b'\0X' + struct.pack('>QQQ', 9, 1, 21)).hex(),
     }
@@ -117,7 +111,7 @@ def main():
             path.write_text(content)
         elif not path.is_file() or path.read_text() != content:
             raise SystemExit(f'{path.name} drifted; review the current format before --record.')
-    print('Typed Table storage: independent head, creation, page, manifest, receipt, statement progress, namespace and packed index bytes passed.')
+    print('Typed Table storage: independent head, creation, page, manifest, point receipt, namespace and packed index bytes passed.')
 
 
 if __name__ == '__main__':

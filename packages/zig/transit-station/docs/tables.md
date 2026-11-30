@@ -58,18 +58,12 @@ current authorization and lifetime checks.
 
 ## Mutations and queries
 
-`TableWrite` provides recoverable point changes; `TableStatement` executes
-schema-bound `fuze.TableDml` plans. Both stage bounded immutable candidates and
-publish the complete successor head with committed counts and terminal receipt.
-The application preserves the exact original request across steps and supplies
-current operation authorization. These helpers neither submit nor commit.
-Read [mutation recovery](../../../../contracts/TABLE_DML_V1.md) before composing
-application outputs and bookkeeping into the final four-write native proposal.
+`TableWrite` publishes a point change and its receipt together. The application supplies current authorization and the original request for each continuation. The database executes multi-row SQL and schema changes against a bound Table partition. [Direct Table operations](../../../../contracts/DIRECT_TABLE_V1.md)
 
 Every replacement preserves its predecessor through `TableHistory.stage`.
 That record can commit before publication and does not make a successor visible.
-Its bytes use the bulk block budget. The point and finite coordinators account
-for both that budget and the four small metadata mutations separately. `TableChanges.next` and `Diff`
+Its bytes use the bulk block budget. Point mutations account
+for both that budget and the four small metadata writes. `TableChanges.next` and `Diff`
 enumerate consecutive committed before/after transactions with paired rows and
 explicit no-op completion. Their caller supplies current authorized reads and
 durable consumer progress. See the [history format](../../../../contracts/TABLE_DATA_V1.md#complete-committed-head-history).

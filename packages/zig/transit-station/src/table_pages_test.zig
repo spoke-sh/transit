@@ -12,9 +12,7 @@ const Head = @import("TableHead.zig");
 const History = @import("TableHistory.zig");
 const Changes = @import("TableChanges.zig");
 const Write = @import("TableWrite.zig");
-const Statement = @import("TableStatement.zig");
 const Cleanup = @import("TableCleanup.zig");
-const Alter = @import("TableAlter.zig");
 const TableReader = @import("TableReader.zig");
 const TableCreation = @import("TableCreation.zig");
 
@@ -64,9 +62,7 @@ test "handler creation freezes its schema and quotas and recovers the original p
         try t.expectEqualDeep(try definition.fingerprint(), try reader.schema.schema.fingerprint());
         try t.expectEqualDeep(result, try TableCreation.step(t.allocator, &turn, definition, limits));
         try t.expectEqual(0, writes(turn));
-        // The original creation result is independent of a later schema and
-        // retirement. Repeating it cannot re-create or reset the Table.
-        try t.expectEqual(.applied, (try sqlAlter(&store, 763, "ALTER TABLE items RENAME COLUMN value TO label")).state);
+        // The original creation result remains recoverable after retirement.
         turn = try store.capture();
         const head = try Head.load(&turn, 9);
         var retired = head;
@@ -127,7 +123,7 @@ test "handler creation and typed row readers release allocation failures without
     turn = try store.capture();
     try t.expectEqual(.applied, (try TableCreation.step(t.allocator, &turn, schema, limits)).state);
     try store.commit(turn);
-    _ = try sqlStatement(&store, 764, schema, "INSERT INTO items VALUES(1,'one'),(2,'two')");
+    try insertRows(&store, 764, schema, "INSERT INTO items VALUES(1,'one'),(2,'two')");
     var no_resize = t.FailingAllocator.init(t.allocator, .{ .resize_fail_index = 0 });
     try t.checkAllAllocationFailures(no_resize.allocator(), Run.read, .{&store});
 }
@@ -139,7 +135,7 @@ test "general handler reads own wide typed rows and keep cursors at one committe
     defer definition.deinit();
     const wide = try definition.statement.create.bind(9);
     _ = try store.tableSchema(wide);
-    _ = try sqlStatement(&store, 760, wide, "INSERT INTO items VALUES(20,'one',1.25,LIST(TRUE,NULL)),(10,NULL,-2.50,LIST(FALSE)),(30,'three',NULL,LIST())");
+    try insertRows(&store, 760, wide, "INSERT INTO items VALUES(20,'one',1.25,LIST(TRUE,NULL)),(10,NULL,-2.50,LIST(FALSE)),(30,'three',NULL,LIST())");
     var turn = try store.capture();
     var reader = try TableReader.open(t.allocator, &turn, 9);
     defer reader.deinit();
@@ -200,7 +196,7 @@ test "general Table pages preserve extreme keys, separate objects and bind every
         if (i != 0) try sql.writer.writeByte(',');
         try sql.writer.print("({d},NULL)", .{key});
     }
-    try t.expectEqual(.applied, (try sqlStatement(&store, 770, schema, sql.written())).state);
+    try insertRows(&store, 770, schema, sql.written());
     var neighbor = schema;
     neighbor.object = 10;
     for (0..20) |_| {
@@ -263,7 +259,7 @@ test "general Table pages preserve extreme keys, separate objects and bind every
     try t.expectError(error.AccessDenied, denied.validate());
 }
 
-test "general handler retained cursors preserve original schemas across current evolution" {
+test "retained cursors preserve original values across point changes" {
     const Retained = struct {
         store: *Store,
         view: p.Growth.ReadVersion,
@@ -283,19 +279,24 @@ test "general handler retained cursors preserve original schemas across current 
     var store: Store = .{};
     defer store.deinit();
     _ = try store.table();
-    _ = try sqlStatement(&store, 761, schema, "INSERT INTO items VALUES(1,'one'),(2,'two')");
+    try insertRows(&store, 761, schema, "INSERT INTO items VALUES(1,'one'),(2,'two')");
     var saved: Store = .{ .blocks = try store.blocks.clone(t.allocator), .state = try store.state.clone(t.allocator), .revision = store.revision };
     defer saved.deinit();
     var source: Retained = .{ .store = &saved, .view = .{ .id = .{ .pid = 2, .input = 40, .index = 0 }, .resource = 7, .revision = saved.revision, .created_at = 41 } };
     var reader = try TableReader.open(t.allocator, &source, 9);
     var first = try reader.page(t.allocator, &source, null, 1);
     defer first.deinit();
-    try t.expectEqual(.applied, (try sqlAlter(&store, 762, "ALTER TABLE items RENAME COLUMN value TO label")).state);
+    const identity = first.rows[0].?.identity;
+    var cells: [2]f.Types.Values.Cell = undefined;
+    var update = insertRequest(800, 1, "changed", &cells);
+    update.change = .{ .update = .{ .identity = identity, .cells = &cells } };
+    try t.expectEqual(.applied, (try pointToCompletion(&store, update)).state);
     var turn = try store.capture();
     var current = try TableReader.open(t.allocator, &turn, 9);
     defer current.deinit();
-    try t.expectEqualStrings("label", current.schema.schema.columns[1].name);
-    try t.expectEqualStrings("value", reader.schema.schema.columns[1].name);
+    var changed = (try current.get(t.allocator, &turn, identity)).?;
+    defer changed.deinit();
+    try t.expectEqualStrings("changed", changed.row().cells[1].value.atom.bytes);
     try t.expectError(error.StaleTableCursor, current.page(t.allocator, &turn, first.next, 1));
     var second = try reader.page(t.allocator, &source, first.next, 1);
     defer second.deinit();
@@ -305,197 +306,6 @@ test "general handler retained cursors preserve original schemas across current 
     try t.expectEqualStrings("one", first.rows[0].?.row().cells[1].value.atom.bytes);
 }
 
-fn runAlter(store: *Store, request: Alter.Request) !Write.Status {
-    var turn = try store.capture();
-    const original = try Head.load(&turn, 9);
-    for (0..20000) |_| {
-        var discarded = try store.capture();
-        _ = try Alter.step(t.allocator, &discarded, request);
-        turn = try store.capture();
-        const head = try Head.load(&turn, 9);
-        try t.expectEqualDeep(original.schema, head.schema);
-        try t.expectEqualDeep(original.index, head.index);
-        try t.expectEqual(original.rows, head.rows);
-        const result = try Alter.step(t.allocator, &turn, request);
-        try t.expect(writes(turn) <= 4);
-        try store.commit(turn);
-        if (result.state != .building) {
-            turn = try store.capture();
-            try t.expectEqualDeep(result, try Alter.step(t.allocator, &turn, request));
-            try t.expectEqual(@as(usize, 0), writes(turn));
-            try t.expectEqual(null, try turn.read(Statement.Progress.key(result.reference)));
-            return result;
-        }
-        try t.expect(writes(turn) + blockWrites(turn) > 0);
-    }
-    return error.AlterDidNotComplete;
-}
-fn currentSchema(store: *Store) !f.TableSchema.Owned {
-    var turn = try store.capture();
-    return (try Head.load(&turn, 9)).readSchema(t.allocator, &turn);
-}
-fn sqlAlter(store: *Store, operation: u64, sql: []const u8) !Write.Status {
-    var current = try currentSchema(store);
-    defer current.deinit();
-    var compiled = try f.TableDdl.compile(t.allocator, sql, current.schema, null);
-    defer compiled.deinit();
-    return runAlter(store, .{ .resource = 7, .principal = 1, .operation = operation, .schema = current.schema, .change = compiled.statement.alter.action.columns });
-}
-test "schema rewrites preserve identity, old decoders and defaults with atomic publication" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    _ = try sqlStatement(&store, 400, schema, "INSERT INTO items VALUES(1,'one'),(2,NULL),(3,'three')");
-    var turn = try store.capture();
-    const original = try Head.load(&turn, 9);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 401, "ALTER TABLE items ADD COLUMN email VARCHAR(100)")).state);
-    turn = try store.capture();
-    const added = try Head.load(&turn, 9);
-    var added_schema = try added.readSchema(t.allocator, &turn);
-    defer added_schema.deinit();
-    try t.expectEqual(@as(usize, 3), added_schema.schema.columns.len);
-    try t.expectEqual(@as(u64, 3), added_schema.schema.columns[2].id);
-    var reader: Pages.Reader(*Turn) = .{ .pages = .{ .resource = 7, .object = 9 }, .source = &turn };
-    const identity: f.TableRow.Identity = .{ .origin = 2, .operation = 400, .ordinal = 0 };
-    var rewritten = (try (Data{ .schema = added_schema.schema, .index = added.index }).get(t.allocator, &reader, identity)).?;
-    defer rewritten.deinit();
-    try t.expect(rewritten.row().cells[2] == .null);
-    var old = (try (Data{ .schema = schema, .index = original.index }).get(t.allocator, &reader, identity)).?;
-    defer old.deinit();
-    try t.expectEqual(@as(usize, 2), old.row().cells.len);
-    try t.expectEqualStrings("one", old.row().cells[1].value.atom.bytes);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 402, "ALTER TABLE items ALTER COLUMN email SET DEFAULT 'unknown'")).state);
-    turn = try store.capture();
-    const defaulted = try Head.load(&turn, 9);
-    try t.expectEqualDeep(added.index, defaulted.index);
-    var with_default = try currentSchema(&store);
-    defer with_default.deinit();
-    _ = try sqlStatement(&store, 403, with_default.schema, "INSERT INTO items(id,value) VALUES(4,'four')");
-    turn = try store.capture();
-    const inserted = try Head.load(&turn, 9);
-    var future = (try (Data{ .schema = with_default.schema, .index = inserted.index }).get(t.allocator, &reader, .{ .origin = 2, .operation = 403, .ordinal = 0 })).?;
-    defer future.deinit();
-    try t.expectEqualStrings("unknown", future.row().cells[2].value.atom.bytes);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 404, "ALTER TABLE items RENAME COLUMN value TO full_name")).state);
-    turn = try store.capture();
-    try t.expectEqualDeep(inserted.index, (try Head.load(&turn, 9)).index);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 405, "ALTER TABLE items DROP COLUMN email")).state);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 406, "ALTER TABLE items ADD COLUMN email TEXT DEFAULT 'new'")).state);
-    var replaced = try currentSchema(&store);
-    defer replaced.deinit();
-    try t.expectEqual(@as(u64, 4), replaced.schema.columns[2].id);
-    try t.expectEqual(@as(u64, 2), replaced.schema.columns[1].id);
-    try t.expectEqualStrings("full_name", replaced.schema.columns[1].name);
-    const null_rejection = try sqlAlter(&store, 407, "ALTER TABLE items ALTER COLUMN full_name SET NOT NULL");
-    try t.expectEqual(.null_not_allowed, null_rejection.rejection);
-    try t.expectEqual(.stored, null_rejection.witness.source);
-    try t.expectEqual(@as(u64, 2), null_rejection.witness.column);
-    try t.expectEqualStrings("NULL", null_rejection.witness.text());
-    try cleanCandidate(&store, null_rejection);
-    _ = try sqlStatement(&store, 408, replaced.schema, "UPDATE items SET full_name='two' WHERE full_name IS NULL");
-    try t.expectEqual(.applied, (try sqlAlter(&store, 409, "ALTER TABLE items ALTER COLUMN full_name SET NOT NULL")).state);
-    var required = try currentSchema(&store);
-    defer required.deinit();
-    try t.expect(!required.schema.columns[1].nullable);
-    const length_rejection = try sqlAlter(&store, 410, "ALTER TABLE items ALTER COLUMN full_name TYPE VARCHAR(3)");
-    try t.expectEqual(.character_limit_exceeded, length_rejection.rejection);
-    try cleanCandidate(&store, length_rejection);
-    turn = try store.capture();
-    const before_bound = try Head.load(&turn, 9);
-    try t.expectEqual(.applied, (try sqlAlter(&store, 411, "ALTER TABLE items ALTER COLUMN full_name TYPE VARCHAR(30)")).state);
-    turn = try store.capture();
-    const bounded = try Head.load(&turn, 9);
-    var bounded_schema = try bounded.readSchema(t.allocator, &turn);
-    defer bounded_schema.deinit();
-    try t.expectEqual(@as(?u32, 30), bounded_schema.schema.columns[1].max_characters);
-    // This Publication owner rewrites when the row decoder changes, including
-    // character bounds. Both retained decoders must preserve every row identity
-    // and value; an unchanged physical index is not the schema-change contract.
-    for ([_]f.TableRow.Identity{
-        .{ .origin = 2, .operation = 400, .ordinal = 0 },
-        .{ .origin = 2, .operation = 400, .ordinal = 1 },
-        .{ .origin = 2, .operation = 400, .ordinal = 2 },
-        .{ .origin = 2, .operation = 403, .ordinal = 0 },
-    }) |row_identity| {
-        var before_row = (try (Data{ .schema = required.schema, .index = before_bound.index }).get(t.allocator, &reader, row_identity)).?;
-        defer before_row.deinit();
-        var after_row = (try (Data{ .schema = bounded_schema.schema, .index = bounded.index }).get(t.allocator, &reader, row_identity)).?;
-        defer after_row.deinit();
-        try t.expectEqualDeep(before_row.row(), after_row.row());
-    }
-    try t.expectEqual(.applied, (try sqlAlter(&store, 412, "ALTER TABLE items ALTER COLUMN id TYPE INTEGER")).state);
-    turn = try store.capture();
-    const converted = try Head.load(&turn, 9);
-    var converted_schema = try converted.readSchema(t.allocator, &turn);
-    defer converted_schema.deinit();
-    try t.expect(converted_schema.schema.columns[0].type == .int32);
-    const converted_data: Data = .{ .schema = converted_schema.schema, .index = converted.index };
-    try t.expectEqual(identity, (try converted_data.findKey(t.allocator, &reader, &.{.{ .value = .{ .atom = .{ .signed = 1 } } }})).?);
-    // Saved old work cannot be rebound to the new physical layout.
-    var stale_cells: [2]f.Types.Values.Cell = undefined;
-    try t.expectError(error.TableSchemaChanged, Write.step(t.allocator, &turn, insertRequest(413, 5, "stale", &stale_cells)));
-}
-test "late conversion failures retain original schemas and terminal rejection after conflict removal" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    _ = try sqlStatement(&store, 420, schema, "INSERT INTO items VALUES(1,'small'),(9007199254740993,'large')");
-    const request: Alter.Request = .{ .resource = 7, .principal = 1, .operation = 421, .schema = schema, .change = .{ .type = .{ .column = 1, .type = .float64 } } };
-    const rejected = try runAlter(&store, request);
-    try t.expectEqual(.inexact, rejected.rejection);
-    try t.expectEqual(@as(u64, 1), rejected.witness.column);
-    try t.expectEqualStrings("9007199254740993", rejected.witness.text());
-    try t.expectEqual(@as(u64, 0), rejected.changed);
-    try cleanCandidate(&store, rejected);
-    const overflow = try sqlAlter(&store, 422, "ALTER TABLE items ALTER COLUMN id TYPE INT8");
-    try t.expectEqual(.overflow, overflow.rejection);
-    try cleanCandidate(&store, overflow);
-    _ = try sqlStatement(&store, 423, schema, "DELETE FROM items WHERE id>1");
-    try t.expectEqualDeep(rejected, try runAlter(&store, request));
-    var retry = request;
-    retry.operation = 424;
-    try t.expectEqual(.applied, (try runAlter(&store, retry)).state);
-    var current = try currentSchema(&store);
-    defer current.deinit();
-    try t.expect(current.schema.columns[0].type == .float64);
-    try t.expectEqualDeep(rejected, try runAlter(&store, request));
-}
-test "required columns, empty Tables and cancellation retain schema fences" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    _ = try sqlStatement(&store, 430, schema, "INSERT INTO items VALUES(1,'one')");
-    const missing = try sqlAlter(&store, 431, "ALTER TABLE items ADD COLUMN required BOOL NOT NULL");
-    try t.expectEqual(.missing_required_field, missing.rejection);
-    try cleanCandidate(&store, missing);
-    const request: Alter.Request = .{ .resource = 7, .principal = 1, .operation = 432, .schema = schema, .change = .{ .add = .{ .name = "extra", .type = .int64 } } };
-    var turn = try store.capture();
-    const admitted = try Alter.step(t.allocator, &turn, request);
-    try store.commit(turn);
-    for (0..1) |_| {
-        turn = try store.capture();
-        try t.expectEqual(.building, (try Alter.step(t.allocator, &turn, request)).state);
-        try store.commit(turn);
-    }
-    turn = try store.capture();
-    var other = request;
-    other.operation = 433;
-    try t.expectError(error.TableBusy, Alter.step(t.allocator, &turn, other));
-    var cells: [2]f.Types.Values.Cell = undefined;
-    try t.expectError(error.TableBusy, Write.step(t.allocator, &turn, insertRequest(434, 2, "blocked", &cells)));
-    const cancelled = try Alter.cancel(&turn, admitted.reference);
-    try store.commit(turn);
-    try cleanCandidate(&store, cancelled);
-    try t.expectEqualDeep(cancelled, try runAlter(&store, request));
-    _ = try sqlStatement(&store, 435, schema, "DELETE FROM items");
-    try t.expectEqual(.applied, (try sqlAlter(&store, 436, "ALTER TABLE items ADD COLUMN required BOOL NOT NULL")).state);
-    var current = try currentSchema(&store);
-    defer current.deinit();
-    try t.expectEqual(@as(usize, 3), current.schema.columns.len);
-    try t.expect(!current.schema.columns[2].nullable);
-    turn = try store.capture();
-    try t.expectEqual(@as(u64, 0), (try Head.load(&turn, 9)).rows);
-}
 fn cleanCandidate(store: *Store, result: Write.Status) !void {
     var turn = try store.capture();
     const head = try Head.load(&turn, 9);
@@ -517,91 +327,6 @@ fn cleanCandidate(store: *Store, result: Write.Status) !void {
         try t.expect(writes(turn) + blockWrites(turn) > 0);
     }
     return error.CleanupDidNotComplete;
-}
-test "large ALTER schema and rows resume without reading private Publications" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    var source_value: [6000]u8 = @splat('s');
-    var cells: [2]f.Types.Values.Cell = undefined;
-    const inserted = insertRequest(440, 1, &source_value, &cells);
-    for (0..100) |_| {
-        var turn = try store.capture();
-        const result = try Write.step(t.allocator, &turn, inserted);
-        try store.commit(turn);
-        if (result.state == .applied) break;
-    }
-    var default_value: [5000]u8 = @splat('d');
-    const request: Alter.Request = .{ .resource = 7, .principal = 1, .operation = 441, .schema = schema, .change = .{ .add = .{ .name = "payload", .type = .binary, .nullable = false, .default = .{ .value = .{ .atom = .{ .bytes = &default_value } } } } } };
-    try t.expectEqual(.applied, (try runAlter(&store, request)).state);
-    var turn = try store.capture();
-    const head = try Head.load(&turn, 9);
-    var current = try head.readSchema(t.allocator, &turn);
-    defer current.deinit();
-    var reader: Pages.Reader(*Turn) = .{ .pages = .{ .resource = 7, .object = 9 }, .source = &turn };
-    var found = (try (Data{ .schema = current.schema, .index = head.index }).get(t.allocator, &reader, inserted.change.insert.identity)).?;
-    defer found.deinit();
-    try t.expectEqualStrings(&source_value, found.row().cells[1].value.atom.bytes);
-    try t.expectEqualStrings(&default_value, found.row().cells[2].value.atom.bytes);
-    const publication: Pub = .{ .resource = 7, .domain = .table, .namespace = 9 };
-    try t.expectEqual(@as(u32, 0), (try publication.budget(&turn)).records);
-}
-fn alterAllocation(allocator: std.mem.Allocator) !void {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    var cells: [2]f.Types.Values.Cell = undefined;
-    _ = try pointToCompletion(&store, insertRequest(450, 1, "one", &cells));
-    var turn = try store.capture();
-    const request: Alter.Request = .{ .resource = 7, .principal = 1, .operation = 451, .schema = schema, .change = .{ .add = .{ .name = "extra", .type = .int64 } } };
-    turn = try store.capture();
-    _ = Alter.step(allocator, &turn, request) catch |err| {
-        try t.expectEqual(@as(usize, 0), writes(turn));
-        return err;
-    };
-    try store.commit(turn);
-    // Finish the schema Publication so the injected allocation covers both old
-    // row decoding and the rewritten candidate, not just schema staging.
-    for (0..10) |_| {
-        turn = try store.capture();
-        _ = try Alter.step(t.allocator, &turn, request);
-        try store.commit(turn);
-        const ref = try request.reference();
-        const first = (try Write.status(&turn, ref)).?.first_record;
-        if (try turn.read(Pages.key(9, 'i', first)) != null) break;
-        if (try turn.read(Pages.key(9, 'r', first))) |value| {
-            if ((try Pub.Descriptor.decode(value)).state == .published) break;
-        }
-    }
-    turn = try store.capture();
-    _ = Alter.step(allocator, &turn, request) catch |err| {
-        try t.expectEqual(@as(usize, 0), writes(turn));
-        return err;
-    };
-}
-test "ALTER allocation failure and changed progress never publish a successor" {
-    try t.checkAllAllocationFailures(t.allocator, alterAllocation, .{});
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    const request: Alter.Request = .{ .resource = 7, .principal = 1, .operation = 452, .schema = schema, .change = .{ .add = .{ .name = "extra", .type = .int64 } } };
-    var turn = try store.capture();
-    const admitted = try Alter.step(t.allocator, &turn, request);
-    try store.commit(turn);
-    turn = try store.capture();
-    store.denied = true;
-    try t.expectError(error.AccessDenied, Alter.step(t.allocator, &turn, request));
-    try t.expectError(error.AccessDenied, turn.validate());
-    store.denied = false;
-    turn = try store.capture();
-    const location = Statement.Progress.key(admitted.reference);
-    var progress = try Statement.Progress.decode((try turn.read(location)).?);
-    progress.head_revision += 1;
-    try turn.write(location, try progress.encode());
-    try store.commit(turn);
-    turn = try store.capture();
-    try t.expectError(error.TableWriteBasisChanged, Alter.step(t.allocator, &turn, request));
-    try t.expectEqual(@as(usize, 0), writes(turn));
 }
 test "closed candidate cleanup releases quota without changing receipts or accepted roots" {
     var store: Store = .{};
@@ -647,39 +372,6 @@ test "closed candidate cleanup releases quota without changing receipts or accep
     replacement.change.insert.identity.operation = 302;
     try t.expectEqual(.building, (try Write.step(t.allocator, &turn, replacement)).state);
 }
-test "rejected statement cleanup skips unused IDs and retires only unpublished candidates" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    _ = try sqlStatement(&store, 310, schema, "INSERT INTO items VALUES(1,'one'),(2,'two'),(3,'three')");
-    // Cross two complete scheduling batches before the duplicate so cleanup
-    // still proves multiple consumed intervals and partially staged indexes.
-    const rejected = try sqlStatement(&store, 311, schema, "INSERT INTO items VALUES(4,'four'),(5,'five'),(6,'six'),(7,'seven'),(8,'eight'),(9,'nine'),(10,'ten'),(11,'eleven'),(12,'twelve'),(13,'thirteen'),(14,'fourteen'),(15,'fifteen'),(16,'sixteen'),(17,'seventeen'),(18,'eighteen'),(19,'nineteen'),(20,'twenty'),(2,'duplicate')");
-    try t.expectEqual(.rejected, rejected.state);
-    try t.expect(rejected.end_record - rejected.first_record > 500);
-    try cleanCandidate(&store, rejected);
-    var turn = try store.capture();
-    const head = try Head.load(&turn, 9);
-    try t.expectEqual(@as(u64, 3), head.rows);
-    var reader: Pages.Reader(*Turn) = .{ .pages = .{ .resource = 7, .object = 9 }, .source = &turn };
-    var found = (try (Data{ .schema = schema, .index = head.index }).get(t.allocator, &reader, .{ .origin = 2, .operation = 310, .ordinal = 2 })).?;
-    defer found.deinit();
-    try t.expectEqualStrings("three", found.row().cells[1].value.atom.bytes);
-    var records = store.state.iterator();
-    while (records.next()) |entry| {
-        const key = entry.key_ptr.*;
-        const prefix = Pages.key(9, 'i', 0);
-        if (key.len != 27 or !std.mem.eql(u8, key.data[0..14], prefix.data[0..14])) continue;
-        const id = std.mem.readInt(u64, key.data[15..23], .big);
-        if (id < rejected.first_record or id >= rejected.end_record) continue;
-        try t.expect(key.data[14] != 'i' and key.data[14] != 'c');
-        if (key.data[14] == 'r') {
-            const descriptor = try Pub.Descriptor.decode(entry.value_ptr.*);
-            try t.expectEqual(.retired, descriptor.state);
-            try t.expectEqual(descriptor.written, descriptor.collected);
-        }
-    }
-}
 test "cleanup cursor rejects changed ranges, definitions and malformed records" {
     const cursor: Cleanup.Cursor = .{ .digest = @splat(3), .first = 2, .end = 9, .next = 4, .phase = .publications };
     const bytes = try cursor.encode();
@@ -697,7 +389,10 @@ test "cleanup cursor rejects changed ranges, definitions and malformed records" 
     var store: Store = .{};
     defer store.deinit();
     _ = try store.table();
-    const closed = try sqlStatement(&store, 320, schema, "INSERT INTO items VALUES(1,'one'),(1,'duplicate')");
+    var cells: [2]f.Types.Values.Cell = undefined;
+    _ = try pointToCompletion(&store, insertRequest(320, 1, "one", &cells));
+    const closed = try pointToCompletion(&store, insertRequest(321, 1, "duplicate", &cells));
+    try t.expectEqual(.rejected, closed.state);
     var turn = try store.capture();
     try turn.write(Cleanup.Cursor.key(closed.reference), bytes);
     try store.commit(turn);
@@ -705,261 +400,22 @@ test "cleanup cursor rejects changed ranges, definitions and malformed records" 
     try t.expectError(error.InvalidTableCleanup, Cleanup.step(&turn, closed.reference));
     try t.expectEqual(@as(usize, 0), writes(turn));
 }
-fn runStatement(store: *Store, request: Statement.Request) !Write.Status {
-    var initial_turn = try store.capture();
-    const initial = try Head.load(&initial_turn, 9);
-    const reference = try request.reference(t.allocator);
-    for (0..20000) |_| {
-        var discarded = try store.capture();
-        _ = try Statement.step(t.allocator, &discarded, request);
-        // Discard every proposal once. No successful row prefix is observable.
-        var turn = try store.capture();
-        const visible = try Head.load(&turn, 9);
-        try t.expectEqualDeep(initial.index, visible.index);
-        try t.expectEqual(initial.rows, visible.rows);
-        const result = try Statement.step(t.allocator, &turn, request);
-        try t.expect(writes(turn) <= 4);
-        try store.commit(turn);
-        if (result.state != .building) {
-            turn = try store.capture();
-            try t.expectEqualDeep(result, try Statement.step(t.allocator, &turn, request));
-            try t.expectEqual(@as(usize, 0), writes(turn));
-            try t.expectEqual(null, try turn.read(Statement.Progress.key(reference)));
-            return result;
-        }
-        try t.expect(writes(turn) + blockWrites(turn) > 0);
-    }
-    return error.StatementDidNotComplete;
-}
-fn sqlStatement(store: *Store, operation: u64, definition: f.TableSchema.Schema, sql: []const u8) !Write.Status {
+fn insertRows(store: *Store, first_operation: u64, definition: f.TableSchema.Schema, sql: []const u8) !void {
     var compiled = try f.TableDml.compile(t.allocator, sql, "items", definition, null);
     defer compiled.deinit();
-    return runStatement(store, .{ .resource = 7, .principal = 1, .operation = operation, .plan = compiled.plan });
-}
-test "finite statements publish all rows or none, exact counts and original receipts" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    const inserted = try sqlStatement(&store, 200, schema, "INSERT INTO items VALUES (1,'one'),(2,'two'),(3,'three')");
-    try t.expectEqual(.applied, inserted.state);
-    try t.expectEqual(@as(u64, 3), inserted.matched);
-    try t.expectEqual(@as(u64, 3), inserted.changed);
-    var turn = try store.capture();
-    const original = try Head.load(&turn, 9);
-    const rejected = try sqlStatement(&store, 201, schema, "INSERT INTO items VALUES (4,'four'),(5,'five'),(2,'duplicate')");
-    try t.expectEqual(.rejected, rejected.state);
-    try t.expectEqual(.row_exists, rejected.rejection);
-    try t.expectEqual(.input, rejected.witness.source);
-    try t.expectEqual(@as(u32, 2), rejected.witness.row.ordinal);
-    try t.expectEqualStrings("2", rejected.witness.text());
-    try t.expectEqual(@as(u64, 0), rejected.changed);
-    turn = try store.capture();
-    try t.expectEqualDeep(original.index, (try Head.load(&turn, 9)).index);
-    const updated = try sqlStatement(&store, 202, schema, "UPDATE items SET value='changed' WHERE id>=2");
-    try t.expectEqual(@as(u64, 2), updated.matched);
-    try t.expectEqual(@as(u64, 2), updated.changed);
-    const same = try sqlStatement(&store, 203, schema, "UPDATE items SET value='changed' WHERE id>=2");
-    try t.expectEqual(@as(u64, 2), same.matched);
-    try t.expectEqual(@as(u64, 0), same.changed);
-    const absent = try sqlStatement(&store, 204, schema, "DELETE FROM items WHERE id>10");
-    try t.expectEqual(@as(u64, 0), absent.matched);
-    const duplicate = try sqlStatement(&store, 205, schema, "UPDATE items SET id=9 WHERE id>=2");
-    try t.expectEqual(.row_exists, duplicate.rejection);
-    try t.expectEqual(.stored, duplicate.witness.source);
-    try t.expectEqualStrings("9", duplicate.witness.text());
-    try t.expectEqual(@as(u64, 200), duplicate.witness.row.operation);
-    try t.expectEqual(@as(u32, 2), duplicate.witness.row.ordinal);
-    const deleted = try sqlStatement(&store, 206, schema, "DELETE FROM items WHERE id>=2");
-    try t.expectEqual(@as(u64, 2), deleted.changed);
-    // Conflict disappeared, but this identity still returns its original error.
-    try t.expectEqualDeep(rejected, try sqlStatement(&store, 201, schema, "INSERT INTO items VALUES (4,'four'),(5,'five'),(2,'duplicate')"));
-    turn = try store.capture();
-    try t.expectEqual(@as(u64, 1), (try Head.load(&turn, 9)).rows);
-    // The old immutable root remains readable with the old schema.
-    var reader: Pages.Reader(*Turn) = .{ .pages = .{ .resource = 7, .object = 9 }, .source = &turn };
-    var old = (try (Data{ .schema = schema, .index = original.index }).get(t.allocator, &reader, .{ .origin = 2, .operation = 200, .ordinal = 1 })).?;
-    defer old.deinit();
-    try t.expectEqualStrings("two", old.row().cells[1].value.atom.bytes);
-    try t.expectError(error.TableWriteIdentityConflict, sqlStatement(&store, 201, schema, "DELETE FROM items"));
-}
-test "INSERT batches discard intermediate paths and reject a duplicate after a saved batch" {
-    var store: Store = .{};
-    defer store.deinit();
-    const initial = try store.table();
-    var compiled = try f.TableDml.compile(t.allocator, "INSERT INTO items VALUES(1,'one'),(2,'two'),(3,'three')", "items", schema, null);
-    defer compiled.deinit();
-    const request: Statement.Request = .{ .resource = 7, .principal = 1, .operation = 250, .plan = compiled.plan };
-    var completed = false;
-    for (0..3) |iteration| {
-        var lost = try store.capture();
-        _ = try Statement.step(t.allocator, &lost, request);
-        var turn = try store.capture();
-        const visible = try Head.load(&turn, 9);
-        try t.expectEqualDeep(initial.index, visible.index);
-        try t.expectEqual(initial.rows, visible.rows);
-        const result = try Statement.step(t.allocator, &turn, request);
-        try t.expect(writes(turn) + blockWrites(turn) > 0 and writes(turn) <= 4);
-        if (iteration == 0) {
-            try t.expectEqual(@as(usize, 3), writes(turn));
-            var history_bytes: [256]u8 = undefined;
-            try t.expect((try turn.readBlock(History.key(9, initial.revision), &history_bytes)) != null);
-            try t.expectEqual(null, try turn.read(Pages.key(9, 'i', initial.next_record)));
-            var committed = lost.committed();
-            try t.expectEqual(null, try committed.read(Pages.key(9, 'i', initial.next_record)));
-        }
-        try store.commit(turn);
-        if (result.state == .applied) {
-            try t.expectEqual(@as(u64, 3), result.changed);
-            completed = true;
-            break;
-        }
+    for (compiled.plan.action.insert, 0..) |cells, index| {
+        const operation = first_operation + index;
+        const request: Write.Request = .{
+            .resource = 7,
+            .principal = 1,
+            .operation = operation,
+            .schema = definition,
+            .change = .{ .insert = .{ .identity = .{ .origin = 2, .operation = operation, .ordinal = 0 }, .cells = cells } },
+        };
+        try t.expectEqual(.applied, (try pointToCompletion(store, request)).state);
     }
-    try t.expect(completed);
-    var turn = try store.capture();
-    const saved = try Head.load(&turn, 9);
-    // Ordinal eight is in the next scheduling batch. Earlier staged rows must
-    // remain invisible when it conflicts with that batch's first row.
-    const rejected = try sqlStatement(&store, 251, schema, "INSERT INTO items VALUES(10,'a'),(11,'b'),(12,'c'),(13,'d'),(14,'e'),(15,'f'),(16,'g'),(17,'h'),(10,'duplicate')");
-    try t.expectEqual(.rejected, rejected.state);
-    try t.expectEqual(@as(u32, 8), rejected.witness.row.ordinal);
-    try t.expectEqual(@as(u64, 0), rejected.changed);
-    turn = try store.capture();
-    try t.expectEqualDeep(saved.index, (try Head.load(&turn, 9)).index);
-    try cleanCandidate(&store, rejected);
 }
-test "unkeyed duplicate rows retain identities across predicate updates and deletes" {
-    var store: Store = .{};
-    defer store.deinit();
-    var unkeyed = schema;
-    unkeyed.primary_key = &.{};
-    _ = try store.tableSchema(unkeyed);
-    const inserted = try sqlStatement(&store, 210, unkeyed, "INSERT INTO items VALUES(1,'same'),(1,'same'),(1,'same')");
-    try t.expectEqual(@as(u64, 3), inserted.changed);
-    const updated = try sqlStatement(&store, 211, unkeyed, "UPDATE items SET id=2");
-    try t.expectEqual(@as(u64, 3), updated.changed);
-    var turn = try store.capture();
-    const head = try Head.load(&turn, 9);
-    const data: Data = .{ .schema = unkeyed, .index = head.index };
-    var reader: Pages.Reader(*Turn) = .{ .pages = .{ .resource = 7, .object = 9 }, .source = &turn };
-    for (0..3) |ordinal| {
-        var found = (try data.get(t.allocator, &reader, .{ .origin = 2, .operation = 210, .ordinal = @intCast(ordinal) })).?;
-        defer found.deinit();
-        try t.expectEqual(@as(i128, 2), found.row().cells[0].value.atom.signed);
-    }
-    const deleted = try sqlStatement(&store, 212, unkeyed, "DELETE FROM items");
-    try t.expectEqual(@as(u64, 3), deleted.changed);
-    turn = try store.capture();
-    try t.expectEqual(@as(u64, 0), (try Head.load(&turn, 9)).rows);
-}
-test "statement reservations fence competing work and cancellation preserves exact identity" {
-    var store: Store = .{};
-    defer store.deinit();
-    const initial = try store.table();
-    var compiled = try f.TableDml.compile(t.allocator, "INSERT INTO items VALUES(1,'one'),(2,'two')", "items", schema, null);
-    defer compiled.deinit();
-    const request: Statement.Request = .{ .resource = 7, .principal = 1, .operation = 220, .plan = compiled.plan };
-    const reference = try request.reference(t.allocator);
-    var turn = try store.capture();
-    const admitted = try Statement.step(t.allocator, &turn, request);
-    try t.expectEqual(.building, admitted.state);
-    try t.expectEqual(@as(usize, 3), writes(turn));
-    try store.commit(turn);
-    turn = try store.capture();
-    var competitor = request;
-    competitor.operation += 1;
-    try t.expectError(error.TableBusy, Statement.step(t.allocator, &turn, competitor));
-    var cells: [2]f.Types.Values.Cell = undefined;
-    try t.expectError(error.TableBusy, Write.step(t.allocator, &turn, insertRequest(222, 3, "point", &cells)));
-    turn = try store.capture();
-    store.denied = true;
-    try t.expectError(error.AccessDenied, Statement.cancel(&turn, reference));
-    try t.expectError(error.AccessDenied, turn.validate());
-    store.denied = false;
-    turn = try store.capture();
-    const closed = try Statement.cancel(&turn, reference);
-    try t.expectEqual(.cancelled, closed.state);
-    try t.expectEqual(@as(u64, 0), closed.matched);
-    try store.commit(turn);
-    turn = try store.capture();
-    const cancelled = try Head.load(&turn, 9);
-    try t.expectEqualDeep(initial.index, cancelled.index);
-    try t.expectEqual(@as(u64, 0), cancelled.pending);
-    try t.expect(cancelled.next_record >= admitted.end_record);
-    try t.expectEqualDeep(closed, try Statement.step(t.allocator, &turn, request));
-    try t.expectEqualDeep(closed, try Statement.cancel(&turn, reference));
-    try t.expectEqual(@as(usize, 0), writes(turn));
-    const later = try runStatement(&store, competitor);
-    try t.expectEqual(.applied, later.state);
-    try t.expectEqual(cancelled.next_record, later.first_record);
-}
-test "multi-level finite candidates retain bounded turns with a large value" {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    var large: [6000]u8 = @splat('x');
-    var cells: [40][2]f.Types.Values.Cell = undefined;
-    var input: [40][]const f.Types.Values.Cell = undefined;
-    for (&cells, &input, 0..) |*storage, *value, ordinal| value.* = row(@intCast(ordinal), if (ordinal == 0) &large else "value", storage).cells;
-    const request: Statement.Request = .{ .resource = 7, .principal = 1, .operation = 230, .plan = .{ .schema = schema, .name = "items", .action = .{ .insert = &input } } };
-    const inserted = try runStatement(&store, request);
-    try t.expectEqual(@as(u64, 40), inserted.changed);
-    var turn = try store.capture();
-    const head = try Head.load(&turn, 9);
-    try t.expect(head.index.root.?.level >= 2);
-    // A new admission must reconstruct from already published index nodes even
-    // while its reservation is private. An empty-table test cannot expose this.
-    const later = try sqlStatement(&store, 231, schema, "INSERT INTO items VALUES(100,'later'),(101,'last')");
-    try t.expectEqual(@as(u64, 2), later.changed);
-    const publication: Pub = .{ .resource = 7, .domain = .table, .namespace = 9 };
-    try t.expectEqual(@as(u32, 0), (try publication.budget(&turn)).records);
-    const deleted = try sqlStatement(&store, 232, schema, "DELETE FROM items WHERE id>=20");
-    try t.expectEqual(@as(u64, 22), deleted.changed);
-}
-fn statementAllocation(allocator: std.mem.Allocator) !void {
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    var compiled = try f.TableDml.compile(t.allocator, "INSERT INTO items VALUES(1,'one'),(2,'two')", "items", schema, null);
-    defer compiled.deinit();
-    const request: Statement.Request = .{ .resource = 7, .principal = 1, .operation = 240, .plan = compiled.plan };
-    var turn = try store.capture();
-    const admitted = Statement.step(allocator, &turn, request) catch |err| {
-        try t.expectEqual(@as(usize, 0), writes(turn));
-        return err;
-    };
-    try t.expectEqual(.building, admitted.state);
-    try store.commit(turn);
-    turn = try store.capture();
-    _ = Statement.step(allocator, &turn, request) catch |err| {
-        try t.expectEqual(@as(usize, 0), writes(turn));
-        return err;
-    };
-}
-test "statement allocation errors restore proposals and malformed progress rejects" {
-    try t.checkAllAllocationFailures(t.allocator, statementAllocation, .{});
-    const progress: Statement.Progress = .{ .digest = @splat(3), .head_revision = 4, .index = .{}, .ordinal = 0 };
-    const bytes = try progress.encode();
-    try t.expectEqualDeep(progress, try Statement.Progress.decode(bytes));
-    for (0..bytes.len) |length| try t.expectError(error.InvalidTableStatementProgress, Statement.Progress.decode(try p.Value.init(bytes.data[0..length])));
-    var foreign = bytes;
-    foreign.data[4] ^= 1;
-    try t.expectError(error.IncompatibleTableStorage, Statement.Progress.decode(foreign));
-    var trailing = bytes;
-    trailing.len += 1;
-    trailing.data[trailing.len - 1] = 0;
-    try t.expectError(error.InvalidTableStatementProgress, Statement.Progress.decode(trailing));
-    var store: Store = .{};
-    defer store.deinit();
-    _ = try store.table();
-    var compiled = try f.TableDml.compile(t.allocator, "DELETE FROM items", "items", schema, null);
-    defer compiled.deinit();
-    var turn = try store.capture();
-    try turn.write(try p.Value.init("one"), .{});
-    try turn.write(try p.Value.init("two"), .{});
-    const before = turn.decision;
-    try t.expectError(error.MutationBudgetExceeded, Statement.step(t.allocator, &turn, .{ .resource = 7, .principal = 1, .operation = 241, .plan = compiled.plan }));
-    try t.expectEqualDeep(before, turn.decision);
-}
+
 const Store = struct {
     blocks: @import("TestBlocks.zig") = .{},
     block_calls: usize = 0,
@@ -1366,7 +822,7 @@ fn expectHex(hex: []const u8, bytes: []const u8) !void {
     try t.expectEqualSlices(u8, try std.fmt.hexToBytes(&output, hex), bytes);
 }
 test "typed Table head and page layouts match independent Python bytes" {
-    const Fixture = struct { native_definition: []const u8, creation_receipt_hex: []const u8, creation_key_hex: []const u8, manifest_hex: []const u8, block_hex: []const u8, head_hex: []const u8, head_key_hex: []const u8, history_hex: []const u8, history_key_hex: []const u8, page_key_hex: []const u8, write_key_hex: []const u8, write_status_hex: []const u8, write_rejection_hex: []const u8, statement_progress_hex: []const u8, statement_progress_key_hex: []const u8, cleanup_hex: []const u8, cleanup_key_hex: []const u8 };
+    const Fixture = struct { native_definition: []const u8, creation_receipt_hex: []const u8, creation_key_hex: []const u8, manifest_hex: []const u8, block_hex: []const u8, head_hex: []const u8, head_key_hex: []const u8, history_hex: []const u8, history_key_hex: []const u8, page_key_hex: []const u8, write_key_hex: []const u8, write_status_hex: []const u8, write_rejection_hex: []const u8, cleanup_hex: []const u8, cleanup_key_hex: []const u8 };
     const fixture = try std.json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/table-storage.json"), .{});
     defer fixture.deinit();
     const expected = fixture.value;
@@ -1409,18 +865,12 @@ test "typed Table head and page layouts match independent Python bytes" {
     var rejected = receipt;
     rejected.state = .rejected;
     rejected.rejection = .row_exists;
-    rejected.route = .statement;
     rejected.matched = 0;
     rejected.changed = 0;
     const evidence_schema: f.TableSchema.Schema = .{ .object = 9, .revision = 1, .next_column = 2, .columns = &.{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }}, .primary_key = &.{1} };
-    rejected.witness = try f.TableWitness.key(.input, evidence_schema, .{ .identity = .{ .origin = 2, .operation = 21, .ordinal = 4 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 5 } } }} });
+    rejected.witness = try f.TableWitness.key(.input, evidence_schema, .{ .identity = .{ .origin = 2, .operation = 21, .ordinal = 0 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 5 } } }} });
     try expectHex(expected.write_rejection_hex, (try rejected.encode()).slice());
     try t.expectEqualDeep(rejected, try Write.Status.decode(try rejected.encode()));
-    const progress: Statement.Progress = .{ .digest = receipt.reference.digest, .head_revision = 8, .index = head.index, .cursor = .{ .origin = 2, .operation = 30, .ordinal = 1 }, .matched = 2, .changed = 1 };
-    const progress_bytes = try progress.encode();
-    try expectHex(expected.statement_progress_hex, progress_bytes.slice());
-    try expectHex(expected.statement_progress_key_hex, Statement.Progress.key(receipt.reference).slice());
-    try t.expectEqualDeep(progress, try Statement.Progress.decode(progress_bytes));
     const cleanup: Cleanup.Cursor = .{ .digest = receipt.reference.digest, .first = 2, .end = 600, .next = 199, .phase = .publications };
     const cleanup_bytes = try cleanup.encode();
     try expectHex(expected.cleanup_hex, cleanup_bytes.slice());
@@ -1430,7 +880,9 @@ test "typed Table head and page layouts match independent Python bytes" {
     var invalid_route = receipt_bytes;
     invalid_route.data[158] = 0;
     try t.expectError(error.InvalidTableWriteStatus, Write.Status.decode(invalid_route));
-    invalid_route.data[158] = 3; // ALTER cannot claim the point receipt's row counts.
+    invalid_route.data[158] = 2;
+    try t.expectError(error.InvalidTableWriteStatus, Write.Status.decode(invalid_route));
+    invalid_route.data[158] = 3;
     try t.expectError(error.InvalidTableWriteStatus, Write.Status.decode(invalid_route));
     for (0..receipt_bytes.len) |length| try t.expectError(error.InvalidTableWriteStatus, Write.Status.decode(try p.Value.init(receipt_bytes.data[0..length])));
     var wrong = receipt_bytes;
@@ -1580,11 +1032,11 @@ fn allocationChanges(allocator: std.mem.Allocator, store: *Store, transaction: C
     try t.expectEqual(.change, std.meta.activeTag(step));
     defer step.change.deinit();
     try t.expectEqual(@as(usize, 2), step.change.before.?.row().cells.len);
-    try t.expectEqual(@as(usize, 3), step.change.after.?.row().cells.len);
-    try t.expectEqual(@as(i128, 7), step.change.after.?.row().cells[2].value.atom.signed);
+    try t.expectEqualStrings("value", step.change.before.?.row().cells[1].value.atom.bytes);
+    try t.expectEqualStrings("changed", step.change.after.?.row().cells[1].value.atom.bytes);
     try t.expectEqual(.complete, try diff.step(&source, &cursor));
 }
-test "Table change pairs retain both schemas and allocation failure never advances a row" {
+test "Table change pairs retain both values and allocation failure never advances a row" {
     var store: Store = .{};
     defer store.deinit();
     _ = try store.table();
@@ -1593,12 +1045,16 @@ test "Table change pairs retain both schemas and allocation failure never advanc
     var turn = try store.capture();
     var source = turn.committed();
     var previous = try History.current(&source, 9);
-    _ = try sqlAlter(&store, 651, "ALTER TABLE items ADD COLUMN amount BIGINT DEFAULT 7");
+    var update = insertRequest(650, 1, "changed", &cells);
+    const updated = update.change.insert;
+    update.operation = 651;
+    update.change = .{ .update = updated };
+    try t.expectEqual(.applied, (try pointToCompletion(&store, update)).state);
     turn = try store.capture();
     source = turn.committed();
     var transition: ?Changes.Transaction = null;
     while (try Changes.next(&source, previous)) |transaction| {
-        if (!std.meta.eql(transaction.before.head.schema, transaction.after.head.schema)) transition = transaction;
+        if (!std.meta.eql(transaction.before.head.index, transaction.after.head.index)) transition = transaction;
         previous = transaction.after;
     }
     try t.expect(transition != null);
