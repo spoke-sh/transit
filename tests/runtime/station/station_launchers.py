@@ -49,13 +49,7 @@ def exercise(profile, name=None, base=None, existing=False):
         raise AssertionError(description)
 
     def query_result():
-        try:
-            result = installation.query_result('send-proof-query')
-        except RuntimeError as error:
-            # The original Query may still be uploading/publishing its first page.
-            if not any(word in str(error) for word in ('NotFound', 'Conflict', 'IncompleteQueryResult', 'QueryNotFound')):
-                raise
-            return None
+        result = installation.query_result('send-proof-query')
         assert result['rows'] == 1 and result['balance'] == 10, result
         return result
 

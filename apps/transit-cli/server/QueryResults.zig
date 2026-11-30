@@ -42,22 +42,25 @@ const Context = struct {
             worker.service = &slot.wire;
             slot.reader = try Result.Reader.init(.{ .worker = worker, .slot = parsed.value.slot });
         }
-        const value = parsed.value.execute(self.registration, &slot.reader.?, &slot.scratch) catch |err| return failure(request, err);
+        const value = parsed.value.execute(self.registration, &slot.reader.?, &slot.scratch) catch |err| return failure(request, &slot.wire, parsed.value.action, err);
         const bytes = try q.protocol.Json.valueAllocBounded(allocator, value, Service.max_response);
         // Authorization remains current through output encoding, including a
         // repeated empty terminal observation and an already decided cancel.
-        parsed.value.access.check(&slot.wire, parsed.value.slot, parsed.value.action) catch |err| return failure(request, err);
+        parsed.value.access.check(&slot.wire, parsed.value.slot, parsed.value.action) catch |err| return failure(request, &slot.wire, parsed.value.action, err);
         try http.respond(request, .ok, bytes);
     }
 };
 
-fn failure(request: *std.http.Server.Request, err: anyerror) !void {
+fn failure(request: *std.http.Server.Request, wire: *q.wire.Client, action: Result.Access.Action, err: anyerror) !void {
+    if (wire.observer) |observer| observer.event(.{ .name = "query.result.request", .operation = @tagName(action), .level = .warn, .outcome = .failed, .error_type = @errorName(err) });
+    if (wire.contended(err)) return http.respond(request, .conflict, "{\"err\":\"Conflict\"}");
+    if (q.wire.Client.unavailable(err)) return http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}");
     return switch (err) {
         error.AccessDenied, error.QueryDenied, error.Forbidden => http.respond(request, .forbidden, "{\"err\":\"Forbidden\"}"),
         error.QueryCancelled, error.QueryClosed => http.respond(request, .gone, "{\"err\":\"QueryClosed\"}"),
         error.QueryNotFound => http.respond(request, .not_found, "{\"err\":\"NotFound\"}"),
         error.IncompleteQueryResult, error.IncompleteSource => http.respond(request, .conflict, "{\"err\":\"Conflict\"}"),
-        error.AuthorityTimeout, error.AuthorityUnavailable, error.OutOfMemory => http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}"),
+        error.OutOfMemory => http.respond(request, .service_unavailable, "{\"err\":\"AuthorityUnavailable\"}"),
         else => http.respond(request, .bad_request, "{\"err\":\"InvalidRequest\"}"),
     };
 }

@@ -62,7 +62,11 @@ pub fn result(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, cfg:
     var balance: ?i64 = null;
     // At most one primary-key row and its (possibly empty) terminal page.
     for (0..2) |_| {
-        const page = try reader.next(client, &endpoint, a, workspace);
+        const page = reader.next(client, &endpoint, a, workspace) catch |err| {
+            if (endpoint.contended(err) or (err == error.NotFound and endpoint.last_rejection == .NotFound))
+                return error.LedgerObservationUnavailable;
+            return err;
+        };
         const bytes = page.arrow;
         var schema = try q.fuze.LogicalInspect.infer(a, bytes, workspace);
         defer schema.deinit();

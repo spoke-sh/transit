@@ -386,3 +386,7 @@ total, and repeating the terminal cursor authenticates that count again.
 `Access.cancel` binds cancellation to the same slot and the original database.
 After a lost reply, repeat the original request. Only the service opens the
 worker-owned result KV.
+
+A temporarily contended authority read or a result with outstanding pages
+returns HTTP 409. A transport outage returns HTTP 503. A caller can repeat
+its signed read at the same cursor after either response.
