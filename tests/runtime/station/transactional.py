@@ -780,8 +780,8 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
                                  replacement_principal=1202 if case == "calls" else 1209 if case == "timers_pool" else 1210,
                                  original_binding_unchanged=True, passed=True))
             continue
-        def command(phase):
-            return [caller, url, f"station-transaction-{phase}-{case}", str(profile)]
+        def command(phase, endpoint=url):
+            return [caller, endpoint, f"station-transaction-{phase}-{case}", str(profile)]
         subprocess.run(command("setup"), check=True, timeout=180)
         saved = Path(f"{profile}.station-{case}")
         original = saved.read_bytes()
@@ -804,6 +804,19 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None, http_b
                     if child.poll() is None:
                         child.kill()
                         child.wait(timeout=15)
+        elif case == "small":
+            remaining = 5
+
+            def refuse_lookup(request):
+                nonlocal remaining
+                if remaining and request.get("transaction") and "lookup" in request["action"]:
+                    remaining -= 1
+                    return True
+                return False
+
+            with CapacityProxy(url, before_direct=refuse_lookup) as proxy:
+                subprocess.run(command("execute", proxy.url), check=True, timeout=180)
+                assert remaining == 0 and proxy.refusals == 5
         else:
             subprocess.run(command("execute"), check=True, timeout=180)
         restart()
