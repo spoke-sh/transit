@@ -241,7 +241,7 @@
       "meaning": "Owned literal scratch supports full hex representation of one bounded cell."
     },
     {
-      "source": "packages/zig/transit-station/src/Publication.zig",
+      "source": "packages/zig/transit-station/src/PublicationContent.zig",
       "symbol": "chunk_bytes",
       "expression": "256",
       "classification": "operation",
