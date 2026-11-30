@@ -170,11 +170,9 @@ test("one explicit query survives Canvas/Browse changes and is cleared on revoca
         return value;
       };
       await expect
-        .poll(
-          async () =>
-            (await complete()) || (uncertain !== null && (await retry.isVisible())),
-          { timeout: remaining() },
-        )
+        .poll(async () => (await complete()) || (uncertain !== null && (await retry.isVisible())), {
+          timeout: remaining(),
+        })
         .toBe(true);
       if (await complete()) return;
       const original = uncertain;

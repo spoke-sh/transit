@@ -14028,11 +14028,11 @@
         "ConcurrencyUnavailable": 1,
         "Conflict": 4,
         "ConnectionRefused": 1,
-        "ConnectionResetByPeer": 1,
+        "ConnectionResetByPeer": 2,
         "ConnectionTimedOut": 1,
-        "EndOfStream": 1,
+        "EndOfStream": 2,
         "HostUnreachable": 1,
-        "HttpConnectionClosing": 1,
+        "HttpConnectionClosing": 2,
         "HttpRequestBudget": 2,
         "InvalidAuthorityResponse": 5,
         "InvalidHttpBudget": 1,
@@ -14077,7 +14077,7 @@
         "Client.waitForChange()": "<inferred>",
         "readKey()": "<inferred>"
       },
-      "open_error_set_uses": 10,
+      "open_error_set_uses": 11,
       "propagation": {
         "try": 36,
         "catch": 12
@@ -16525,8 +16525,8 @@
         "InvalidExchangeBudget": 4,
         "InvalidExchangeCursor": 2,
         "InvalidExchangeLineage": 3,
-        "InvalidExchangePhase": 15,
-        "InvalidExchangeRecord": 31,
+        "InvalidExchangePhase": 16,
+        "InvalidExchangeRecord": 32,
         "InvalidExchangeStream": 1,
         "InvalidPreparationFailure": 6,
         "MissingExchange": 9,
@@ -42776,8 +42776,7 @@
         "ExchangePreparationRefused": 2,
         "InvalidExchangeLineage": 1,
         "InvalidGrpcEndpoint": 2,
-        "InvalidHttpEndpoint": 3,
-        "InvalidHttpRequest": 1
+        "InvalidHttpEndpoint": 3
       },
       "outcomes": {
         "Action": [
@@ -42808,7 +42807,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 31,
+        "try": 30,
         "catch": 2
       },
       "imports": [
@@ -44382,7 +44381,7 @@
         "InvalidHttpCapture": 5,
         "InvalidHttpEndpoint": 5,
         "InvalidHttpFraming": 5,
-        "InvalidHttpRequest": 12
+        "InvalidHttpRequest": 14
       },
       "outcomes": {},
       "error_sets": {},
@@ -44406,6 +44405,7 @@
         "followup()": "<inferred>",
         "limitError()": "anyerror",
         "loadTrust()": "<inferred>",
+        "parseDeclaredRequest()": "<inferred>",
         "policyDigest()": "<inferred>",
         "prepareDeclaredMember()": "<inferred>",
         "prepareMember()": "<inferred>",
@@ -44419,7 +44419,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 95,
+        "try": 97,
         "catch": 3
       },
       "imports": [
@@ -46494,7 +46494,7 @@
         "ActorScopeMismatch": 1,
         "ActorStatementRefused": 4,
         "AuthorityTransportDenied": 1,
-        "AuthorityUnavailable": 3,
+        "AuthorityUnavailable": 4,
         "HandlerStopped": 1,
         "InvalidActorDeclaration": 1,
         "InvalidQueueReadRelease": 2,
@@ -46546,6 +46546,7 @@
         "Hook.hit()": "anyerror",
         "Journal.save()": "<inferred>",
         "Journal.transaction()": "<inferred>",
+        "Reader.ReadBudget.retry()": "<inferred>",
         "Reader.documentHead()": "<inferred>",
         "Reader.documentWrite()": "<inferred>",
         "Reader.get()": "<inferred>",
@@ -46591,9 +46592,9 @@
         "save()": "<inferred>",
         "turnBody()": "<inferred>"
       },
-      "open_error_set_uses": 6,
+      "open_error_set_uses": 7,
       "propagation": {
-        "try": 168,
+        "try": 171,
         "catch": 10
       },
       "imports": [
