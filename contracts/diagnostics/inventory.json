@@ -6967,6 +6967,12 @@
           "ready",
           "recovering"
         ],
+        "ReadEligibility.state": [
+          "original",
+          "waiting",
+          "eligible",
+          "unavailable"
+        ],
         "ReadReceipt": [
           "revision",
           "collection"
@@ -7028,12 +7034,6 @@
           "checkpoint",
           "mutation"
         ],
-        "Result.read_eligibility": [
-          "original",
-          "waiting",
-          "eligible",
-          "unavailable"
-        ],
         "Work": [
           "mutation",
           "rows",
@@ -7063,7 +7063,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 153,
+        "try": 155,
         "catch": 1
       },
       "imports": [
@@ -23398,7 +23398,7 @@
           "deadline"
         ],
         "Definition": [
-          "@\"0b343c994cce42ee3b8fccf599bfcb6c61edbeadd8872ac4e8ccf5a144f93219\""
+          "@\"5891500933749b7de7c0727fda847ad4b8d0e1340f26bd4ae24a93fa4777d749\""
         ],
         "Effect.phase": [
           "pending",
@@ -26981,7 +26981,7 @@
         "Conflict": 1,
         "IncompleteQueryResult": 7,
         "InvalidQueryBudget": 2,
-        "InvalidQueryRecord": 6,
+        "InvalidQueryRecord": 9,
         "InvalidTableResponse": 1,
         "QueryBatchUnavailable": 1,
         "QueryCancelled": 4,
@@ -26997,6 +26997,10 @@
           "result",
           "resident"
         ],
+        "MissedPin": [
+          "table",
+          "document"
+        ],
         "Phase": [
           "running",
           "complete",
@@ -27010,6 +27014,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "MissedPin.guard()": "<inferred>",
         "Page.digest()": "<inferred>",
         "Reader.authorizedHead()": "<inferred>",
         "Reader.init()": "<inferred>",
@@ -27032,11 +27037,11 @@
         "load()": "<inferred>",
         "phase()": "<inferred>",
         "rejectBudget()": "<inferred>",
-        "rejectMissedTablePin()": "<inferred>"
+        "rejectMissedPin()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 109,
+        "try": 112,
         "catch": 4
       },
       "imports": [
