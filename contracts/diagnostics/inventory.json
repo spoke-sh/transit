@@ -26804,7 +26804,7 @@
         "QueryActive": 2,
         "QueryClosed": 3,
         "QueryDenied": 4,
-        "QueryIdentityMismatch": 17,
+        "QueryIdentityMismatch": 18,
         "QueryNamespaceInUse": 4,
         "QueryNotFound": 2,
         "SourceChanged": 1
@@ -26823,6 +26823,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Admission.validate()": "<inferred>",
         "Receipt.executionGuard()": "<inferred>",
         "Receipt.keepActive()": "<inferred>",
         "Slot.admitSelect()": "<inferred>",

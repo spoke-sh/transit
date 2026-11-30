@@ -97,16 +97,11 @@ const State = struct {
     cleanup: ?Grant.Closure = null,
 
     fn validate(self: State, allocator: std.mem.Allocator, slot: Slot) !void {
-        if (!std.meta.eql(self.slot, slot) or !std.meta.eql(self.grant.binding.purpose, try slot.purpose()) or
-            self.grant.binding.connection.principal != slot.job.principal or
-            !std.meta.eql(slot.job.scope, self.grant.binding.connection.scope) or
-            self.grant.binding.connection.branch != slot.store.object.branch or self.grant.binding.retention != .snapshot) return error.QueryIdentityMismatch;
+        if (!std.meta.eql(self.slot, slot)) return error.QueryIdentityMismatch;
+        try (Admission{ .grant = self.grant, .document = self.document }).validate(allocator, slot);
         try self.authority.validate();
-        try self.grant.validate(allocator);
         if ((self.phase == .acquiring and self.retained != null) or (self.phase == .pinned and self.retained == null) or
             (self.cleanup != null and self.phase != .closing and self.phase != .closed)) return error.InvalidQueryRecord;
-        if ((self.document != null) != (self.grant.binding.document != null)) return error.InvalidQueryRecord;
-        if (self.document) |acquisition| try acquisition.require(self.grant);
         if (self.retained) |retained| {
             _ = try retained.fingerprint(self.grant);
             const authority = switch (retained) {
@@ -154,14 +149,26 @@ pub fn prepareSource(self: Input, arena: *std.heap.ArenaAllocator, grant: Grant,
     return .acquiring;
 }
 
-pub const Admission = struct { grant: Grant, document: ?Document.Acquisition = null };
+pub const Admission = struct {
+    grant: Grant,
+    document: ?Document.Acquisition = null,
+
+    fn validate(self: Admission, allocator: std.mem.Allocator, slot: Slot) !void {
+        if (!std.meta.eql(self.grant.binding.purpose, try slot.purpose()) or
+            self.grant.binding.connection.principal != slot.job.principal or
+            !std.meta.eql(slot.job.scope, self.grant.binding.connection.scope) or
+            self.grant.binding.connection.branch != slot.store.object.branch or self.grant.binding.retention != .snapshot) return error.QueryIdentityMismatch;
+        try self.grant.validate(allocator);
+        if ((self.document != null) != (self.grant.binding.document != null)) return error.InvalidQueryRecord;
+        if (self.document) |acquisition| try acquisition.require(self.grant);
+    }
+};
 
 fn validateAdmission(self: Input, arena: *std.heap.ArenaAllocator, original: Admission) !State {
     const grant = original.grant;
-    try grant.validate(arena.allocator());
+    try original.validate(arena.allocator(), self.slot);
     const client = try self.requireWorker(grant);
     const authority = if (original.document) |document| doc: {
-        try document.require(grant);
         const reply = try Document.call(client, .{ .read_eligibility = .{ .work = document.work(), .expected = grant.binding.expected } });
         defer reply.deinit();
         break :doc reply.value.result.document_data.read_eligibility.authority;
@@ -170,9 +177,8 @@ fn validateAdmission(self: Input, arena: *std.heap.ArenaAllocator, original: Adm
         defer reply.deinit();
         break :relational if (grant.binding.kv_prefix != null) reply.value.result.kv.hold.authority else reply.value.result.pin_state.authority;
     };
-    const state: State = .{ .slot = self.slot, .authority = authority, .grant = grant, .document = original.document, .phase = .acquiring };
-    try state.validate(arena.allocator(), self.slot);
-    return state;
+    try authority.validate();
+    return .{ .slot = self.slot, .authority = authority, .grant = grant, .document = original.document, .phase = .acquiring };
 }
 
 const Change = c.storage.KVPartition.Change;
