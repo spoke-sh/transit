@@ -7,7 +7,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "transit_flight", .module = b.dependency("transit_flight", .{ .target = target, .optimize = optimize }).module("transit_flight") },
         .{ .name = "transit_station_grpc", .module = grpc.module("transit_station_grpc") },
     } });
-    _ = b.addModule("transactional_flight_internal", .{ .root_source_file = b.path("src/TransactionalReplay.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_flight", .module = module }, .{ .name = "transactional_grpc_internal", .module = grpc.module("transactional_grpc_internal") } } });
+    _ = b.addModule("transit_flight_exchange", .{ .root_source_file = b.path("src/TransactionalReplay.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_flight", .module = module }, .{ .name = "transit_grpc_exchange", .module = grpc.module("transit_grpc_exchange") } } });
     const unit = b.addTest(.{ .root_module = module });
     b.step("check", "Compile recorded Flight adapter").dependOn(&unit.step);
     b.step("test", "Test recorded Flight adapter").dependOn(&b.addRunArtifact(unit).step);

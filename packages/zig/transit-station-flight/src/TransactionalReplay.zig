@@ -1,7 +1,7 @@
 //! Read a finite Flight response after the remote peer and credentials are gone.
 const std = @import("std");
 pub const flight = @import("transit_station_flight");
-const rpc = @import("transactional_grpc_internal");
+const rpc = @import("transit_grpc_exchange");
 const c = rpc.Capture.catalog;
 const Self = @This();
 

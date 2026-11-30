@@ -13,8 +13,8 @@ pub fn build(b: *std.Build) void {
     abi.addImport("transit_fuze", b.dependency("transit_fuze", .{ .target = target, .optimize = optimize }).module("transit_fuze"));
     abi.addImport("transit_query", query.module("transit_query"));
     abi.addImport("transit_data_client", b.dependency("transit_data_client", .{ .target = target, .optimize = optimize }).module("transit_data_client"));
-    abi.addImport("transactional_http_internal", http.module("transactional_http_internal"));
-    abi.addImport("transactional_grpc_internal", grpc.module("transactional_grpc_internal"));
+    abi.addImport("transit_http_exchange", http.module("transit_http_exchange"));
+    abi.addImport("transit_grpc_exchange", grpc.module("transit_grpc_exchange"));
     abi.addImport("station_behavior", station.module("transit_station"));
     abi.addImport("transit_catalog", catalog.module("transit_catalog"));
     b.step("test", "Prove native Station handle and schema ownership").dependOn(&b.addRunArtifact(tests).step);

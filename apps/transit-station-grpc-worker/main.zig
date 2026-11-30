@@ -329,7 +329,7 @@ pub fn main(init: std.process.Init) !void {
 }
 fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len == 3 and std.mem.eql(u8, args[1], "--transactional")) return @import("transactional_grpc_internal").run(init, args[2]);
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--transactional")) return @import("transit_grpc_exchange").run(init, args[2]);
     if (args.len != 2) return error.ExpectedConfiguration;
     const data = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.gpa, .limited(65536));
     defer init.gpa.free(data);

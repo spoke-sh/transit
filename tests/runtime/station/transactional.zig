@@ -2,10 +2,10 @@
 //! native PID authority. No backend or node imports are available to this host.
 const std = @import("std");
 const s = @import("station_behavior");
-const Capture = @import("exchange_transaction_internal");
-const TxFlight = @import("transactional_flight_internal");
-const RpcWorker = @import("transactional_grpc_internal");
-const HttpWorker = @import("transactional_http_internal");
+const Capture = @import("transit_exchange_capture");
+const TxFlight = @import("transit_flight_exchange");
+const RpcWorker = @import("transit_grpc_exchange");
+const HttpWorker = @import("transit_http_exchange");
 const c = s.catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;

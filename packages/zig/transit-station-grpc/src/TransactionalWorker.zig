@@ -1,7 +1,7 @@
 //! One finite RPC invocation over the transactional Exchange storage owner.
 const std = @import("std");
 pub const rpc = @import("transit_station_grpc");
-pub const Capture = @import("exchange_transaction_internal");
+pub const Capture = @import("transit_exchange_capture");
 pub const Transcript = Capture.Transcript(struct {
     pub const format = rpc.protocol_format;
     pub const Kind = rpc.Kind;

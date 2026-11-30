@@ -114,7 +114,16 @@ and the exact native effect once it exists. Their evidence is the saved owner
 status. Capture closure has no implication for the independent remote outcome;
 inspection targets the original identity and never dispatches another attempt.
 
-## Private transactional capture
+## Transactional capture in Zig
+
+Use the `transit_exchange_capture` module for the retained declaration and the
+`transit_http_exchange` or `transit_grpc_exchange` module for a typed
+`Transcript`. Open the reader with a signed Direct Table client, the capture
+declaration, its terminal coverage chain and a replay policy. Each `next`
+returns one verified member or the verified terminal outcome. Consume the
+borrowed bytes before resetting the page arena. A refused disclosure preserves
+the cursor. Reading a completed capture requires current grants on its state
+and Stream.
 
 The transactional Station integration stores its descriptor, pending append and
 holder records in declared binary KV. It pins each member in a declared Stream.

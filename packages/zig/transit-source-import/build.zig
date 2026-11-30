@@ -16,7 +16,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/Transactional.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_source_import", .module = module }, .{ .name = "transactional_http_internal", .module = http.module("transactional_http_internal") } },
+        .imports = &.{ .{ .name = "transit_source_import", .module = module }, .{ .name = "transit_http_exchange", .module = http.module("transit_http_exchange") } },
     });
     const handoff_tests = b.addTest(.{ .root_module = transactional });
     b.step("check-transactional", "Compile transactional SOURCE handoff").dependOn(&handoff_tests.step);

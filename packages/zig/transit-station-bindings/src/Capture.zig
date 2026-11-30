@@ -1,8 +1,8 @@
 //! Signed preparation of an original HTTP or gRPC Exchange before the actor
 //! freezes its request in a turn. Preparation never contacts the external peer.
 const std = @import("std");
-const http = @import("transactional_http_internal");
-const grpc = @import("transactional_grpc_internal");
+const http = @import("transit_http_exchange");
+const grpc = @import("transit_grpc_exchange");
 pub const Owner = grpc.Capture;
 const c = Owner.catalog;
 const host = c.DirectHostValues;

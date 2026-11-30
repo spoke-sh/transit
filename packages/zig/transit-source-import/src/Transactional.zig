@@ -1,7 +1,7 @@
 //! Trusted SOURCE handoff from one observed, retained transactional HTTP attempt.
 const std = @import("std");
 const root = @import("transit_source_import");
-const http_worker = @import("transactional_http_internal");
+const http_worker = @import("transit_http_exchange");
 const Capture = http_worker.Capture;
 const c = Capture.catalog;
 const p = c.protocol;

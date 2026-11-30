@@ -9,8 +9,8 @@ const TxController = tx_station.ServiceController;
 const Files = @import("Files.zig");
 const Process = @import("Process.zig");
 const Role = @import("StationRole.zig");
-const Http = @import("transactional_http_internal");
-const Rpc = @import("transactional_grpc_internal");
+const Http = @import("transit_http_exchange");
+const Rpc = @import("transit_grpc_exchange");
 const Installation = @import("Installation.zig");
 
 pub const Service = struct {

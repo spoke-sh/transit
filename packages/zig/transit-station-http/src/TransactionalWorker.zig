@@ -2,7 +2,7 @@
 //! Only the activation granted a fresh native attempt enters the HTTP transport.
 const std = @import("std");
 pub const http = @import("transit_station_http");
-pub const Capture = @import("exchange_transaction_internal");
+pub const Capture = @import("transit_exchange_capture");
 pub const Transcript = Capture.Transcript(struct {
     pub const format = http.protocol_format;
     pub const Kind = http.Kind;

@@ -1652,7 +1652,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .root_source_file = b.path("tests/runtime/station/source_handoff.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "fixture_local_runtime", .module = fixture_runtime }, .{ .name = "transactional_source_import_internal", .module = source_import.module("transactional_source_import_internal") }, .{ .name = "transactional_http_internal", .module = station_http.module("transactional_http_internal") } },
+        .imports = &.{ .{ .name = "fixture_local_runtime", .module = fixture_runtime }, .{ .name = "transactional_source_import_internal", .module = source_import.module("transactional_source_import_internal") }, .{ .name = "transit_http_exchange", .module = station_http.module("transit_http_exchange") } },
     }) });
     source_handoff.root_module.addImport("fixture_direct_client_admin", test_modules.get(.direct_client_admin));
     source_handoff.root_module.linkSystemLibrary("ssl", .{ .use_pkg_config = .yes });
@@ -2339,10 +2339,10 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     build_test_step.dependOn(&growing_capacity.step);
     test_modules.wire(&.{
         .{ .name = "transit_document", .module = document_core.module("transit_document") },
-        .{ .name = "exchange_transaction_internal", .module = exchange.module("exchange_transaction_internal") },
-        .{ .name = "transactional_http_internal", .module = station_http.module("transactional_http_internal") },
-        .{ .name = "transactional_grpc_internal", .module = station_grpc.module("transactional_grpc_internal") },
-        .{ .name = "transactional_flight_internal", .module = station_flight.module("transactional_flight_internal") },
+        .{ .name = "transit_exchange_capture", .module = exchange.module("transit_exchange_capture") },
+        .{ .name = "transit_http_exchange", .module = station_http.module("transit_http_exchange") },
+        .{ .name = "transit_grpc_exchange", .module = station_grpc.module("transit_grpc_exchange") },
+        .{ .name = "transit_flight_exchange", .module = station_flight.module("transit_flight_exchange") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
         .{ .name = "station_behavior", .module = station.module("transit_station") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },

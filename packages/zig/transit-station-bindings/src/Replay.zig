@@ -1,8 +1,8 @@
 //! One bounded, read-only transcript cursor per catalog handle. A fresh cursor
 //! always starts at the beginning of the referenced capture under current grants.
 const std = @import("std");
-const http_owner = @import("transactional_http_internal");
-const rpc_owner = @import("transactional_grpc_internal");
+const http_owner = @import("transit_http_exchange");
+const rpc_owner = @import("transit_grpc_exchange");
 const http = @import("transit_station_http");
 const rpc = @import("transit_station_grpc");
 const Capture = rpc_owner.Capture;

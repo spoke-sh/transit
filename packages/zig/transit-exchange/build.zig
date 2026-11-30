@@ -15,8 +15,8 @@ pub fn build(b: *std.Build) void {
     });
     const module = b.addModule("transit_exchange", .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station", .module = station.module("station_process") }} });
     module.addImport("exchange_evidence", evidence);
-    // Internal composition while the installed connector families migrate.
-    _ = b.addModule("exchange_transaction_internal", .{
+    // Transactional callers and workers share this exact capture definition.
+    _ = b.addModule("transit_exchange_capture", .{
         .root_source_file = b.path("src/TransactionalCapture.zig"),
         .target = target,
         .optimize = optimize,
