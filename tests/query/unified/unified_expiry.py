@@ -42,7 +42,7 @@ def run(node, host, proof, library, kinds):
             config = root/'node.json'
             config.write_text(json.dumps(dict(profile='native_v1', genesis=dict(realm=46, root_key=public, max_clock_error_ms=10000),
                 local_directory=str(fixture.native_directory), storage=dict(object_storage=cold.native_config()), port=port,
-                resident_pages=64 if kind == 'document' else 8, request_timeout_ms=10000)))
+                resident_pages=8, request_timeout_ms=10000)))
 
 
             def start(name, command):

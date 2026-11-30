@@ -12,7 +12,8 @@ account. Paths resolve relative to `transit.yaml`; source key references resolve
 relative to their declaration file. Source files use YAML or JSON and contain
 `version: 1`, the exact required `definition`, and a `sources` sequence.
 
-Each source has `name`, `database`, `key_file`, `connection` and `workspace`.
+Each source has `name`, `database`, `key_file` and a typed `route`.
+For a KV or Table source, `route.workspace` carries the connection and workspace.
 `connection` is the existing `UnifiedClient.Connection`: realm, caller principal,
 source process/resource, requester process/resource and selected role.
 `workspace` is the existing `Workspace.Config`: SQL name, typed source definition,
@@ -26,41 +27,48 @@ identities of your already-provisioned owners and login role):
 
 ```yaml
 version: 1
-definition: afac2bd84560136ca90c0683afdffb8f71d5f96568b05dd3de773ce3c5339b2a
+definition: 095965b9dd50c1e3bf643b040502b1bdd127b03d07d5fe7bfdfe0be9f760400b
 sources:
   - name: counters
     database: transit
     key_file: counters-caller.seed
-    connection:
-      realm: 46
-      principal: 3002
-      source: 81
-      resource: 82
-      requester: 79
-      requests: 80
-      role: null
-    workspace:
-      name: items
-      source:
-        version: 1
-        resource: 82
-        source:
-          kv:
-            prefix: ""
-            key: {version: 1, type: utf8}
-            value: {version: 1, type: int64}
-      limits:
-        pages: "1000"
-        segments: "100"
-        result_bytes: "1048576"
+    route:
+      workspace:
+        connection:
+          realm: 46
+          principal: 3002
+          source: 81
+          resource: 82
+          requester: 79
+          requests: 80
+          role: null
+        workspace:
+          name: items
+          source:
+            version: 1
+            resource: 82
+            source:
+              kv:
+                prefix: ""
+                key: {version: 1, type: utf8}
+                value: {version: 1, type: int64}
+          limits:
+            pages: "1000"
+            segments: "100"
+            result_bytes: "1048576"
 ```
 
 The exact definition is also published in the generated
 [native contract schema](../../../../contracts/transit-v1.schema.json). A different
 build's definition is rejected. Table declarations include their catalog scope,
-branch, exact stored interpretation and full row type; Document declarations include an explicit
-reference, optional expansion path and scalar projections. Those shapes follow
-`Values.Source` in the [Query package](../../transit-query/README.md).
+branch, exact stored interpretation and full row type.
+
+A `route.document_revision` entry contains a direct catalog `connection` and a
+typed `source`. The source binds a partition, Document identity, revision
+selection and typed projection. Its key signs the read or registered publication.
+The SQL account token identifies captured work through gateway replacement.
+Resuming the token resolves the original source and rechecks its current grants.
+See [named Document revision sources](../../../../docs/handbook/reference/queries.md).
 
 For a Table, `connection.resource` holds native query progress and
 `workspace.source.resource` identifies the direct catalog's independent data
@@ -77,8 +85,9 @@ policy, requester identity and source definition are checked separately.
 Changing a source's connection, key, definition or budgets changes its binding
 fingerprint and cannot reinterpret previously admitted work.
 
-Interactive KV and Document source queries acquire a fresh leased snapshot for
-each execution. Interactive Table sources acquire an explicit direct Table pin.
+Interactive KV queries acquire a fresh leased snapshot for each execution.
+Table and Document revision queries acquire direct read pins. A Document pin
+binds the accepted revision used to evaluate every projected row.
 Catalog recovery slots retain its original request before acquisition and its closure
 before release. Unchanged Table cuts can be reused through the bounded read cache. Recovery resolves the exact configured source connection and
 current key; a removed connection or denied credential leaves cleanup pending.

@@ -4,9 +4,7 @@
 [`transit-document`](../../transit-document/README.md). It stages private causal
 records in binary key/value columns in shared `.tseg` segments, with paged
 `TreeStore` locators and `OrderedKeyIndex` full-key ordering. It has no Station
-imports, actor calls, public endpoint or accepted-head authority. The installed
-[Document service](../../transit-station-document/README.md) continues to own its
-existing acceptance and caller lifecycle.
+imports, actor calls, public endpoint or accepted-head authority. The [partition](document-partitions.md) publishes accepted roots and receipts.
 
 ## Identity and ownership
 

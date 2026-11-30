@@ -164,13 +164,8 @@ def run(host, library, producer):
         finally:
             native.station_buffer_destroy(pointer)
 
-    def project(name, mode):
-        return dict(column=dict(name=name, type='utf8'), path=[name], mode=mode)
-
     sources = [dict(resource=7, source=dict(kv=dict(prefix=b'data/'.hex(), key=dict(type='binary'), value=dict(type='uint64')))),
-        dict(resource=7, source=dict(table=dict(scope=dict(realm=1, resource=7, catalog='9'), owner=3, branch='1', namespace=1, object='9', interpretation=dict(revision='1', digest=[1]*32, bytes='200', schema=[2]*32), collations=['none', 'none'], row_type=dict(structure=[dict(name='id', type={'int64': {}}), dict(name='label', type={'utf8': {}}, nullable=True)])))),
-        dict(resource=7, source=dict(document=dict(reference=dict(resource=7, document=str(2**64-1), epoch='3', type_revision=1, revision='42'),
-            projections=[project('title', 'scalar'), project('body', 'text')])))]
+        dict(resource=7, source=dict(table=dict(scope=dict(realm=1, resource=7, catalog='9'), owner=3, branch='1', namespace=1, object='9', interpretation=dict(revision='1', digest=[1]*32, bytes='200', schema=[2]*32), collations=['none', 'none'], row_type=dict(structure=[dict(name='id', type={'int64': {}}), dict(name='label', type={'utf8': {}}, nullable=True)]))))]
     fixtures = json.loads((ROOT / 'packages/zig/transit-query/src/fixtures/bundles.json').read_text())
     definitions = json.loads((ROOT / 'packages/zig/transit-query/src/fixtures/sources.json').read_text())
     actions, expected = [], []
@@ -204,6 +199,10 @@ def run(host, library, producer):
         missing = copy.deepcopy(bundle)
         del missing['source']['source']['table']['collations']
         check({'prepare': missing}, valid=False)
+
+    retired_source = dict(resource=7, source=dict(document=dict(reference=dict(resource=7, document=str(2**64-1), epoch='3', type_revision=1, revision='42'),
+            projections=[dict(column=dict(name='title', type='utf8'), path=['title'], mode='scalar')])))
+    check({'source': retired_source}, valid=False)
 
     for index, source in enumerate(sources):
         plan = dict(projection=[1, 0], limit=str(2**64-1), predicate=dict(compare=dict(column=1, op='ne', value={'unsigned': str(2**64-1)} if index == 0 else {'utf8': 'x'*512})))
@@ -297,7 +296,7 @@ def run(host, library, producer):
         actual = host_messages(host, config, [{'unified_query_codec': action} for action in actions])
         for index, (returned, wanted) in enumerate(zip(actual, expected, strict=True)):
             assert returned == wanted, (index, next(iter(actions[index])), returned['status'], wanted['status'])
-    print(f'Unified native/port codecs: {len(actions)} shared cases; three source bundles, nine compound plans, six Arrow types, five cell states, full-width values, Unicode and malformed rejection passed')
+    print(f'Unified native/port codecs: {len(actions)} shared cases; two workspace source bundles, nine compound plans, six Arrow types, five cell states, full-width values, Unicode and malformed rejection passed')
 
 
 if __name__ == '__main__':

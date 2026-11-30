@@ -150,17 +150,15 @@ pub fn inspectSql(self: *Self, allocator: std.mem.Allocator, request: q.SqlInspe
 }
 /// The complete current source evidence for both inspection and interactive
 /// reads. These are generic keys to the authority, not retained source data.
-fn sourceMetadata(self: *Self, definition: q.SourceDefinition, keys: *[3]p.Value) ![]const p.Value {
+fn sourcePolicyKey(self: *Self, definition: q.SourceDefinition) !p.Value {
     if (definition.source != .table and definition.resource != self.connection.resource) return error.QueryIdentityMismatch;
-    keys[0] = r.key('p', self.connection.requester, 0);
-    return keys[0..1];
+    return r.key('p', self.connection.requester, 0);
 }
 /// Generic keys only: the native authority never interprets source policy,
-/// requester identity, Table descriptors or Document lifecycle records.
+/// requester identity or Table descriptors.
 pub fn interactiveMetadata(self: *Self, definition: q.SourceDefinition) ![g.SnapshotRead.current_resources]?g.SnapshotRead.Current {
-    var source_keys: [3]p.Value = undefined;
     var keys: g.SnapshotRead.Keys = @splat(null);
-    for (try self.sourceMetadata(definition, &source_keys), 0..) |key, i| keys[i] = key;
+    keys[0] = try self.sourcePolicyKey(definition);
     var requester_keys: g.SnapshotRead.Keys = @splat(null);
     requester_keys[0] = r.key('w', 0, 0);
     return .{ .{ .resource = self.connection.resource, .keys = keys }, .{ .resource = self.connection.requests, .keys = requester_keys } };
@@ -207,10 +205,9 @@ pub fn batchSupport(self: *Self) !q.wire.ResourceReader.Batches {
     return self.batch_reads.?;
 }
 fn describeOnce(self: *Self, definition: q.SourceDefinition, check_definition: bool) !Description {
-    var storage: [3]p.Value = undefined;
-    const keys = try self.sourceMetadata(definition, &storage);
+    const key = try self.sourcePolicyKey(definition);
     const batches = try self.batchSupport();
-    const source = try batches.read(self.connection.resource, null, keys);
+    const source = try batches.read(self.connection.resource, null, &.{key});
     const requests = try batches.read(self.connection.requests, null, &.{ r.key('w', 0, 0), r.key('a', 0, 0) });
     if (source.resource.writer != self.connection.source or requests.resource.writer != self.connection.requester) return error.QuerySourceUnavailable;
     try (q.UnifiedBehavior.Requester{ .principal = self.connection.principal, .source = self.connection.source }).check(&requests);

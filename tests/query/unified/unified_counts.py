@@ -185,10 +185,6 @@ def check(native, port, callers, root, invoke, restart, fault, kind):
         empty = compile('SELECT COUNT(chosen.amount) AS present FROM (SELECT value AS amount FROM items LIMIT 0) AS chosen')
         upload('103', empty)
         result('103', 0, 0)
-        if kind == 'document':
-            missing = compile('SELECT COUNT(chosen.absent) AS present FROM (SELECT optional AS absent FROM items LIMIT 10) AS chosen')
-            upload('104', missing)
-            result('104', 10, 0)
         evidence = dict(kind=kind, partial_progress=before['checkpoint']['progress'],
                         attempt_sha256=partial_attempt,
                         upload_retries=lost['retries'], consumers=len(owners))

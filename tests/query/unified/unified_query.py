@@ -17,7 +17,7 @@ from storage.providers.cold_storage import ColdStore
 from query.unified.unified_abi import Native, Port, Failure, upload, verify
 
 
-def run(node, host, proof, port_host, library, kinds=("kv", "table", "document"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, compound=False, counts=False, install_consumers=None):
+def run(node, host, proof, port_host, library, kinds=("kv", "table"), sdks=(), shell=None, board=None, browser=False, lifecycle=False, compound=False, counts=False, install_consumers=None):
     if compound and counts:
         raise ValueError('compound and value-count recovery use separate fixture profiles')
     if compound and any((board, browser, lifecycle)):
@@ -37,7 +37,7 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
             port = free_port()
             url = f"http://127.0.0.1:{port}"
             node_config = root / "node.json"
-            resident_pages = 64 if kind == "document" else 8
+            resident_pages = 8
             node_config.write_text(json.dumps({"profile": "native_v1", "genesis": {"realm": 46, "root_key": public, "max_clock_error_ms": 10000}, "local_directory": str(fixture.native_directory), "storage": {"object_storage": cold.native_config()}, "port": port, "resident_pages": resident_pages, "request_timeout_ms": 10000}))
             processes, logs = [], []
             native, port_client = None, None
@@ -340,23 +340,15 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
                     total += len(encoded)
                     with pa.ipc.open_stream(encoded) as reader:
                         actual += reader.read_all().to_pylist()
-                # Document v1's accepted scalar bound is 96 bytes; KV/Table
-                # deliberately exercise their wider scalar envelope as well.
-                padding = 64 if kind == "document" else 128
-                expected = [{"value": {"state": 3, "kind": 5, "value": f"東京🙂/{'x'*padding}/{index:02}", "alternatives": []}} for index in range(12 if kind == "document" else 41)]
-                if kind == "document":
-                    for index, row in enumerate(expected):
-                        row['counter'] = dict(state=3, kind=2, value=index+2, alternatives=[])
-                        row['replica'] = dict(state=3, kind=2, value=1, alternatives=[])
-                        row['optional'] = dict(state=0, kind=0, value=None, alternatives=[])
+                expected = [{"value": {"state": 3, "kind": 5, "value": f"東京🙂/{'x'*128}/{index:02}", "alternatives": []}} for index in range(41)]
                 if compound:
                     # Independent oracle: the compound program excludes exactly
-                    # the last two input values, without renumbering Document IDs.
+                    # the last two input values.
                     expected = expected[:-2]
                 named_expected = [{('Result' if name == 'value' else name): cell for name, cell in row.items()} for row in expected]
                 assert actual == named_expected, actual[:2]
                 assert total > 8192
-                assert kind == "document" or len(actual) > 32
+                assert len(actual) > 32
                 manifest = final["manifest"]
                 assert manifest["job"]["correlation"] == status["correlation"]
                 assert manifest["checkpoint"]["cut"]["kind"] == kind
@@ -457,7 +449,7 @@ def run(node, host, proof, port_host, library, kinds=("kv", "table", "document")
 def main_with_callers(peers=None):
     parser = argparse.ArgumentParser()
     for name in ('node', 'host', 'proof', 'port_host', 'library'): parser.add_argument(name)
-    parser.add_argument('kinds', nargs='*', choices=('kv', 'table', 'document'))
+    parser.add_argument('kinds', nargs='*', choices=('kv', 'table'))
     parser.add_argument('--sdk', action='append', choices=('python', 'node', 'ruby', 'rust', 'c', 'cpp', 'java', 'dotnet', 'erlang', 'elixir'))
     parser.add_argument('--shell')
     parser.add_argument('--compound', action='store_true')
@@ -471,11 +463,11 @@ def main_with_callers(peers=None):
         parser.error('--compound and --expiry select separate schedules')
     if args.expiry:
         from query.unified.unified_expiry import run as expiry
-        expiry(args.node, args.host, args.proof, args.library, args.kinds or ('kv', 'table', 'document'))
+        expiry(args.node, args.host, args.proof, args.library, args.kinds or ('kv', 'table'))
         raise SystemExit(0)
     install_consumers = peers.unified.install if peers is not None else None
     run(args.node, args.host, args.proof, args.port_host, args.library,
-        kinds=args.kinds or ('kv', 'table', 'document'), sdks=args.sdk or (), shell=args.shell,
+        kinds=args.kinds or ('kv', 'table'), sdks=args.sdk or (), shell=args.shell,
         board=args.board, browser=args.browser, lifecycle=args.lifecycle, compound=args.compound, counts=args.counts, install_consumers=install_consumers)
 
 

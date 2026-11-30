@@ -381,7 +381,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     assert duplicate['identity'] == reload['identity'] and duplicate['owner_operation'] == reload['owner_operation']
     second.call(dict(cancel=dict(operation=reload['identity'])), error='ConfigurationCancellationUnsupported')
     captured = []
-    for name, count in ((('kv', 41), ('document', 12), ('table', 41)) if sources is None else sources):
+    for name, count in ((('kv', 41), ('table', 41)) if sources is None else sources):
         print(json.dumps(dict(profile='native_sql_source', source=name, phase='interactive')), flush=True)
         select_source(name)
         selected = Client(root, port).open(name)
@@ -392,13 +392,13 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
             # Fail another binding's first authority read inside context, not
             # the selected KV source's ordinary session authorization.
             bindings = json.loads((root / 'sql-gateway.json').read_text())['accounts'][0]['sources']
-            faults.fail_source_once = next(binding['route']['workspace']['connection']['principal'] for binding in bindings if binding['name'] == 'document')
+            faults.fail_source_once = next(binding['route']['workspace']['connection']['principal'] for binding in bindings if binding['name'] == 'table')
             metadata_fault = faults.failures
         context = selected.call('context')['context']
         if metadata_fault is not None:
             assert faults.fail_source_once is None and faults.failures == metadata_fault + 1
             print(json.dumps(dict(profile='native_sql_source_metadata_recovery', refused_observations=1)), flush=True)
-        assert {source['name'] for source in context['sources']} == ({'kv', 'document', 'table'} if sources is None else {name for name, _ in sources})
+        assert {source['name'] for source in context['sources']} == ({'kv', 'table'} if sources is None else {name for name, _ in sources})
         # This fixture deliberately leaves other captured owners paused. Native
         # capacity may refuse a new read; a fresh SELECT is explicit and safe
         # only before any rows have been disclosed. Never retry a mutation or
@@ -492,10 +492,9 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
             result = selected.call(dict(fetch=dict(cursor=result['cursor'], batch=result['batch']+1)))['batch']
             batches.append(dict(selected.sample, rows=len(result['rows'])))
         assert len(rows) == count
-        padding = 64 if name == 'document' else 128
         expected = []
         for index in range(count):
-            value = f"東京🙂/{'x'*padding}/{index:02}".encode()
+            value = f"東京🙂/{'x'*128}/{index:02}".encode()
             expected.append([(b'\x03' + len(value).to_bytes(4, 'little') + value).hex()])
         assert sorted(rows) == sorted(expected), 'Recovered result changed original source values'
         print(json.dumps(dict(profile='native_sql_retained_batches', source=name, rows=count,

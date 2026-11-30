@@ -76,7 +76,6 @@ imports, options and extra compilation dependencies.
 | `transit-station` | `src/root.zig` | Same module | Application turns, mailbox contracts and saved continuation |
 | `transit-station-app` | `src/root.zig` | Same module | Definitions and recoverable application publication |
 | `transit-station-bindings` | `src/Abi.zig` | Same module | Native handles, callbacks, definition checks and owned lifetimes |
-| `transit-station-document` | `src/root.zig` | Same module | Document changes, merge and accepted read semantics |
 | `transit-station-flight` | `src/root.zig` | Same module | Recorded Flight effects and finite adapter contracts |
 | `transit-station-grpc` | `src/root.zig` | Same module | RPC publication and captured results |
 | `transit-station-http` | `src/root.zig` | Same module | HTTP framing, effect scope and captured outcomes |

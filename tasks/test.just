@@ -486,7 +486,6 @@ packages:
     cd packages/zig/transit-serving && zig build test
     cd packages/zig/transit-document && zig build test
     cd packages/zig/transit-document-profiles && zig build test
-    cd packages/zig/transit-station-document && zig build test
     cd packages/zig/transit-station-grpc && zig build test
     cd packages/zig/transit-grpc && zig build test
     cd packages/zig/transit-tls && zig build test
@@ -611,11 +610,11 @@ growing-service-release:
 growing-station *args:
     zig build test-growing-station -- "$@"
 
-# Qualify Document jobs, checkpoint recovery and current-policy reads over the native disk owner.
+# Qualify retained Document jobs, original receipts and result disclosure over MinIO.
 document:
     zig build test-document
 
-# Run the same worker/node crash schedule over the local WAL and immutable objects.
+# Recover the same pins, query publications and results on the local disk owner.
 document-local:
     zig build test-document -Doptimize=ReleaseSafe -- --backend local
 

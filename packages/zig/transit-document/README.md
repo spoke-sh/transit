@@ -6,7 +6,7 @@ dependencies. Persistence, current authorization and accepted publication belong
 to the caller of its immutable-index interface.
 
 `Model` and `codec` own the existing canonical change profile described in the
-[Document contract](../../../contracts/STATION_DOCUMENT_V1.md#identity-and-changes).
+[Document contract](../../../contracts/DOCUMENT_V1.md#integrated-causal-map-tree-storage-slice).
 `Document(Index)` evaluates that profile over an owner-supplied ordered index.
 `apply` returns a private candidate; publishing its root is a separate decision.
 Failure leaves the input snapshot unchanged, although an index may have staged
@@ -24,11 +24,7 @@ The current profile retains eight operations per change, eight unresolved
 assignments per register, 64-byte field names and 96-byte inline scalar values.
 Text is an ordered sequence of Unicode scalar elements. Extraction does not
 change wire bytes or implement larger scalars, new merge profiles, succinct
-trees, or database admission. The [Station service](../transit-station-document/README.md)
-uses this same evaluator with its current publication and acceptance boundary.
-The independent [`DocumentIndex`](../transit-storage/docs/document-index.md)
-adapter stages private candidates in direct `.tseg` storage; it supplies no
-database acceptance or installed caller route.
+trees, or database admission. The [partition owner](../transit-storage/docs/document-partitions.md) evaluates changes using the immutable index and publishes accepted roots and operation receipts through the partition WAL.
 
 For the direct [Document contract](../../../contracts/DOCUMENT_V1.md), this
 package also exports:

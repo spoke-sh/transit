@@ -99,13 +99,10 @@ function sourceColumns(
       return null;
     return table.row_type.structure;
   }
-  const fields =
-    "kv" in source.source
-      ? [
-          { name: "key", type: source.source.kv.key.type },
-          { name: "value", type: source.source.kv.value.type },
-        ]
-      : source.source.document.projections.map((p) => p.column);
+  const fields = [
+    { name: "key", type: source.source.kv.key.type },
+    { name: "value", type: source.source.kv.value.type },
+  ];
   return fields.map((field) => ({
     name: field.name,
     type: { [field.type]: {} } as LogicalField["type"],
@@ -295,38 +292,6 @@ export function validateUnifiedQuery(input: unknown): input is UnifiedQueryRespo
         source.source.kv.value.version !== 1)
     )
       return false;
-    if ("document" in source.source) {
-      const doc = source.source.document;
-      const path = (parts: string[], empty: boolean) =>
-        (empty || parts.length > 0) &&
-        parts.length <= 8 &&
-        parts.every((part) => part.length > 0 && text(part, 64));
-      if (
-        doc.reference.resource !== source.resource ||
-        ![doc.reference.document, doc.reference.epoch, doc.reference.revision].every((s) =>
-          unsigned(s, false),
-        ) ||
-        doc.reference.type_revision !== 1 ||
-        doc.change_format !== 1 ||
-        (doc.expand !== null && !path(doc.expand, false)) ||
-        doc.projections.length === 0 ||
-        doc.projections.length > 8 ||
-        !doc.projections.every(
-          (p) =>
-            /^[A-Za-z_][A-Za-z_0-9]{0,31}$/.test(p.column.name) &&
-            path(p.path, p.relative) &&
-            (!p.relative || doc.expand !== null) &&
-            p.text_bytes > 0 &&
-            p.text_bytes <= 4096 &&
-            p.text_steps > 0 &&
-            p.text_steps <= 16384 &&
-            (p.mode !== "text" || p.column.type === "utf8") &&
-            (!["element_counter", "element_replica"].includes(p.mode) ||
-              (p.relative && !p.path.length && p.column.type === "uint64")),
-        )
-      )
-        return false;
-    }
     const fields = sourceColumns(source);
     if (!fields || !columns(fields)) return false;
     if ("description" in value) {

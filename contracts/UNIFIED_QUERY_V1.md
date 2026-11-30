@@ -1,6 +1,6 @@
 # State query v1
 
-Unified queries read declared KV, Table and Document sources. The
+The workspace query service reads declared KV and Table sources. Signed queries over Document revisions use the [retained query contract](RETAINED_QUERY_V1.md). The
 [compatibility matrix](../packages/zig/transit-query/docs/compatibility.md)
 defines supported sources, callers and result representations.
 This is the sole current public query definition. Incompatible saved requests
@@ -8,31 +8,18 @@ and results reject under the [versioning policy](../docs/handbook/reference/vers
 
 ## Ownership and source identity
 
-Fuze is a pure, bounded engine over typed rows. It imports neither Station nor
-Document. The `transit-query` package composes Station's current/retained readers
-and the accepted Document reader; Document never imports query execution.
+Fuze executes bounded plans over typed rows. `transit-query` supplies the workspace adapters and Station requester protocol.
 A source definition declares one resource and exactly one of these adapters:
 
 | Source   | Declared decoding / projection                                                                                                                                     | Ordering                                           |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | KV       | Explicit prefix and independently versioned key/value decoders: binary, UTF-8, little-endian signed/unsigned 64-bit, finite IEEE float64 or canonical boolean byte | Unsigned byte order of keys                        |
 | Table    | Exact catalog scope, service audience, branch, namespace, stable object, direct interpretation and complete logical row type | Stable internal row identity order |
-| Document | Exact document/epoch/type/change-format/accepted revision; named paths, scalar or materialized-text projections, optional list expansion                           | One root row, or accepted sequence traversal order |
 
-There is no KV schema inference or application callback. A decoder mismatch is a
-`type_error` cell. A missing Document path, explicit null and unresolved register
-conflict are separate states. Paths have at most eight components. List expansion
-is incremental, including empty pages caused by deleted anchors; it does not
-collect the whole list. Each list page performs at most 32 traversal transitions and returns at most
-eight elements. Relative projections read the element itself or map paths under
-it; explicit counter/replica projections expose stable element identity. Expanding
-a missing, null, conflicting or non-list path is a distinct error, not an empty
-list. A text projection has an explicit byte and traversal
-budget and fails on overflow rather than returning a truncated string. All text
-projections share a 4096-transition page budget.
+KV uses the specified key and value decoders. Malformed source bytes produce a `type_error` cell.
 
 Every batch binds source kind, resource ID, an exact source position, source
-contract digest and input schema digest. KV/Document positions are native u64
+contract digest and input schema digest. KV positions are native u64
 revisions. A Table position is a 32-byte commitment to canonical protocol JSON
 of `DirectTableReader.Basis`: its pin, complete interpretation, accepted frontier,
 logical-change frontier, row count and native source-authority identities. That
@@ -42,22 +29,21 @@ bytes and the canonical JSON. The full capture fingerprint hashes
 the kind-specific position, contract digest and schema digest. Integers are
 little-endian. A Table position is never a native resource revision.
 The contract digest covers the complete
-adapter definition, including decoder/projection versions and Document identity.
+adapter definition, including the KV decoder versions or the exact Table interpretation.
 A query has one source cut. There are no cross-resource snapshots or joins.
-Current grants, catalog inspect/read policies and Document floor/retirement
+Current grants and catalog inspect/read policies
 remain live even when bytes come from a retained cut. A new Table admission
 requires an exact interpretation and signed capture selection. An `exact`
 selection requires the expected frontier; `current` freezes the first authorized
 root at or above that frontier in the same partition. Admitted jobs retain the
 original grant, selected frontier and schema/root
 through ALTER, DROP and name reuse. Current catalog revocation still prevents
-continuation and result disclosure, including empty/LIMIT 0 reads. Retention cannot turn a retired Document into a readable one.
+continuation and result disclosure, including empty/LIMIT 0 reads.
 
 ## Typed expressions and results
 
 Table schemas admit 1–128 named columns and every qualified Fuze logical family.
-KV retains its two explicit scalar decoders, and Document retains at most eight
-scalar projections. The adapters all produce the shared logical row descriptors
+KV retains its two explicit scalar decoders. The adapters all produce the shared logical row descriptors
 and five-state values. Schema names and column order participate in identity;
 recursive fields retain nullability and optionality. Typed pages and plans borrow
 or own explicit bounded allocator storage; native pointers never persist.
@@ -167,7 +153,7 @@ reject.
 
 A Table request carries an original caller proof. The presence byte is exactly
 0 or 1; zero represents an unsigned description and cannot execute against a
-Table. KV and Document declarations use their explicit native-peer profile and
+Table. KV declarations use their explicit native-peer profile and
 reject a present Table authorization or retention grant. Present proof fields,
 in order, are requester
 PID u64, request-resource u64, mandatory shared definition (32 bytes), claim
@@ -188,7 +174,7 @@ SQL compilation returns an unsigned description. Typed callers use
 operation takes `{bundle, capture}`, checks current source scope and budgets, and
 requires an explicit executor principal, pin-operation identity and expected
 partition/log frontier. Operation, partition and log position use decimal strings.
-Native KV/Document descriptions omit `capture`; the operation returns their
+Native KV descriptions omit `capture`; the operation returns their
 unchanged peer-authorized bundle. A Table description without capture rejects.
 
 The scoped Workspace `capture` operation takes an unsigned hexadecimal `bundle`
@@ -240,10 +226,9 @@ resource reader's credentials. Internal requester continuations may instead use
 their accepted native input subject; its PID must match the result's requester.
 
 `UQS1` source declarations start with magic, the 32-byte shared definition,
-resource u64 and source kind u8. KV and Document retain their declared decoder/
-path payloads. A Table payload is a u16 length followed by the complete `TQS1`
+resource u64 and source kind u8. Tag 1 carries the KV prefix and decoders. Tag 2 selects a Table. Other tags reject. A Table payload is a u16 length followed by the complete `TQS1`
 [Table source declaration](TABLE_QUERY_V1.md). Its declaration fingerprint is the
-`TQS1` fingerprint; KV/Document hash `transit.query.source.v1\0` and all `UQS1`
+`TQS1` fingerprint; KV hashes `transit.query.source.v1\0` and all `UQS1`
 bytes. The enclosing resource must equal the Table catalog resource.
 
 The source's revisioned `UQA1` policy binds the authenticated requester PID,
@@ -255,9 +240,7 @@ records and extra bytes reject before execution; the definition is never supplie
 as a default when reading stored records.
 
 Target tag `1` carries a 32-byte declaration digest; the policy is 118 bytes.
-The digest covers decoder/projection details. Only an accepted Document revision
-may vary within that declaration; Document epoch, type, identity and change format
-remain fenced. Every accepted job also records the complete exact source digest.
+The digest covers the complete source declaration. Every accepted job also records the complete exact source digest.
 
 Target tag `2` carries five u64s: catalog realm/resource/namespace, owning process
 and expected original principal; the policy is 126 bytes. Installation checks
@@ -267,7 +250,7 @@ The signed original proof must match the expected principal. CONNECT, schema
 USAGE and each Table's SELECT remain independently required. A changed admission
 policy revision invalidates work admitted under the earlier revision. One catalog
 target permits multiple Table objects in that scope without replacing their
-individual grants. It does not admit KV/Document or another catalog/owner.
+individual grants. It does not admit KV or another catalog/owner.
 
 The command envelope uses these distinct magic bytes: `UQI1` initialize,
 `UQB1` begin plus `SPF1`, `UQP1` part (u64 namespace, u32 chunk ordinal, one
@@ -314,7 +297,7 @@ it cannot retract previously disclosed bytes. Table admission first commits an
 `admitted` job, then the original pin grant and permanent owner claim with
 `acquiring` progress. Direct acquisition follows that committed decision and
 never refreshes its expected frontier. The acquired full basis is recorded before
-traversal. Native KV/Document versions are released at capture completion or
+traversal. Native KV versions are released at capture completion or
 closure. Table traversal completion commits `captured` progress; a subsequent
 turn commits pin closure eligibility, and a later turn attempts direct release.
 Completion and physical cleanup remain separate: current denial or unavailability
@@ -347,11 +330,10 @@ magic, source kind u8, resource u64, a native revision u64 or Table commitment (
 134-byte `FQS1`, cursor-done boolean and a source-specific cursor. KV stores an
 after-key presence flag and optional length/bytes (at most 32). Table stores a
 presence flag, 20-byte row identity (zero if absent), and scanned-row u64.
-Document stores counter/replica u64 and traversal-phase u8. Total result bytes
+Total result bytes
 u64 and the ordered segment digest (32 bytes) finish the record. Integers are
 little-endian except the row identity's canonical big-endian encoding. Cursor
-ordinal is the progress page count. Maximum lengths are KV 230, Table 249 and
-Document 213 bytes, within the unchanged 256-byte KV value. Table scanned-row
+ordinal is the progress page count. Maximum lengths are KV 230 and Table 249 bytes, within the unchanged 256-byte KV value. Table scanned-row
 counts can exceed selected/scanned execution counters when a finite LIMIT stops
 inside a fetched page, and can be smaller than eight times the page count when
 the direct page byte limit binds.
@@ -384,12 +366,11 @@ operation u8 (validate/predicate/count/sum = 1/2/3/4), column u8, instruction u8
 key-length u16, decoder actual-byte-count u16 and 39 detail bytes. The high bit
 of column-length marks truncation; the remaining bits give at most 23 complete UTF-8
 column bytes (19 for a Table, reserving its complete row identity). Detail contains that column prefix followed by the key prefix,
-then zero padding. Flags bits 0–1 name no key/KV/Table/Document element; bits 2–4
+then zero padding. Flags bits 0–1 identify the KV key (1) or Table row identity (2); bits 2–4
 name no decoder failure/invalid UTF-8/invalid length/invalid boolean/nonfinite
-float. All other flag bits are zero. Table keys use exact 20-byte stable row identities; Document
-element keys use two u64 values (counter, replica). Long KV keys use available
+float. All other flag bits are zero. Table keys use exact 20-byte stable row identities. Long KV keys use available
 remaining bytes and retain their complete length, so presentation marks truncation.
-An unexpanded Document has no element key. No stored cell value is included.
+No stored cell value is included.
 
 Runtime witnesses require execution stage, no budget counters, and a compatible
 cell/arithmetic failure. Source kinds, column/type/instruction bounds, decoder
@@ -597,8 +578,7 @@ recovery and retained result reads check current authorization independently;
 an ALTER or DROP does not rebind accepted work to another schema.
 
 One configured SQL name resolves to an explicit authorized source definition;
-KV decoders and Document paths/list/text projections are declared in that
-definition, never inferred from SQL or application values. This profile supports
+KV decoders and Table schemas are declared in that definition, never inferred from SQL or application values. This profile supports
 star (all declared columns), one to 128 ordered named columns, Boolean
 composition of typed comparisons and exact cell-state tests, row output, `COUNT(*)`, `COUNT(column)`, and checked int64 `SUM(column)`. The existing
 restricted aggregate subquery preserves filter → limit → aggregate order.

@@ -6,30 +6,20 @@ const p = s.protocol;
 const Admin = @import("fixture_growing_support").Admin(46);
 const Combined = @import("fixture_table_query_writer_support");
 const Catalog = @import("fixture_catalog_query_support");
-pub const Kind = enum { kv, table, document };
+pub const Kind = enum { kv, table };
 const count = 41;
-const document_count = 12;
 const budgets: q.Bundle.Limits = .{ .pages = 1000, .segments = 100, .result_bytes = 1048576 };
 const Config = struct { url: []const u8, connection: q.UnifiedClient.Connection, kind: Kind, source: q.Values.Source, tables: ?struct { url: []const u8, connection: q.Values.DirectConnection } = null, capture: ?q.Values.Capture = null, expiry_at_ms: ?u64 = null, compound: bool = false };
-const path = [_]q.document.Model.Name{q.document.Model.Name.init("items") catch unreachable};
-const optional_path = [_]q.document.Model.Name{q.document.Model.Name.init("optional") catch unreachable};
-const projections = [_]q.SourceDefinition.Projection{
-    .{ .column = .{ .name = q.fuze.Unified.Name.init("value") catch unreachable, .type = .utf8 }, .path = &.{}, .relative = true },
-    .{ .column = .{ .name = q.fuze.Unified.Name.init("counter") catch unreachable, .type = .uint64 }, .path = &.{}, .relative = true, .mode = .element_counter },
-    .{ .column = .{ .name = q.fuze.Unified.Name.init("replica") catch unreachable, .type = .uint64 }, .path = &.{}, .relative = true, .mode = .element_replica },
-    .{ .column = .{ .name = q.fuze.Unified.Name.init("optional") catch unreachable, .type = .utf8 }, .path = &optional_path },
-};
 pub fn definition(kind: Kind, resource: u64) !q.SourceDefinition {
     return .{ .resource = resource, .source = switch (kind) {
         .kv => .{ .kv = .{ .prefix = try p.Value.init("k"), .key = .{ .type = .binary }, .value = .{ .type = .utf8 } } },
         .table => return error.CatalogDefinitionRequired,
-        .document => .{ .document = .{ .reference = .{ .resource = resource, .document = 17, .epoch = 1, .type_revision = 1, .revision = document_count + 1 }, .expand = &path, .projections = &projections } },
     } };
 }
 fn bundle(config: Config, allocator: std.mem.Allocator) !q.Bundle {
     const source = try config.source.native(allocator);
-    const projection = if (config.kind == .document) "value AS \"Result\",counter,replica,optional" else "value AS \"Result\"";
-    const ceiling = if (config.kind == .document) "東京🙂/" ++ @as([64]u8, @splat('x')) ++ "/10" else "東京🙂/" ++ @as([128]u8, @splat('x')) ++ "/39";
+    const projection = "value AS \"Result\"";
+    const ceiling = "東京🙂/" ++ @as([128]u8, @splat('x')) ++ "/39";
     const clause = if (config.compound) try std.fmt.allocPrint(allocator, " AND NOT (value >= '{s}' OR value IS NULL)", .{ceiling}) else "";
     const sql = try std.fmt.allocPrint(allocator, "SELECT {s} FROM items WHERE value <> '{s}'{s}", .{ projection, @as([512]u8, @splat('x')), clause });
     return q.Bundle.fromSql(allocator, source, "items", sql, budgets);
@@ -44,35 +34,10 @@ pub const Seed = struct {
     rows: usize = count,
     peer: u64,
     requests: u64,
-    done: bool = false,
     freeze: bool = false,
-    pub fn initialize(raw: ?*anyopaque, turn: *s.Turn) !void {
-        const self: *Seed = @ptrCast(@alignCast(raw.?));
-        switch (self.kind) {
-            .kv => {},
-            .table => {},
-            .document => try (q.document.Service{ .resource = turn.view.resource, .document = 17 }).create(turn, 1, .{ .record_bytes = 4096, .staging_bytes = 4096, .staging_records = 1 }),
-        }
-    }
-    fn change(job: u64) !q.document.Change {
-        if (job == 1) {
-            var out: q.document.Change = .{ .document = 17, .epoch = 1, .replica = 1, .first = 1, .len = 1 };
-            out.operations[0] = .{ .assign = .{ .field = path[0], .value = .list } };
-            return out;
-        }
-        const start = job - 2;
-        var out: q.document.Change = .{ .document = 17, .epoch = 1, .replica = 1, .previous = start + 1, .first = start + 2, .len = 1 };
-        for (0..out.len) |offset| {
-            const index = start + offset;
-            var bytes: [220]u8 = undefined;
-            out.operations[offset] = .{ .insert = .{ .object = .{ .counter = 1, .replica = 1 }, .after = if (index == 0) .root else .{ .counter = index + 1, .replica = 1 }, .value = .{ .string = try .init(try value(index, &bytes, 64)) } } };
-        }
-        return out;
-    }
     pub fn handle(raw: ?*anyopaque, turn: *s.Turn, frame: s.Frame) !void {
         const self: *Seed = @ptrCast(@alignCast(raw.?));
         const command = try frame.payload.asInteger();
-        self.done = false;
         if (command == -1) return;
         if (command == -4) {
             if (self.freeze) return error.FreezeForAssociation;
@@ -98,14 +63,6 @@ pub const Seed = struct {
                 const handler = source.interface();
                 try handler.initialize.?(handler.context, turn);
             }
-            return;
-        }
-        if (self.kind == .document) {
-            const job: u64 = @intCast(@mod(command, 10000));
-            const service: q.document.Service = .{ .resource = turn.view.resource, .document = 17 };
-            if (command < 20000) {
-                _ = try service.prepare(turn, job, try change(job), 512);
-            } else if (command < 30000) self.done = try service.upload(turn, job, try change(job)) else self.done = try service.advance(turn, job) != .progress;
             return;
         }
         const first: usize = @intCast(command);
@@ -189,7 +146,7 @@ pub fn main(init: std.process.Init) !void {
         if (args.len != 5 and args.len != 6) return error.Usage;
         const kind = std.meta.stringToEnum(Kind, args[4]) orelse return error.InvalidKind;
         const rows = if (args.len == 6) try std.fmt.parseInt(usize, args[5], 10) else count;
-        if (rows > 512 or (kind == .document and args.len == 6)) return error.InvalidRowCount;
+        if (rows > 512) return error.InvalidRowCount;
         const writer_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(8));
         const requester_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(9));
         const caller_key = try p.Ed25519.KeyPair.generateDeterministic(@splat(10));
@@ -205,7 +162,7 @@ pub fn main(init: std.process.Init) !void {
         }
         var server = try s.GenServer.init(.{ .client = &transport, .realm = 46, .principal = 65536, .pid = writer.pid, .generation = writer.generation, .key = writer_key }, "state");
         var seed: Seed = .{ .kind = kind, .rows = rows, .peer = requester.pid, .requests = requester.resource };
-        const handler: s.GenServer.Handler = .{ .context = &seed, .initialize = Seed.initialize, .handle = Seed.handle };
+        const handler: s.GenServer.Handler = .{ .context = &seed, .handle = Seed.handle };
         const table_config: ?Catalog.Profile = if (kind == .table) try Catalog.configuration(init, directory) else null;
         var table_owner: ?*q.UnifiedBehavior.Source = null;
         var source_definition: q.SourceDefinition = undefined;
@@ -224,19 +181,7 @@ pub fn main(init: std.process.Init) !void {
             try drive(init, &server, handler);
             source_definition = try definition(kind, writer.resource);
         }
-        if (kind == .document) {
-            for (1..document_count + 2) |job| {
-                try admin.send(writer.pid, @intCast(10000 + job));
-                try drive(init, &server, handler);
-                for ([_]usize{ 20000, 30000 }) |stage| {
-                    for (0..10000) |_| {
-                        try admin.send(writer.pid, @intCast(stage + job));
-                        try drive(init, &server, handler);
-                        if (seed.done) break;
-                    } else return error.DocumentDidNotFinish;
-                }
-            }
-        } else if (kind == .kv) {
+        if (kind == .kv) {
             for (0..(rows + 3) / 4) |index| {
                 try admin.send(writer.pid, @intCast(index * 4));
                 try drive(init, &server, handler);
@@ -337,7 +282,7 @@ pub fn main(init: std.process.Init) !void {
         }
         var seed: Seed = .{ .kind = config.kind, .peer = config.connection.requester, .requests = config.connection.requests };
         try admin.send(config.connection.source, if (std.mem.eql(u8, command, "restore-policy")) -8 else if (std.mem.eql(u8, command, "lower-policy")) -7 else if (std.mem.eql(u8, command, "invalidate-kv")) -5 else -6);
-        return drive(init, &server, .{ .context = &seed, .initialize = Seed.initialize, .handle = Seed.handle });
+        return drive(init, &server, .{ .context = &seed, .handle = Seed.handle });
     }
     if (std.mem.eql(u8, command, "age")) {
         if (args.len != 5) return error.Usage;

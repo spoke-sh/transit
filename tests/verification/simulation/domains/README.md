@@ -5,8 +5,8 @@ query/refresh, core runtime and catalog implementations. `--seed N --seeds N` se
 bounded range (at most 64 seeds). Each package runs twice; structured event
 records must agree and all six domains must appear. Each run has a 120-second
 deadline. The ordinary suite owns two seeds; scheduled discovery owns sixteen.
-Document merge schedules run directly in `transit-document`; checkpoint
-publication schedules run separately in `transit-station-document`. Both packages
+Document merge schedules run directly in `transit-document`; direct WAL checkpoint
+publication and reopen schedules run in `transit-storage`. Both packages
 are explicit root test artifacts, so a dependency import cannot hide a domain.
 
 Artifacts in `.cache/verification/domain-simulation/` retain actual choices and
@@ -16,7 +16,7 @@ uses the same binary/seed. This package profile does not support arbitrary trace
 editing or minimization. Errors, timeouts and missing domains cannot pass.
 
 `just test::domain-simulation-mutations` uses committed source clones to omit
-Document conflict retention, checkpoint floor advancement, Exchange replay holds,
+Document conflict retention, exact checkpoint replay, Exchange replay holds,
 refresh generation fencing, runtime readiness, current catalog create policy and
 original catalog receipt positions. Only executed contract assertion
 failures count as detection; compilation and infrastructure failures do not.

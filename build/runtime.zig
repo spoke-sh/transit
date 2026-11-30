@@ -7,7 +7,6 @@ pub const Context = struct {
     application: *std.Build.Dependency,
     serving: *std.Build.Dependency,
     web_dependencies: *std.Build.Step.Run,
-    document: *std.Build.Dependency,
     station_grpc: *std.Build.Dependency,
     station_flight: *std.Build.Dependency,
     flight: *std.Build.Dependency,
@@ -70,7 +69,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     // Keep package-manager chatter out of machine-readable build targets such
     // as fixture-authority. Zig retains the captured output for diagnostics.
     _ = web_dependencies.captureStdOut(.{});
-    const document = b.dependency("transit_station_document", .{ .target = target, .optimize = optimize });
     const station_grpc = b.dependency("transit_station_grpc", .{ .target = target, .optimize = optimize });
     const station_flight = b.dependency("transit_station_flight", .{ .target = target, .optimize = optimize });
     const flight = b.dependency("transit_flight", .{ .target = target, .optimize = optimize });
@@ -268,7 +266,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .application = application,
         .serving = serving,
         .web_dependencies = web_dependencies,
-        .document = document,
         .station_grpc = station_grpc,
         .station_flight = station_flight,
         .flight = flight,

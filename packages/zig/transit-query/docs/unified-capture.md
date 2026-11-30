@@ -10,8 +10,7 @@ request resource, a declaration or catalog target, and explicit maximum input
 pages, segments and result bytes. A catalog target records scope, owner and an
 explicit principal whose current inspect/read rights are checked at every page.
 New Table admissions bind their immutable metadata and complete logical row type. Reusing a revision with different policy
-rejects. Document declarations permit another accepted revision only within the
-same epoch, type, identity, change format and projection.
+rejects.
 
 On a call, `start` verifies the current policy and complete immutable bundle,
 validates the declared source and plan, then retains the source turn's committed
@@ -63,7 +62,7 @@ introduced. Resource quotas still govern retained publications and ledgers.
 
 `UnifiedResult.open/page` takes the expected source/resource, requester,
 original correlation and exact request reference. It verifies the current complete
-job and source policy, canonical request, Document floor/retirement and manifest
+job and source policy, canonical request and manifest
 publisher. The immutable reference does not cache these rights.
 
 Every page reads one segment publication, verifies its raw Arrow digest and

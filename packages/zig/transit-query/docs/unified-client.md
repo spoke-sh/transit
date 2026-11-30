@@ -44,7 +44,7 @@ Both source/catalog and worker/progress resources retain their distinct identiti
 
 The neutral `authorize` action accepts `{bundle, capture}`. Its capture operation,
 partition and log position are decimal strings; `executor` is a native principal
-ID. Native KV/Document descriptions omit capture and retain their existing
+ID. Native KV descriptions omit capture and retain their existing
 peer-authorized bytes. Native binding configuration supplies `tables: {url, connection}` separately
 from the native query connection. Both connections must use the same caller,
 selected role and realm. The Table audience is independent of the query PID.
@@ -114,15 +114,14 @@ explicit capture input with the caller-selected executor and pin operation.
 
 `prepareSql(allocator, definition, name, text)` returns an owned `SqlTemplate`.
 It records the complete source definition and exposes inferred
-`parameterTypes()`. A replacement resource, Table object/interpretation, KV prefix/decoder or
-Document identity, revision or path invalidates reuse, even with equal columns.
+`parameterTypes()`. A replacement resource, Table object/interpretation or KV prefix/decoder invalidates reuse, even with equal columns.
 The supplied definition and SQL text can be released after preparation.
 
 `bindSql(allocator, template, definition, values, limits)` returns a separately
 owned `SqlTemplate.Bound.bundle`. Values use `Types.Values.Atom`, bound to the complete logical descriptor.
 The 21 qualified comparison descriptors include exact integer widths, decimal,
 float, Boolean, UTF-8/binary, date/time/timestamp and UUID; intervals and
-containers do not gain comparisons. Types must match exactly. Source arrays/paths and plan literals are copied.
+containers do not gain comparisons. Types must match exactly. Source arrays and plan literals are copied.
 Release each bound owner with `deinit`, independently of its template. These
 methods check current access before and after their work. Binding also checks
 the requested budgets at both observations. A denial or reduced budget returns

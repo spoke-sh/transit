@@ -12,9 +12,7 @@ The component derives causal-map and ordered/versioned state through its logical
 evaluators. A separate opaque receipt-owner seam accepts supplied state bytes
 and conflict counts, but cannot replace either integrated logical layout.
 It does not yet persist `DocumentShredder` output.
-The installed [Document service](../../transit-station-document/README.md) retains
-its existing lifecycle. These component APIs do not enable direct Document SQL,
-mixed transactions or Station turns over this owner.
+The [Document contract](../../../../contracts/DOCUMENT_V1.md) defines admission, retained observations and mixed transaction participation.
 
 ## Typed SQL rows
 

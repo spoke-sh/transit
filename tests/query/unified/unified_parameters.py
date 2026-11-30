@@ -37,13 +37,12 @@ def compile_requests(owners, scope, kind, root, fault, *, capability_owners=()):
     # lost-receipt and node/store/worker recovery schedule. A separately built
     # literal SQL fixture is the expected byte identity; installed SDKs also
     # construct typed plans independently when they open this source.
-    projection = 'value AS "Result"' + (', counter, replica, optional' if kind == 'document' else '')
+    projection = 'value AS "Result"'
     request = {'scope': scope, 'sql': f'SELECT {projection} FROM items WHERE value <> $1',
                'parameters': [{'utf8': 'x' * 512}]}
     if json.loads((root / 'client.json').read_bytes()).get('compound', False):
-        padding, last = (64, '10') if kind == 'document' else (128, '39')
         request['sql'] += ' AND NOT (value >= $2 OR value IS NULL)'
-        request['parameters'].append({'utf8': f"東京🙂/{'x'*padding}/{last}"})
+        request['parameters'].append({'utf8': f"東京🙂/{'x'*128}/39"})
     requests.append({'compile': request})
     original = (root / 'bundle-description.bin').read_bytes()
     for owner in owners:

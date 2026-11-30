@@ -2,7 +2,7 @@
 
 Finite direct Table execution lives in
 [`transit-query-direct`](../transit-query-direct/README.md), exposed here as
-`direct`. Captured jobs, native KV/Document adapters and Station integration stay
+`direct`. Captured jobs, native KV adapters and Station integration stay
 in this package and use that database execution owner. Direct SQL consumers can
 import `transit_query_direct` without importing Station.
 
@@ -56,7 +56,7 @@ before and after lookup. Accepted requests retain their identity after key
 rotation; absent requests must verify under the current key. The Workspace
 `recover_preparation` operation exposes this read without preparing a replacement.
 `UnifiedBehavior.Requester` binds one query principal/source and admits one active
-upload/query; `UnifiedBehavior.Source` captures a declared KV, Table or Document
+upload/query; `UnifiedBehavior.Source` captures a declared KV or Table
 source under current policy. Both execute in separately provisioned Station hosts.
 
 `direct.DirectTableQuery.openRetained` executes the shared finite Fuze SELECT compiler
@@ -137,7 +137,7 @@ release; unknown replies retain the same grant, owner and frontier for recovery.
 Worker generation changes do not authorize closure. Its
 [retention guide](docs/captured-retention.md) defines the commit boundaries and
 bounds. `UnifiedCapture` uses this owner for Table admission, traversal and closure;
-native KV/Document capture retains native read versions.
+native KV capture retains native read versions.
 
 `direct.DirectRelationalCompilation` prepares the finite relational profile against
 current direct definitions. `direct.DirectRelationalQuery.openPreparedRetained` receives
@@ -304,7 +304,7 @@ and bounds name discovery to 128 pages. Before disclosure it checks every
 retained definition and its current visibility. Completion opens no snapshot
 and prepares no mutation.
 
-This package imports Station's, Catalog's and Document's public modules and has no kernel, storage or
+This package imports the Station and Catalog public modules and has no kernel, storage or
 provider dependency. SQL compiles in Fuze. Interactive execution runs over a
 leased public snapshot in the client; durable execution runs in the separately
 hosted source behavior and result verification reuses Station. Current reads
@@ -347,7 +347,7 @@ behalf. Catalog SDKs use the shared direct caller documented in
 [Catalog callers](../transit-station-bindings/docs/catalog.md).
 
 `SqlTemplate` owns a typed parameter template and commits to the full source
-definition, including resource, decoders, paths and accepted Document revision.
+definition, including resource, decoders and Table interpretation.
 `UnifiedClient.prepareSql` and `bindSql` check current access before and after
 their work; binding also checks current budgets. Each bound owner contains an
 independent ordinary `Bundle`. Release it separately from the template. The
@@ -379,17 +379,12 @@ the query package or duplicating their protocol semantics.
 
 `SourceDefinition`, `Decoder` and `UnifiedSource` implement the
 [v1 contract](../../../contracts/UNIFIED_QUERY_V1.md). Canonical `UQS1` definitions
-bind resource identity, declared KV decoder versions, exact Table schemas and
-accepted Document references/projections. `UnifiedSource.page` fills a caller-owned
+bind resource identity, declared KV decoder versions and exact Table schemas. `UnifiedSource.page` fills a caller-owned
 batch from supplied captured/retained public readers; cell byte slices borrow the
 bounded arena passed to that call. `Batch.engine()` must be called after the batch
 has reached its final address, and its rows cannot escape that batch/arena.
 
-Document pages separately check a current reader before and after using retained
-bytes. List expansion returns at most eight items over 32 traversal steps; empty
-pages may have a continuation. Text projections share a 4096-step page budget
-and have explicit per-projection byte/step bounds. Unsupported expansions and
-exhausted budgets reject; values are never truncated. Decoding errors are typed
+Signed Document projections and their recovery evidence are described in the [retained query contract](../../../contracts/RETAINED_QUERY_V1.md). Decoding errors are typed
 cells while unknown decoder versions reject the definition.
 
 `UnifiedCapture` supplies resumable retained capture, publication, closure and
@@ -404,7 +399,7 @@ borrows the input and caller arena. Independent Python fixtures cover all three
 source bundles, including a 512-byte predicate and their Publication commitments.
 
 `UnifiedResult.open/page` verifies the original request/call route, current source
-policy, Document lifecycle, publication publisher and complete manifest. Pages
+policy, publication publisher and complete manifest. Pages
 validate nested Arrow and ordered row/byte/digest coverage, rechecking current
 access before return. `Cursor` is owned continuation state, never a bearer token.
 For a direct Table, `Open.table_basis` exposes the exact original interpretation,
@@ -546,8 +541,7 @@ complete current-access validation before disclosing it.
 failed page. `ExecutionDiagnostic` projects the engine witness and the same
 adapter batch's key/decoding evidence. Current native and query-policy checks
 precede disclosure; no later source read reconstructs a failing row. KV keys use
-bounded hex, Table keys preserve signed width, and Document expansion identifies
-elements by counter/replica. These local details do not change durable job records.
+bounded hex. Table keys preserve signed width. These local details do not change durable job records.
 
 Native source hosts use separate 1 MiB source/plan decoding and 4 MiB logical
 Arrow workspaces. Exhausting either explicit buffer closes that query with

@@ -10,9 +10,7 @@ binds exact commitment bytes and full-width identities. The schema root
 a stored revision or transmitted operation envelope.
 
 This vocabulary does not add a catalog operation, SQL syntax, direct Document
-publication, transport adapter or effect authority. Installed Document behavior
-remains governed by the [Document service](STATION_DOCUMENT_V1.md); direct storage
-identities and acceptance belong to [direct Documents](DOCUMENT_V1.md).
+publication, transport adapter or effect authority. The [Document contract](DOCUMENT_V1.md) owns partition identity, acceptance and retained reads.
 
 ## Interpretation
 

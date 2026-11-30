@@ -8,7 +8,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const application = context.application;
     const serving = context.serving;
     const web_dependencies = context.web_dependencies;
-    const document = context.document;
     const document_profiles = b.dependency("transit_document_profiles", .{ .target = target, .optimize = optimize });
     const document_core = b.dependency("transit_document", .{ .target = target, .optimize = optimize });
     const station_grpc = context.station_grpc;
@@ -430,7 +429,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = serving_http.module("transit_serving_http") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = serving.module("transit_serving") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = http_server.module("transit_http_server") })).step);
-    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = document.module("transit_station_document") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = document_profiles.module("transit_document_profiles") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = document_core.module("transit_document") })).step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.dependency("transit_tls", .{ .target = target, .optimize = optimize }).module("transit_tls") })).step);
@@ -563,12 +561,6 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     worker_handoff_test.has_side_effects = true;
     worker_handoff_test.stdio = .inherit;
     fixtures_step.dependOn(&worker_handoff_test.step);
-    const document_contract_test = b.addSystemCommand(&.{ "python3", "-B" });
-    document_contract_test.addFileArg(b.path("tests/runner/launch.py"));
-    document_contract_test.addFileArg(b.path("tests/runtime/document/document_contract.py"));
-    document_contract_test.has_side_effects = true;
-    document_contract_test.stdio = .inherit;
-    fixtures_step.dependOn(&document_contract_test.step);
     const grpc_contract_test = b.addSystemCommand(&.{ "python3", "-B" });
     grpc_contract_test.addFileArg(b.path("tests/runner/launch.py"));
     grpc_contract_test.addFileArg(b.path("tests/interfaces/grpc/grpc_contract.py"));
@@ -811,7 +803,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const domains = b.addSystemCommand(&.{ "python3", "-B" });
     domains.addFileArg(b.path("tests/runner/launch.py"));
     domains.addFileArg(b.path("tests/verification/simulation/domains/domain_simulation.py"));
-    inline for (.{ document_core.module("transit_document"), document.module("transit_station_document"), exchange.module("transit_exchange"), serving.module("transit_serving"), core.module("transit_core"), catalog.module("transit_catalog") }) |module| {
+    inline for (.{ document_core.module("transit_document"), storage.module("transit_storage"), exchange.module("transit_exchange"), serving.module("transit_serving"), core.module("transit_core"), catalog.module("transit_catalog") }) |module| {
         domains.addArtifactArg(b.addTest(.{ .root_module = module, .filters = &.{"simulation:"} }));
     }
     domains.addPassthruArgs();
@@ -1471,7 +1463,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     if (b.option(bool, "unified-expiry", "Qualify real finite request expiry across source kinds") orelse false) unified_query_test.addArg("--expiry");
     if (b.option(bool, "unified-lifecycle", "Qualify current grants and cancellation during staged v1 capture") orelse false) unified_query_test.addArg("--lifecycle");
     if (b.option(bool, "unified-counts", "Qualify partial COUNT progress through disk recovery, denial and cancellation") orelse false) unified_query_test.addArg("--counts");
-    if (b.option([]const u8, "unified-source", "Limit unified query proof to kv, table or document")) |kind| unified_query_test.addArg(kind);
+    if (b.option([]const u8, "unified-source", "Limit the workspace query proof to kv or table")) |kind| unified_query_test.addArg(kind);
     unified_query_test.has_side_effects = true;
     unified_query_test.stdio = .inherit;
     b.step("test-unified-query", "Qualify unified query daemons over native disk storage").dependOn(&unified_query_test.step);
@@ -1917,22 +1909,15 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     query_capture.has_side_effects = true;
     query_capture.stdio = .inherit;
     b.step("test-query", "Prove retained database query recovery over disk with an independent Arrow reader").dependOn(&query_capture.step);
-    const document_proof = b.addExecutable(.{ .name = "transit-document-proof", .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/runtime/document/document.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "transit_station", .module = station.module("station_process") }, .{ .name = "transit_station_document", .module = document.module("transit_station_document") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) } },
-    }) });
-    build_test_step.dependOn(&document_proof.step);
     const document_test = b.addSystemCommand(&.{ "python3", "-B" });
     document_test.addFileArg(b.path("tests/runner/launch.py"));
     document_test.addFileArg(b.path("tests/runtime/document/document.py"));
     document_test.addArtifactArg(authority_fixture);
-    document_test.addArtifactArg(document_proof);
+    document_test.addArtifactArg(direct_table_client);
     document_test.addPassthruArgs();
     document_test.has_side_effects = true;
     document_test.stdio = .inherit;
-    b.step("test-document", "Prove Document publication, checkpoint and disk recovery").dependOn(&document_test.step);
+    b.step("test-document", "Prove retained Document publications and collection recovery on disk or MinIO").dependOn(&document_test.step);
     const work_items_native = b.addSystemCommand(&.{ "python3", "-B" });
     work_items_native.addFileArg(b.path("tests/runner/launch.py"));
     work_items_native.addFileArg(b.path("tests/runtime/application/work_items.py"));

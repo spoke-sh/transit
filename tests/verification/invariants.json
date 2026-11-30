@@ -1374,11 +1374,11 @@
     },
     {
       "id": "SIM-04",
-      "claim": "Component schedules preserve Document accepted sets/floors, Exchange uncertainty/holds, query source and refresh ownership, and provider activation gates; catalog creation retains atomic metadata, original receipts and current policy",
+      "claim": "Component schedules preserve Document accepted sets and checkpoint frontiers, Exchange uncertainty/holds, query source and refresh ownership, and provider activation gates; catalog creation retains atomic metadata, original receipts and current policy",
       "owner": "docs/handbook/reference/verification.md",
       "implementation": [
         "packages/zig/transit-document/src/merge_test.zig",
-        "packages/zig/transit-station-document/src/service_test.zig",
+        "packages/zig/transit-storage/src/document_partition_test.zig",
         "packages/zig/transit-exchange/src/exchange_test.zig",
         "packages/zig/transit-serving/src/refresh_test.zig",
         "packages/zig/transit-core/src/growing_test.zig",
@@ -1392,7 +1392,7 @@
       ],
       "scenarios": [
         "Reordered concurrent edits, missing dependencies, duplicate requests and interrupted page staging",
-        "Checkpoint candidate discard, final floor/epoch publication and stale-replica rejection",
+        "Empty checkpoint, accepted mutation, repeated or denied checkpoint and exact WAL commitment after reopen",
         "Captured completion versus unknown outcome; outstanding replay holds fence retirement",
         "Refresh replacement, current source denial, retained basis and in-flight mutation",
         "Provider unknown/stale evidence, exact activation retry and retained backlog",
@@ -2160,28 +2160,27 @@
     },
     {
       "id": "STORAGE-09",
-      "claim": "Document publications, conflicts and deletion anchors recover with original receipts and retained revisions across local worker and node replacement",
+      "claim": "Signed Document revision and collection reads retain their original cuts and query outcomes through authority replacement",
       "owner": "docs/handbook/reference/documents.md",
       "implementation": [
-        "packages/zig/transit-station-document/src/Service.zig",
-        "packages/zig/transit-document/src/Document.zig",
-        "packages/zig/transit-backend-local/src/Backend.zig",
-        "tests/runtime/document/document.zig",
+        "packages/zig/transit-storage/src/DocumentPartition.zig",
+        "packages/zig/transit-storage/src/DocumentRecovery.zig",
+        "tests/query/execution/retained_table_input.zig",
+        "tests/storage/tables/direct_table_service.py",
         "tests/runtime/document/document.py"
       ],
-      "profile": "Current-v1 native POSIX WAL/objects; local and service-owned Document schedules",
+      "profile": "Native disk WAL with local immutable objects or the pinned TLS MinIO tier",
       "tasks": [
         "test::document-local",
         "test::document"
       ],
       "scenarios": [
-        "Three SIGKILL worker/node boundaries during staged publication, accepted change and checkpoint recovery",
-        "Lost replies retain exact signed requests and byte-identical receipts",
-        "Two field assignments retain conflict identities; removed fields and deleted text anchors preserve current and historical values",
-        "One-page recovery and current read revocation deny both independent readers and a pending writer",
-        "Retired Document cleanup retains accepted-outcome evidence without repeating output"
+        "Retained collection recovery and five registered revision queries through two authority restarts",
+        "Lost Document pin reply, recovery on the original source, and closure",
+        "Typed list expansion in retained order, empty terminal coverage and original null-expansion rejection",
+        "Signed requester publication and exact Queue append retry"
       ],
-      "limits": "Finite application workload and process-death schedules; no host power loss, provider failover, automatic lifecycle scheduling or whole-process growth bound. Local evidence inspects actual WAL/object files; the MinIO tier has separate provider conformance.",
+      "limits": "Finite single-authority process-restart schedule. The MinIO profile drains accepted objects before replacement and verifies remote object use. Host power loss and provider failover require separate qualification.",
       "model": null,
       "qualification": "Executed sources and outcomes belong in docs/history/qualification/storage.md; registration alone does not establish a passing run."
     },

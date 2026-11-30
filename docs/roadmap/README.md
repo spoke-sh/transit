@@ -841,8 +841,8 @@ request, handshake and SQL command. Inserting
 ## Logical document storage, multi-format document profiles and gateway exchange decoupling review — 2026-10-28
 
 An architectural review of the `Document` resource type
-([`STATION_DOCUMENT_V1.md`](../../contracts/STATION_DOCUMENT_V1.md) /
-[`transit-station-document`](../../packages/zig/transit-station-document/README.md))
+([`STATION_DOCUMENT_V1.md`](https://github.com/spoke-sh/transit/blob/420822e0f77d0bb0ccf5cc552583cc2b1be7281a/contracts/STATION_DOCUMENT_V1.md) /
+[`transit-station-document`](https://github.com/spoke-sh/transit/blob/420822e0f77d0bb0ccf5cc552583cc2b1be7281a/packages/zig/transit-station-document/README.md))
 and protocol exchange capture
 ([`STATION_EXCHANGE_V1.md`](../../contracts/STATION_EXCHANGE_V1.md) /
 [`SERVING_V1.md`](../../contracts/SERVING_V1.md)) identified that `Document`

@@ -107,7 +107,7 @@ prepared comparisons and range counts honor binary, `ASCII_CI` and
 comparison vector independently of logical types and physical codecs; reopening
 checks it against the retained declaration. Relational text joins/group/order
 and expression collation overrides are unsupported. KV has two explicit
-decoders; Document projections retain their independent eight-column bound.
+decoders. Direct Document sources declare their revision and typed projection.
 Durable callers upload the finite plan bundle through bounded commands.
 Flight exposes a Table subset with primitive int64 output; the adapter verifies
 captured query cells before conversion.
@@ -192,7 +192,7 @@ See the [SQL session contract](../../../contracts/SQL_SESSION_V1.md).
 
 Durable queries over an explicitly selected Query source use the query v1 captured-query path. The requester
 uploads and seals the plan bundle, then makes a durable source call. The source
-retains a native KV/Document version or an exact direct Table pin, stages Arrow segments through bounded Publication turns,
+retains a native KV version or an exact direct Table pin, stages Arrow segments through bounded Publication turns,
 publishes a complete manifest and returns its reference through the original
 reply route. Even an empty result carries its schema and completion evidence.
 Source rows remain unchanged by a SELECT, but query bookkeeping and result
@@ -317,8 +317,7 @@ A Table workspace can explicitly open a draft generation with one to eight
 evaluation intents. The generation freezes its source contract and page, segment
 and result-byte limits. While enabled, complete valid edits can admit finite
 queries; the browser coalesces edits and retains one accepted query at a time.
-Partial SQL and speculative alternatives are not executed. KV and Document draft
-evaluation are unsupported.
+Partial SQL and speculative alternatives are not executed. Draft evaluation requires a Table workspace.
 
 Admission atomically records an intent with the query's existing call identity.
 Retries, edits, reloads and reconnects do not reset the budget; cancellation or
@@ -533,7 +532,8 @@ The native-resource read profile uses signed snapshot requests.
 For console connections, execution lives in the shared SQL service. Low-level
 Query SDK callers execute in their own process. The authority
 does not execute SQL. There are no durable upload, execution-progress or result
-publication turns in this profile. Table, KV and Document adapters share finite compiler and Arrow interfaces.
+publication turns in this profile. KV uses the native snapshot adapter. Tables and
+Documents use their partition readers with the shared compiler and Arrow interfaces.
 The native-resource snapshot contract provides:
 
 - One explicit source basis per session, bounded plan/buffers/cursor/pins and
@@ -572,9 +572,6 @@ Authority decoration preserves batched immutable-chunk reads and bounded caches.
 
 Source execution keeps bounded Arrow batches, a 64-entry point cache and at most
 64 prefetched range entries with a 32 KiB decoded-entry budget.
-Document index adapters fetch known immutable Publication chunk keys in groups
-of at most eight. Descriptor, chunk length, digest and index commitment checks
-still run; missing or invalid data fails instead of becoming an empty result.
 Cached bytes are checked against the live lease and current source policy before
 disclosure. A failed, interrupted or denied prefix has no successful completion
 footer. The native session API retains one bounded batch for fetch retries. Opening a
@@ -855,5 +852,5 @@ private cursors, including buffered repeats. Current permissions govern each
 subsequent disclosure.
 
 Ordinary multi-source queries outside a transaction retain their declared
-independent-source observation. Captured queries and native KV/Document sources
+independent-source observation. Captured queries and native KV sources
 cannot join this local Table transaction profile.

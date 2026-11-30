@@ -166,7 +166,6 @@ function fixture(role: number | null = null) {
               columns: 128,
               kv: true,
               table: true,
-              document: true,
             },
           },
           sql: {

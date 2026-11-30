@@ -12,7 +12,7 @@ The [profile contract](../../../contracts/DOCUMENT_PROFILE_V1.md) owns descripto
 identity, processing limits, coverage and provenance. This library is an offline
 component. It does not publish Documents, shred paths into storage, validate an
 application schema, resolve dependencies, or activate a gateway. The installed
-[Document service](../transit-station-document/README.md) keeps its own acceptance
+[Document partition](../transit-storage/docs/document-partitions.md) keeps its own acceptance
 and merge lifecycle.
 
 ## Qualified interpretations

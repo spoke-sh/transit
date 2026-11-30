@@ -7,7 +7,7 @@ The typed Board v1 response contract, exported as `transit_board_api`. Depends o
 [transit-exchange](../transit-exchange/README.md) and
 [transit-station-http](../transit-station-http/README.md) and
 [transit-station-grpc](../transit-station-grpc/README.md) for capture metadata, plus
-[transit-station-document](../transit-station-document/README.md) for accepted Document metadata. It does not read stores, execute
+the [direct Document contract](../../../contracts/DOCUMENT_V1.md) for accepted Document metadata. It does not read stores, execute
 handlers, or authenticate viewers; the Board executable composes those boundaries.
 
 `try project(page)` rejects malformed mixed-resource or inconsistent

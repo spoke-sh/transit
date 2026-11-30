@@ -58,20 +58,16 @@ def check(binary, root, kind, invoke, expected, fault, *, compound=False, counts
             assert shell.call('SELECT items.value FROM items AS chosen')['err'] == 'UnknownQualifier'
             assert shell.call('.status')['status'] is None
             columns = [{'name': 'Result', 'type': {'utf8': {}}, 'nullable': True, 'optional': kind != 'table', 'max_characters': None}]
-            if kind == 'document':
-                columns += [{'name': name, 'type': {'uint64' if name != 'optional' else 'utf8': {}}, 'nullable': True, 'optional': True, 'max_characters': None} for name in ('counter', 'replica', 'optional')]
             assert first['columns'] == columns
-            sql = ('SELECT chosen.value AS "Result", counter, replica, optional FROM items AS chosen LIMIT 33'
-                   if kind == 'document' else 'SELECT chosen.value AS "Result" FROM items AS chosen LIMIT 33')
+            sql = 'SELECT chosen.value AS "Result" FROM items AS chosen LIMIT 33'
             if compound:
                 # Select fewer than the LIMIT so ignoring the Boolean program
                 # cannot accidentally produce the same first 33 rows.
-                ceiling = f"東京🙂/{'x'*(64 if kind == 'document' else 128)}/{'08' if kind == 'document' else '31'}"
+                ceiling = f"東京🙂/{'x'*128}/31"
                 sql = sql.replace(' LIMIT 33', f" WHERE value <> 'x' AND NOT (value >= '{ceiling}' OR value IS NULL) LIMIT 33")
-                expected = expected[:8 if kind == 'document' else 31]
+                expected = expected[:31]
             if counts:
-                column = 'optional' if kind == 'document' else 'value'
-                sql = f'SELECT COUNT(chosen.amount) AS present FROM (SELECT {column} AS amount FROM items LIMIT 10) AS chosen'
+                sql = 'SELECT COUNT(chosen.amount) AS present FROM (SELECT value AS amount FROM items LIMIT 10) AS chosen'
                 columns = [{'name': 'present', 'type': {'uint64': {}}, 'nullable': False, 'optional': False, 'max_characters': None}]
             if parameterized:
                 input_file = root / 'query input.json'
@@ -127,16 +123,14 @@ def check(binary, root, kind, invoke, expected, fault, *, compound=False, counts
                 assert page['columns'] == columns
                 if counts:
                     assert page['manifest']['selected'] == '10'
-                    assert page['manifest']['value_count'] == ('0' if kind == 'document' else '10')
+                    assert page['manifest']['value_count'] == '10'
                 rows.extend(page['cells'])
                 if page['complete_coverage']: break
             if counts:
-                assert rows == [[{'value': {'atom': {'unsigned': '0' if kind == 'document' else '10'}}}]], rows
+                assert rows == [[{'value': {'atom': {'unsigned': '10'}}}]], rows
             else:
                 assert len(rows) == min(33, len(expected))
                 assert [row[0]['value']['atom']['utf8'] for row in rows] == [row['value']['value'] for row in expected[:33]]
-                if kind == 'document':
-                    assert all(row[3] == {'missing': {}} for row in rows), rows[:1]
             assert shell.call('.next')['err'] == 'QueryComplete'
             assert 'receipt' in shell.call('.retire')
             progress = shell.read()

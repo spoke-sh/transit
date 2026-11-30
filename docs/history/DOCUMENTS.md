@@ -5,7 +5,7 @@ for the current public explanation shared by users, developers and agents.
 Consult this record for rationale and proposals; it does not extend a qualified profile.
 
 Use Documents for accepted structured changes and collaborative text. Begin with
-the [Document service guide](../../packages/zig/transit-station-document/docs/service.md)
+the [Document service guide](https://github.com/spoke-sh/transit/blob/420822e0f77d0bb0ccf5cc552583cc2b1be7281a/packages/zig/transit-station-document/docs/service.md)
 and query accepted projections through [unified SQL](../handbook/reference/sql.md). Speculative
 edits and accepted revisions remain different states.
 
@@ -125,9 +125,9 @@ proofs have executed evidence under M17 exit criteria.
 Unified query APIs, Arrow ownership/fixtures and all-language query conformance
 remain M18 obligations, separate from Document mutation APIs.
 
-The [Station Document package](../../packages/zig/transit-station-document/README.md)
+The [Station Document package](https://github.com/spoke-sh/transit/blob/420822e0f77d0bb0ccf5cc552583cc2b1be7281a/packages/zig/transit-station-document/README.md)
 now implements the selected merge model and bounded candidate/reader component.
-Its [neutral format](../../contracts/STATION_DOCUMENT_V1.md) owns exact fields and
+Its [neutral format](https://github.com/spoke-sh/transit/blob/420822e0f77d0bb0ccf5cc552583cc2b1be7281a/contracts/STATION_DOCUMENT_V1.md) owns exact fields and
 limits. [Authenticated call helpers](https://github.com/spoke-sh/transit/blob/84d7d98db/packages/zig/transit-station-document/docs/remote.md)
 bind the caller's allowed replica, immutable request and original reply route.
 Their component tests supplement the existing disk, SDK and two-client local

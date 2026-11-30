@@ -39,7 +39,7 @@ This separates byte completeness from semantic validity. Publication can verify
 pieces and commitments; a Document owner must still validate change dependencies,
 merge rules and the accepted index. The
 [publication contract](../../../contracts/STATION_PUBLICATION_V1.md) and
-[Document contract](../../../contracts/STATION_DOCUMENT_V1.md) own those different checks.
+[Document contract](../../../contracts/DOCUMENT_V1.md) own those different checks.
 
 ### Durable private Table statements
 
