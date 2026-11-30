@@ -76,8 +76,10 @@ def exercise(protocol, authority, proof, caller, worker, server):
 
     if protocol == "http":
         def schedule(proof, profile, url, restart):
-            return exercise_http(proof, worker, server, profile, url, restart, "http_success", (),
-                                 consumer=consumer, declared_example=True)
+            outcome = exercise_http(proof, worker, server, profile, url, restart, "http_success", (),
+                                    consumer=consumer, declared_example=True)
+            assert outcome["passed"] and outcome["peer_requests"] == 1
+            print("Declared HTTP caller recovered its original request, outcome and complete response.", flush=True)
     else:
         from runtime.station.transactional_rpc import METHODS, qualify
         def schedule(proof, profile, url, restart):
