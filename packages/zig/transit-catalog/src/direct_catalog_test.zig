@@ -6665,6 +6665,21 @@ test "transaction log source cuts preserve accepted snapshots and fence changed 
     }
 }
 
+fn documentTreeCreation(object: u64, operation: u64, name: []const u8, partitions: u32) !c.DirectDocumentTree.Request {
+    const original = try creation(object, operation, name);
+    var schema = original.intent.action.create.schema;
+    schema.primary_key = &.{};
+    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = original.intent.name, .action = .{ .create = .{
+        .owner = 0,
+        .schema = schema,
+        .configuration = .{ .partitioning = .{ .count = partitions, .key_column = null, .hash = .sha256_64 }, .profile = .causal_crdt, .shredding = .{ .frequent_path_threshold = 4, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
+        .limits = .{ .change_bytes = 65536, .operations_per_change = 64, .path_depth = 32, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
+    } } };
+    var request: c.DirectDocumentTree.Request = .{ .binding = original.binding, .intent = intent };
+    request.binding.intent = try intent.digest(t.allocator);
+    return request;
+}
+
 test "catalog Document tree publishes only verified partition genesis and resumes an uncertain original from disk" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -6678,17 +6693,8 @@ test "catalog Document tree publishes only verified partition genesis and resume
     var policy = access.policy();
     policy.native_resource = null;
     try catalog.initialize(policy);
-    const original = try creation(17, 100, "manuscripts");
-    var schema = original.intent.action.create.schema;
-    schema.primary_key = &.{};
-    const intent: c.DirectDocumentTree.Intent = .{ .namespace = 1, .name = original.intent.name, .action = .{ .create = .{
-        .owner = 0,
-        .schema = schema,
-        .configuration = .{ .partitioning = .{ .count = 3, .key_column = null, .hash = .sha256_64 }, .profile = .causal_crdt, .shredding = .{ .frequent_path_threshold = 4, .max_shredded_columns = 4, .default_collation = .utf8_binary }, .retention = .{ .max_age_ms = null, .merge_window_revisions = null } },
-        .limits = .{ .change_bytes = 65536, .operations_per_change = 64, .path_depth = 32, .read_steps = 4096, .read_bytes = 262144, .unresolved_conflicts = 16 },
-    } } };
-    var request: c.DirectDocumentTree.Request = .{ .binding = original.binding, .intent = intent };
-    request.binding.intent = try intent.digest(t.allocator);
+    const request = try documentTreeCreation(17, 100, "manuscripts", 3);
+    const intent = request.intent;
     const first = catalog.store.root.next_partition;
     const before = catalog.store.root;
     try t.expectEqual(.none, (try catalog.previewDocumentTree(request, policy)).reason);
@@ -8570,17 +8576,20 @@ test "direct KV and Document dependencies preserve kind rights recovery and DROP
     _ = try catalog.admit(kv, access.policy());
     _ = try catalog.perform(kv.binding, access.policy());
     const metadata = (try c.DirectKV.apply(alloc, alloc, &catalog, .{ .observe = kv.binding.target }, access.policy())).definition;
-    const document = try namedCreation(8, 2, "document");
-    _ = try catalog.resourceOperation(document, .admit, access.policy());
-    const native = try namedAllocation(&catalog, &access, document, 750);
+    const document = try documentTreeCreation(8, 2, "document", 1);
+    _ = try catalog.admitDocumentTree(document, access.policy());
+    const done = (try catalog.documentTreeOperation(document.binding, .execute, access.policy())).operation;
+    try t.expectEqual(.complete, done.phase);
+    const tree = done.resulting.?;
+    const interpretation = tree.stored.declaration.interpretation;
     var forward = dependencyBinding(metadata.interpretation.interpretation, 3, 8);
-    forward.edge.dependent = try native.dependent(alloc);
+    forward.edge.dependent = .{ .kind = .document, .interpretation = interpretation };
     forward.edge.privileges = c.KVAuthority.read;
     access.denied_privileges = .{ .id = metadata.authorization, .mask = c.KVAuthority.read };
     try t.expectError(error.CatalogDenied, catalog.dependencyOperation(forward, .accept, access.policy()));
     access.denied_privileges = null;
-    // The unpublished Document owns its metadata independently of data rights.
-    access.denied_resource = native.resource;
+    // Owning the dependent declaration does not require read access to its data.
+    access.denied_privileges = .{ .id = tree.properties.authorization, .mask = c.DocumentAuthority.read };
     catalog.store.lose_reply = true;
     try t.expectError(error.LostAcknowledgement, catalog.dependencyOperation(forward, .accept, access.policy()));
     catalog.store.lose_reply = false;
@@ -8588,15 +8597,13 @@ test "direct KV and Document dependencies preserve kind rights recovery and DROP
     const first = (try catalog.dependencyOperation(forward, .inspect, access.policy())).outcome;
     try t.expect(first.changed and first.phase == .applied);
     try t.expectEqualDeep(first, (try catalog.dependencyOperation(forward, .accept, access.policy())).outcome);
-    access.denied_resource = null;
-    access.initialization = try native.initialization(alloc);
-    _ = try catalog.resourceOperation(document, .execute, access.policy());
-    var reverse = dependencyBinding(try native.interpretation(alloc), 4, 7);
+    access.denied_privileges = null;
+    var reverse = dependencyBinding(interpretation, 4, 7);
     reverse.edge.dependent = .{ .kind = .kv, .interpretation = metadata.interpretation.interpretation };
     reverse.edge.privileges = a.select;
-    access.denied_resource = native.resource;
+    access.denied_privileges = .{ .id = tree.properties.authorization, .mask = c.DocumentAuthority.read };
     try t.expectError(error.CatalogDenied, catalog.dependencyOperation(reverse, .accept, access.policy()));
-    access.denied_resource = null;
+    access.denied_privileges = null;
     access.denied_metadata = metadata.authorization;
     try t.expectError(error.CatalogDenied, catalog.dependencyOperation(reverse, .accept, access.policy()));
     access.denied_metadata = null;
@@ -8615,10 +8622,12 @@ test "direct KV and Document dependencies preserve kind rights recovery and DROP
     kv_drop.binding.intent = try kv_drop.intent.digest(alloc);
     try t.expectEqual(.dependency, (try catalog.admit(kv_drop, access.policy())).reason);
     var document_drop = document;
-    document_drop.operation = 7;
-    document_drop.expected = try native.interpretation(alloc);
-    document_drop.action = .drop;
-    try t.expectEqual(.dependency, (try catalog.resourceOperation(document_drop, .admit, access.policy())).operation.reason);
+    document_drop.binding.identity.operation = 7;
+    document_drop.binding.expected_definition = interpretation;
+    document_drop.binding.action = .drop;
+    document_drop.intent.action = .drop;
+    document_drop.binding.intent = try document_drop.intent.digest(alloc);
+    try t.expectEqual(.dependency, (try catalog.admitDocumentTree(document_drop, access.policy())).reason);
     // Closing known edges needs dependent ownership, even after source reads
     // are revoked. Original registration receipts remain independently visible.
     access.denied_privileges = .{ .id = metadata.authorization, .mask = c.KVAuthority.read };
@@ -8627,20 +8636,20 @@ test "direct KV and Document dependencies preserve kind rights recovery and DROP
     close.action = .remove;
     try t.expect((try catalog.dependencyOperation(close, .accept, access.policy())).outcome.changed);
     access.denied_privileges = null;
-    access.denied_resource = native.resource;
+    access.denied_privileges = .{ .id = tree.properties.authorization, .mask = c.DocumentAuthority.read };
     close = reverse;
     close.operation = 9;
     close.action = .remove;
     try t.expect((try catalog.dependencyOperation(close, .accept, access.policy())).outcome.changed);
-    access.denied_resource = null;
+    access.denied_privileges = null;
     try t.expectEqualDeep(first, (try catalog.dependencyOperation(forward, .accept, access.policy())).outcome);
     try t.expectEqualDeep(second, (try catalog.dependencyOperation(reverse, .accept, access.policy())).outcome);
     kv_drop.binding.identity.operation = 10;
     _ = try catalog.admit(kv_drop, access.policy());
     try t.expect((try catalog.perform(kv_drop.binding, access.policy())) == .committed);
-    document_drop.operation = 11;
-    _ = try catalog.resourceOperation(document_drop, .admit, access.policy());
-    try t.expect((try catalog.resourceOperation(document_drop, .execute, access.policy())).operation.retired);
+    document_drop.binding.identity.operation = 11;
+    _ = try catalog.admitDocumentTree(document_drop, access.policy());
+    try t.expect((try catalog.documentTreeOperation(document_drop.binding, .execute, access.policy())).operation.resulting.?.stored.retired);
 }
 
 const AutomaticQueueTransferFixture = struct {

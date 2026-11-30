@@ -36,7 +36,7 @@ const StreamMaintenanceProof = struct {
     next_probe: u64 = 632000,
     probe: ?u64 = null,
 };
-const Profile = struct { stream_maintenance: ?StreamMaintenanceProof = null, stream: ?StreamProof = null, log_saved: ?[]const u8 = null, maintenance: ?Maintenance.State = null, dependency_growth: ?Dependencies.GrowthState = null, resource_growth: ?NamedResources.GrowthState = null, selected_login: ?u64 = null, growth: ?Growth.State = null, definition: g.Definition, catalog: c.DirectCatalog.Configuration, role: u64, saved: ?Saved = null, lifecycle: ?Lifecycle.State = null, conditions: ?Conditions.State = null, delegation: ?Delegation.State = null, history: ?History.State = null, captured: ?Captured.State = null, follow: ?Follow.State = null, maintained: ?[2]Maintained.State = null, dependencies: ?Dependencies.State = null, named_resources: ?NamedResources.State = null };
+const Profile = struct { stream_maintenance: ?StreamMaintenanceProof = null, stream: ?StreamProof = null, log_saved: ?[]const u8 = null, maintenance: ?Maintenance.State = null, dependency_growth: ?Dependencies.GrowthState = null, resource_growth: ?NamedResources.Growth.State = null, selected_login: ?u64 = null, growth: ?Growth.State = null, definition: g.Definition, catalog: c.DirectCatalog.Configuration, role: u64, saved: ?Saved = null, lifecycle: ?Lifecycle.State = null, conditions: ?Conditions.State = null, delegation: ?Delegation.State = null, history: ?History.State = null, captured: ?Captured.State = null, follow: ?Follow.State = null, maintained: ?[2]Maintained.State = null, dependencies: ?Dependencies.State = null, named_resources: ?NamedResources.State = null };
 const Admin = @import("fixture_direct_client_admin").Admin;
 
 fn key(seed: u8) !p.Ed25519.KeyPair {
@@ -793,10 +793,10 @@ noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args
     } else if (std.mem.eql(u8, args[2], "resource-growth-write")) {
         const checkpoint = try std.fmt.allocPrint(init.gpa, "{s}.resource-growth", .{args[3]});
         defer init.gpa.free(checkpoint);
-        profile.resource_growth = try NamedResources.growthWrite(init, client, admin, profile.role, checkpoint);
+        profile.resource_growth = try NamedResources.Growth.write(init, client, profile.role, checkpoint);
         try save(init, args[3], profile.*);
-    } else if (std.mem.eql(u8, args[2], "resource-growth-recover")) {
-        try NamedResources.growthRecover(init.gpa, client, profile.resource_growth.?);
+    } else if (std.mem.eql(u8, args[2], "resource-growth-recover") or std.mem.eql(u8, args[2], "resource-growth-close")) {
+        try NamedResources.Growth.verify(init.gpa, client, profile.resource_growth.?, std.mem.eql(u8, args[2], "resource-growth-close"));
     } else if (std.mem.eql(u8, args[2], "prepared-lifetime")) {
         try @import("fixture_direct_table_prepared").run(init.gpa, client, admin, profile.role);
     } else if (std.mem.eql(u8, args[2], "projection")) {
@@ -810,37 +810,25 @@ noinline fn otherPhase(init: std.process.Init, client: c.DirectTableClient, args
     } else if (std.mem.eql(u8, args[2], "resource-save")) {
         var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
         defer prepared_arena.deinit();
-        var preparing = client;
-        preparing.allocator = prepared_arena.allocator();
-        profile.named_resources = try NamedResources.prepare(preparing, admin, profile.role);
+        profile.named_resources = try NamedResources.prepare(&prepared_arena, client, profile.role);
         try save(init, args[3], profile.*);
     } else if (std.mem.eql(u8, args[2], "resource-admit")) {
-        try NamedResources.admit(client, profile.named_resources.?);
-    } else if (std.mem.startsWith(u8, args[2], "resource-prepare-")) {
-        const index = try std.fmt.parseInt(u8, args[2]["resource-prepare-".len..], 10);
-        if (index > 1) return error.UnexpectedPhase;
-        try NamedResources.allocationPlan(client, profile.named_resources.?, index);
-    } else if (std.mem.startsWith(u8, args[2], "resource-allocate-")) {
-        const index = try std.fmt.parseInt(u8, args[2]["resource-allocate-".len..], 10);
-        if (index > 1) return error.UnexpectedPhase;
-        try NamedResources.allocate(client, admin, profile.named_resources.?, index);
-    } else if (std.mem.startsWith(u8, args[2], "resource-initialize-")) {
-        const phase = try std.fmt.parseInt(u8, args[2]["resource-initialize-".len..], 10);
-        if (phase > 2) return error.UnexpectedPhase;
-        try NamedResources.initialize(init.io, client, admin, profile.named_resources.?, phase);
+        try NamedResources.uncertain(client, profile.named_resources.?, .admitted);
+    } else if (std.mem.eql(u8, args[2], "resource-initialize")) {
+        try NamedResources.uncertain(client, profile.named_resources.?, .initializing);
     } else if (std.mem.eql(u8, args[2], "resource-publish")) {
-        try NamedResources.publish(client, profile.named_resources.?);
+        try NamedResources.uncertain(client, profile.named_resources.?, .complete);
     } else if (std.mem.eql(u8, args[2], "resource-dependency-save")) {
         profile.named_resources.?.dependencies = try NamedResources.dependencyPlan(client, profile.named_resources.?);
         try save(init, args[3], profile.*);
     } else if (std.mem.eql(u8, args[2], "resource-dependency-register")) {
         try NamedResources.dependencyUncertain(client, profile.named_resources.?, false);
     } else if (std.mem.eql(u8, args[2], "resource-dependency-recover")) {
-        try NamedResources.dependencyRecover(client, admin, profile.named_resources.?);
+        try NamedResources.dependencyRecover(client, profile.named_resources.?);
     } else if (std.mem.eql(u8, args[2], "resource-dependency-remove")) {
         try NamedResources.dependencyUncertain(client, profile.named_resources.?, true);
     } else if (std.mem.eql(u8, args[2], "resource-verify")) {
-        try NamedResources.verify(init.io, client, admin, profile.named_resources.?);
+        try NamedResources.verify(client, admin, profile.role, profile.named_resources.?);
     } else if (std.mem.eql(u8, args[2], "dependency-prepare")) {
         var prepared_arena = std.heap.ArenaAllocator.init(init.gpa);
         defer prepared_arena.deinit();

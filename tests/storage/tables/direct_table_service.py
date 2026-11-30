@@ -501,17 +501,20 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                             result = json.loads(data)["result"]
                             if "committed" in next(iter(result.values())):
                                 accepted_inspections.append((body, result))
-                        resource = envelope["action"].get("resource_operation")
-                        if mode == "resources" and resource and resource["binding"]["operation"] in (80000, 80001) and resource["command"] != "inspect" and response.status == 200:
-                            parsed = json.loads(data)
-                            operation = parsed["result"]["resource_operation"]["operation"]
-                            identity = (resource["binding"]["operation"], operation["phase"])
-                            if identity not in resource_faults:
-                                assert operation["binding"] == resource["binding"]
-                                assert operation["phase"] in ("admitted", "prepared", "allocated", "complete")
-                                parsed["context"][0] ^= 1
-                                data = json.dumps(parsed).encode()
-                                resource_faults.add(identity)
+                        document = envelope["action"].get("document_tree_admit") or envelope["action"].get("document_tree_operation")
+                        if mode == "resources" and document and document.get("command") != "inspect" and response.status == 200:
+                            binding = document["binding"]
+                            if binding["identity"]["operation"] in (300000, 300004):
+                                parsed = json.loads(data)
+                                result = parsed["result"]
+                                operation = result["document_tree_admitted"] if "document_tree_admitted" in result else result["document_tree_operation"]["operation"]
+                                identity = (binding["identity"]["operation"], operation["phase"])
+                                if identity not in resource_faults:
+                                    assert operation["binding"] == binding
+                                    assert operation["phase"] in ("admitted", "initializing", "complete")
+                                    parsed["context"][0] ^= 1
+                                    data = json.dumps(parsed).encode()
+                                    resource_faults.add(identity)
                         dependency = envelope["action"].get("dependency_operation")
                         if (mode in ("dependencies", "resources") and dependency and dependency["command"] == "accept"
                                 and dependency["binding"]["operation"] in ((70001, 70002) if mode == "dependencies" else (83000, 83001, 83010, 83011))
@@ -1368,28 +1371,19 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                 print(f"Direct dependency growth: 139 retained edges, bounded forward/reverse pages, current redaction and RESTRICT, original receipt after node SIGKILL/restart passed ({fault['requests']} typed calls).", flush=True)
                 return
             if mode == "resource-growth":
-                # Aggregate setup includes 139 real native owners and initialized
-                # values. Individual caller requests retain their 30-second cap;
-                # this is a growth/recovery proof, not an interactive latency gate.
-                # Allow the complete native provisioning/initialization schedule
-                # a separate 90-minute budget; its cost grows with retained state.
+                # Each collection holds an independently accepted change and revision pin.
                 subprocess.run([caller, endpoint, "resource-growth-write", str(profile)], check=True, timeout=5400)
                 saved = profile.read_bytes()
                 pending = Path(str(profile) + ".resource-growth").read_bytes()
-                # Directory/value readback is a separate bounded phase, both
-                # before and after replacement. Keep every original assertion
-                # without charging the readback to the provisioning deadline.
-                print("Named resource growth: verifying all resources before replacement.", flush=True)
                 subprocess.run([caller, endpoint, "resource-growth-recover", str(profile)], check=True, timeout=900)
                 authority.kill()
                 authority.wait(timeout=15)
                 authority = None
                 authority = start()
-                print("Named resource growth: verifying all resources after SIGKILL/restart.", flush=True)
-                subprocess.run([caller, endpoint, "resource-growth-recover", str(profile)], check=True, timeout=900)
+                subprocess.run([caller, endpoint, "resource-growth-close", str(profile)], check=True, timeout=900)
                 assert profile.read_bytes() == saved
                 assert Path(str(profile) + ".resource-growth").read_bytes() == pending
-                print(f"Named resource growth: 139 initialized KV/Document objects, typed values and eight-entry directory pages, original first receipt after node SIGKILL/restart passed ({fault['requests']} typed catalog calls).", flush=True)
+                print(f"Document growth: 139 declared collections, signed values and original pins verified before and after owner loss; original DDL receipt recovered, all pins released ({fault['requests']} catalog calls).", flush=True)
                 return
             if mode == "authorization":
                 subprocess.run([caller, endpoint, "initialize", str(profile)], check=True, timeout=60)
@@ -1606,7 +1600,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
             if mode == "resources":
                 subprocess.run([caller, endpoint, "resource-save", str(profile)], check=True, timeout=180)
                 saved = profile.read_bytes()
-                phases = ("admit", "prepare-0", "allocate-0", "prepare-1", "allocate-1", "initialize-0", "initialize-1", "initialize-2", "publish")
+                phases = ("admit", "initialize", "publish")
                 for phase in phases:
                     subprocess.run([caller, endpoint, f"resource-{phase}", str(profile)], check=True, timeout=180)
                     assert profile.read_bytes() == saved, "Recovery changed the original resource binding"
@@ -1627,10 +1621,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None, station_case=None, 
                     if phase == "register":
                         subprocess.run([caller, endpoint, "resource-dependency-recover", str(profile)], check=True, timeout=180)
                 subprocess.run([caller, endpoint, "resource-verify", str(profile)], check=True, timeout=240)
-                assert resource_faults == {(identity, phase) for identity in (80000, 80001) for phase in ("admitted", "prepared", "allocated", "complete")}, resource_faults
+                assert resource_faults == {(identity, phase) for identity in (300000, 300004) for phase in ("admitted", "initializing", "complete")}, resource_faults
                 assert profile.read_bytes() == saved
                 assert dependency_faults == {83000, 83001, 83010, 83011}, dependency_faults
-                print(f"Named resources: {fault['requests']} typed catalog calls, 8 withheld stage replies, 4 withheld dependency replies and 11 abrupt node replacements, unchanged saved declarations and dependency bindings, serialized original caller allocation without data grants, actual Station Document initialization and publication, current data revocation, both graph directions, DROP RESTRICT and explicit original-edge cleanup passed.")
+                print(f"Partitioned Documents: {fault['requests']} catalog calls; both named collections recovered original admission, initialization, publication and dependency receipts. Revocation, rename, DROP and historical read closure passed.", flush=True)
                 return
             if mode == "dependencies":
                 subprocess.run([caller, endpoint, "dependency-prepare", str(profile)], check=True, timeout=180)

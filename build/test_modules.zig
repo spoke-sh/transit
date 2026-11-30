@@ -84,7 +84,7 @@ const specs = [_]Spec{
     .{ .id = .direct_exchange_workers, .path = "tests/query/execution/direct_exchange_workers.zig", .fixtures = &.{ .direct_captured_query, .direct_maintained_query, .direct_relational_exchanges }, .packages = &.{"transit_query"} },
     .{ .id = .direct_follow_query, .path = "tests/query/execution/direct_follow_query.zig", .fixtures = &.{.direct_captured_query}, .packages = &.{ "transit_query", "transit_serving" } },
     .{ .id = .direct_maintained_query, .path = "tests/query/execution/direct_maintained_query.zig", .fixtures = &.{.direct_captured_query}, .packages = &.{ "transit_query", "transit_station_app" } },
-    .{ .id = .direct_named_resources, .path = "tests/catalog/tables/direct_named_resources.zig", .packages = &.{ "transit_catalog", "transit_station_app" } },
+    .{ .id = .direct_named_resources, .path = "tests/catalog/tables/direct_named_resources.zig", .packages = &.{"transit_catalog"} },
     .{ .id = .direct_kv, .path = "tests/catalog/tables/direct_kv.zig", .packages = &.{ "transit_catalog", "transit_data_client" } },
     .{ .id = .direct_state_transaction, .path = "tests/catalog/tables/direct_state_transaction.zig", .packages = &.{ "transit_catalog", "transit_data_client" } },
     .{ .id = .managed_table, .path = "tests/catalog/tables/managed_table.zig", .packages = &.{ "transit_query", "transit_sql_service", "transit_serving_http" } },
