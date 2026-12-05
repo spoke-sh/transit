@@ -18675,7 +18675,7 @@
       ]
     }
   ],
-  "baseline": "docs/roadmap/development-workflow-baseline.json",
+  "baseline": "tests/runner/development-workflow-baseline.json",
   "qualification_audit": "docs/roadmap/development-workflow-audit.md",
   "sdk_import": {
     "repository": "spoke-sh/transit-sdks",

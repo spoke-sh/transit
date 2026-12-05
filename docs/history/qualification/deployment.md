@@ -462,7 +462,7 @@ passes; the earlier Table recovery and installed-session failures remain open.
 
 ## Server delivery ownership — 2026-11-14
 
-The [implementation plan](../../roadmap/transit-server-delivery-implementation.md)
+The [implementation plan](../../roadmap/03-live-storage-and-sql-cutover.md)
 removes the standalone courier executable while preserving server-owned delivery
 and the external Kubernetes/Substrate profile. Current behavior belongs to the
 [server guide](../../../apps/transit-cli/docs/server.md#external-worker-composition)
@@ -619,7 +619,7 @@ private credentials and retained installation data are not committed.
 
 ## Server ownership of Station services — 2026-11-14
 
-The [implementation plan](../../roadmap/transit-server-station-implementation.md) moves
+The [implementation plan](../../roadmap/03-live-storage-and-sql-cutover.md) moves
 the existing Station observer and lifecycle library into server-owned roles and retires
 the standalone executable. Current registration, authority, recovery and placement
 limits belong to the [server

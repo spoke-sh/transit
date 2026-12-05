@@ -1,14 +1,22 @@
 # 29. Enterprise identity and the Control & Policy Plane
 
-[Roadmap](README.md) · **Status:** In Progress ([implementation plan](#implementation-plan--2026-10-30); [delivered evidence](#delivered-implementation-evidence--2026-10-30))
+[Roadmap](README.md) · **Status:** In Progress
 
-Let an enterprise admit humans and agents through its identity infrastructure,
-then explain which data, branches and operations each participant may use now.
-Formalize authentication, identity bindings, delegation and policy evaluation
-around the existing authorization graph. SQL `GRANT`/`REVOKE`, SDK operations,
-MCP and application interfaces use the same owners; ingress adds no grant store.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-## Prerequisites and scope
+## Outcome and scope
+
+Enforce shared identity, policy, disclosure and resource controls through public operations.
+
+**Next delivery:** Integrate the delivered policy foundations into real admission and disclosure paths, then qualify revocation and resource-control races.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Prerequisites and scope
 
 Build on the [data lifecycle](01-declarative-data-lifecycle.md),
 [historical identities](10-standards-and-catalogs.md),
@@ -25,7 +33,7 @@ acceptance; process/effect owners enforce execution and dispatch authority.
 Application reasoning and task delegation remain application responsibilities;
 the shared plane validates the resulting authorization delegation.
 
-## Delivery sequence
+### Required capability coverage
 
 1. **Define a shared access context.** Preserve authenticated actor, represented
    subject where applicable, enterprise/realm binding, client application,
@@ -113,7 +121,7 @@ the shared plane validates the resulting authorization delegation.
    current inspection rights. Reuse existing policy publication/recovery and
    migrate all adapters together when a current-v1 contract changes.
 
-## Formal model follow-through
+### Formal model follow-through
 
 Own the [A6 authorization/delegation candidate](24-formal-semantics-and-correspondence.md#a6-authorization-delegation-and-protected-publication)
 after actor/subject, membership freshness and restriction composition settle.
@@ -123,66 +131,11 @@ proofs or graph models to independent access-decision fixtures across adapters.
 State permitted monotonicity assumptions and deferred claims explicitly; no
 abstract lattice may introduce deny semantics or a second grant authority.
 
-## Completion evidence
-
-Use an independent identity-provider fixture and real SQL/SDK/HTTP callers.
-Exercise issuer/subject collisions, wrong audience, rotation, expired credentials,
-stale groups, offboarding, provider outage, conflicting management sources,
-delegation attenuation, security-barrier RLS non-leakage (confirming that
-division-by-zero, `type_error` cells and zone-map/index statistics on unauthorized
-rows never leak through user predicates), dynamic column masking across SQL/Flight/MCP,
-crypto-shredding and audited cross-branch purge receipts, WLM resource-group isolation
-under concurrent agent/scan bursts and revocation between pages. An agent must fail to claim
-another subject or borrow its represented user's approval power. Prove that
-branch-only and protected-destination policies cannot be bypassed through a
-different adapter, including native operations. Inspect an original accepted
-operation after a lost reply without granting access to revoked data.
-
-Record actual propagation bounds and failure profiles. These checks do not
-establish cross-realm federation or a universal IAM-provider compatibility claim.
-
-## Primary references
+### Primary references
 
 - [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html): authentication and identity claims.
 - [OAuth token exchange](https://www.rfc-editor.org/rfc/rfc8693.html): actor/subject delegation mechanisms.
 - [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) and [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization): protocol integration candidates, subject to selected provider/host evidence.
-
-## Implementation plan — 2026-10-30
-
-### Plan basis and starting point
-
-This plan starts from `origin/main` at commit `04f6c692b` (2026-10-30) and coordinates Milestone 28's nine delivery steps and formal verification obligations across the completed foundations on `origin/main` and the active/upcoming milestones in Phases I–VI. Planning does not change runtime status: Milestone 28 remains `Planned` until its implementation and qualification gates pass.
-
-- **Completed and delivered foundations on `origin/main` (`04f6c692b`):**
-  - **[Milestone 1](01-declarative-data-lifecycle.md) & [Milestone 2](02-storage-and-query-performance.md):** Neutral data/definition identities (`Scope`, `Object`, `DefinitionId`, `Operation`, `Position`, `Snapshot` in [`packages/zig/transit-protocol/src/DataLifecycle.zig`](../../packages/zig/transit-protocol/src/DataLifecycle.zig)), `TransitLog` (`TWAL1`), `TransitObjectStore` immutable `.tseg` segments and `.tdel` Roaring deletion vectors (`RBC1`), `NvmeCache`, `PartitionLease`, and native RBAC (`declarative_authorization` in [`contracts/AUTHORIZATION_V1.md`](../../contracts/AUTHORIZATION_V1.md) and [`packages/zig/transit-protocol/src/Authorization.zig`](../../packages/zig/transit-protocol/src/Authorization.zig)).
-  - **[Milestone 3](03-live-storage-and-sql-cutover.md), [Milestone 6](06-streams-queues-and-durable-runtime.md) & [Milestone 7](07-document-storage-and-station-decoupling.md):** Direct Data Plane and Control & Policy Plane (`DirectCatalog`, `TablePartition`, `StreamPartition`, `QueuePartition`, `DocumentPartition`, `KVPartition`) decoupled from `Station` actor turns (`AccountRuntime`/`Ledger` `STATE_V1`), with domain-specific authority bindings in [`TableAuthority.zig`](../../packages/zig/transit-catalog/src/TableAuthority.zig), [`LogAuthority.zig`](../../packages/zig/transit-catalog/src/LogAuthority.zig), [`KVAuthority.zig`](../../packages/zig/transit-catalog/src/KVAuthority.zig), [`DocumentAuthority.zig`](../../packages/zig/transit-catalog/src/DocumentAuthority.zig), and [`DirectReadDelegation.zig`](../../packages/zig/transit-catalog/src/DirectReadDelegation.zig).
-  - **[Milestone 4](04-statement-results-and-consumption.md) & [Milestone 5](05-transactions-and-atomic-composition.md):** Transport-independent `SQL_RESULTS_V1` (`ResultSet`, `Batch`, `Window`, `Progress`, and `Observation.validateDisclosure` / `holdDisclosure` in [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig)), multi-Table serializable transactions (`DirectTransaction`, `TableTransaction`, common cuts `0x54584331`), durable client-token deduplication (`DirectClientToken.zig`), and warm snapshot leases (`ReadCache.zig`).
-  - **[Milestone 8](08-gateway-architecture-and-protocol-ingress.md) & [Milestone 9](09-client-foundation-and-language-apis.md):** Co-hosted `DatabaseRuntime`, event-driven recovery, pure sans-I/O wire protocol codecs (`transit-postgres`, `transit-mysql`, `TSR1`, `transit-flight`, `transit-serving-http`), and the shared `transit-data-client` / `transit-sql-client` foundation.
-  - **[Milestone 10](10-standards-and-catalogs.md):** Manifest-backed historical catalog cuts (`HistoricalCatalog.zig` with `ManifestCut`, `GrantSet` checked at `current_policy_epoch`, `ViewDescriptor` with `security_invoker`, `PropertyGraphDescriptor`, `ForeignTableDescriptor`), 5-state `TableConstraints.zig` (`evaluateCheckRow`, `ForeignKeyConstraint`), zero-work `EXPLAIN` trait summaries (`OperatorTraits.zig`), companion types (`Range.zig`, `VectorMetric.zig`, `DecimalArithmetic.zig` with pinned `TzdbVersion` $\kappa_{\text{tz}}$), and `StandardsLedger.zig`.
-  - **[Milestone 14](14-sql-and-dataflows.md):** Analytical SQL (`AnalyticalSql.zig`), bitemporal `AS OF JOIN` and `CHANGES(...)` / `STREAM_SLICE(...)` TVFs (`BitemporalAndTvf.zig`), incremental DBSP Z-set evaluation (`FuzeDelta.zig`), and the 5-state computation lifecycle (`ManagedDataflow.zig`: `Published`, `Authorized`, `Active`, `Suspended`, `Retired`).
-  - **[Milestone 15](15-data-structures-and-performance.md) & [Milestone 16](16-vectorized-strings-and-search.md):** Hierarchical memory accounting (`transit-memory`: [`Budget.zig`](../../packages/zig/transit-memory/src/Budget.zig), [`Quota.zig`](../../packages/zig/transit-memory/src/Quota.zig), [`Workspace.zig`](../../packages/zig/transit-memory/src/Workspace.zig) with `release(erase: true)` `std.crypto.secureZero`, [`Pool.zig`](../../packages/zig/transit-memory/src/Pool.zig), [`Slab.zig`](../../packages/zig/transit-memory/src/Slab.zig), [`AllocationProbe.zig`](../../packages/zig/transit-memory/src/AllocationProbe.zig)), 16-byte collation-prefixed `GermanString.zig`, `PerfectHash.zig`, and vectorized 256-doc Block-Max WAND BM25 & hybrid search (`TSearchSegment.zig`, `VectorizedSearch.zig`, `HybridSearch.zig`).
-  - **[Milestone 22](22-branches-merges-and-restore.md):** Multi-branch lifecycle (`BranchLifecycle.zig` with `BranchRegistry`, `BranchMergePolicy`, `BranchPrivilege`, `BranchGrantSet`), segment-skipping 2-way/3-way `DIFF` and `DIFF_SCHEMA` with 5-state `IS CONFLICT` cells (`BranchDiff.zig`), and reviewed 3-way merge, forward restore, and incremental remote sync (`BranchMergeRestore.zig`).
-  - **[Milestone 30](30-published-resources-and-investigations.md):** Transport-independent `PublishedResource.zig` (`PBR1`), `DisclosurePolicy.zig` (`CallerAccessContext`, `DelegationGrant`, `PublicationAttestation`, `DisclosureBoundary` with $k$-anonymity `min_group_cardinality` and 5-state `type_error` scrubbing, `effectiveAudienceHash`), `InvestigationBasis.zig` (`INV1`), and `Attribution.zig` (`ATB1`).
-- **In-progress and planned upstream, sibling, and downstream milestones:**
-  - **[Milestone 11](11-indexing-and-access-paths.md), [Milestone 17](17-data-centric-compilation-and-specialization.md), [Milestone 18](18-document-profiles-and-gateway-exchange-lifecycle.md), [Milestone 19](19-geospatial-and-spatio-temporal-computing.md) & [Milestone 20](20-multi-model-and-foreign-relations.md):** Secondary indexes and key-range SSI (`M11`), data-centric pipeline fusion and AOT Zig query compilation (`M15`), multi-format Document Profiles and gateway exchange capture (`M16`), 2D/3D geospatial/volumetric types ($\kappa_{\text{spatial}}$) and `RTREE`/`S2`/`OCTREE` indexes (`M17`), and property-graph / foreign-table / hybrid-search composition (`M18`).
-  - **[Milestone 23](23-service-and-sdk-coverage.md), [Milestone 24](24-formal-semantics-and-correspondence.md) & [Milestone 36](36-programming-model.md):** Language SDK coverage (`M21`), formal Lean 4 and TLA+ verification (`M22` candidate `A6: PolicyLattice.lean` and temporal revocation/freshness models), and complete direct/Station/mixed application composition (`M34`).
-  - **[Milestone 25](25-storage-providers-and-concurrency.md), [Milestone 26](26-replication-and-failover.md), [Milestone 27](27-operations-and-recovery.md) & [Milestone 28](28-clustered-execution.md):** Distributed storage providers and KMS/BYOK envelope encryption (`M23`), replication and failover (`M24`), transaction-consistent backup/PITR/restore (`M25`), and clustered execution (`M26`).
-  - **[Milestone 31](31-reviewed-data-collaboration.md), [Milestone 32](32-board-reimplementation.md), [Milestone 33](33-mcp-service-and-apps.md), [Milestone 34](34-reactive-context-and-agent-activation.md), [Milestone 35](35-recorded-mcp-integrations.md), [Milestone 43](43-deductive-rules-datalog-and-equivalence-graphs.md), [Milestone 44](44-hardware-design-rtl-and-eda-verification.md) & [Milestone 45](45-sql-grammar-and-dialect-ergonomics.md):** Versioned branch proposals and intent-bound human approval (`M29`), Board workbench (`M30`), MCP service and interactive Apps (`M31`), reactive agent activation (`M32`), recorded outbound MCP (`M33`), RLS-checked deductive derivation witnesses (`M41`), Spatial-RLS compartmentalization for third-party semiconductor IP macros (`M42`), and cross-dialect SQL grammar harmonization (`M43`).
-
-### Pre-implementation source audit (`04f6c692b` baseline)
-
-| Delivery step | Current source owners on `origin/main` | Delivered baseline at `04f6c692b` | Remaining gap for Milestone 28 |
-| --- | --- | --- | --- |
-| **1. Shared access context** | [`contracts/AUTHORIZATION_V1.md`](../../contracts/AUTHORIZATION_V1.md), [`packages/zig/transit-protocol/src/Authorization.zig`](../../packages/zig/transit-protocol/src/Authorization.zig), [`packages/zig/transit-catalog/src/TableAuthority.zig`](../../packages/zig/transit-catalog/src/TableAuthority.zig), [`packages/zig/transit-catalog/src/DisclosurePolicy.zig`](../../packages/zig/transit-catalog/src/DisclosurePolicy.zig), [`packages/zig/transit-query/src/QueryAuthorization.zig`](../../packages/zig/transit-query/src/QueryAuthorization.zig) | `Authorization.Claim` / `Verified` binds `realm`, `principal`, `login_role`, `role`, `credential_epoch`, `audience`, and 32-byte `context` signed with Ed25519. `DisclosurePolicy.CallerAccessContext` (M29) prototypes `caller_principal`, `delegation`, and `service_transport_principal`. | Unify a canonical, wire-validated `AccessContext` (`ACCESS_CONTEXT_V1`, magic `ACTX1` / `0x41435458`) in `transit-protocol` and `transit-catalog` preserving `authenticated_actor`, `represented_subject`, `realm_id`, `enterprise_binding` (`issuer_id`, `external_subject`), `client_app_id`, `delegation_chain`, `assurance_level` (`aal1`, `aal2`, `aal3`), `authenticated_at_ns`, `verified_attributes` (for ABAC/RLS), `target_object`/`branch_id`, `audience`, and `policy_epoch`. |
-| **2. Enterprise authentication & membership (OIDC, Workload Identity, SCIM 2.0)** | [`contracts/AUTHORIZATION_V1.md`](../../contracts/AUTHORIZATION_V1.md), [`contracts/SQL_SESSION_V1.md`](../../contracts/SQL_SESSION_V1.md), [`apps/transit-sql-gateway/`](../../apps/transit-sql-gateway), [`docs/handbook/reference/security.md`](../handbook/reference/security.md) | Native authentication uses Ed25519 credentials (`Authorization.Credential`); SQL gateway supports SCRAM-SHA-256 (PostgreSQL), `caching_sha2_password` (MySQL), and local peer credentials. `AUTHORIZATION_V1.md` line 354 explicitly rejects identity federation. | Define `IDENTITY_FEDERATION_V1` (`IDF1` / `0x49444631`): trusted `OidcIssuerProfile` registry, JWKS key rotation (`kid` pinning + grace window), `aud`/`iss`/`exp`/`nbf` validation, login `id_token` vs. API/workload `access_token` separation, stable `(issuer_id, sub) -> PrincipalId` bindings, and SCIM 2.0 provisioning/deprovisioning (`scim_v2`) with strict ownership isolation so external IAM sync can **never** override local revocations/restrictions or recreate revoked access. |
-| **3. Freshness, offboarding & provider outage behavior** | [`packages/zig/transit-catalog/src/TableAuthority.zig`](../../packages/zig/transit-catalog/src/TableAuthority.zig), [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig), [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig) | Native `TableAuthority.Source.finish` and `Observation.validateDisclosure` recheck `policy_epoch` and native guards before disclosing each batch; missing policy fails closed. | Formalize `MembershipFreshnessPolicy`: distinguish JWT expiry (`exp`) from external group/membership freshness (`max_membership_staleness_ms`), enforce bounded offboarding propagation into `policy_epoch`, fail closed (`error.IdentityVerificationUnavailable`) when an IdP is unreachable past the staleness bound, and emit credential- and payload-free `AccessAuditRecord`s. |
-| **4. Bounded delegation, attenuation, declarative secrets & human-only approval** | [`packages/zig/transit-catalog/src/DirectReadDelegation.zig`](../../packages/zig/transit-catalog/src/DirectReadDelegation.zig) (`TRG1`), [`packages/zig/transit-catalog/src/DirectReadBorrow.zig`](../../packages/zig/transit-catalog/src/DirectReadBorrow.zig), [`packages/zig/transit-catalog/src/DisclosurePolicy.zig`](../../packages/zig/transit-catalog/src/DisclosurePolicy.zig) (`DelegationGrant`) | `DirectReadDelegation` (`TRG1`) delegates single-table pin/read authority to a query executor; `DisclosurePolicy.DelegationGrant` scopes agent access to `PublishedResource` IDs. | Generalize into `DELEGATION_V1` (`DLG1` / `0x444C4731`) and `SECRET_MANAGER_V1` (`SEC1` / `0x53454331`): distinct `actor_principal` and `subject_principal`, scoped `audience`, `allowed_actions`, `allowed_objects`/`branches`, `rls_attribute_attenuation`, `max_delegation_depth`, and `expires_at_policy_epoch`; declarative SQL `SECRET` catalog (`CREATE SECRET`, `ALTER SECRET`, `DROP SECRET`, `SHOW SECRETS`, `GRANT USAGE ON SECRET`) with URI `SCOPE`/`AUDIENCE`/`TLS_POLICY` matching and `rotation_epoch` fencing; stateful OAuth 2.1 + PKCE `S256` challenge-response and lease-refresh dataflow state machine; `human_only` intent-bound step-up approval (`ApprovalAttestation` with separation of duties); and OAuth 2.0 Token Exchange (RFC 8693) and MCP enterprise authorization (`M31`). |
-| **5. Branch & publication policy across all owners** | [`packages/zig/transit-catalog/src/BranchLifecycle.zig`](../../packages/zig/transit-catalog/src/BranchLifecycle.zig) (`BranchMergePolicy`, `BranchPrivilege`, `BranchGrantSet`), [`packages/zig/transit-catalog/src/BranchMergeRestore.zig`](../../packages/zig/transit-catalog/src/BranchMergeRestore.zig) | `BranchLifecycle` defines `allow_merge`, `merge_disabled`, `protected_head` and 5 privileges (`create`, `read`, `write`, `merge`, `restore`). | Expand to all 8 lifecycle actions (`inspect`, `create_branch`, `edit`, `share`, `propose`, `approve`, `merge`, `external_activation`) wired into native `Authorization.zig`, `DirectCatalog.zig`, `DirectTableDispatch.zig`, `DirectStream.zig`, `DirectQueue.zig`, and `DocumentPartition.zig` so `merge_disabled` and `protected_head` reject direct-write bypasses through **every** adapter (SQL, SDK, Flight, native, MCP) with zero assumed deny precedence. |
-| **6. Security-barrier RLS (including 2D/3D Geospatial RLS), CLS & Dynamic Data Masking** | [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig), [`packages/zig/transit-sql-frontend/src/OperatorTraits.zig`](../../packages/zig/transit-sql-frontend/src/OperatorTraits.zig), [`packages/zig/transit-sql-frontend/src/LogicalQuery.zig`](../../packages/zig/transit-sql-frontend/src/LogicalQuery.zig), [`packages/zig/transit-sql-frontend/src/Relational.zig`](../../packages/zig/transit-sql-frontend/src/Relational.zig), [`packages/zig/transit-fuze/src/AnalyticalSql.zig`](../../packages/zig/transit-fuze/src/AnalyticalSql.zig) | `GrantSet` enforces table-level `metadata_only` vs. `select_rows`; `DisclosurePolicy` scrubs restricted 5-state `type_error` cells on published summaries; `BranchMergeRestore` has a hook for remote egress filtering. `AUTHORIZATION_V1.md` line 354 rejects row/column policies. | Deliver `RLS_MASKING_V1` (`RLM1` / `0x524C4D31`): `CREATE/ALTER/DROP POLICY ... USING (...) WITH CHECK (...)` (including M18 2D/3D Geospatial RLS: `ST_CoveredBy`, `ST_3DIntersects`, `S2`/`H3`/`OCT_CELL` coverings), `CREATE/ALTER/DROP MASKING POLICY` (redaction, partial mask, HMAC hash, numeric bucket, spatial cell coarsening), mandatory `SecurityBarrierFilter` in `Fuze` preventing 5-state `type_error` / division-by-zero / zone-map / index side-channel leakage on unauthorized rows, and audience-keyed cache isolation across SQL, Flight, SDKs, Board, M12 dataflows, and MCP. |
-| **7. Right-to-Erasure (GDPR/CCPA), crypto-shredding & audited cross-branch purge** | [`packages/zig/transit-memory/src/Workspace.zig`](../../packages/zig/transit-memory/src/Workspace.zig) (`release(erase: true)`), [`packages/zig/transit-catalog/src/DirectStorageGraph.zig`](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig), [`packages/zig/transit-storage/src/TablePartition.zig`](../../packages/zig/transit-storage/src/TablePartition.zig), [`docs/roadmap/25-storage-providers-and-concurrency.md`](25-storage-providers-and-concurrency.md) | `Workspace.release(true)` zeroes secret/erased memory buffers (`std.crypto.secureZero`); `DirectStorageGraph` walks all catalog/branch/snapshot roots; M24 specifies KMS/BYOK envelope encryption (`DEK`/`KEK`). | Deliver `ERASURE_V1` (`ERS1` / `0x45525331`): combine per-tenant/per-subject envelope `DEK`/`KEK` destruction (crypto-shredding) with an explicitly authorized, auditable cross-branch and cross-snapshot `.tseg` purge compaction workflow that rewrites affected segments across `TablePartition`, `DocumentPartition`, and `StreamPartition`/`QueuePartition` and records tamper-evident, PII-free `ErasureReceipt`s (`ERS1`) without resetting unrelated history. |
-| **8. Hierarchical Workload Management (WLM) & multi-tenant resource groups** | [`packages/zig/transit-memory/src/Quota.zig`](../../packages/zig/transit-memory/src/Quota.zig), [`packages/zig/transit-memory/src/Budget.zig`](../../packages/zig/transit-memory/src/Budget.zig), [`packages/zig/transit-memory/src/Workspace.zig`](../../packages/zig/transit-memory/src/Workspace.zig), [`packages/zig/transit-sql-frontend/src/BudgetDiagnostic.zig`](../../packages/zig/transit-sql-frontend/src/BudgetDiagnostic.zig), [`packages/zig/transit-sql-frontend/src/OperatorTraits.zig`](../../packages/zig/transit-sql-frontend/src/OperatorTraits.zig) | `Quota.zig` implements lock-free atomic hierarchical byte reservations (`parent: ?*Quota`); `Budget.zig` tracks per-workspace byte limits; `OperatorTraits.WorkBound` declares row/byte/spill/step bounds. | Deliver `WORKLOAD_MANAGEMENT_V1` (`WLM1` / `0x574C4D31`): declarative `WorkloadGroup` hierarchy and `WorkloadClassifier` rules binding principals, roles, and work kinds (`oltp_critical`, `interactive_governance`, `continuous_dataflow`, `agent_burst`, `background_maintenance`, plus a non-preemptible `control_and_recovery` reserve) to CPU shares, per-morsel tick budgets, `Quota` memory pools, concurrency slots, Tier 2 NVMe spill thresholds, and `TransitObjectStore`/`NvmeCache` IOPS/bandwidth token buckets. |
-| **9. Bounded administration & policy explanation** | [`packages/zig/transit-catalog/src/DirectAuthorizationSql.zig`](../../packages/zig/transit-catalog/src/DirectAuthorizationSql.zig), [`packages/zig/transit-catalog/src/DirectCatalogInspection.zig`](../../packages/zig/transit-catalog/src/DirectCatalogInspection.zig), [`contracts/AUTHORIZATION_V1.md`](../../contracts/AUTHORIZATION_V1.md) (`query.authorization.preview`) | Native `query.authorization` supports 8-record paged role/grant inspection and 32-page scratch `preview`; `OperatorTraits.forExplain` guarantees zero-work SQL `EXPLAIN`. | Add `EXPLAIN POLICY FOR <statement>`, `SHOW IDENTITY BINDINGS`, `SHOW POLICIES`, `SHOW MASKING POLICIES`, `SHOW ERASURE RECEIPTS`, and `SHOW WORKLOAD GROUPS` returning bounded, cursor-paginated `SQL_RESULTS_V1` result sets showing identity-binding provenance, effective actions, active RLS/masking attribution, erasure receipts, WLM utilization, and attributable denial diagnostics under current inspection rights. |
-| **10. Formal model follow-through (`A6` & temporal models)** | [`contracts/sql/FuzeRewrite.lean`](../../contracts/sql/FuzeRewrite.lean), [`tests/verification/models/Authority.tla`](../../tests/verification/models/Authority.tla), [`docs/roadmap/24-formal-semantics-and-correspondence.md`](24-formal-semantics-and-correspondence.md#a6-authorization-delegation-and-protected-publication) | `FuzeRewrite.lean` (`A1`) proves filter reordering, projection pruning, and `selectChecked` first-error preservation; `Authority.tla` checks process generation fencing and revocation. | Deliver `contracts/sql/PolicyLattice.lean` (`A6`: actor/subject delegation attenuation, human-only approval non-delegability, protected-destination direct-write non-bypass, and security-barrier RLS non-interference composed with `FuzeRewrite.selectChecked`) and `tests/verification/models/EnterpriseIdentityLifecycle.tla` (temporal checks for membership staleness, provider outage fail-closed behavior, offboarding propagation, and mid-stream revocation) with production Zig state-reducer correspondence. |
 
 ### Coordination and handoffs across milestones
 
@@ -465,6 +418,8 @@ flowchart TD
 2. **Bounded administrative catalog views:**
    - Expose 8-record / cursor-paginated inspection surfaces (`SHOW IDENTITY PROVIDERS`, `SHOW IDENTITY BINDINGS`, `SHOW SECRETS`, `SHOW POLICIES ON <table>`, `SHOW MASKING POLICIES`, `SHOW ERASURE RECEIPTS`, `SHOW WORKLOAD GROUPS`) backed by `DirectCatalog` and re-verified on every page at `current_policy_epoch`.
 
+## Delivery checklist
+
 ### Work package sequence (`P0`–`P9`)
 
 | Package | Scope | Primary files & contracts | Exit gate |
@@ -484,8 +439,8 @@ flowchart TD
 
 #### `P0` — Neutral current-v1 contracts, SQL grammar extensions, and `StandardsLedger` registration
 
-- **Goal:** Define the versioned current-v1 wire/storage contracts and SQL grammar productions for enterprise identity, delegation, RLS/CLS masking, GDPR erasure, WLM resource groups, and policy explanation before changing runtime evaluators.
-- **Concrete changes:**
+- [ ] **Goal:** Define the versioned current-v1 wire/storage contracts and SQL grammar productions for enterprise identity, delegation, RLS/CLS masking, GDPR erasure, WLM resource groups, and policy explanation before changing runtime evaluators.
+- [ ] **Concrete changes:**
   1. Create `contracts/ACCESS_CONTEXT_V1.md` (`ACTX1`), `contracts/IDENTITY_FEDERATION_V1.md` (`IDF1`), `contracts/DELEGATION_V1.md` (`DLG1` & `APV1`), `contracts/RLS_MASKING_V1.md` (`RLM1`), `contracts/ERASURE_V1.md` (`ERS1`), and `contracts/WORKLOAD_MANAGEMENT_V1.md` (`WLM1`), and update [`contracts/AUTHORIZATION_V1.md`](../../contracts/AUTHORIZATION_V1.md) to replace the pre-M28 rejection note on line 354 with exact references to these current-v1 contracts.
   2. Extend [`contracts/sql/TransitExtensions.g4`](../../contracts/sql/TransitExtensions.g4) and [`packages/zig/transit-sql-frontend/src/AuthorizationSql.zig`](../../packages/zig/transit-sql-frontend/src/AuthorizationSql.zig) with:
      - Identity & delegation administration: `CREATE/ALTER/DROP IDENTITY PROVIDER`, `CREATE/DROP DELEGATION`, `APPROVE PROPOSAL`.
@@ -494,12 +449,12 @@ flowchart TD
      - Workload Management: `CREATE/ALTER/DROP WORKLOAD GROUP <name> [UNDER <parent>] WITH (...)`, `CREATE/ALTER/DROP WORKLOAD CLASSIFIER <name> ...`.
      - Inspection & Explanation: `EXPLAIN POLICY FOR <statement>`, `SHOW IDENTITY PROVIDERS`, `SHOW IDENTITY BINDINGS`, `SHOW POLICIES`, `SHOW MASKING POLICIES`, `SHOW ERASURE RECEIPTS`, `SHOW WORKLOAD GROUPS`.
   3. Register all new SQL capabilities and their `parse`/`lower`/`execute`/`recover`/`transport` states in [`packages/zig/transit-fuze/src/StandardsLedger.zig`](../../packages/zig/transit-fuze/src/StandardsLedger.zig) and `contracts/sql/standards-ledger.json`.
-- **Verification:** `zig build check-contracts` and `zig build test-fuze`.
+- [ ] **Verification:** `zig build check-contracts` and `zig build test-fuze`.
 
 #### `P1` — Shared `AccessContext` (`ACTX1`), enterprise OIDC/Workload authentication, and SCIM 2.0 membership sync (`Steps 1 & 2`)
 
-- **Goal:** Deliver the canonical `AccessContext` and integrate trusted OIDC issuers, workload JWTs, and SCIM 2.0 provisioning while preserving native local grant independence.
-- **Concrete changes:**
+- [ ] **Goal:** Deliver the canonical `AccessContext` and integrate trusted OIDC issuers, workload JWTs, and SCIM 2.0 provisioning while preserving native local grant independence.
+- [ ] **Concrete changes:**
   1. Add `packages/zig/transit-protocol/src/AccessContext.zig` implementing `AccessContext` (`ACTX1`), `EnterpriseIdentityRef`, `AssuranceLevel`, `AttributeClaim` (typed `utf8`, `int64`, `s2_cell_prefix`, `bbox2d`, `bbox3d`), `TargetBinding`, and canonical Ed25519/SHA-256 context signing (`"transit.authorization.access-context.v1\0"`).
   2. Add `packages/zig/transit-catalog/src/IdentityFederation.zig` implementing:
      - `OidcIssuerProfile`: validates `iss`, `aud` (against configured `expected_audiences`), `exp`, `nbf`, `iat`, `jti`, and `TokenKind` (`login_id_token` vs. `api_access_token` vs. `workload_jwt`), rejecting `login_id_token` on API/query endpoints (`error.IdTokenNotPermittedForApiAccess`).
@@ -509,23 +464,23 @@ flowchart TD
        - Rejects mapping external claims onto roles without `allow_external_membership_sync = true` (`error.ConflictingManagementSource`).
        - Preserves `local_restriction_hold` and locally disabled roles/principals so external sync can never re-enable access an operator locally revoked (`error.LocalRestrictionOverridesExternalSync`).
        - Preserves independent `native_local` grant paths when external memberships change.
-- **Verification:** `zig build test-protocol test-catalog`.
+- [ ] **Verification:** `zig build test-protocol test-catalog`.
 
 #### `P2` — Membership freshness, offboarding propagation, fail-closed outage handling, and credential-free auditing (`Step 3`)
 
-- **Goal:** Enforce explicit membership freshness bounds, synchronous `policy_epoch` advancement on offboarding, fail-closed behavior during IdP outages, and credential/payload-free audit logging.
-- **Concrete changes:**
+- [ ] **Goal:** Enforce explicit membership freshness bounds, synchronous `policy_epoch` advancement on offboarding, fail-closed behavior during IdP outages, and credential/payload-free audit logging.
+- [ ] **Concrete changes:**
   1. Add `packages/zig/transit-catalog/src/MembershipFreshness.zig` implementing:
      - `MembershipFreshnessPolicy`: checks `now_ns - membership_verified_at_ns <= max_membership_staleness_ms` on every admission and every protected batch disclosure (`TableAuthority.zig`, `HistoricalCatalog.zig`, and `Observation.validateDisclosure`), independently of JWT `exp`.
      - `OffboardingCoordinator`: atomically revokes external sessions, increments `policy_epoch` in `DirectCatalog`, and invalidates `ReadCache` slots when SCIM deprovisioning, OIDC back-channel logout, or local `DISABLE/RETIRE PRINCIPAL` commits.
      - `OutageGuard`: when an external IdP refresh or live introspection is required (stale membership watermark or `max_membership_staleness_ms == 0` step-up check) and the provider returns an error or times out, deterministically returns `error.IdentityProviderUnavailable` (fail-closed) while allowing `native_local` principals to proceed.
   2. Implement `AccessAuditLog` in `MembershipFreshness.zig`: records bounded `AccessAuditRecord` entries (with `actor_principal`, `subject_principal`, `issuer_id`, `target_object`, `branch_id`, `policy_epoch`, `outcome`, `denial_reason_code`, and 32-byte `request_context_digest`), verified by unit gates to contain zero raw tokens, keys, or row payloads.
-- **Verification:** `zig build test-catalog test-sql-results`.
+- [ ] **Verification:** `zig build test-catalog test-sql-results`.
 
 #### `P3` — Bounded delegation (`DLG1`), attenuation, human-only step-up approval (`APV1`), RFC 8693 / MCP adapters, declarative `SECRET` catalog (`SEC1`), and OAuth2 challenge-response dataflows (`Step 4`)
 
-- **Goal:** Implement multi-hop attenuated delegation, enforce human-only intent-bound approvals with separation of duties, adapt OAuth 2.0 Token Exchange (RFC 8693) and MCP enterprise authorization, and deliver declarative `SECRET` management and OAuth 2.1 + PKCE challenge-response dataflow execution.
-- **Concrete changes:**
+- [ ] **Goal:** Implement multi-hop attenuated delegation, enforce human-only intent-bound approvals with separation of duties, adapt OAuth 2.0 Token Exchange (RFC 8693) and MCP enterprise authorization, and deliver declarative `SECRET` management and OAuth 2.1 + PKCE challenge-response dataflow execution.
+- [ ] **Concrete changes:**
   1. Add `packages/zig/transit-catalog/src/Delegation.zig` implementing:
      - `DelegationTicket` (`DLG1`) and `DelegationChain` (`max_delegation_depth = 4`): validates distinct `actor_principal` and `subject_principal`, `audience`, `allowed_actions`, `allowed_objects`, `allowed_branches`, `attribute_attenuation`, `expires_at_policy_epoch`, and `expires_at_ns`.
      - `evaluateAttenuatedAccess`: intersects the represented `subject_principal`'s current `policy_epoch` grants and RLS attributes with every hop in `DelegationChain` and verifies `actor_principal` execution eligibility.
@@ -535,23 +490,23 @@ flowchart TD
   4. Add `packages/zig/transit-catalog/src/SecretManager.zig` (`SECRET_MANAGER_V1` / `SEC1`) implementing:
      - `SecretDeclaration` (`CREATE/ALTER/DROP SECRET`, `SHOW SECRETS`, `GRANT USAGE ON SECRET`): validates provider/key/OAuth2 references (`kms_envelope`, `vault_kv`, `workload_identity`, `env_ref`, `oauth2_authorization_code_pkce`, `oauth2_client_credentials`, `rfc8693_token_exchange`), rejects unsealed plaintext secret strings (`error.PlaintextSecretLiteralForbidden`), and enforces dual authorization (`USAGE ON SECRET` under `policy_epoch` + destination `scope_prefixes`, `audience`, and `tls_policy` match).
      - `OauthChallengeGame` (`PendingChallenge`, `ChallengeIssued`, `CallbackVerified`, `TokenExchangeIntent`, `ActiveLease`, `RefreshDue`, `Expired`, `Rejected`): deterministic WAL-activated challenge-response verifier checking `state_digest`, TTL window, single-use anti-replay (`NOT EXISTS`), and PKCE `S256` (`base64url(sha256(code_verifier)) == code_challenge`), emitting governed outbox intents, sealing returned token leases (`rotation_epoch++`), scheduling proactive refresh timing-wheel intents, and waking `Suspended (CredentialPending)` dataflows.
-- **Verification:** `zig build test-catalog`.
+- [ ] **Verification:** `zig build test-catalog`.
 
 #### `P4` — Branch and publication policy enforcement across all owners (`Step 5`)
 
-- **Goal:** Enforce the 8 branch/collaboration actions and `branching_only` / `protected_destination` policies across every data and process owner without adapter bypasses or assumed deny semantics.
-- **Concrete changes:**
+- [ ] **Goal:** Enforce the 8 branch/collaboration actions and `branching_only` / `protected_destination` policies across every data and process owner without adapter bypasses or assumed deny semantics.
+- [ ] **Concrete changes:**
   1. Update [`packages/zig/transit-catalog/src/BranchLifecycle.zig`](../../packages/zig/transit-catalog/src/BranchLifecycle.zig) and [`packages/zig/transit-catalog/src/BranchMergeRestore.zig`](../../packages/zig/transit-catalog/src/BranchMergeRestore.zig) to enforce all 8 actions (`inspect`, `create_branch`, `edit`, `share`, `propose`, `approve`, `merge`, `external_activation`) against `AccessContext` at `current_policy_epoch`.
   2. Wire `BranchPolicyProfile` (`branching_only`, `protected_destination`, `standard_writable`) into the write admission paths of [`DirectCatalog.zig`](../../packages/zig/transit-catalog/src/DirectCatalog.zig), [`DirectTableDispatch.zig`](../../packages/zig/transit-catalog/src/DirectTableDispatch.zig), [`DirectStream.zig`](../../packages/zig/transit-catalog/src/DirectStream.zig), [`DirectQueue.zig`](../../packages/zig/transit-catalog/src/DirectQueue.zig), [`DocumentPartition.zig`](../../packages/zig/transit-storage/src/DocumentPartition.zig), [`KVPartition.zig`](../../packages/zig/transit-storage/src/KVPartition.zig), and [`DatabaseRuntime.zig`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig):
      - Any direct mutation targeting a `protected_destination` branch is rejected before `TWAL1` append with `error.ProtectedBranchDirectWriteDenied`, regardless of whether the caller arrived via SQL, `/table/v1` native protocol, Arrow Flight `DoPut`, SDK, or MCP.
      - Any merge attempt in a `branching_only` installation (or into a `merge_disabled` branch) is rejected with `error.InstallationProhibitsMerge`.
      - Advancing a `protected_destination` head via `validateAndPublishThreeWayMerge` requires a valid `ApprovalAttestation` (`APV1`) matching the exact `candidate_manifest_digest` and `expected_target_head_digest` at `current_policy_epoch`.
-- **Verification:** `zig build test-catalog test-sql`.
+- [ ] **Verification:** `zig build test-catalog test-sql`.
 
 #### `P5` — Security-barrier RLS (including 2D/3D Geospatial RLS), CLS, and Dynamic Data Masking (`Step 6`)
 
-- **Goal:** Deliver declarative RLS (`PERMISSIVE` / `RESTRICTIVE` `USING` and `WITH CHECK`, including M18 2D/3D Geospatial RLS), CLS privileges, and vectorized Dynamic Data Masking as mandatory security barriers in `Fuze` across all query and dataflow surfaces.
-- **Concrete changes:**
+- [ ] **Goal:** Deliver declarative RLS (`PERMISSIVE` / `RESTRICTIVE` `USING` and `WITH CHECK`, including M18 2D/3D Geospatial RLS), CLS privileges, and vectorized Dynamic Data Masking as mandatory security barriers in `Fuze` across all query and dataflow surfaces.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-fuze/src/RlsAndMasking.zig` implementing:
      - `RlsPolicyDescriptor` (`PERMISSIVE` vs. `RESTRICTIVE`, command mask, role bindings, compiled `using_predicate` and `with_check_predicate`, including 2D/3D spatial predicates `ST_CoveredBy`, `ST_Intersects`, `ST_3DCoveredBy`, `S2_CellContains`, `H3_CellContains`, `OCT_CellContains` over 16-byte inline spatial headers and `.s2_roaring` / `.octree_roaring` coverings).
      - `MaskingPolicyDescriptor` and vectorized column transformers (`full_redact`, `partial_string_mask` zeroing masked `GermanString` sort prefixes, `keyed_hash_hmac`, `numeric_bucket`, and `spatial_coarsen` truncating `S2`/`H3`/`OCT_CELL` resolution or snapping coordinates/bboxes).
@@ -559,44 +514,44 @@ flowchart TD
   2. Integrate `SecurityBarrierFilter` and `with_check_predicate` into [`LogicalQuery.zig`](../../packages/zig/transit-sql-frontend/src/LogicalQuery.zig), [`Relational.zig`](../../packages/zig/transit-sql-frontend/src/Relational.zig), [`AnalyticalSql.zig`](../../packages/zig/transit-fuze/src/AnalyticalSql.zig), [`FuzeDelta.zig`](../../packages/zig/transit-fuze/src/FuzeDelta.zig) (M12 incremental dataflows), [`VectorizedSearch.zig`](../../packages/zig/transit-fuze/src/VectorizedSearch.zig) (M15 BM25/hybrid search), [`BranchDiff.zig`](../../packages/zig/transit-fuze/src/BranchDiff.zig), and [`TablePartition.zig`](../../packages/zig/transit-storage/src/TablePartition.zig) / [`DirectCatalog.zig`](../../packages/zig/transit-catalog/src/DirectCatalog.zig):
      - Ensure zone-map pruning (`ZoneMapBound`, `BBOX2D`/`BBOX3D`, `.s2_roaring`) and M11 index probes never leak unauthorized row statistics or unique-key existence to RLS-restricted callers.
      - Include `rls_and_masking_policy_digest` + `policy_epoch` in [`ReadCache.zig`](../../packages/zig/transit-sql/src/ReadCache.zig), Arrow Flight tickets, M21 remote egress (`fetchIncrementalFromRemote`), and M29 `DisclosurePolicy.effectiveAudienceHash`.
-- **Verification:** `zig build test-fuze test-catalog test-sql`.
+- [ ] **Verification:** `zig build test-fuze test-catalog test-sql`.
 
 #### `P6` — Right-to-Erasure (GDPR/CCPA), crypto-shredding, and audited cross-branch purge workflows (`Step 7`)
 
-- **Goal:** Reconcile legal Right-to-Erasure with immutable `.tseg` storage and unlimited default retention through subject-scoped KMS/BYOK crypto-shredding and an audited cross-branch/cross-snapshot physical purge compaction workflow.
-- **Concrete changes:**
+- [ ] **Goal:** Reconcile legal Right-to-Erasure with immutable `.tseg` storage and unlimited default retention through subject-scoped KMS/BYOK crypto-shredding and an audited cross-branch/cross-snapshot physical purge compaction workflow.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/ErasureGovernance.zig` implementing:
      - `SubjectEnvelopeKeyRegistry`: binds tenant/subject encryption scopes (`(realm_id, table_object, subject_key_hmac) -> SubjectKeyRecord { dek_id, kek_id, state: .active | .shredded }`) aligned with [Milestone 25's](25-storage-providers-and-concurrency.md) KMS/BYOK envelope encryption contract.
      - `shredSubjectKeys`: requires an authorized `AccessContext` + `ApprovalAttestation` (`APV1`), transitions the subject's `DEK`/`KEK` to `.shredded` at a new `policy_epoch`, securely zeroes active memory/cache buffers (`Workspace.release(true)` `std.crypto.secureZero`), and causes any read of unrewritten `.tseg`/`TWAL1` data encrypted under that key to deterministically yield `ValueCell.missing` (erasure tombstone).
      - `executeCrossBranchPurgeCompaction`: walks `DirectStorageGraph.zig` across all active branches (`BranchRegistry`), historical `ManifestCut`s (`HistoricalCatalog`), and `TPINOBJ1` snapshots; rewrites affected `.tseg` segments omitting the erased subject's records; records `CompactionLineageEdge`s (`BranchDiff.zig`) so M21 3-way diffs/merges recognize the purged segments without inventing false conflicts on unrelated rows; and unlinks superseded `.tseg` files.
      - `ErasureReceiptLedger` (`ERS1`): appends hash-chained, Ed25519-signed `ErasureReceipt`s storing `subject_blinded_commitment` (HMAC-SHA256 with zero raw PII), `shredded_key_ids`, `purged_segment_digests`, `replacement_segment_digests`, `affected_branch_ids`, and `completed_at_lsn`.
-- **Verification:** `zig build test-catalog test-storage test-fuze`.
+- [ ] **Verification:** `zig build test-catalog test-storage test-fuze`.
 
 #### `P7` — Hierarchical Workload Management (`WLM1`) and multi-tenant resource groups (`Step 8`)
 
-- **Goal:** Enforce hierarchical workload classes and resource groups across OLTP writes, interactive SQL/Board queries, continuous dataflows, background maintenance, and autonomous MCP agent bursts using M14's `transit-memory` and `Fuze` morsel meters.
-- **Concrete changes:**
+- [ ] **Goal:** Enforce hierarchical workload classes and resource groups across OLTP writes, interactive SQL/Board queries, continuous dataflows, background maintenance, and autonomous MCP agent bursts using M14's `transit-memory` and `Fuze` morsel meters.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/WorkloadManagement.zig` implementing:
      - `WorkloadGroup` hierarchy (`sys_control_and_recovery` non-preemptible reserve + configurable tenant/workload groups for `oltp_critical`, `interactive_governance`, `continuous_dataflow`, `agent_burst`, and `background_maintenance`).
      - `WorkloadClassifier`: deterministically maps `(AccessContext, OperationKind)` to a `WorkloadGroup`, preventing delegated agents from escalating out of `agent_burst` (`error.WorkloadGroupEscalationDenied`).
      - `GroupResourceController`: wraps `transit-memory.Quota` (`Quota.zig`) and `Budget` (`Budget.zig`) for hierarchical byte reservations, concurrency/queue admission slots, Deficit Round-Robin (DRR) CPU scheduling quanta, per-morsel `MorselMeter` (`cpu_ticks`, `rows_scanned`, `soft_spill_bytes`, `hard_memory_bytes`), and `TransitObjectStore`/`NvmeCache` IOPS & bandwidth token buckets with scan-resistant cache tagging (`scan_transient`).
   2. Wire `GroupResourceController` and `MorselMeter` into [`BatchExecution.zig`](../../packages/zig/transit-fuze/src/BatchExecution.zig), [`RelationalExecution.zig`](../../packages/zig/transit-fuze/src/RelationalExecution.zig), [`AnalyticalSql.zig`](../../packages/zig/transit-fuze/src/AnalyticalSql.zig), and [`DatabaseRuntime.zig`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig) so runaway queries or concurrent `agent_burst` floods deterministically throttle, yield at `Batch` morsel boundaries, spill to Tier 2 NVMe, or refuse with `error.WorkloadCpuBudgetExceeded` / `error.WorkloadMemoryQuotaExceeded` / `error.WorkloadConcurrencyExceeded` while `oltp_critical` writes and `sys_control_and_recovery` operations complete within their latency SLOs.
-- **Verification:** `zig build test-memory test-fuze test-catalog test-sql`.
+- [ ] **Verification:** `zig build test-memory test-fuze test-catalog test-sql`.
 
 #### `P8` — Bounded administration, policy provenance, and `EXPLAIN POLICY` (`Step 9`)
 
-- **Goal:** Expose identity-binding provenance, effective permitted actions, active RLS/masking attribution, erasure receipts, WLM utilization, and attributable denials through bounded, read-only public inspection operations.
-- **Concrete changes:**
+- [ ] **Goal:** Expose identity-binding provenance, effective permitted actions, active RLS/masking attribution, erasure receipts, WLM utilization, and attributable denials through bounded, read-only public inspection operations.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/PolicyExplanation.zig` implementing:
      - Zero-work `explainPolicyForStatement` (`EXPLAIN POLICY FOR <statement>`, obeying `OperatorTraits.WorkBound.zero_work_explain`): resolves `AccessContext`, identity binding & freshness age, delegation attenuation, required object/branch grants, compiled security-barrier RLS expressions ($P_{\text{read}}$, $P_{\text{check}}$), per-column `MaskingPolicy` rules, WLM `WorkloadGroup` assignment, and structured `PolicyDenialCode` attribution.
      - Cursor-paginated (8-record page bound) administrative readers for `SHOW IDENTITY PROVIDERS`, `SHOW IDENTITY BINDINGS`, `SHOW POLICIES ON <table>`, `SHOW MASKING POLICIES`, `SHOW ERASURE RECEIPTS`, and `SHOW WORKLOAD GROUPS` returning `SQL_RESULTS_V1` result sets rechecked at `current_policy_epoch`.
   2. Verify lost-reply operation inspection (`DirectClientToken.inspect` and native `operation`/`receipt` recovery) under post-acceptance revocation: an operator or caller whose data-read grant was revoked after an operation was accepted can inspect the operation's acceptance receipt/status metadata (where permitted by receipt recovery rules) **without** disclosing any revoked table rows or masked payloads (`error.AccessRevokedOnResultDisclosure`).
-- **Verification:** `zig build test-catalog test-sql test-sql-client`.
+- [ ] **Verification:** `zig build test-catalog test-sql test-sql-client`.
 
 #### `P9` — Formal verification (`A6: PolicyLattice.lean` & `EnterpriseIdentityLifecycle.tla`), e2e qualification, and handbook promotion
 
-- **Goal:** Deliver mechanized formal proofs (`A6`) and temporal model checking with Zig reducer correspondence, run end-to-end completion evidence with an independent IdP fixture across SQL/SDK/HTTP/Flight/MCP callers, and update the public handbook.
-- **Concrete changes:**
+- [ ] **Goal:** Deliver mechanized formal proofs (`A6`) and temporal model checking with Zig reducer correspondence, run end-to-end completion evidence with an independent IdP fixture across SQL/SDK/HTTP/Flight/MCP callers, and update the public handbook.
+- [ ] **Concrete changes:**
   1. Create `contracts/sql/PolicyLattice.lean` (`A6` in [Milestone 24](24-formal-semantics-and-correspondence.md#a6-authorization-delegation-and-protected-publication)) proving with zero `sorry` placeholders:
      - `delegation_attenuation_sound`: Effective permissions of any $k$-hop `DelegationChain` are a subset of the represented subject's current permissions at `policy_epoch` intersected with every hop's action/object/branch/attribute scope.
      - `delegated_agent_cannot_approve`: No `AccessContext` with `delegation != none` or `actor != subject` can satisfy `requiresHumanApproval`.
@@ -605,7 +560,34 @@ flowchart TD
   2. Create `tests/verification/models/EnterpriseIdentityLifecycle.tla` (`.cfg`, `_model.py`, and `_state.zig` production reducer replay) modeling OIDC login, SCIM group sync, `local_restriction_hold`, membership staleness expiry, IdP outage, offboarding `policy_epoch` bump, and mid-stream `ResultSet` batch disclosure—verifying `NoStaleOrRevokedDisclosure`, `LocalRestrictionNeverOverridden`, `OutageFailsClosed`, and `NoAgentApprovalBorrow`.
   3. Add end-to-end integration tests in `tests/security/` using an independent OIDC/JWKS/SCIM identity-provider fixture and real SQL, SDK, HTTP Serving, Arrow Flight, and MCP callers exercising every completion-evidence scenario below.
   4. Promote the delivered capabilities and limits into [`docs/handbook/reference/security.md`](../handbook/reference/security.md), [`docs/handbook/reference/collaborative-decisions.md`](../handbook/reference/collaborative-decisions.md), [`docs/handbook/reference/sql.md`](../handbook/reference/sql.md), [`docs/handbook/internals/query-engine.md`](../handbook/internals/query-engine.md), and [`docs/history/qualification/README.md`](../history/qualification/README.md).
-- **Verification:** `just check::core`, `python3 -B tests/verification/check.py`, and `just transit-docs::check`.
+- [ ] **Verification:** `just check::core`, `python3 -B tests/verification/check.py`, and `just transit-docs::check`.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
+
+Use an independent identity-provider fixture and real SQL/SDK/HTTP callers.
+Exercise issuer/subject collisions, wrong audience, rotation, expired credentials,
+stale groups, offboarding, provider outage, conflicting management sources,
+delegation attenuation, security-barrier RLS non-leakage (confirming that
+division-by-zero, `type_error` cells and zone-map/index statistics on unauthorized
+rows never leak through user predicates), dynamic column masking across SQL/Flight/MCP,
+crypto-shredding and audited cross-branch purge receipts, WLM resource-group isolation
+under concurrent agent/scan bursts and revocation between pages. An agent must fail to claim
+another subject or borrow its represented user's approval power. Prove that
+branch-only and protected-destination policies cannot be bypassed through a
+different adapter, including native operations. Inspect an original accepted
+operation after a lost reply without granting access to revoked data.
+
+Record actual propagation bounds and failure profiles. These checks do not
+establish cross-realm federation or a universal IAM-provider compatibility claim.
 
 ### Acceptance matrix and verification schedule
 
@@ -624,6 +606,8 @@ flowchart TD
 | **11** | Formal model correspondence (`A6: PolicyLattice.lean` & `EnterpriseIdentityLifecycle.tla`) | Run Lean 4 checker on `contracts/sql/PolicyLattice.lean` and TLC + Zig state-reducer graph replay on `tests/verification/models/EnterpriseIdentityLifecycle.tla` (including negative mutation controls removing attenuation or security-barrier checks). | All Lean 4 theorems compile with zero `sorry` axioms; TLC exhausts the finite state graph with zero invariant violations and negative controls deterministically fail; Zig reducer matches every abstract state-graph transition. |
 | **12** | Declarative `SECRET` catalog (`SEC1`) & OAuth 2.1 + PKCE challenge-response dataflow state machine (`Step 4`) | (a) Declare `CREATE SECRET` with `kms_envelope` and `oauth2_authorization_code_pkce`, attempt inline plaintext secret string, and attempt URI `SCOPE` resolution with and without `USAGE ON SECRET`; (b) run `OauthChallengeGame` over valid PKCE `S256` callback, replayed callback, wrong `code_verifier`, expired challenge, and seal token (`rotation_epoch++`) to wake a `Suspended (CredentialPending)` dataflow. | (a) Plaintext literal rejects (`error.PlaintextSecretLiteralForbidden`), missing `USAGE ON SECRET` or mismatched `SCOPE` rejects (`error.MissingSecretUsagePrivilege` / `error.SecretScopeMismatch`); (b) valid PKCE emits one outbox intent, seals lease at `rotation_epoch = 1`, schedules proactive refresh, and wakes the `Suspended` dataflow while replayed/invalid callbacks deterministically reject. |
 
+## Delivered scope and evidence
+
 ### Delivered implementation evidence — 2026-10-30
 
 | Work package | Delivered modules and contracts | Executable tests and verification oracles |
@@ -633,3 +617,7 @@ flowchart TD
 | `P5` — Security-barrier Row-Level Security (`RLM1`), 2D/3D Geospatial RLS (`ST_CoveredBy`), dynamic column masking with `GermanString` 4B inline prefix scrubbing, zone-map sanitization & `audiencePolicyDigest` cache isolation | [`packages/zig/transit-fuze/src/RlsAndMasking.zig`](../../packages/zig/transit-fuze/src/RlsAndMasking.zig), [`packages/zig/transit-fuze/src/StandardsLedger.zig`](../../packages/zig/transit-fuze/src/StandardsLedger.zig), [`contracts/sql/standards-ledger.json`](../../contracts/sql/standards-ledger.json) | [`packages/zig/transit-catalog/src/control_policy_plane_test.zig`](../../packages/zig/transit-catalog/src/control_policy_plane_test.zig), [`tests/query/logical/standards_ledger.py`](../../tests/query/logical/standards_ledger.py) |
 | `P6`, `P7`, `P8` — Right-to-Erasure (GDPR/CCPA) subject crypto-shredding, `std.crypto.secureZero`, cross-branch `.tseg` purge compaction & PII-free `ErasureReceipt` (`ERS1`), Hierarchical Workload Management (`WLM1`), zero-work `EXPLAIN POLICY`, and post-revocation operation inspection | [`packages/zig/transit-catalog/src/ErasureAndWorkload.zig`](../../packages/zig/transit-catalog/src/ErasureAndWorkload.zig) | [`packages/zig/transit-catalog/src/control_policy_plane_test.zig`](../../packages/zig/transit-catalog/src/control_policy_plane_test.zig), [`tests/catalog/tables/control_policy_plane.py`](../../tests/catalog/tables/control_policy_plane.py) |
 | `P9` — Mechanized Lean 4 `A6` proofs (`security_barrier_rls_non_interference`, `delegation_attenuation_sound`, `delegated_agent_cannot_approve`), 12-scenario fixture oracle & handbook promotion | [`contracts/sql/FuzeRewrite.lean`](../../contracts/sql/FuzeRewrite.lean), [`contracts/catalog/control-policy-plane-fixtures.json`](../../contracts/catalog/control-policy-plane-fixtures.json), [`docs/handbook/reference/security.md`](../handbook/reference/security.md), [`docs/handbook/reference/collaborative-decisions.md`](../handbook/reference/collaborative-decisions.md) | [`tests/query/sql/rewrites.py`](../../tests/query/sql/rewrites.py), [`tests/catalog/tables/control_policy_plane.py`](../../tests/catalog/tables/control_policy_plane.py) |
+
+[Planning provenance and earlier records](../history/roadmap.md#m29)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

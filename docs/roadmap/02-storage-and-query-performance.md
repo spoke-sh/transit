@@ -2,137 +2,20 @@
 
 [Roadmap](README.md) · [Tracker #109](https://github.com/spoke-sh/transit/issues/109) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** Completed
 
-Replace the current B-tree-over-HTTP-stream-pages storage bottleneck with a
-four-tier storage hierarchy over two pluggable primitives (**`TransitLog`** and
-**`TransitObjectStore`**), a pure-Zig hybrid OLTP/OLAP segment format (**`.tseg`**)
-with composable physical codecs and collations, bounded native persistence and
-correct local conditional publication. [Provider/concurrent-writer qualification](25-storage-providers-and-concurrency.md)
-receives distributed-provider and partitioned-writer integration explicitly;
-its contracts are still designed with this foundation before dependent formats.
-The [performance reference](../handbook/reference/performance.md) records current
-measurements; the [storage reference](../handbook/reference/storage.md) and
-[storage internals](../handbook/internals/storage-runtime.md) document the current
-boundary and target architecture.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-## Final local foundation acceptance — 2026-10-27
+## Outcome and scope
 
-The local foundation acceptance criteria are met. Milestone 2 is **Completed**
-on this implementation; merge makes this the main-branch delivery record.
+Provide durable local storage, bounded segment readers and recoverable publication across the supported data owners.
 
-This review supersedes the then-open delivery columns and incremental notes
-below. Their dates, source revisions and failures remain historical evidence.
-The delivered scope is the local durable foundation and selected segment/query
-profiles. The existing installed lifecycle/SQL obligations remain in milestone
-3, transaction composition in milestone 5, broader indexes in milestone 8,
-concurrent group-commit evaluation in milestone 10 and distributed providers/
-concurrent writers in milestone 16. This review transfers no new unfinished
-foundation criterion. #109 and #124 retain their broader combined obligations.
+The accepted scope is closed. The delivered evidence below retains its original
+revision, profile and limits; later owners keep their separate obligations.
 
-| Acceptance area | Delivered behavior and executed evidence |
-| --- | --- |
-| [Local acceptance, fencing and object publication](../history/qualification/storage.md#local-storage-process-death-boundaries--2026-10-26) (#111–#115) | One WAL acceptance boundary preserves exact receipts and uncertain outcomes. Rolling WAL recovery, durable fences, complete history, independent-process object CAS, partial disk writes, injected I/O/NoSpaceLeft and process-death schedules exercise the local boundary. Finite TLA+ WAL safety checking exhausts 201,771 states and rejects six removed-guard mutants; it is not a proof of Zig refinement or device power-loss behavior. |
-| [Native owners](../history/qualification/storage.md#document-conflicts-tombstones-and-retained-revisions-on-disk--2026-10-26) (#126) | Control/policy, process mailboxes/turns, KV roots, captured blocks, standalone payload ownership and effect outcomes survive the qualified disk recovery paths. Document conflicts, tombstones and retained revisions pass the external schedule on both local storage and disk Ursula, including lost replies, replacement, retirement and current denial. |
-| [Table/catalog history and maintenance](../history/qualification/storage.md#retained-direct-data-graph-and-physical-collection--2026-10-27) (#115–#127) | Paged accepted roots preserve keyless identities, exact interpretation, original operation evidence and pins over unflushed changes. Archive/checkpoint, explicit history expiry, compaction and bounded physical collection preserve accepted state and retained obligations across restart. Complete A→B→A history remains distinct from endpoint differences; physical compaction emits no user mutation. |
-| [Direct and native collection](../history/qualification/storage.md#retained-direct-data-graph-and-physical-collection--2026-10-27) (#114/#116/#127) | Durable allocation/reuse inventories, pre-fence owner cuts, complete dependency traversal, bounded paged marks/work and exact deletion protect newly reused and retained objects. Sync failures, corrupt/incomplete metadata, quota refusal, clock/grace gates and process death preserve restartable progress. Installed automatic scheduling remains with milestone 3. |
-| [Bounded reads and writes](../history/qualification/storage.md#local-bounded-growth-requalification--2026-10-27) (#116/#128) | Paged Table metadata and ordered keys, bounded candidate builders, shared range readers, projection/filtering and disk-backed relational state replace full-history materialization. Fixed operation/cache/spill budgets are separate from retained cardinality. Both complete growth matrices pass under a fixed 128 MiB process ceiling: 8,192 Table rows retain 193,003,856 bytes, and 2,048 native turns retain 346,805,395 bytes. Cold fresh-process readback verifies all values and unchanged storage. |
-| [Codecs, states and collations](../history/qualification/query.md#collated-text-relational-execution-and-owned-results--2026-10-26) (#118/#128) | Independent encoded/decoded and pruned/unpruned controls preserve five-state provenance and selected physical-codec semantics. Nullable TEXT comparison, filtering, joins, grouping, order, checkpoints and exchanges carry UTF8_BINARY, ASCII_CI or CP037 semantics. ICU rejects explicitly. The native symbol-table codec does not claim upstream FSST interchange. |
-| [Shared buffers](../history/qualification/storage.md#shared-segment-arrow-value-ownership--2026-10-26) (#128) | Qualified aligned plain arrays retain their verified group through slices and Arrow C export. Other layouts use bounded decoding. Cancellation and allocation-failure checks preserve returned buffers and release incomplete work. Five-state export retains the existing IPC mapping; arbitrary foreign import is not implied. |
-| [Current-v1 cutover](../handbook/reference/versioning.md) (#112/#123) | The coordinated definition `e374e6f34d0a317e1fedcde79a548b45e124f1751a3bc62494aadcb7e69988d5` replaces the prior stored/query interpretation. Native, host, browser, schema and signing artifacts migrate together. Missing/foreign definitions reject; there is no legacy decoder or silent reset. |
-| [Measurements](../history/qualification/storage.md#disk-owner-recovery-and-read-matrix--2026-10-27) (#76/#124) | Current disk matrices contain 768 recovery/read and 384 ingestion/readback samples with independent values, cache observations, raw records and allocation/RSS/I/O attribution. Every arm has 31 recorded observations after a discarded warmup. Narrow retained ranges reduce requested segment bytes; checkpointing reduces logical Table recovery while physical WAL validation remains. Native inventory-WAL work is counted separately. |
-| [Common-revision checks](../history/qualification/storage.md#local-foundation-repository-qualification--2026-10-27) | Workspace `just check all` and committed-HEAD `just ci clean --check all` pass at `15c35f005`; this includes native disk/process faults, 18 contract checks, diagnostics, Board and the documentation build. Full Table/native growth uses the same frozen executable at its recorded sources. Subsequent edits are documentation only. Earlier focused results keep their actual sources; this is not a claim that all seven hosted lanes ran at one source. |
+## Design
 
-The actual index/filter profile is explicit: live primary-key access traverses
-an immutable paged Table directory and bounded row groups; the bounded segment
-footer retains a sorted key array. No universal two-read/O(1) bound is claimed.
-The fixed 64-bit membership filter is measured against 4/16/64/256 distinct keys
-and an otherwise identical unpruned control. It avoids payload work for the
-low-distinct-count fixtures and saturates for 256 distinct values; adaptive
-sizing and a universal false-positive bound are not implemented claims.
+### Shared durable system and commit profiles
 
-The native 1,800-second setup attempt remains failed. The [complete native
-profile](../history/qualification/storage.md#native-growth-with-an-explicit-extended-time-guard)
-uses an explicit 7,200-second guard and takes 6,489 seconds to build the larger
-fixture, preserving data sizes, independent verification and the 128 MiB ceiling.
-It establishes the memory/growth criterion, without meeting the original time
-budget or an unstated latency target. The [effect-owner evidence](../history/qualification/storage.md#local-recorded-effect-outcomes-after-trim--2026-10-26)
-and [ingestion matrix](../history/qualification/storage.md#disk-ingestion-and-commit-matrix--2026-10-27)
-retain their separate sources and execution boundaries.
-
-## Reopened assessment — 2026-10-22
-
-This dated assessment describes the reopening baseline; the final acceptance
-review above owns the current delivery status.
-
-Source review of local snapshot `a0a8a3ed`
-found useful standalone work from
-[PR #106](https://github.com/spoke-sh/transit/pull/106): storage interfaces,
-TSEG/TDEL/TMAN encoding, physical codec/collation helpers, a memtable, local
-persistence implementations, an Ursula adapter and an OCC helper. Their component
-tests do not establish the durable, bounded replacement described below.
-
-The local WAL rewrites retained partition contents and cannot reload a partition
-file beyond its 64 MiB read limit. Local manifest publication uses a
-check-then-replace sequence rather than atomic cross-writer CAS. Recovery reads
-only one 4,096-frame batch; keyless row identity and snapshots spanning flush
-are incorrect. Readers, object caches and manifests grow resident state with
-retained data. `S3ObjectStore` uses an in-memory signing loopback, `NvmeCache`
-holds heap buffers, and partition authority/OCC are not integrated into the node.
-The live runtime still uses the existing Table page path.
-
-The subsequent local WAL implementation replaces the whole-partition rewrite
-with incremental rolling files and bounded recovery. Disk component tests now
-cover 73 partitions with eight cached descriptors, more than 64 MiB of history,
-fence-only and full-trim restart, exclusive ownership and injected sync failure.
-The [persistence contract](../../contracts/TRANSIT_STORAGE_V1.md#local-wal-persistence)
-defines mandatory current-definition metadata and uncertain outcomes. This
-advances #113; it does not establish the live acceptance, pin/retention or node
-cutover gates, or the object-store and memtable repairs listed above.
-
-The local object path now stages immutable raw payloads and chunk checksums, then
-publishes one definition-bound descriptor under a per-key process lock. Range
-reads do not populate a whole-object cache. Three twelve-process races establish
-one winner for create, compare-and-swap and competing immutable puts; component
-tests cover restart, corruption, bounded allocation and six sync failures. This
-advances #114 and the object-read portion of #116. Physical collection remains
-dependent on retained-root/pin ownership, and Table/native integration remains
-open.
-
-| Remaining work | Tracking issue |
-| --- | --- |
-| WAL/manifest/catalog acceptance, visibility and contiguous checkpoint contract | [#111](https://github.com/spoke-sh/transit/issues/111) |
-| Catalog/partition roots, transaction domains and durable snapshots | [#125](https://github.com/spoke-sh/transit/issues/125) |
-| Native control/process/KV/Document persistence and recovery | [#126](https://github.com/spoke-sh/transit/issues/126) |
-| Logical changefeeds, snapshot-to-tail handoff, pins and safe retention | [#127](https://github.com/spoke-sh/transit/issues/127) |
-| Encoded column execution and shared reader/buffer ownership | [#128](https://github.com/spoke-sh/transit/issues/128) |
-| Segmented local WAL, durable epochs/trim state and exact restart recovery | [#113](https://github.com/spoke-sh/transit/issues/113) |
-| Atomic immutable writes and conditional manifest publication across processes | [#114](https://github.com/spoke-sh/transit/issues/114) |
-| Keyless identities, MVCC snapshots, idempotence and complete replay | [#115](https://github.com/spoke-sh/transit/issues/115) |
-| Bounded manifests/indexes/scans, range reads, spill and safe compaction | [#116](https://github.com/spoke-sh/transit/issues/116) |
-| Partition authority, durable scoped fencing and integrated multi-writer OCC | [#117](https://github.com/spoke-sh/transit/issues/117) |
-| Independent codec/collation conformance and consistent query/storage semantics | [#118](https://github.com/spoke-sh/transit/issues/118) |
-| Real Ursula/S3, disk caching and reference deployment qualification | [#121](https://github.com/spoke-sh/transit/issues/121) |
-| Coordinated current-v1 definition and artifact cutover | [#112](https://github.com/spoke-sh/transit/issues/112) |
-| Accurate current documentation and scoped proof claims | [#123](https://github.com/spoke-sh/transit/issues/123) |
-| Real disk/failure/growth evidence and matched performance controls | [#124](https://github.com/spoke-sh/transit/issues/124), [#76](https://github.com/spoke-sh/transit/issues/76) |
-
-Resolve commit authority before wiring storage, establish the correct bounded
-local slice, then complete the [installed cutover](03-live-storage-and-sql-cutover.md).
-The sequencing review transfers #117/#121 implementation and distributed runtime
-qualification to [milestone 25](25-storage-providers-and-concurrency.md).
-#109 remains the umbrella for its original outstanding local and provider scope;
-this milestone remained In Progress at that assessment. Local cross-process CAS, fencing at its
-supported authority boundary and all local recovery obligations remain here.
-The target architecture and completion criteria below incorporate the authorized
-transcript review.
-The [shared contract gates](README.md#firm-scope-and-contract-gates) must resolve
-exact transaction, layout, codec/collation, trust and provider semantics before
-dependent implementation. Zero-copy access, bounded lookup I/O and efficient
-rebasing remain design objectives with scoped evidence; unsupported universal
-conversion, latency or complexity guarantees are not acceptance assumptions.
-
-## Shared durable system and commit profiles
-
-### Current implementation assessment — 2026-10-25
+#### Current implementation assessment
 
 This dated baseline and its remaining-work column precede the completed review
 above. They retain their original source and scope.
@@ -166,7 +49,7 @@ Run focused proofs per slice, retain the current-v1 cutover gate for incompatibl
 formats, and qualify installed performance/recovery with milestone 3. This is an
 implementation sequence, not a transfer or reduction of outstanding criteria.
 
-### Implemented increments after the baseline
+#### Implemented increments after the baseline
 
 These increment notes preserve the state at each delivery point. Their then-open
 items are superseded by the final acceptance review, without relabelling earlier
@@ -525,31 +408,7 @@ owns bounded physical access and maintenance; [#118](https://github.com/spoke-sh
 owns independent type/codec/collation correctness. Their contracts are developed
 together, without waiting for all maintenance or foreign-format implementations.
 
-## Recorded bottleneck diagnosis
-
-The earlier end-to-end baseline (`806 ms` for a local console 1-row `INSERT`,
-`13,238 ms` over PostgreSQL wire, `1,072` Ursula HTTP attempts and `29` staged
-pages per single-row write) identified three compounding architectural bottlenecks.
-These figures are historical observations, not a new measurement from the
-reopening review:
-
-1. **Quadruple indirection over an HTTP JSON stream store:** Table rows are
-   serialized as `FTR1` row blobs inside `StationIndex` (`SBR1`) blocks, which
-   live inside `transit-core` resource block B-tree (`TPG1`) pages, which live
-   inside the global realm catalog B-tree (`TPG1`) pages, which `PackedPageStore`
-   base64-encodes into JSON strings inside newly created per-turn Ursula streams,
-   reading back every written frame in `192 KiB` chunks before sealing and
-   appending to the realm journal.
-2. **Actor turn ceremony for data-plane operations:** Every table write and
-   catalog step is funneled through `send_input -> open_view -> read_blocks ->
-   commit_turn` with `128 KiB` per-turn block budgets, forcing multi-turn staging
-   state machines (`STW1`, `STC1`, `STG1`, `STX1`) and tens of round-trips per
-   statement.
-3. **Monolithic single-sequencer realm root:** Every principal, grant, PID,
-   mailbox and table/resource root shares one global copy-on-write B-tree root
-   serialized through a single journal tail.
-
-## Local WAL acknowledgement decision
+### Local WAL acknowledgement decision
 
 The local foundation retains synchronous acknowledgement of each accepted log
 record. This explicitly replaces the original group-commit implementation target
@@ -574,7 +433,7 @@ control reserve. This decision does not claim that group commit lacks a benefit
 under other workloads, or that current ingestion latency meets an unstated target.
 The remaining completion evidence below must pass for the synchronous profile.
 
-## Target architecture
+### Target architecture
 
 The completed local access layout uses the paged Table-wide primary-key directory
 and bounded segment footer described in the acceptance review. This is the
@@ -589,7 +448,7 @@ codec/query foundation; the named distributed backends, disk range cache and
 partitioned concurrent-writer delivery belong to milestone 16. Existing helper
 implementations retain only their recorded component evidence.
 
-### Two pluggable storage primitives
+#### Two pluggable storage primitives
 
 Split the storage engine into two explicit Zig interfaces with swappable backends:
 
@@ -635,7 +494,7 @@ Split the storage engine into two explicit Zig interfaces with swappable backend
        the distributed **Ursula + S3 + Substrate** deployment profile where
        Station placement and distributed compute over data partitions are tested.
 
-### Four-tier memory hierarchy
+#### Four-tier memory hierarchy
 
 | Tier | Medium | State held | Durability & recovery invariant |
 | --- | --- | --- | --- |
@@ -644,7 +503,7 @@ Split the storage engine into two explicit Zig interfaces with swappable backend
 | **Tier 2: Local Disk / NVMe** | Local filesystem | In cloud mode: disposable, verified `.tseg`/`.tdel` range cache and bounded query spill. In local mode: primary `LocalWal` + `LocalSegmentStore`. | Cache-node loss is safe only when authoritative WAL/object state survives elsewhere. Local sync establishes the specified local-disk guarantee, not recovery after losing that disk. |
 | **Tier 3: Object Storage (`TransitObjectStore`)** | Qualified cloud provider or `LocalSegmentStore` | Immutable Table segments/deletion vectors, other resource objects, recovery/history checkpoints and versioned catalog/partition/snapshot manifests. | Durable published objects plus required WAL/history retain the accepted state. Head publication remains authorized; object CAS alone does not establish a transaction or current access. |
 
-### `.tseg` hybrid OLTP/OLAP segment format, Zig codecs and collations
+#### `.tseg` hybrid OLTP/OLAP segment format, Zig codecs and collations
 
 Instead of choosing between a write-heavy B-tree and a scan-only analytical file
 format, Transit's primary native table storage format is **`.tseg`** (inspired by
@@ -703,7 +562,7 @@ Vortex and Apache Arrow), paired with multi-format foreign/exchange support:
     (where `'a' < 'A' < '0'`) and ASCII/UTF-8 columns prune row groups and sort
     identically to their declared source semantics.
 
-### Partitioned authority and concurrent-writer extension
+#### Partitioned authority and concurrent-writer extension
 
 Design control/policy, independent data/process partitions, writer epochs and
 conditional publication with #117/#125/#111 before freezing local log formats.
@@ -714,7 +573,7 @@ read/predicate validation required by the selected isolation contract. Local
 atomic publication must already be safe across independent processes; it cannot
 use an unsafe check-then-rename implementation pending that extension.
 
-## Maintenance, inspection and deployment gates
+### Maintenance, inspection and deployment gates
 
 Assign service owners for flush thresholds/timers, checkpoint publication,
 compaction, logical-history archival, orphan collection and shutdown. Bound
@@ -733,7 +592,9 @@ integration have moved; local safety, native recovery, codecs and bounded
 query/maintenance obligations have not. Replication, disaster recovery and
 automatic placement each retain their later acceptance owners.
 
-## Delivery sequence
+### Accepted implementation and extension boundaries
+
+### Required capability coverage
 
 Resolve #125/#111, #126/#127 and #128/#118 contracts before their dependent
 formats and code. Qualify the local component foundation here and the actual
@@ -741,13 +602,13 @@ installed caller paths in milestone 3 before milestone 16 extends distributed
 providers and concurrent writers. Contract collaboration can proceed early;
 each milestone closes only against its own explicit evidence.
 
-1. **Define and implement `TransitLog` and `TransitObjectStore` with native local backends.**
+- **Define and implement `TransitLog` and `TransitObjectStore` with native local backends.**
    Specify `TWAL1` frames and the `TransitObjectStore` conditional-put/range-read
    contract. Build `LocalWal` (segmented append and synchronous acknowledgement) and
    `LocalSegmentStore` (`O_CREAT|O_EXCL` + `fsync` + `rename`, `mmap`/`preadv`)
    and compose them with native durable owners from #126 in disk-backed owner
    proofs. Milestone 3 owns actual live-server wiring and installed acceptance.
-2. **Implement Tier 0 Memtables, `.tseg` v1 segments, `.tdel` deletion vectors and Manifest CAS.**
+- **Implement Tier 0 Memtables, `.tseg` v1 segments, `.tdel` deletion vectors and Manifest CAS.**
    Route table DML and batch writes into `TransitLog` + Tier 0 Memtables for
    immediate MVCC read-your-writes visibility, flush immutable `.tseg` segments
    and `.tdel` bitmaps to `TransitObjectStore`, and publish authorized heads.
@@ -755,20 +616,32 @@ each milestone closes only against its own explicit evidence.
    and logical-change protocol, preserving native-owner checkpoint evidence.
    Retire `PackedPageStore` base64 B-tree page streaming and multi-turn table
    staging state machines (`STW1`, `STC1`, `STG1`, `STX1`).
-3. **Add composable Zig codecs, 5-state tags and Collation (`COLLATE`) execution.**
+- **Add composable Zig codecs, 5-state tags and Collation (`COLLATE`) execution.**
    Implement bitpacking, RLE, dictionary, FSST, `COMP-3`, `ZONED`, `COMP`/`COMP-4`,
    `IBM_HFP` and `EBCDIC` codecs in `.tseg` and `Fuze`. Thread explicit collation
    descriptors through zone maps, order-preserving B-tree sort keys and `Fuze`
    comparison/sort/join/group-by kernels. Implement #128's encoded column access,
    selected pushdown/late materialization and correct bounded fallback paths.
-4. **Re-baseline local latency, IO amplification and memory bounds.**
+- **Re-baseline local latency, IO amplification and memory bounds.**
    Measure disk-backed owner paths, attributing ingestion, WAL commit,
    Memtable/segment scans, vector execution and manifest publication separately.
    Preserve the end-to-end SQL, PostgreSQL/MySQL, Flight and SDK matched controls
    as installed acceptance in milestone 3 and provider acceptance in milestone 16;
    their observations must not be replaced by library-only measurements.
 
-## Completion evidence
+## Delivery checklist
+
+- [x] Qualify native local WAL/object storage across the selected Table and native-resource owner profiles.
+- [x] Deliver bounded segment/history readers, local publication and supported codec/collation semantics.
+- [x] Execute the recorded local disk, growth and recovery acceptance, retaining the failed original time-budget attempt.
+- [x] Hand installed service acceptance to M3 and distributed-provider/concurrent-writer qualification to M25.
+
+## Acceptance checklist
+
+- [x] Record acceptance for the selected profile with attributable evidence.
+- [x] Publish the supported scope and retain the limits and transferred obligations.
+
+### Completion evidence
 
 The [indexing](11-indexing-and-access-paths.md) and
 [data structures/performance](15-data-structures-and-performance.md) milestones
@@ -801,3 +674,53 @@ corrupted mainframe nibble/codepage preservation as `type_error`,
 collation-consistent zone-map pruning, and datasets exceeding resident RAM and
 local cache/spill budgets. Tighten regression ceilings in the
 [performance reference](../handbook/reference/performance.md) as each slice lands.
+
+## Delivered scope and evidence
+
+### Final local foundation acceptance — 2026-10-27
+
+The local foundation acceptance criteria are met. Milestone 2 is **Completed**
+on this implementation; merge makes this the main-branch delivery record.
+
+This review supersedes the then-open delivery columns and incremental notes
+below. Their dates, source revisions and failures remain historical evidence.
+The delivered scope is the local durable foundation and selected segment/query
+profiles. The existing installed lifecycle/SQL obligations remain in milestone
+3, transaction composition in milestone 5, broader indexes in milestone 8,
+concurrent group-commit evaluation in milestone 10 and distributed providers/
+concurrent writers in milestone 16. This review transfers no new unfinished
+foundation criterion. #109 and #124 retain their broader combined obligations.
+
+| Acceptance area | Delivered behavior and executed evidence |
+| --- | --- |
+| [Local acceptance, fencing and object publication](../history/qualification/storage.md#local-storage-process-death-boundaries--2026-10-26) (#111–#115) | One WAL acceptance boundary preserves exact receipts and uncertain outcomes. Rolling WAL recovery, durable fences, complete history, independent-process object CAS, partial disk writes, injected I/O/NoSpaceLeft and process-death schedules exercise the local boundary. Finite TLA+ WAL safety checking exhausts 201,771 states and rejects six removed-guard mutants; it is not a proof of Zig refinement or device power-loss behavior. |
+| [Native owners](../history/qualification/storage.md#document-conflicts-tombstones-and-retained-revisions-on-disk--2026-10-26) (#126) | Control/policy, process mailboxes/turns, KV roots, captured blocks, standalone payload ownership and effect outcomes survive the qualified disk recovery paths. Document conflicts, tombstones and retained revisions pass the external schedule on both local storage and disk Ursula, including lost replies, replacement, retirement and current denial. |
+| [Table/catalog history and maintenance](../history/qualification/storage.md#retained-direct-data-graph-and-physical-collection--2026-10-27) (#115–#127) | Paged accepted roots preserve keyless identities, exact interpretation, original operation evidence and pins over unflushed changes. Archive/checkpoint, explicit history expiry, compaction and bounded physical collection preserve accepted state and retained obligations across restart. Complete A→B→A history remains distinct from endpoint differences; physical compaction emits no user mutation. |
+| [Direct and native collection](../history/qualification/storage.md#retained-direct-data-graph-and-physical-collection--2026-10-27) (#114/#116/#127) | Durable allocation/reuse inventories, pre-fence owner cuts, complete dependency traversal, bounded paged marks/work and exact deletion protect newly reused and retained objects. Sync failures, corrupt/incomplete metadata, quota refusal, clock/grace gates and process death preserve restartable progress. Installed automatic scheduling remains with milestone 3. |
+| [Bounded reads and writes](../history/qualification/storage.md#local-bounded-growth-requalification--2026-10-27) (#116/#128) | Paged Table metadata and ordered keys, bounded candidate builders, shared range readers, projection/filtering and disk-backed relational state replace full-history materialization. Fixed operation/cache/spill budgets are separate from retained cardinality. Both complete growth matrices pass under a fixed 128 MiB process ceiling: 8,192 Table rows retain 193,003,856 bytes, and 2,048 native turns retain 346,805,395 bytes. Cold fresh-process readback verifies all values and unchanged storage. |
+| [Codecs, states and collations](../history/qualification/query.md#collated-text-relational-execution-and-owned-results--2026-10-26) (#118/#128) | Independent encoded/decoded and pruned/unpruned controls preserve five-state provenance and selected physical-codec semantics. Nullable TEXT comparison, filtering, joins, grouping, order, checkpoints and exchanges carry UTF8_BINARY, ASCII_CI or CP037 semantics. ICU rejects explicitly. The native symbol-table codec does not claim upstream FSST interchange. |
+| [Shared buffers](../history/qualification/storage.md#shared-segment-arrow-value-ownership--2026-10-26) (#128) | Qualified aligned plain arrays retain their verified group through slices and Arrow C export. Other layouts use bounded decoding. Cancellation and allocation-failure checks preserve returned buffers and release incomplete work. Five-state export retains the existing IPC mapping; arbitrary foreign import is not implied. |
+| [Current-v1 cutover](../handbook/reference/versioning.md) (#112/#123) | The coordinated definition `e374e6f34d0a317e1fedcde79a548b45e124f1751a3bc62494aadcb7e69988d5` replaces the prior stored/query interpretation. Native, host, browser, schema and signing artifacts migrate together. Missing/foreign definitions reject; there is no legacy decoder or silent reset. |
+| [Measurements](../history/qualification/storage.md#disk-owner-recovery-and-read-matrix--2026-10-27) (#76/#124) | Current disk matrices contain 768 recovery/read and 384 ingestion/readback samples with independent values, cache observations, raw records and allocation/RSS/I/O attribution. Every arm has 31 recorded observations after a discarded warmup. Narrow retained ranges reduce requested segment bytes; checkpointing reduces logical Table recovery while physical WAL validation remains. Native inventory-WAL work is counted separately. |
+| [Common-revision checks](../history/qualification/storage.md#local-foundation-repository-qualification--2026-10-27) | Workspace `just check all` and committed-HEAD `just ci clean --check all` pass at `15c35f005`; this includes native disk/process faults, 18 contract checks, diagnostics, Board and the documentation build. Full Table/native growth uses the same frozen executable at its recorded sources. Subsequent edits are documentation only. Earlier focused results keep their actual sources; this is not a claim that all seven hosted lanes ran at one source. |
+
+The actual index/filter profile is explicit: live primary-key access traverses
+an immutable paged Table directory and bounded row groups; the bounded segment
+footer retains a sorted key array. No universal two-read/O(1) bound is claimed.
+The fixed 64-bit membership filter is measured against 4/16/64/256 distinct keys
+and an otherwise identical unpruned control. It avoids payload work for the
+low-distinct-count fixtures and saturates for 256 distinct values; adaptive
+sizing and a universal false-positive bound are not implemented claims.
+
+The native 1,800-second setup attempt remains failed. The [complete native
+profile](../history/qualification/storage.md#native-growth-with-an-explicit-extended-time-guard)
+uses an explicit 7,200-second guard and takes 6,489 seconds to build the larger
+fixture, preserving data sizes, independent verification and the 128 MiB ceiling.
+It establishes the memory/growth criterion, without meeting the original time
+budget or an unstated latency target. The [effect-owner evidence](../history/qualification/storage.md#local-recorded-effect-outcomes-after-trim--2026-10-26)
+and [ingestion matrix](../history/qualification/storage.md#disk-ingestion-and-commit-matrix--2026-10-27)
+retain their separate sources and execution boundaries.
+
+[Planning provenance and earlier records](../history/roadmap.md#m02)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

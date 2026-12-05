@@ -1,6 +1,19 @@
 # 5. Transactions, consistent snapshots and atomic composition
 
-[Roadmap](README.md) · [Foundation #125](https://github.com/spoke-sh/transit/issues/125) · **Status:** Completed — selected local Table profile
+[Roadmap](README.md) · [Foundation #125](https://github.com/spoke-sh/transit/issues/125) · **Status:** Completed
+
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Compose the selected local multi-Table transaction profile with common snapshots, savepoints and original decision recovery.
+
+The accepted scope is closed. The delivered evidence below retains its original
+revision, profile and limits; later owners keep their separate obligations.
+
+## Design
+
+### Scope boundaries
 
 Let an application read a consistent basis, compose changes to supported data
 objects, and inspect one durable commit or abort decision through SQL and typed
@@ -8,7 +21,7 @@ clients. Cover ordinary applications, Station composition and retained reads
 with explicit atomic boundaries. A completed statement, a committed transaction,
 delivered results and completed external work are different observations.
 
-## Prerequisites and current scope
+### Prerequisites and current scope
 
 Follow [statement results](04-statement-results-and-consumption.md), the
 [local runtime cutover](03-live-storage-and-sql-cutover.md) and
@@ -46,10 +59,10 @@ proof of serializability or universal nonblocking execution. The local transcrip
 has SHA-256 `b0f5d210a851e260d39fa7b114e7920a82060c9f96f3653662c52d2752f18b74`;
 the plan is self-contained and does not require that file.
 
-## Database runtime handoff — 2026-10-28
+### Database runtime handoff
 
 The SQL database dependency on Station has been removed by the
-[database runtime cutover](06-streams-queues-and-durable-runtime.md#sql-database-runtime-cutover--2026-10-28).
+[database runtime cutover](06-streams-queues-and-durable-runtime.md#delivery-checklist).
 The transaction agent can begin the selected local Table profile against these
 owners without introducing an account actor:
 
@@ -91,7 +104,7 @@ incompatible transaction format change. The remaining end-to-end control-path
 costs are measured separately from the single data commit; do not repeat old
 actor-turn latency as a measurement of this implementation.
 
-## Experience and ownership
+### Experience and ownership
 
 | Experience | Required outcome and boundary |
 | --- | --- |
@@ -103,7 +116,50 @@ actor-turn latency as a measurement of this implementation.
 | Branches, reviewed publication and investigations | Reuse snapshot/conditional-publication primitives with their own history, retention, policy and lifetime contracts |
 | Replicated or distributed deployment | Preserve the same decision, isolation and visibility semantics under the later qualified failure and placement profiles |
 
-## Implementation plan — 2026-10-28
+### Later owners and execution gates
+
+Define index-maintenance, constraint and DDL interactions with the
+[historical catalog](10-standards-and-catalogs.md) and
+[indexing owner](11-indexing-and-access-paths.md) before dependent formats.
+Every constraint advertised here must already be enforceable in the supported
+domain, expanding from primary-key and `NOT NULL` checks to declarative row-level
+`CHECK` constraints and cross-table `FOREIGN KEY` referential integrity as those
+catalog and index slices land. The later indexing delivery adds secondary
+structures, online builds, index-backed `FOREIGN KEY` validation and fine-grained
+key-range/predicate conflict tracking (moving concurrent read-write transactions
+from conservative whole-Table read conflicts to key/range serializability);
+it cannot defer transaction correctness. Index-backed reads and private writes
+must preserve absent-key/range conflict tracking, referential integrity, uniqueness
+and savepoint/abort behavior. Distinguish constraint enforcement readiness from
+query eligibility; an asynchronously populated structure cannot authorize duplicate
+or referentially invalid commits. Choose isolation mechanisms on their own evidence,
+not because a tree offers optimistic traversal. Include indexed/unindexed and
+parent/child foreign-key histories in later qualification.
+
+[Historical catalogs](10-standards-and-catalogs.md) retain exact interpretation;
+[dataflows](14-sql-and-dataflows.md) consume complete transaction changes without
+publishing half a multi-object update. General `MERGE`/upsert and prepared-plan
+features stay with SQL composition; this milestone owns their transaction
+interactions. [Foreign relations](20-multi-model-and-foreign-relations.md) owns
+typed `COPY`/import/export and its adapters. Foreign observations are not
+automatically transactional participants, and exporting bytes cannot be undone
+by local rollback.
+
+[Branches](22-branches-merges-and-restore.md) own multi-commit histories, merge
+validation and forward restore. [Investigations](30-published-resources-and-investigations.md)
+own retained multi-call bases, including honestly independent source vectors.
+Neither requires keeping an interactive transaction open for hours or days.
+
+The first qualified deployment is an explicitly bounded atomic domain over the
+local foundations. [Provider/concurrent-writer qualification](25-storage-providers-and-concurrency.md),
+[replication](26-replication-and-failover.md), [operations](27-operations-and-recovery.md)
+and [clustered execution](28-clustered-execution.md) extend and requalify decision
+durability, fencing and placement. Design all experiences together without
+claiming arbitrary distributed atomicity before those profiles execute.
+
+### Accepted implementation and extension boundaries
+
+### Detailed delivery requirements
 
 This plan is based on committed `origin/main` at `87a10e4f2`, including the
 database-runtime cutover and storage resource follow-up. It does not incorporate
@@ -111,7 +167,7 @@ uncommitted work from another checkout. The work-package status below records th
 delivered selected profile; each component and installed result qualifies only
 its recorded boundary.
 
-### Work package status
+#### Work package status
 
 | Package | Outcome | Status |
 | --- | --- | --- |
@@ -126,7 +182,7 @@ its recorded boundary.
 | P8 | Table outbox/checkpoints and explicit participant extension handoff | Completed for Table composition: executable checkpoint/data/outbox example; native KV/Document and Stream/Queue/Station extension obligations handed to M6/M7 |
 | P9 | Installed caller, anomaly, recovery and resource qualification | Completed for the selected local profile: executed native/console/PG/MySQL histories and source-attributed component/model evidence |
 
-### Closeout — 2026-10-28
+#### Closeout
 
 The [qualification record](../history/qualification/transactions.md) separates
 installed histories, disk/component recovery and finite models with concrete
@@ -147,7 +203,7 @@ The broader composition outcomes remain individually assigned:
 | Extension | Owning delivery and gate |
 | --- | --- |
 | Native KV/Document state participants | M6 owns KV/turn composition; [M7](07-document-storage-and-station-decoupling.md) owns DocumentPartition participation and common-decision failure histories. Existing native turns remain independent |
-| Stream/Queue appends and guarded settlements | [M6 handoff](06-streams-queues-and-durable-runtime.md#table-transaction-participant-handoff--2026-10-28); reserved categories do not execute before their owners land |
+| Stream/Queue appends and guarded settlements | [M6 handoff](06-streams-queues-and-durable-runtime.md#delivery-checklist); reserved categories do not execute before their owners land |
 | Station inbox/state/outbox composition | M6 migration onto those database participants, preserving accepted native work and avoiding a second turn-commit protocol |
 | Real connector dispatch and external outcomes | Connector policy and recorded attempts; the Table example qualifies local intent publication and a fake application policy, not remote exactly-once execution |
 | Gateway co-hosting and event-driven recovery | [M8](08-gateway-architecture-and-protocol-ingress.md) owns protocol ingress placement and control-path cost reduction; this profile does not claim a constant round-trip or low-latency bound |
@@ -158,16 +214,16 @@ indefinite failures, host power-loss testing, arbitrary distributed atomicity or
 strict real-time serializability. Raw results and retained failures are linked
 from the qualification owner.
 
-### Incoming handoffs and start gates
+#### Incoming handoffs and start gates
 
 | Owner and status at this base | Available input | Required action and gate for this milestone |
 | --- | --- | --- |
 | [M1](01-declarative-data-lifecycle.md), Completed | Stable identities, exact definitions, frozen operations, WAL-inclusive cuts and the selected local transaction algorithm | Carry the selected profile into executable contracts and neutral fixtures in P0. Descriptor validation is not consistent-cut acquisition or a transaction proof. |
 | [M2](02-storage-and-query-performance.md), Completed | Local WAL/object durability, paged Table history, immutable data and retained roots | Extend the actual acceptance, recovery and retained-graph owners in P2–P4; do not infer that existing single-Table durability already covers a common decision. |
-| [M3](03-live-storage-and-sql-cutover.md#implementation-plan--2026-10-27), In Progress | Installed direct Tables, lazy schema projection, WAL reads, automatic maintenance, database-owned SQL and single-executable packaging | Implementation can start from these merged owners. Preserve P1 native-resource/caller boundaries and P4 maintenance/retention checks. Coordinate P5 read/wait costs and P6 inspection; require affected installed recovery and resource gates at M5 P9. M3 P4–P6 and P8 remain independently open. |
+| [M3](03-live-storage-and-sql-cutover.md#delivery-checklist), In Progress | Installed direct Tables, lazy schema projection, WAL reads, automatic maintenance, database-owned SQL and single-executable packaging | Implementation can start from these merged owners. Preserve P1 native-resource/caller boundaries and P4 maintenance/retention checks. Coordinate P5 read/wait costs and P6 inspection; require affected installed recovery and resource gates at M5 P9. M3 P4–P6 and P8 remain independently open. |
 | [M4](04-statement-results-and-consumption.md#delivered-integration-boundary), Completed | `transit-sql-results`, `Executor`, bounded `ResultSet`, typed counts and immutable observation evidence | Extend the shared model with provisional transaction attribution and decision evidence in P0/P5. Keep completion, delivery and closure separate. Do not rebuild submission/fetch/recovery in each adapter. |
-| [M6 Step 1](06-streams-queues-and-durable-runtime.md#sql-database-runtime-cutover--2026-10-28), In Progress | `DirectClientToken`, `DatabaseRuntime`, activation fencing, `ReadCache`, `commit_saved`, and build checks excluding Station from database packages | The architectural prerequisite is delivered. Preserve the one-data-append fast path and measure complete control-path cost; its remaining performance/installation gates are not prerequisites for drafting P0, nor are they automatically passed by this plan. |
-| [M15 / #194](15-data-structures-and-performance.md#implementation-plan-for-issue-194), In Progress | Admitted result/client/service reserves and `transit-memory` / `transit-io` owners | Budget transaction work separately from result and recovery capacity; coordinate source/storage allocation work with F–J. Rebase its older `AccountRuntime` references onto `DatabaseRuntime`; they are not an instruction to restore actors. |
+| [M6 Step 1](06-streams-queues-and-durable-runtime.md#delivery-checklist), In Progress | `DirectClientToken`, `DatabaseRuntime`, activation fencing, `ReadCache`, `commit_saved`, and build checks excluding Station from database packages | The architectural prerequisite is delivered. Preserve the one-data-append fast path and measure complete control-path cost; its remaining performance/installation gates are not prerequisites for drafting P0, nor are they automatically passed by this plan. |
+| [M15 / #194](15-data-structures-and-performance.md#allocation-and-resource-implementation-units), In Progress | Admitted result/client/service reserves and `transit-memory` / `transit-io` owners | Budget transaction work separately from result and recovery capacity; coordinate source/storage allocation work with F–J. Rebase its older `AccountRuntime` references onto `DatabaseRuntime`; they are not an instruction to restore actors. |
 | [M23](23-service-and-sdk-coverage.md), In Progress; [M9](09-client-foundation-and-language-apis.md), Planned | Existing console, wire adapters and SDKs; agreed future shared-client direction | M5 delivers typed Zig and native SQL transaction callers plus the existing PostgreSQL/MySQL mappings. Review language ownership now; broad new language/Flight transaction coverage remains with M7/M17. |
 | [M24 T4](24-formal-semantics-and-correspondence.md#t4-transaction-decisions-isolation-and-atomic-outbox-publication), In Progress | Model/checker infrastructure and an explicit transaction candidate | Select the local OCC/decision model and production correspondence during P0, replay its counterexamples in P3/P4, and retain its bounded assumptions. Later SSI and distributed proofs do not substitute for the local gate. |
 
@@ -179,7 +235,7 @@ Do not copy a large reserve into every transaction to satisfy an allocation
 counter. Count admitted capacity, resident pages, OS memory, foreground latency
 and background work together.
 
-### Selected delivery profile and exclusions
+#### Selected delivery profile and exclusions
 
 The [foundation decision](01-declarative-data-lifecycle.md#selected-transaction-session-extension)
 is the starting algorithm, not an open-ended mechanism search:
@@ -222,7 +278,7 @@ Track those outcomes individually at P8/P9; do not close them through a blanket
 “transactions implemented” status or make M6 wait for its own completed migration
 before it can consume the qualified Table coordinator.
 
-### Implementation owners and contract changes
+#### Implementation owners and contract changes
 
 Names in this table identify existing owners; proposed transaction modules and
 operations acquire exact names and manifests in P0. Reuse the dependency direction
@@ -247,7 +303,7 @@ session deduplication authority. Common-decision records may use a dedicated
 database coordination partition, selected in P0; unrelated single-partition
 autocommit must not acquire a new global durable root dependency.
 
-## Delivery sequence
+### Required capability coverage
 
 The [selected foundation profile](01-declarative-data-lifecycle.md#selected-transaction-session-extension)
 fixes the initial local Table domain, consistent-cut acquisition, conservative
@@ -258,7 +314,7 @@ composition outcomes above. Add those owners only through explicit participant
 contracts and their failure histories. The work-package status above distinguishes delivered controls from outstanding
 qualification. Public references own the executable syntax and exact limits.
 
-1. **Select the atomic domain and isolation contract.** Define database/catalog,
+- **Select the atomic domain and isolation contract.** Define database/catalog,
    branch, object, partition and writer identities and their relationships.
    Specify the first supported multi-object Table/KV/Document combination and
    its coordinator/participant placement. Reject unsupported combinations before
@@ -279,7 +335,7 @@ qualification. Public references own the executable syntax and exact limits.
    Serializable Snapshot Isolation (SSI / index-range conflict tracking) over the
    same transaction session and recovery contract; neither can weaken the
    declared anomaly rules without explicit caller selection and qualification.
-2. **Define transaction identity, session state and statement outcomes.** Specify
+- **Define transaction identity, session state and statement outcomes.** Specify
    begin, execute, inspect, commit, rollback and savepoint operations before their
    SQL/SDK adapters. Bind a transaction and commit attempt to exact objects,
    definitions, original request identity and frozen content. Separate temporary
@@ -291,7 +347,7 @@ qualification. Public references own the executable syntax and exact limits.
    Specify result/cursor behavior at savepoint rollback, commit and abort, including
    already disclosed provisional results. DDL and constraints need an explicit
    transactional profile or explicit rejection; do not add implicit commits.
-3. **Implement bounded private workspaces and consistent reads.** Pin exact
+- **Implement bounded private workspaces and consistent reads.** Pin exact
    catalog/definition and data cuts, including committed WAL tails, and overlay
    private changes for read-your-writes. Bound resident memory, active work,
    workspace bytes, conflict metadata and retained pins through explicit quotas
@@ -303,7 +359,7 @@ qualification. Public references own the executable syntax and exact limits.
    orphan collection and backpressure without deleting accepted history. Recheck
    current access on reads, buffered disclosure and commit; an old snapshot never
    preserves old privileges.
-4. **Establish atomic publication, participant primitives and decision recovery.**
+- **Establish atomic publication, participant primitives and decision recovery.**
    Specify the linearization point, participant preparation/durability, visible
    commit cut, contiguous history and original outcome receipts. Structure the
    transaction commit envelope around **three native participant primitives** from
@@ -325,7 +381,7 @@ qualification. Public references own the executable syntax and exact limits.
    A confirmed pre-commit abort prevents publication but may leave bounded
    deferred cleanup. Define commit/abort races explicitly. Retention of decisions
    and recovery material must match the promised recovery lifetime.
-5. **Compose messages, effects and consumer progress through explicit scopes.**
+- **Compose messages, effects and consumer progress through explicit scopes.**
    Stage authorized Station messages and connector intents with transaction data
    where the selected domain supports that outbox. Durable commit makes them
    eligible for delivery even if the caller never receives its commit reply.
@@ -346,7 +402,7 @@ qualification. Public references own the executable syntax and exact limits.
    `(1) mutate Table/KV/Document state` + `(2) PRODUCE/ENQUEUE outbound messages
    and connector effect intents`. Do not automatically rerun application
    callbacks containing arbitrary I/O after a conflict or uncertain commit.
-6. **Deliver shared callers and the current-v1 cutover.** Put execution and
+- **Deliver shared callers and the current-v1 cutover.** Put execution and
    decision recovery in the owning service and reusable submission/settlement in
    shared clients. Migrate native messages, PostgreSQL/MySQL transaction adapters,
    existing SQL/SDK consumers, schemas and fixtures together where affected.
@@ -356,48 +412,20 @@ qualification. Public references own the executable syntax and exact limits.
    semantics and limits in the SQL, query, state, caller and connector owners;
    record the mechanism in existing Internals topics when implemented.
 
-## Later owners and execution gates
+## Delivery checklist
 
-Define index-maintenance, constraint and DDL interactions with the
-[historical catalog](10-standards-and-catalogs.md) and
-[indexing owner](11-indexing-and-access-paths.md) before dependent formats.
-Every constraint advertised here must already be enforceable in the supported
-domain, expanding from primary-key and `NOT NULL` checks to declarative row-level
-`CHECK` constraints and cross-table `FOREIGN KEY` referential integrity as those
-catalog and index slices land. The later indexing delivery adds secondary
-structures, online builds, index-backed `FOREIGN KEY` validation and fine-grained
-key-range/predicate conflict tracking (moving concurrent read-write transactions
-from conservative whole-Table read conflicts to key/range serializability);
-it cannot defer transaction correctness. Index-backed reads and private writes
-must preserve absent-key/range conflict tracking, referential integrity, uniqueness
-and savepoint/abort behavior. Distinguish constraint enforcement readiness from
-query eligibility; an asynchronously populated structure cannot authorize duplicate
-or referentially invalid commits. Choose isolation mechanisms on their own evidence,
-not because a tree offers optimistic traversal. Include indexed/unindexed and
-parent/child foreign-key histories in later qualification.
+- [x] P0–P1: define the selected local Table domain, durable admission, original identities and transaction budgets.
+- [x] P2–P4: implement consistent cuts, private workspaces, whole-Table OCC, common decisions and original-outcome recovery.
+- [x] P5–P7: deliver provisional results, SQL/Zig/console/PG/MySQL callers, savepoints and cleanup controls.
+- [x] P8: prove the Table checkpoint/outbox profile and retain the explicit M6/M7 participant-extension handoff.
+- [x] P9: record selected local caller, anomaly, disk/recovery, resource and formal evidence.
 
-[Historical catalogs](10-standards-and-catalogs.md) retain exact interpretation;
-[dataflows](14-sql-and-dataflows.md) consume complete transaction changes without
-publishing half a multi-object update. General `MERGE`/upsert and prepared-plan
-features stay with SQL composition; this milestone owns their transaction
-interactions. [Foreign relations](20-multi-model-and-foreign-relations.md) owns
-typed `COPY`/import/export and its adapters. Foreign observations are not
-automatically transactional participants, and exporting bytes cannot be undone
-by local rollback.
+## Acceptance checklist
 
-[Branches](22-branches-merges-and-restore.md) own multi-commit histories, merge
-validation and forward restore. [Investigations](30-published-resources-and-investigations.md)
-own retained multi-call bases, including honestly independent source vectors.
-Neither requires keeping an interactive transaction open for hours or days.
+- [x] Record acceptance for the selected profile with attributable evidence.
+- [x] Publish the supported scope and retain the limits and transferred obligations.
 
-The first qualified deployment is an explicitly bounded atomic domain over the
-local foundations. [Provider/concurrent-writer qualification](25-storage-providers-and-concurrency.md),
-[replication](26-replication-and-failover.md), [operations](27-operations-and-recovery.md)
-and [clustered execution](28-clustered-execution.md) extend and requalify decision
-durability, fencing and placement. Design all experiences together without
-claiming arbitrary distributed atomicity before those profiles execute.
-
-## Completion evidence
+### Completion evidence
 
 Use independent histories and business-invariant oracles through actual SQL and
 typed callers. Require the following for every advertised domain/isolation profile:
@@ -422,3 +450,12 @@ typed callers. Require the following for every advertised domain/isolation profi
 Record scope, mechanism, disk/failure assumptions, executed histories, resident
 bounds and measured contention/latency in the [proof ledger](../history/qualification/README.md).
 Component checks and this plan establish no new runtime guarantee.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m05)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

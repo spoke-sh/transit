@@ -1,6 +1,6 @@
 # Workflow migration ownership audit
 
-[Working plan](development-workflow.md) · [Per-file disposition](development-workflow-migration.json)
+[Working plan](development-workflow.md) · [Per-file disposition](../../tests/runner/development-workflow-migration.json)
 
 This audit explains the execution boundaries behind the disposition of all 1,405
 original test files. It is a migration review, not a second task registry or an

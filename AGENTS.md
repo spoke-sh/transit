@@ -663,7 +663,7 @@ labels, geometry and line styles.
 Keep the roadmap linear and status-tracked: give each milestone a stable numbered
 file, update its status (`Planned`, `In Progress`, `Completed`) as work lands,
 and promote current behavior to the public handbook, following the
-[sequencing rule](docs/roadmap/README.md#maintaining-the-sequence).
+[sequencing rule](docs/roadmap/AGENTS.md#maintain-the-sequence).
 
 Enter `nix develop` and use [just tasks](tasks/README.md). Use the pinned Zig 0.17
 compiler and standard library, not examples from older releases. Use the

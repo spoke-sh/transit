@@ -284,7 +284,7 @@ records illustrative ranking and race expectations, not executable evidence.
 
 M2/M13 remain the inspection/catalog and finite-query baseline. M17/M18 provide
 planned data/source context, not delivery of this global index. Select a new
-numbered implementation milestone under the [roadmap sequence](../../roadmap/README.md#maintaining-the-sequence)
+numbered implementation milestone under the [roadmap sequence](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/README.md#maintaining-the-sequence)
 before building the service. The first scope should prove authorized metadata
 projection, exact/lexical retrieval, grouping, freshness and recovery; semantic
 retrieval and reranking join only with measured benefit and qualified budgets.

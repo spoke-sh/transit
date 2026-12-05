@@ -39,7 +39,7 @@ public consumer cutover.
 
 The earlier generated-output archive remains available at its
 [original source revision](https://github.com/spoke-sh/transit/tree/a610ecd5dcff22f2d0177b61b905a8e985252c13/tests/verification/results).
-The [file disposition map](../../docs/roadmap/development-workflow-migration.json)
+The [file disposition map](../runner/development-workflow-migration.json)
 records exact paths, immutable links and original hashes for all archived records,
 including failures and incomplete runs. Verify those bytes with
 `python3 -B tests/runner/layout.py --archive-integrity` from a checkout containing

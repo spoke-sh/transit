@@ -1,22 +1,22 @@
 # 18. Document type library, protocol grammars and gateway exchange lifecycle
 
-[Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress ([implementation plan](#implementation-plan--2026-11-02))
+[Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress
 
-Deliver a declarative **library of Document types, application-protocol
-grammars and compound office/publishing formats**—spanning structured/interchange
-formats (`JSON`, `XML`, `EDI_X12`, `EDIFACT`, `HL7`), application and network
-protocols (`HTTP`, `MIME`, `FTP`, `SMTP`, `IMAP`, `POP3`, `LDAP`, `SIP`/`SDP`,
-`AMQP`, `MQTT`, `NTP`), and compound container/layout formats (`PDF`, `DOCX`,
-`XLSX`, `ODF`)—powered by a shared suite of vectorized parsing, succinct-tree,
-perfect-hashing, container-graph and path-shredding algorithms over
-[`DocumentPartition`](07-document-storage-and-station-decoupling.md) (`.tseg`).
-Unify **inbound gateway and outbound connector exchange capture**
-([`SERVING_V1.md`](../../contracts/SERVING_V1.md) and
-[`STATION_EXCHANGE_V1.md`](../../contracts/STATION_EXCHANGE_V1.md)) with the
-native `Document` lifecycle and revision history while keeping transport/effect
-authority and document storage strictly decoupled.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-## Prerequisites and architectural rationale
+## Outcome and scope
+
+Interpret Document formats and protocol exchanges through shared profiles, bounded readers and publication ownership.
+
+**Next delivery:** Finish profile candidates and the publication handoff; M7 direct lifecycle and the common Document/effect decision gate runtime exchange replacement.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Prerequisites and architectural rationale
 
 Consume [transactions](05-transactions-and-atomic-composition.md),
 [declarative streams, queues and durable runtime](06-streams-queues-and-durable-runtime.md),
@@ -121,7 +121,7 @@ flowchart LR
   OutConn -->|"Records captured response\nas linked Document revision"| DocStore
 ```
 
-## Library of Document types, protocols and compound formats
+### Library of Document types, protocols and compound formats
 
 | Category & Profile | Logical Envelope, Container & Tree Grammar | Shared `.tseg` & `Fuze` Data Structures ($\tau \perp \kappa \perp \epsilon$) |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ flowchart LR
 | **Compound Office & Spreadsheets (`DOCX`, `XLSX`, `ODF`)** | ZIP/OPC (`[Content_Types].xml`, `_rels/.rels`) and ODF (`META-INF/manifest.xml`) package graphs; `DOCX`/`ODT` paragraph/run/table/comment XML parts; `XLSX`/`ODS` workbook, `sharedStrings.xml` (`<sst>`), styles and worksheet (`<row>`/`<c>`/`<f>`/`<v>`) XML parts | Bounded streaming ZIP/OPC container graph unpacker + shared `XML` `BP` succinct tree + `XLSX` `sharedStrings.xml` mapped directly to `.tseg` `.dictionary` symbol tables + dual `Document` and 5-state relational `Table` worksheet projection (`#REF!`/`#DIV/0!`/`#VALUE!` $\to$ `type_error` with cell/formula provenance) |
 | **Publishing & Layout (`PDF` ISO 32000)** | Header, `xref` table/stream, `COS` object graph (`<< /Type /Page ... >>`, arrays, compressed `FlateDecode` streams), incremental `%%EOF` update generations, `/StructTreeRoot` tagged tree, `/AcroForm` fields, and page content streams (`BT ... Tj ET`, `/ToUnicode` CMaps) | Streaming `xref`/`COS` object-graph indexer + incremental `%%EOF` revision lineage + deterministic **Spatial Layout & Span Segmenter** ($\kappa$) projecting page content streams into `(page_no, bbox: [x0, y0, x1, y1], font_symbol, span)` columns for SQL and Block-Max BM25 / `NEAR` search |
 
-## Delivery sequence
+### Required capability coverage
 
 1. **Define the declarative Document Profile and Compound Container contract (`CREATE DOCUMENT ... AS <PROFILE>`).**
    Extend `DirectCatalog` and `DocumentPartition` so a `DOCUMENT` declaration (or
@@ -305,184 +305,6 @@ flowchart LR
      `policy_epoch` grants on every disclosure.
 
 <a id="implementation-plan--2026-11-01"></a>
-
-## Implementation plan — 2026-11-02
-
-### Outcome and source basis
-
-**Source basis:** fetched `origin/main` at
-`5e00b53bfed8a552dc7306e1338394ec037ac9bb`, 2026-11-02, after PR #340.
-This refresh advances the 2026-11-01 assessment at `db0bb4a8f129` and preserves
-its P0–P11 scope. It includes M17 construction/compound commitments (#327),
-M12 transaction-owned staging (#328), M15 shared encoded predicate traversal
-(#329), SDK validator/captured-read work (#330), M6 recovery integration and
-SQL NACK (#333/#336), and Board reactive ownership, storage and independent
-computation inspection (#331/#338/#339/#340). Earlier M7 causal storage,
-M8 startup continuations, M10 historical interpretation and M21 Table branches
-remain prerequisites with the limits below.
-
-The current shared definition is
-`c3cbdfe99cdb08a8a21cc2429783fd746b1311b096d9ca8371058e1abb037b64`.
-It includes the transaction-owned-record cutover; pre-cutover fixtures and
-retained installations require their matching definition/build. This plan does
-not change the definition or treat older runtime evidence as a current pass.
-
-The audit uses checked-in implementation, public contracts and source-attributed
-qualification records. Other branches/worktrees and upcoming milestone plans
-are context, not delivered prerequisites. No runtime proof was rerun for this
-planning change; earlier passes retain their source, definition and exclusions.
-M17 remains **In Progress** through the offline foundation below. P0–P11 remain
-the stable work-package identifiers; the [next implementation sequence](#first-implementation-changes)
-selects concrete review units within them without dropping the full scope.
-
-An application must be able to declare a Document interpretation, ingest or
-construct a document without a gateway, inspect its accepted revision and exact
-provenance, query its valid and invalid fields, and recover the original
-operation. A gateway or connector must use that same representation while
-retaining its own admission, dispatch and outcome authority. A complete capture,
-a valid document, an application acknowledgement and a successful external
-operation are different observations.
-
-Deliver the first installed journey on one local catalog and branch one using
-disk-backed `TransitLog`/`TransitObjectStore`, explicit current grants and bounded
-typed Zig/SQL callers. Extend it to the profile library and existing consumers
-through the gates below. This first journey does not reduce the full milestone's
-format, offline, exchange, search or branching requirements.
-
-### Initial implementation scope
-
-The merged first implementation adds an additive
-[profile/provenance contract](../../contracts/DOCUMENT_PROFILE_V1.md), independently
-encoded commitment fixtures, and the pure
-[`transit-document-profiles`](../../packages/zig/transit-document-profiles/README.md)
-package. It supplies resumable scalar JSON and an explicitly restricted UTF-8
-XML grammar, ordered events with raw part offsets, caller-owned bounded workspace,
-and a reader that checks complete permitted coverage, grammar, length and hash
-before reporting completion. It adds no catalog declaration or stored-format
-cutover. It consumes the integrated current definition without changing existing
-native/Document/Exchange operations or stored layouts.
-
-P0 and P1 remain **partial**. The initial profile subset and its resource rules
-are executable; complete capability/lifecycle contracts, namespaces,
-shared protocol framing, durable container graphs and the other profile families
-remain open. Component tests and the independent Python JSON/Expat oracle are runnable
-through the existing component/fixture owners. They do not establish installed
-publication, a SIMD throughput claim or gateway/effect recovery.
-
-The construction increment adds neutral compound manifests, ordered
-relationships and exact external part/revision references, an independent
-canonical commitment fixture, and a constant-state local part verifier. It also
-adds JSON/XML semantic constructors using caller-owned workspace and bounded
-output windows. Constructors preserve duplicates/number lexemes or ordered XML
-attributes/mixed content respectively and commit generated bytes. Raw source
-replay remains separate. Local endpoint/byte verification preserves shared/cyclic
-relationships and incomplete/redacted coverage; it does not resolve external
-parts, validate graph reachability, unpack archives, seal a protocol exchange or
-publish storage. These additive types and pure APIs leave existing stored/wire
-semantics and the shared current-v1 definition unchanged.
-
-The [construction qualification account](../history/qualification/catalog.md#offline-document-construction-and-compound-commitments--2026-11-02)
-records the independent oracles, bounded-workspace checks and exact integration
-outcomes, including the failed service-wait assertion and separate passing retry.
-
-The candidate increment adds exact capability discovery, canonical bindings for
-the original target/operation/base/profile/source, and a bounded single-part
-`Candidate` driver. A pending event remains borrowed until explicitly consumed;
-backpressure cannot advance the reader. Source/sink failure or cancellation
-invalidates the local candidate, including when a writer has already finished.
-Independent reader/candidate oracles and fixed-workspace failure schedules cover
-this offline handoff. These additive APIs expose no persisted operation and do
-not change the shared definition. Schema validation, editing, persistence,
-query/search/branch and live transport remain unsupported by this library.
-
-The MIME framing increment starts P4's independent grammar work on the merged
-candidate foundation. It initially qualifies parsing of ordered duplicate ASCII
-fields, CRLF unfolding, a mandatory separator and an opaque binary body.
-The same `Reader`/`Candidate` verify source bytes and preserve bounded event
-handoff. Component checks cover every split, quotas, raw spans, late hash failure,
-cancellation and 400,000 body bytes through two three-byte buffers. The existing
-oracle owner adds 1,674 independent MIME field/order, binary-body, span and refusal
-schedules using Python's header parser and generated expectations. This is an
-offline framing slice: HTTP/gRPC grammars, multipart trees, transfer decoding
-and field semantics remain open, alongside live adapters.
-It does not alter stored/wire definitions or satisfy P2/P5/P6 publication gates.
-
-The MIME construction increment adds `MimeWriter` for that same exact framing
-descriptor. Ordered fields and opaque body chunks drain through bounded output
-windows; deterministic folds preserve unfolded whitespace and duplicate order.
-The constructor refuses injection, unrepresentable lines and quota exhaustion,
-then commits generated bytes only after the separator and all pending output.
-Its candidate adapter preserves the independent source-verification requirement.
-The existing oracle owner checks generated bytes/commitments and Python header
-interpretation, including line-boundary vectors; fixed-workspace tests cover
-large bodies, failure and completion. No stored-format or definition cutover is
-needed for this pure API. Multipart/field interpretation and live publication
-retain the gates above.
-
-The remaining [P0/P1 publication handoff](#next-increment-profile-candidates-and-publication-handoff)
-must connect P2 to M7's evaluated, paged direct owner. M7 now supplies a causal-map
-storage slice, but its ordered-tree/raw-part, public-admission and transaction
-handoffs remain open. P5/P6 additionally require the Document participant and
-M6's Station/effect composition. No parser result may bypass those gates or
-replace the current Exchange/Serving authority. The full milestone completion
-criteria below remain unchanged.
-
-### Current implementation and recent progress
-
-Older prerequisite tables in the related milestones describe their own source
-revisions. Use their dated delivery sections, current contracts and actual caller
-paths for the handoffs below. Neither an earlier gap nor a newer component pass
-establishes the installed profile at this plan's HEAD.
-
-| Boundary at this source | Available basis | Consequence for M17 |
-| --- | --- | --- |
-| M4/M5 results and transactions | Completed logical statement/results and local serializable Table transaction profiles; shared `Executor`/`ResultSet`, common cuts, private workspaces and original decisions | Reuse these owners. Neither completion includes direct Documents or external effects. |
-| M6 direct primitives and composition | Named direct KV, typed Stream/Queue operations, mixed transactions and automatic Queue terminal transfers remain available. The [checkpoint](06-streams-queues-and-durable-runtime.md#progress-checkpoint--2026-11-01) records installed claim/ACK, selected large-Queue cold recovery and clean storage/query passes at their identified revisions. [SQL NACK](06-streams-queues-and-durable-runtime.md#queue-settlement-sql-follow-up--2026-11-02) now freezes the original lease and optional absolute visibility time. | Reuse original workload receipts/results; do not reopen those closed narrow gates. SQL renewal, acquisition predicates, groups/WAIT/offset settlement, `STREAM_SLICE`, mixed SQL and complete baseline/fault qualification remain open. Document participation and transactional Station/effect ownership still gate P5/P6; ACK/NACK are mutations, never read projections. |
-| M7 logical and storage integration | [`applyCausal` and authenticated path pages](../../packages/zig/transit-storage/docs/document-partitions.md#evaluated-causal-map-trees) derive causal-map roots, stage `.tseg` records and accept through a fenced WAL append. Duplicate changes under new operation identities retain the first revision. The [disk/recovery evidence](../history/qualification/storage.md#integrated-causal-document-map-trees--2026-11-01) includes a 5,000-byte value and lost-reply reopen. | This private component is not general profile publication. Ordered lists/XML, versioned merges, raw parts, BP/subcolumns, logical checkpoints, collection scans, direct catalog/client/SQL and Document transactions remain open. The opaque `applyMutation` path still accepts supplied state; it is not the profile ingestion API. |
-| M8 gateway separation | Pure command engines now include [PG/MySQL startup continuations](08-gateway-architecture-and-protocol-ingress.md#connection-startup-continuations--2026-11-01): token-fenced TLS/credential/admission events with host-owned cryptography and reserved command resources. Local co-hosting and event-driven SQL recovery exist. | Reuse this boundary for new protocol adapters. Socket/non-socket deadlines, runnable worker bounds, coarse remote placement and Flight/Serving/native HTTP composition remain open. Pure startup state does not establish a fully asynchronous host or bounded installed thread count. |
-| M9 caller foundation | Bounded context/SQL leases, frozen pre-submit records, `LocalRecoveryStore`, `Context.callKV` and `KVRecovery` supply original-operation ownership. The [SDK follow-up](../history/qualification/performance.md#sdk-validator-initialization-and-captured-read-recovery--2026-11-02) adds generated standalone validators and scoped captured-read recovery evidence. | Reuse admission/recovery and generated validation. The combined SDK performance campaign still has exact-acquisition conflicts; import improvements do not qualify Document reads. Aggregate byte accounting, broader managed handles/composition and the direct Document facet remain open. Never replace a conflicted retained cut silently. |
-| M10 interpretation and historical catalogs | The [progress increment](10-standards-and-catalogs.md#progress-pr-scope--2026-11-01) supplies retained historical catalogs/SQL, persisted interpretation descriptors, distinct CP037 PAD SPACE/CP1047 NO PAD collations, constraints and shared inspection. | Bind profile grammar/schema/encoding/collation to exact definitions using these owners. Historical Table capability does not enable historical Document reads or LDAP matching rules. Current grants still govern old data; final integrated qualification remains open. |
-| M12 computations and retained results | [DFR1 revisions](14-sql-and-dataflows.md#retained-completed-table-revisions--2026-11-01) retain exact definitions, common cuts and immutable output. [Transaction-owned candidates](../history/qualification/query.md#transaction-owned-managed-result-candidates--2026-11-02) add `TXR1` reservation before creation, readiness before commit and payload collection only after authoritative abort/cleanup. | Reuse ownership and retention invariants when designing Document staging; `TXR1` is not an arbitrary-size part store or a Document participant. Generic declaration/work records remain retained. Document sources, multi-source activation, incremental execution and broader cleanup/qualification still gate managed enrichment and functional-ACK workflows. |
-| M14–M16 resources, strings and compilation | [M16's production increment](16-vectorized-strings-and-search.md#first-production-strings-increment) supplies lossless 16-byte lanes, bounded strings, safe SIMD tails and FSST/dictionary predicates. [Shared predicate traversal](../history/qualification/query.md#shared-encoded-predicate-traversal--2026-11-01) reuses column decoding across atoms while retaining logical failure order and full malformed-suffix checks. M14 owns shared resource integration; M16 remains Planned. | Use these production interfaces for shredded paths and the same scalar oracles for optimizations. Reduced work counts are not throughput evidence. Durable search/postings, proximity, hybrid execution, service metering and AOT grammar compilation retain separate gates. |
-| M21 branching | PR #301 delivers a typed, immutable branch of one selected Table, retained pin ownership and original outcome recovery. Its [qualification](../history/qualification/catalog.md#immutable-single-table-branches--2026-10-31) retains failed/incomplete wider runs. | This is neither a writable Document branch nor a whole-catalog cut. M17 can bind revision/part identity now; full Document branching/merge depends on M21. |
-| Existing exchanges and serving | [`transit-exchange`](../../packages/zig/transit-exchange/README.md), HTTP/gRPC/Flight and their workers retain Station publication, exact intent binding, capture coverage, diagnostics and holds. Serving owns independent `SV1` admission/reply records; PR #305 adds shared native/Go caller recovery and copied recovery with redaction. | All existing safety and consumer contracts are migration inputs. No Document-backed exchange or general protocol listener is enabled by this plan. |
-| M31 inspection | Reactive ownership and readable-storage delivery now include [independent computation inspection](../history/qualification/interfaces.md#board-computation-inspection--2026-11-02): a separately authorized catalog reader verifies current/retained completion metadata without publisher impersonation, row reads or new pins. Deferred diagram/grid/Inspector views preserve exact selection. | Reuse public metadata/disclosure composition for Document/profile inspection, not private storage reads. This does not expose Document parts or application previews. The [saved-workbook proposal](32-board-reimplementation.md#local-connections-and-document-persistence-plan--2026-11-02) needs M7's public lifecycle; basic draft persistence need not wait for M17 office profiles. R4 reliability/resource qualification remains open. |
-| Integrated performance | The [measurement packet](../history/qualification/performance.md#integrated-performance-measurement-packet--2026-11-01) records finite managed work, connection pressure, SDK initialization and retained restart, alongside console and cold-recovery failures. Its executed source predates DFR1. | Build a fresh profile/capture baseline after the relevant cutover. Do not transfer Table/startup timings, a traced rerun or earlier passing lanes into a Document budget or current-HEAD pass. |
-
-The decisive source boundaries are
-[`DOCUMENT_V1`](../../contracts/DOCUMENT_V1.md),
-[`Transaction.Participant`](../../packages/zig/transit-protocol/src/Transaction.zig)
-(which still refuses Document participation),
-[`STATION_EXCHANGE_V1`](../../contracts/STATION_EXCHANGE_V1.md),
-[`STATION_HTTP_V1`](../../contracts/STATION_HTTP_V1.md),
-[`STATION_GRPC_V1`](../../contracts/STATION_GRPC_V1.md) and
-[`SERVING_V1`](../../contracts/SERVING_V1.md). Preserve their qualified behavior
-until the replacement passes its coordinated cutover gate.
-
-### Dependencies and handoffs
-
-| Owner | Required handoff | Work that can proceed before full milestone completion |
-| --- | --- | --- |
-| [M6](06-streams-queues-and-durable-runtime.md#r5-extend-the-transaction-owner-and-deliver-direct-kv) and [M7](07-document-storage-and-station-decoupling.md#remaining-work-packages-and-gates) | Extend M7's delivered causal-map slice through C0–C4/C6: ordered profile representation, immutable raw parts, derived columns, paged reads and installed catalog/client/SQL access. C5 plus M6 R5/R7/R8 must compose Document state, input settlement, output and effect intent in the original decision. | P0/P1 and offline P4/P7/P8 grammar work can proceed now. P2 requires the qualified representation/public-owner subset, not every M7 optimization. P5/P6 additionally require the participant/effect handoff; SQL append/ACK support alone cannot open that gate. |
-| [M8](08-gateway-architecture-and-protocol-ingress.md#resumable-command-session-implementation--2026-10-31) | Bounded host input/output leases, cancellation join, event fencing, deadlines and current disclosure; appropriate direct data ingress. | Pure protocol grammars and offline transcripts need no live listener. M17 must not add another socket scheduler, polling recovery service or per-chunk HTTP orchestration layer. |
-| [M9](09-client-foundation-and-language-apis.md#remaining-implementation-plan--2026-11-01), [M23](23-service-and-sdk-coverage.md) | Direct Document facet, owned/borrowed result lifetimes, exact original-operation recovery and generated bindings. | Typed Zig is the first caller. M17 migrates every existing affected HTTP/gRPC/Flight/Document consumer; broader new language/protocol coverage retains its own owner. |
-| [M10](10-standards-and-catalogs.md#progress-pr-scope--2026-11-01) | Reuse implemented capability/interpretation and historical-catalog owners; extend exact profile dependency binding and retained Document reads through M7. | Keep character decoding separate from comparison and padding rules. CP1047 collation availability does not enable CP1047 profile parsing; LDAP matching rules still need qualified descriptors. |
-| [M11](11-indexing-and-access-paths.md), [M16](16-vectorized-strings-and-search.md) | Persisted index definitions, coverage/maintenance and sound path/text search at retained cuts. | M7 base traversal and finite scans establish correctness first. M17 supplies structural/part/span facts and protocol vocabularies; it does not create an independent search catalog. |
-| [M14](14-sql-and-dataflows.md#next-implementation-slice-owned-staging-and-finite-qualification) | Extend finite Table/DFR1 ownership to qualified Document sources, retained dependencies and actual analytical/TVF lowering; adapt the delivered transaction-record ownership rules to M7's chunked candidates where applicable. | Finite Document projections and lineage queries can land first. `TXR1` does not make all private staging collectible. `AS OF JOIN`, managed enrichment and functional-ACK dispatch wait for source, activation and effect gates. |
-| [M15](15-data-structures-and-performance.md#allocation-contract-and-measurement-boundary) | Shared allocation accounting, resource quotas and scratch/output lifetime rules. | Bound input, expansion, stack/depth, output and CPU work from the first parser. Hierarchical `MeteredAllocator`, swizzled zero-copy storage and service-wide allocation claims require integration evidence. |
-| [M17](17-data-centric-compilation-and-specialization.md) | AOT artifact identity, compiler integration, invalidation and interpreted-versus-compiled equivalence. | Scalar/interpreted grammar semantics and shared descriptors land first. M17's AOT package remains open until the compiler handoff exists; it does not block the first offline or HTTP journey. |
-| [M19](19-geospatial-and-spatio-temporal-computing.md#implemented-foundation), [M20](20-multi-model-and-foreign-relations.md) | Consume `transit-spatial.Reference` and bounded scalar predicates where appropriate; type/index/SQL integration and foreign/graph/hybrid composition remain upcoming work. | Define PDF page origin, axes, units, transforms and layout revision now. Basic page/span projection need not wait for spatial SQL. Do not invent a PDF-only spatial type or treat canonical `SPR1` bytes as installed R-tree support; foreign imports/CDC stay in M19. |
-| [M21](21-game-asset-pipelines-and-simulation-streaming.md) | Typed asset/container provenance and later dependency-aware cooking/streaming. | M17 owns immutable container parts and interpretation; target asset codecs, simulation semantics and execution belong to M20. Its planned workloads do not add installed Document support. |
-| [M22](22-branches-merges-and-restore.md#local-table-branch-increment) | Document roots, writable branches, common cuts, merge and branch-aware GC. | Retain exact revisions and part/lineage dependencies now. Full offline branch acceptance waits for this handoff; copied captures never authorize dispatch on a branch. |
-| [M29](29-control-and-policy-plane.md), [M30](30-published-resources-and-investigations.md) | Current subject/audience policy, admitted secret references and explicit retained investigation dependencies. | Reuse current grants and qualified secret resolution. Enterprise policy components and browser Table publications do not establish Document RLS, delegated capture disclosure or automatic retention pins. |
-| [M32](32-board-reimplementation.md), [M35](35-recorded-mcp-integrations.md) | Read-only public inspection and later governed tool capture. | M17 migrates existing Board exchange metadata and publishes bounded typed views. New spreadsheet/PDF workbench UX belongs to M31; MCP protocol/agent policy belongs to M34. |
-| [M38](38-video-and-multimodal-timelines.md), [M41](41-software-build-and-deployment-evidence.md), [M44](44-hardware-design-rtl-and-eda-verification.md) — Planned consumers | Immutable container/part identities, exact source spans, explicit transformations and interpretation-bound projections. | Preserve reusable provenance for media containers, manifests/attestations and RTL source locations now. Media codecs/timelines, software trust/build policy and RTL elaboration/EDA ingestion remain with these owners and M19; they do not expand M17's initial grammar list. |
-| [M45](45-sql-grammar-and-dialect-ergonomics.md), [M48](48-declarative-language-context-and-synthesis.md) — Planned language/research work | Shared typed profile operations and capability inventory; immutable segmenter definitions and revision-bound structural spans. | Qualify M17's executable syntax with its own delivery, then feed the later grammar audit. Keep spans independent of BM25 or a particular tokenizer; speculative segmentation/context synthesis must not delay finite profile parsing or introduce execution/authorization semantics here. |
-
-These are capability gates, not a requirement to finish every earlier milestone
-before starting. In particular, M7 owns generic Document storage and M6 owns the
-transactional runtime; M17 owns format interpretation and exchange composition.
-Do not make M7 wait for a finished parser library or make M17 rebuild its storage.
 
 ### Contract decisions before runtime exposure
 
@@ -739,6 +561,40 @@ explicitly supplied, authorized, immutable inputs; any network acquisition uses
 the recorded effect boundary. Serialize edited documents as a new revision and
 retain original capture bytes. Define lossy/unsupported round trips explicitly.
 
+### Candidate structures and selection evidence
+
+| Work and candidate | Evidence required before selection |
+| --- | --- |
+| SIMD structural, delimiter and TLV scanners (`JSON`, `XML`, `HTTP`/`SMTP`/`SIP`, parameterized `EDI`, ASN.1 `BER`) | GB/s throughput on 1 KiB–100 MiB inputs across UTF-8 and EBCDIC, zero steady-state heap allocations after warmup, 4 KiB page-boundary safety, and byte-exact span/error equivalence with scalar reference parsers |
+| `comptime` and segment-sealed perfect hash vocabularies (`HTTP`/`SMTP`/`SIP` headers, `XML`/`OOXML` tags, `EDI` segment IDs, `LDAP` OIDs, `PDF` `/Name` keys) | Lookup latency in cycles/ns vs. `std.mem.eql` / runtime hash maps, `comptime` construction time, collision-free verification and non-member rejection |
+| Streaming `ZIP`/`OPC` (`DOCX`, `XLSX`, `ODF`) and `PDF` `xref`/`COS` container-graph unpackers | Decompression-bomb / zip-bomb quota enforcement under `MeteredAllocator`, zero-copy `.dictionary` reuse on `XLSX` `sharedStrings.xml`, `PDF` incremental `%%EOF` revision fidelity, and spatial/cell provenance accuracy |
+| Unified `DOCUMENT`-backed connector/gateway capture replacing `STATION_EXCHANGE_V1` (`EXF1`/`EXP1`/`EXB2`/`EXL2`) | Single-round-trip staging/seal cost vs. 4-mutation KV turns, SHA-256 coverage verification, zero credential leakage (`SecretRef`), exact `unknown`/failure diagnostic preservation across crash/restart, and query latency over 100k captured exchanges |
+
+### Later owners and execution gates
+
+- [Geospatial and spatio-temporal computing](19-geospatial-and-spatio-temporal-computing.md)
+  shares the `BBOX2D` / `GEOMETRY(SRID 0)` representation and 2D interval/R-tree
+  operators with `PDF` `(page_no, bbox, span)` layout spans, `GeoJSON` and
+  `GML`/`KML` XML profiles.
+- [Multi-model and multi-format foreign relations](20-multi-model-and-foreign-relations.md)
+  composes these Document Profiles with property-graph (`SQL/PGQ`) projections,
+  Worst-Case Optimal Joins (`WCOJ`), vector/hybrid ANN search, external
+  `FOREIGN TABLE` / `COPY` datasets (`PARQUET`/`GeoParquet`, `ARROW_IPC`, `CSV`, mainframe
+  `FB`/`VB` copybooks) and streaming CDC ingress.
+- [Branches, merges and restore](22-branches-merges-and-restore.md) extends
+  zero-copy manifest branching and three-way structural/causal merging across
+  all Document Profiles while keeping external effects disabled on branches by
+  default.
+- [Board reimplementation](32-board-reimplementation.md) presents structured
+  Document trees, container part graphs, spreadsheet/PDF previews, raw-frame
+  byte provenance, five-state validation errors and exchange lineage graphs
+  through read-only public queries.
+- [Recorded outbound MCP](35-recorded-mcp-integrations.md) reuses this
+  `DOCUMENT`-backed exchange capture and lineage model for governed agent tool
+  and MCP interactions.
+
+## Delivery checklist
+
 ### Work packages and exit gates
 
 At the audited HEAD, **P0 and P1 are partial** through the additive descriptor,
@@ -901,74 +757,6 @@ provenance, budgets and resumptions as well as successful values. Changing an
 optimization cannot change accepted meaning. No runtime LLVM or non-Zig engine
 dependency is introduced.
 
-### Acceptance, performance and rollout
-
-The following are planned proofs. Retain executed outcomes with source revision,
-toolchain, binaries, topology, corpus hashes, limits, raw logs and explicit failed
-or incomplete runs in the [qualification ledger](../history/qualification/README.md).
-Do not combine older passing component records into a claimed pass at a new HEAD.
-
-| Boundary | Required acceptance and negative controls |
-| --- | --- |
-| Definitions and compatibility | Missing/foreign definition, stale schema/grammar, conflicting operation bytes, rename/drop/recreate and incompatible saved request fail before publication/disclosure/dispatch; retained revisions keep original interpretation. |
-| Pure profiles | All matrix families have independent expected values/trees/spans, serialization/edit behavior, every small-frame split, unsupported-feature refusals and byte/encoding/decimal/validation diagnostics. |
-| Persistent representation | Real disk seal/reopen, missing/corrupt chunks, interrupted manifests, raw/derived coordinate mapping, sparse and deeply nested inputs, graph sharing/cycles, retained reads and cleanup beyond resident cache size. |
-| Transaction and admission | Document plus Table/KV state, Queue ACK or Stream offset, and output/intent references share the original decision. Crash at preparation/decision/finalization, expire leases and revoke each participant; fresh readers see all or none. |
-| Outbound effects | Pre-intent failure, permit/dispatch uncertainty, capture/observation closure race, exact retries, redirected destinations, rotated credentials, exhausted attempts, late replies, replay with network/secrets unavailable, held ancestors and permanent retirement. |
-| Inbound gateways | Lost durable receipt/response, duplicate or conflicting command, partial body, disconnect, response deadline, current original-subject policy and saturation. Demonstrate each live adapter against an independent peer. |
-| SQL and inspection | Real typed caller, console and selected wire consumers; empty/multi-batch results, bounded windows, early close, cancelled/incomplete prefixes, exact basis and post-buffer revocation for rows/metadata/terminal counts. |
-| Offline composition | Declare, construct, validate, mutate, query/search and branch each advertised profile with no gateway/connector process. Email + MIME + PDF + workbook joins preserve revision/part provenance; M21-dependent branch cases remain open until executed. |
-| Resources and optimization | Declared limits fail before uncontrolled allocation; allocation-failure unwind, guard-page/tail safety, no retained scratch pointers, scalar/SIMD/AOT equivalence, and continuing control/recovery progress under slow peers and expansion pressure. |
-| Consumer cutover | Real existing HTTP/gRPC/Flight SDK/example binaries and Board inspection use the new contracts; old `EX*` storage paths are absent; foreign definitions reject; release/manifests/generated fixtures agree. |
-
-Freeze benchmark workloads and acceptance budgets in P0 before optimization.
-Measure 1 KiB–100 MiB valid, malformed, deep, many-part and poorly compressible
-inputs across supported encodings; growing histories and at least 100k captures
-must exceed configured resident caches without unbounded memory growth. Record
-parse throughput, time to first inspectable output, durable admission/seal and
-end-to-end outcome p50/p95/p99, query/replay latency, CPU, allocation attempts,
-peak resident bytes, WAL/object write amplification, disk/cache I/O and bounded
-restart/cleanup work. Measure per-family and mixed workloads with control traffic.
-
-Use paired runs on identical hardware/configuration/durability and preserve
-regressions. Zero allocations after warmup applies only to explicitly instrumented
-hot paths and their full backing owners, with negative controls for hidden
-allocation. One local publication target is not a one-round-trip guarantee for
-multi-partition transactions. Zero-copy dictionaries, constant-time lineage
-traversal and branchless/AOT speedups remain candidates until measured; no
-unqualified throughput target is selected by this plan.
-
-The recent [performance packet](../history/qualification/performance.md#integrated-performance-measurement-packet--2026-11-01)
-is a method and failure inventory, not the M17 control arm. Rebuild both arms at
-identified revisions with the same definition-compatible corpus, host, backend,
-grants and durability. Separate parser-only, persisted publication, capture and
-complete-result measurements. Include retained-history cold recovery, slow peers,
-post-buffer revocation and unrelated control requests; a parser speedup cannot
-offset failed recovery or starved control progress. M6's now-passing selected
-claim/ACK and cold-recovery profiles retain their exact source and budgets;
-remaining workload profiles and M8's deadline/worker work stay visible when the
-new adapter depends on them. Freeze numeric budgets after repeatable baselines;
-do not copy the Table latency target into unrelated protocol workloads.
-
-Use the pinned `nix develop` environment and the owning package tests, contract
-generation checks and independent corpora while iterating. Add new profile/fault
-drivers under the existing test ownership and task inventory before claiming
-their gate. Preserve and adapt existing HTTP/gRPC/Flight, serving, transaction,
-Document, SDK and Board schedules. Before implementation is pushed, run affected
-committed-source `just ci clean --lane NAME` checks selected through the current
-[task workflow](../../tasks/README.md), including dependent authority/storage,
-interface and SDK lanes for the shared cutover. Full common-revision qualification
-is the integration gate; a selected lane or component run is not that result.
-
-Promote each supported slice to [Documents](../handbook/reference/documents.md),
-[connectors](../handbook/reference/connectors.md),
-[serving](../handbook/reference/serving.md), SQL/types/grammar, the component
-guides and exact contracts. Put durable representation, parser tradeoffs and
-effect-boundary reasoning in their public Internals owners. Keep this file as
-the scope/status owner. Update the milestone and index together when executable
-work starts and when all completion evidence is satisfied; leave pending
-profiles, AOT, branch/search dependencies or failed recovery proofs visible.
-
 ### Next increment: profile candidates and publication handoff
 
 This increment makes the existing offline library consumable by M7 without
@@ -991,23 +779,23 @@ representation boundary. Put persisted staging, acceptance and read ownership
 in [DOCUMENT_V1](../../contracts/DOCUMENT_V1.md) with M7. Produce these concrete
 review artifacts before a storage or SQL adapter is enabled:
 
-1. **An exact capability description.** Bind grammar/validator/segmenter
+- [ ] **An exact capability description.** Bind grammar/validator/segmenter
    commitments, supported descriptor combinations and processing limits to
    separate parse, construct, validate, edit, persist, query, search, branch and
    live-transport capabilities. At this HEAD only JSON/restricted XML parsing
    and semantic construction plus local compound verification are available in
    the pure library. A neutral enum member, valid digest or constructor cannot
    advertise schema validation, durable publication or a protocol listener.
-2. **A candidate binding.** Identify the original operation, target object and
+- [ ] **A candidate binding.** Identify the original operation, target object and
    definition, logical Document/base revision, exact profile, source commitment,
    ordered part/relationship directory and aggregate limits. Specify duplicate
    chunk equality, conflicting offsets/lengths, source replay and deterministic
    edit preconditions. Grammar validation and source hash verification must both
    finish; generated bytes get a new part identity and commitment.
-3. **An ownership/transition table.** Define the observations below in the owning
+- [ ] **An ownership/transition table.** Define the observations below in the owning
    contracts. These are proposed proof boundaries, not existing API phase names.
    A process-local parser cursor is not a durable resume token.
-4. **Independent canonical fixtures and a removal map.** Extend the profile and
+- [ ] **Independent canonical fixtures and a removal map.** Extend the profile and
    compound fixtures plus reflected schema; enumerate exact Exchange/HTTP/RPC/
    Flight/Serving call sites for the migration inventory. An incompatible
    persisted/public change replaces the current-v1 definition and consumers in
@@ -1086,65 +874,89 @@ No running Document worker, gateway or connector participates. Until this passes
 continue pure HTTP/MIME, namespace/schema and container-corpus work, keeping
 installed publication and exchange cutover marked open.
 
-### First implementation changes
+## Acceptance checklist
 
-Keep each change independently reviewable and preserve the P identifiers as the
-full scope. The first two changes are partially delivered by the compound
-commitments, semantic constructors, exact capability metadata, candidate bindings
-and bounded event handoff described above; staging/publication, schemas and
-namespaces remain open. Incoming M7 and M6 work
-is an explicit prerequisite for later exposure, not permission to route
-profile publication through Station or create a second transaction owner.
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-| Order / package | Concrete change and owning files/packages | Required review result |
-| --- | --- | --- |
-| 1 / P0 remainder | Deliver increment A: capability stages and candidate binding around the existing exact part/relationship commitments; agree M7's staging/publication, ordered-tree/raw-part and retention handoff in `DOCUMENT_V1`. Complete the migration map with call sites. | Independent transition/commitment fixtures, unsupported-descriptor controls, exact publication/hold boundary and owner/removal inventory. Existing `Container` commitments are retained, not reimplemented. |
-| 2 / P1 remainder | Deliver increment B: bounded event-to-candidate interfaces around the delivered readers/writers; then independently qualify schema/namespace and pure framing extensions. | Parse/construct/edit/serialize/reparse oracles; borrowed lifetimes, output backpressure, late hash failure, work yields, unsupported schema/entity resolution and unwind. The supported JSON/XML subset can reach P2 without waiting for all schema languages. |
-| 3 / P2 storage bridge | With M7 C0–C3's qualified representation, connect verified profile events to private paged candidates and raw-part roots in `transit-document`/`transit-storage`. Bind profile/validator identity to the accepted manifest. | Disk-backed JSON and XML round trips preserve ordering, duplicate keys, exact numbers, provenance and invalid-field states. Lost final append reply recovers the original revision; denied or corrupt input exposes no complete candidate. Histories and values exceed resident windows. |
-| 4 / P2–P3 public journey | With M7 C4/C6 and M9 ownership, extend `transit-catalog`, node dispatch, `transit-data-client`, Fuze and SQL lowering/results. Publish the supported declaration/projection grammar and current capability stages together. | Typed Zig plus real console/native SQL declare → ingest → edit → inspect/query → restart/recover without a Document worker or connector. Cover metadata rights, rename/drop/recreate, empty/multi-batch reads, original-token uncertainty and revoked buffered output. |
-| 5 / P4 | Add pure HTTP/MIME and finite gRPC representations using the common part graph, existing strict transport corpora and descriptor-bound protocol rules. Offline representation work can start after change 1; persistent qualification follows change 3. | Exact permitted-byte replay and terminal coverage, repeated headers/trailers, multipart boundary splits, secret omissions and directional RPC ordering. Representation does not send or grant admission. |
-| 6 / P5–P6 | After M7 C5 and M6 R7/R8 prove the common decision and effect binding, cut Exchange/HTTP/gRPC/Flight consumers over together; then extend inbound HTTP admission with original-command Document links through M8's host. | Original effect/receipt recovery across all crash boundaries, zero-I/O replay, holds/retirement, current subject checks and old-definition rejection. Remove replaced records/readers in the same incompatible current-v1 increment; preserve unresolved old work under its matching build. |
-| 7 / P7–P9 | Deliver profile-family increments in the order below; extend shared projections and public Board metadata after each storage/caller gate. Coordinate search, spatial and branch work with M11/M15/M18/M21. | Each advertised capability has independent offline and, separately, live-peer evidence. Complete the email + PDF + workbook exact-basis query without claiming unsupported common cuts, spatial indexes or branch dispatch. |
-| 8 / P10–P11 | Optimize the measured persisted path using M14/M15; add AOT grammar artifacts only after M16's identity/equivalence contract. Finish migration, full profile matrix and common-revision qualification. | Scalar/SIMD/AOT equality on values, failure order, provenance and work bounds; paired resource/latency evidence; current public contracts and clean dependent lanes. Partial families, failed proofs and pending branch/search gates keep M17 open. |
+### Acceptance, performance and rollout
 
-Family increments under change 7 retain separate capability and proof boundaries:
+The following are planned proofs. Retain executed outcomes with source revision,
+toolchain, binaries, topology, corpus hashes, limits, raw logs and explicit failed
+or incomplete runs in the [qualification ledger](../history/qualification/README.md).
+Do not combine older passing component records into a claimed pass at a new HEAD.
 
-1. HTTP/MIME framing supports FTP and mail transcripts; parameterized delimiter
-   grammars then add X12/EDIFACT/HL7 and deterministic acknowledgement documents.
-   Sending an acknowledgement waits for the effect gate even when offline
-   generation is complete.
-2. BER/TLV and line grammars add LDAP/LDIF and SIP/SDP; binary framing adds the
-   explicitly selected AMQP/MQTT editions; NTP adds fixed-point observation
-   semantics. Live sessions, broker ACKs and clock trust have separate owners.
-3. Bounded package graphs and the qualified XML grammar add DOCX/ODF and then
-   XLSX/ODS projections. PDF xref/COS/filter/layout parsing is a separate family
-   over the same part model. Neither branch needs a live gateway.
-4. Shared structural/text and lineage reads compose these families. M15's durable
-   search coverage, M18's admitted spatial operations and M21's Document branches
-   open their respective capabilities separately; their unfinished work is not
-   erased by a successful finite scan.
-
-The first useful installed checkpoint is changes 1–4 with one explicitly
-qualified JSON/XML profile subset. The second adds existing outbound capture and
-inbound HTTP through changes 5–6. These are delivery checkpoints, not reduced
-milestone completion criteria. If a prerequisite is unfinished, continue the
-independent pure grammar/corpus work and report the exact blocked capability.
-
-## Candidate structures and selection evidence
-
-| Work and candidate | Evidence required before selection |
+| Boundary | Required acceptance and negative controls |
 | --- | --- |
-| SIMD structural, delimiter and TLV scanners (`JSON`, `XML`, `HTTP`/`SMTP`/`SIP`, parameterized `EDI`, ASN.1 `BER`) | GB/s throughput on 1 KiB–100 MiB inputs across UTF-8 and EBCDIC, zero steady-state heap allocations after warmup, 4 KiB page-boundary safety, and byte-exact span/error equivalence with scalar reference parsers |
-| `comptime` and segment-sealed perfect hash vocabularies (`HTTP`/`SMTP`/`SIP` headers, `XML`/`OOXML` tags, `EDI` segment IDs, `LDAP` OIDs, `PDF` `/Name` keys) | Lookup latency in cycles/ns vs. `std.mem.eql` / runtime hash maps, `comptime` construction time, collision-free verification and non-member rejection |
-| Streaming `ZIP`/`OPC` (`DOCX`, `XLSX`, `ODF`) and `PDF` `xref`/`COS` container-graph unpackers | Decompression-bomb / zip-bomb quota enforcement under `MeteredAllocator`, zero-copy `.dictionary` reuse on `XLSX` `sharedStrings.xml`, `PDF` incremental `%%EOF` revision fidelity, and spatial/cell provenance accuracy |
-| Unified `DOCUMENT`-backed connector/gateway capture replacing `STATION_EXCHANGE_V1` (`EXF1`/`EXP1`/`EXB2`/`EXL2`) | Single-round-trip staging/seal cost vs. 4-mutation KV turns, SHA-256 coverage verification, zero credential leakage (`SecretRef`), exact `unknown`/failure diagnostic preservation across crash/restart, and query latency over 100k captured exchanges |
+| Definitions and compatibility | Missing/foreign definition, stale schema/grammar, conflicting operation bytes, rename/drop/recreate and incompatible saved request fail before publication/disclosure/dispatch; retained revisions keep original interpretation. |
+| Pure profiles | All matrix families have independent expected values/trees/spans, serialization/edit behavior, every small-frame split, unsupported-feature refusals and byte/encoding/decimal/validation diagnostics. |
+| Persistent representation | Real disk seal/reopen, missing/corrupt chunks, interrupted manifests, raw/derived coordinate mapping, sparse and deeply nested inputs, graph sharing/cycles, retained reads and cleanup beyond resident cache size. |
+| Transaction and admission | Document plus Table/KV state, Queue ACK or Stream offset, and output/intent references share the original decision. Crash at preparation/decision/finalization, expire leases and revoke each participant; fresh readers see all or none. |
+| Outbound effects | Pre-intent failure, permit/dispatch uncertainty, capture/observation closure race, exact retries, redirected destinations, rotated credentials, exhausted attempts, late replies, replay with network/secrets unavailable, held ancestors and permanent retirement. |
+| Inbound gateways | Lost durable receipt/response, duplicate or conflicting command, partial body, disconnect, response deadline, current original-subject policy and saturation. Demonstrate each live adapter against an independent peer. |
+| SQL and inspection | Real typed caller, console and selected wire consumers; empty/multi-batch results, bounded windows, early close, cancelled/incomplete prefixes, exact basis and post-buffer revocation for rows/metadata/terminal counts. |
+| Offline composition | Declare, construct, validate, mutate, query/search and branch each advertised profile with no gateway/connector process. Email + MIME + PDF + workbook joins preserve revision/part provenance; M21-dependent branch cases remain open until executed. |
+| Resources and optimization | Declared limits fail before uncontrolled allocation; allocation-failure unwind, guard-page/tail safety, no retained scratch pointers, scalar/SIMD/AOT equivalence, and continuing control/recovery progress under slow peers and expansion pressure. |
+| Consumer cutover | Real existing HTTP/gRPC/Flight SDK/example binaries and Board inspection use the new contracts; old `EX*` storage paths are absent; foreign definitions reject; release/manifests/generated fixtures agree. |
 
-## Completion evidence
+Freeze benchmark workloads and acceptance budgets in P0 before optimization.
+Measure 1 KiB–100 MiB valid, malformed, deep, many-part and poorly compressible
+inputs across supported encodings; growing histories and at least 100k captures
+must exceed configured resident caches without unbounded memory growth. Record
+parse throughput, time to first inspectable output, durable admission/seal and
+end-to-end outcome p50/p95/p99, query/replay latency, CPU, allocation attempts,
+peak resident bytes, WAL/object write amplification, disk/cache I/O and bounded
+restart/cleanup work. Measure per-family and mixed workloads with control traffic.
+
+Use paired runs on identical hardware/configuration/durability and preserve
+regressions. Zero allocations after warmup applies only to explicitly instrumented
+hot paths and their full backing owners, with negative controls for hidden
+allocation. One local publication target is not a one-round-trip guarantee for
+multi-partition transactions. Zero-copy dictionaries, constant-time lineage
+traversal and branchless/AOT speedups remain candidates until measured; no
+unqualified throughput target is selected by this plan.
+
+The recent [performance packet](../history/qualification/performance.md#integrated-performance-measurement-packet--2026-11-01)
+is a method and failure inventory, not the M17 control arm. Rebuild both arms at
+identified revisions with the same definition-compatible corpus, host, backend,
+grants and durability. Separate parser-only, persisted publication, capture and
+complete-result measurements. Include retained-history cold recovery, slow peers,
+post-buffer revocation and unrelated control requests; a parser speedup cannot
+offset failed recovery or starved control progress. M6's now-passing selected
+claim/ACK and cold-recovery profiles retain their exact source and budgets;
+remaining workload profiles and M8's deadline/worker work stay visible when the
+new adapter depends on them. Freeze numeric budgets after repeatable baselines;
+do not copy the Table latency target into unrelated protocol workloads.
+
+Use the pinned `nix develop` environment and the owning package tests, contract
+generation checks and independent corpora while iterating. Add new profile/fault
+drivers under the existing test ownership and task inventory before claiming
+their gate. Preserve and adapt existing HTTP/gRPC/Flight, serving, transaction,
+Document, SDK and Board schedules. Before implementation is pushed, run affected
+committed-source `just ci clean --lane NAME` checks selected through the current
+[task workflow](../../tasks/README.md), including dependent authority/storage,
+interface and SDK lanes for the shared cutover. Full common-revision qualification
+is the integration gate; a selected lane or component run is not that result.
+
+Promote each supported slice to [Documents](../handbook/reference/documents.md),
+[connectors](../handbook/reference/connectors.md),
+[serving](../handbook/reference/serving.md), SQL/types/grammar, the component
+guides and exact contracts. Put durable representation, parser tradeoffs and
+effect-boundary reasoning in their public Internals owners. Keep this file as
+the scope/status owner. Update the milestone and index together when executable
+work starts and when all completion evidence is satisfied; leave pending
+profiles, AOT, branch/search dependencies or failed recovery proofs visible.
+
+### Completion evidence
 
 Require executable proof through real SQL, typed callers, gateways and
 connectors in the [proof ledger](../history/qualification/README.md):
 
-- **Multi-format Document & Protocol Library correctness and five-state provenance:**
+- [ ] **Multi-format Document & Protocol Library correctness and five-state provenance:**
   Ingest, validate and query representative documents across all supported
   profiles: `JSON`, `XML`, `HTTP`/`MIME`, `FTP`, `EDI` (`X12` `850`/`810`/`997`
   and `EDIFACT` in `UTF-8`/`ASCII` and `EBCDIC_CP037` with `COMP-3`/`ZONED`
@@ -1156,7 +968,7 @@ connectors in the [proof ledger](../history/qualification/README.md):
   exact `(part_id, byte_start, byte_end, rule_id)` provenance while valid
   envelope and sibling paths remain queryable, and that truncated frames record
   `unknown` / `incomplete_frame` without publishing partial data as complete.
-- **Compound Office, Spreadsheet and PDF container/layout fidelity:**
+- [ ] **Compound Office, Spreadsheet and PDF container/layout fidelity:**
   Ingest multi-part `DOCX`, `ODF` (`ODT`/`ODS`), `XLSX` and `PDF` (including
   incremental `%%EOF` revisions and tagged/form structures) into
   `DocumentPartition`. Verify that decompression-bomb inputs deterministically
@@ -1166,12 +978,12 @@ connectors in the [proof ledger](../history/qualification/README.md):
   formula provenance; and that an `SMTP`/`IMAP` email containing a `MIME`-attached
   `PDF` invoice and `XLSX` statement can be joined in one SQL query across
   envelope headers, `PDF` page spans and `XLSX` rows.
-- **Offline independence from Gateways and Connectors:** Prove that all Document
+- [ ] **Offline independence from Gateways and Connectors:** Prove that all Document
   Profiles (`JSON`, `XML`, `HTTP`, `FTP`, `EDI`, `SMTP`/`IMAP`/`POP3`, `LDAP`,
   `SIP`, `AMQP`, `MQTT`, `NTP`, `PDF`, `DOCX`, `XLSX`, `ODF`) can be declared,
   constructed, validated, mutated, branched, searched and queried in SQL and
   typed clients with zero running gateway or connector processes.
-- **Gateway and Connector exchange capture cutover and fault recovery:**
+- [ ] **Gateway and Connector exchange capture cutover and fault recovery:**
   Execute the full connector and gateway fault schedules (preparation failure,
   body/container budget refusal, invalid header/target, credential-reference
   policy denial, worker crash before/after dispatch, truncated stream,
@@ -1180,25 +992,65 @@ connectors in the [proof ledger](../history/qualification/README.md):
   `STATION_EXCHANGE_V1` KV state while preserving every safety, unknown-outcome,
   `SecretRef` redaction and network-free replay guarantee.
 
-## Later owners and execution gates
+## Delivered scope and evidence
 
-- [Geospatial and spatio-temporal computing](19-geospatial-and-spatio-temporal-computing.md)
-  shares the `BBOX2D` / `GEOMETRY(SRID 0)` representation and 2D interval/R-tree
-  operators with `PDF` `(page_no, bbox, span)` layout spans, `GeoJSON` and
-  `GML`/`KML` XML profiles.
-- [Multi-model and multi-format foreign relations](20-multi-model-and-foreign-relations.md)
-  composes these Document Profiles with property-graph (`SQL/PGQ`) projections,
-  Worst-Case Optimal Joins (`WCOJ`), vector/hybrid ANN search, external
-  `FOREIGN TABLE` / `COPY` datasets (`PARQUET`/`GeoParquet`, `ARROW_IPC`, `CSV`, mainframe
-  `FB`/`VB` copybooks) and streaming CDC ingress.
-- [Branches, merges and restore](22-branches-merges-and-restore.md) extends
-  zero-copy manifest branching and three-way structural/causal merging across
-  all Document Profiles while keeping external effects disabled on branches by
-  default.
-- [Board reimplementation](32-board-reimplementation.md) presents structured
-  Document trees, container part graphs, spreadsheet/PDF previews, raw-frame
-  byte provenance, five-state validation errors and exchange lineage graphs
-  through read-only public queries.
-- [Recorded outbound MCP](35-recorded-mcp-integrations.md) reuses this
-  `DOCUMENT`-backed exchange capture and lineage model for governed agent tool
-  and MCP interactions.
+### Current implementation and recent progress
+
+Older prerequisite tables in the related milestones describe their own source
+revisions. Use their dated delivery sections, current contracts and actual caller
+paths for the handoffs below. Neither an earlier gap nor a newer component pass
+establishes the installed profile at this plan's HEAD.
+
+| Boundary at this source | Available basis | Consequence for M17 |
+| --- | --- | --- |
+| M4/M5 results and transactions | Completed logical statement/results and local serializable Table transaction profiles; shared `Executor`/`ResultSet`, common cuts, private workspaces and original decisions | Reuse these owners. Neither completion includes direct Documents or external effects. |
+| M6 direct primitives and composition | Named direct KV, typed Stream/Queue operations, mixed transactions and automatic Queue terminal transfers remain available. The [checkpoint](06-streams-queues-and-durable-runtime.md#delivered-scope-and-evidence) records installed claim/ACK, selected large-Queue cold recovery and clean storage/query passes at their identified revisions. [SQL NACK](06-streams-queues-and-durable-runtime.md#delivery-checklist) now freezes the original lease and optional absolute visibility time. | Reuse original workload receipts/results; do not reopen those closed narrow gates. SQL renewal, acquisition predicates, groups/WAIT/offset settlement, `STREAM_SLICE`, mixed SQL and complete baseline/fault qualification remain open. Document participation and transactional Station/effect ownership still gate P5/P6; ACK/NACK are mutations, never read projections. |
+| M7 logical and storage integration | [`applyCausal` and authenticated path pages](../../packages/zig/transit-storage/docs/document-partitions.md#evaluated-causal-map-trees) derive causal-map roots, stage `.tseg` records and accept through a fenced WAL append. Duplicate changes under new operation identities retain the first revision. The [disk/recovery evidence](../history/qualification/storage.md#integrated-causal-document-map-trees--2026-11-01) includes a 5,000-byte value and lost-reply reopen. | This private component is not general profile publication. Ordered lists/XML, versioned merges, raw parts, BP/subcolumns, logical checkpoints, collection scans, direct catalog/client/SQL and Document transactions remain open. The opaque `applyMutation` path still accepts supplied state; it is not the profile ingestion API. |
+| M8 gateway separation | Pure command engines now include [PG/MySQL startup continuations](08-gateway-architecture-and-protocol-ingress.md#delivery-checklist): token-fenced TLS/credential/admission events with host-owned cryptography and reserved command resources. Local co-hosting and event-driven SQL recovery exist. | Reuse this boundary for new protocol adapters. Socket/non-socket deadlines, runnable worker bounds, coarse remote placement and Flight/Serving/native HTTP composition remain open. Pure startup state does not establish a fully asynchronous host or bounded installed thread count. |
+| M9 caller foundation | Bounded context/SQL leases, frozen pre-submit records, `LocalRecoveryStore`, `Context.callKV` and `KVRecovery` supply original-operation ownership. The [SDK follow-up](../history/qualification/performance.md#sdk-validator-initialization-and-captured-read-recovery--2026-11-02) adds generated standalone validators and scoped captured-read recovery evidence. | Reuse admission/recovery and generated validation. The combined SDK performance campaign still has exact-acquisition conflicts; import improvements do not qualify Document reads. Aggregate byte accounting, broader managed handles/composition and the direct Document facet remain open. Never replace a conflicted retained cut silently. |
+| M10 interpretation and historical catalogs | The [progress increment](10-standards-and-catalogs.md#progress-pr-scope--2026-11-01) supplies retained historical catalogs/SQL, persisted interpretation descriptors, distinct CP037 PAD SPACE/CP1047 NO PAD collations, constraints and shared inspection. | Bind profile grammar/schema/encoding/collation to exact definitions using these owners. Historical Table capability does not enable historical Document reads or LDAP matching rules. Current grants still govern old data; final integrated qualification remains open. |
+| M12 computations and retained results | [DFR1 revisions](14-sql-and-dataflows.md#retained-completed-table-revisions--2026-11-01) retain exact definitions, common cuts and immutable output. [Transaction-owned candidates](../history/qualification/query.md#transaction-owned-managed-result-candidates--2026-11-02) add `TXR1` reservation before creation, readiness before commit and payload collection only after authoritative abort/cleanup. | Reuse ownership and retention invariants when designing Document staging; `TXR1` is not an arbitrary-size part store or a Document participant. Generic declaration/work records remain retained. Document sources, multi-source activation, incremental execution and broader cleanup/qualification still gate managed enrichment and functional-ACK workflows. |
+| M14–M16 resources, strings and compilation | [M16's production increment](16-vectorized-strings-and-search.md#first-production-strings-increment) supplies lossless 16-byte lanes, bounded strings, safe SIMD tails and FSST/dictionary predicates. [Shared predicate traversal](../history/qualification/query.md#shared-encoded-predicate-traversal--2026-11-01) reuses column decoding across atoms while retaining logical failure order and full malformed-suffix checks. M14 owns shared resource integration; M16 remains Planned. | Use these production interfaces for shredded paths and the same scalar oracles for optimizations. Reduced work counts are not throughput evidence. Durable search/postings, proximity, hybrid execution, service metering and AOT grammar compilation retain separate gates. |
+| M21 branching | PR #301 delivers a typed, immutable branch of one selected Table, retained pin ownership and original outcome recovery. Its [qualification](../history/qualification/catalog.md#immutable-single-table-branches--2026-10-31) retains failed/incomplete wider runs. | This is neither a writable Document branch nor a whole-catalog cut. M17 can bind revision/part identity now; full Document branching/merge depends on M21. |
+| Existing exchanges and serving | [`transit-exchange`](../../packages/zig/transit-exchange/README.md), HTTP/gRPC/Flight and their workers retain Station publication, exact intent binding, capture coverage, diagnostics and holds. Serving owns independent `SV1` admission/reply records; PR #305 adds shared native/Go caller recovery and copied recovery with redaction. | All existing safety and consumer contracts are migration inputs. No Document-backed exchange or general protocol listener is enabled by this plan. |
+| M31 inspection | Reactive ownership and readable-storage delivery now include [independent computation inspection](../history/qualification/interfaces.md#board-computation-inspection--2026-11-02): a separately authorized catalog reader verifies current/retained completion metadata without publisher impersonation, row reads or new pins. Deferred diagram/grid/Inspector views preserve exact selection. | Reuse public metadata/disclosure composition for Document/profile inspection, not private storage reads. This does not expose Document parts or application previews. The [saved-workbook proposal](32-board-reimplementation.md#local-connections-and-document-persistence-plan) needs M7's public lifecycle; basic draft persistence need not wait for M17 office profiles. R4 reliability/resource qualification remains open. |
+| Integrated performance | The [measurement packet](../history/qualification/performance.md#integrated-performance-measurement-packet--2026-11-01) records finite managed work, connection pressure, SDK initialization and retained restart, alongside console and cold-recovery failures. Its executed source predates DFR1. | Build a fresh profile/capture baseline after the relevant cutover. Do not transfer Table/startup timings, a traced rerun or earlier passing lanes into a Document budget or current-HEAD pass. |
+
+The decisive source boundaries are
+[`DOCUMENT_V1`](../../contracts/DOCUMENT_V1.md),
+[`Transaction.Participant`](../../packages/zig/transit-protocol/src/Transaction.zig)
+(which still refuses Document participation),
+[`STATION_EXCHANGE_V1`](../../contracts/STATION_EXCHANGE_V1.md),
+[`STATION_HTTP_V1`](../../contracts/STATION_HTTP_V1.md),
+[`STATION_GRPC_V1`](../../contracts/STATION_GRPC_V1.md) and
+[`SERVING_V1`](../../contracts/SERVING_V1.md). Preserve their qualified behavior
+until the replacement passes its coordinated cutover gate.
+
+### Dependencies and handoffs
+
+| Owner | Required handoff | Work that can proceed before full milestone completion |
+| --- | --- | --- |
+| [M6](06-streams-queues-and-durable-runtime.md#delivery-checklist) and [M7](07-document-storage-and-station-decoupling.md#remaining-work-packages-and-gates) | Extend M7's delivered causal-map slice through C0–C4/C6: ordered profile representation, immutable raw parts, derived columns, paged reads and installed catalog/client/SQL access. C5 plus M6 R5/R7/R8 must compose Document state, input settlement, output and effect intent in the original decision. | P0/P1 and offline P4/P7/P8 grammar work can proceed now. P2 requires the qualified representation/public-owner subset, not every M7 optimization. P5/P6 additionally require the participant/effect handoff; SQL append/ACK support alone cannot open that gate. |
+| [M8](08-gateway-architecture-and-protocol-ingress.md#delivery-checklist) | Bounded host input/output leases, cancellation join, event fencing, deadlines and current disclosure; appropriate direct data ingress. | Pure protocol grammars and offline transcripts need no live listener. M17 must not add another socket scheduler, polling recovery service or per-chunk HTTP orchestration layer. |
+| [M9](09-client-foundation-and-language-apis.md#delivery-checklist), [M23](23-service-and-sdk-coverage.md) | Direct Document facet, owned/borrowed result lifetimes, exact original-operation recovery and generated bindings. | Typed Zig is the first caller. M17 migrates every existing affected HTTP/gRPC/Flight/Document consumer; broader new language/protocol coverage retains its own owner. |
+| [M10](10-standards-and-catalogs.md#progress-pr-scope--2026-11-01) | Reuse implemented capability/interpretation and historical-catalog owners; extend exact profile dependency binding and retained Document reads through M7. | Keep character decoding separate from comparison and padding rules. CP1047 collation availability does not enable CP1047 profile parsing; LDAP matching rules still need qualified descriptors. |
+| [M11](11-indexing-and-access-paths.md), [M16](16-vectorized-strings-and-search.md) | Persisted index definitions, coverage/maintenance and sound path/text search at retained cuts. | M7 base traversal and finite scans establish correctness first. M17 supplies structural/part/span facts and protocol vocabularies; it does not create an independent search catalog. |
+| [M14](14-sql-and-dataflows.md#delivery-checklist) | Extend finite Table/DFR1 ownership to qualified Document sources, retained dependencies and actual analytical/TVF lowering; adapt the delivered transaction-record ownership rules to M7's chunked candidates where applicable. | Finite Document projections and lineage queries can land first. `TXR1` does not make all private staging collectible. `AS OF JOIN`, managed enrichment and functional-ACK dispatch wait for source, activation and effect gates. |
+| [M15](15-data-structures-and-performance.md#allocation-contract-and-measurement-boundary) | Shared allocation accounting, resource quotas and scratch/output lifetime rules. | Bound input, expansion, stack/depth, output and CPU work from the first parser. Hierarchical `MeteredAllocator`, swizzled zero-copy storage and service-wide allocation claims require integration evidence. |
+| [M17](17-data-centric-compilation-and-specialization.md) | AOT artifact identity, compiler integration, invalidation and interpreted-versus-compiled equivalence. | Scalar/interpreted grammar semantics and shared descriptors land first. M17's AOT package remains open until the compiler handoff exists; it does not block the first offline or HTTP journey. |
+| [M19](19-geospatial-and-spatio-temporal-computing.md#implemented-foundation), [M20](20-multi-model-and-foreign-relations.md) | Consume `transit-spatial.Reference` and bounded scalar predicates where appropriate; type/index/SQL integration and foreign/graph/hybrid composition remain upcoming work. | Define PDF page origin, axes, units, transforms and layout revision now. Basic page/span projection need not wait for spatial SQL. Do not invent a PDF-only spatial type or treat canonical `SPR1` bytes as installed R-tree support; foreign imports/CDC stay in M19. |
+| [M21](21-game-asset-pipelines-and-simulation-streaming.md) | Typed asset/container provenance and later dependency-aware cooking/streaming. | M17 owns immutable container parts and interpretation; target asset codecs, simulation semantics and execution belong to M20. Its planned workloads do not add installed Document support. |
+| [M22](22-branches-merges-and-restore.md#local-table-branch-increment) | Document roots, writable branches, common cuts, merge and branch-aware GC. | Retain exact revisions and part/lineage dependencies now. Full offline branch acceptance waits for this handoff; copied captures never authorize dispatch on a branch. |
+| [M29](29-control-and-policy-plane.md), [M30](30-published-resources-and-investigations.md) | Current subject/audience policy, admitted secret references and explicit retained investigation dependencies. | Reuse current grants and qualified secret resolution. Enterprise policy components and browser Table publications do not establish Document RLS, delegated capture disclosure or automatic retention pins. |
+| [M32](32-board-reimplementation.md), [M35](35-recorded-mcp-integrations.md) | Read-only public inspection and later governed tool capture. | M17 migrates existing Board exchange metadata and publishes bounded typed views. New spreadsheet/PDF workbench UX belongs to M31; MCP protocol/agent policy belongs to M34. |
+| [M38](38-video-and-multimodal-timelines.md), [M41](41-software-build-and-deployment-evidence.md), [M44](44-hardware-design-rtl-and-eda-verification.md) — Planned consumers | Immutable container/part identities, exact source spans, explicit transformations and interpretation-bound projections. | Preserve reusable provenance for media containers, manifests/attestations and RTL source locations now. Media codecs/timelines, software trust/build policy and RTL elaboration/EDA ingestion remain with these owners and M19; they do not expand M17's initial grammar list. |
+| [M45](45-sql-grammar-and-dialect-ergonomics.md), [M48](48-declarative-language-context-and-synthesis.md) — Planned language/research work | Shared typed profile operations and capability inventory; immutable segmenter definitions and revision-bound structural spans. | Qualify M17's executable syntax with its own delivery, then feed the later grammar audit. Keep spans independent of BM25 or a particular tokenizer; speculative segmentation/context synthesis must not delay finite profile parsing or introduce execution/authorization semantics here. |
+
+These are capability gates, not a requirement to finish every earlier milestone
+before starting. In particular, M7 owns generic Document storage and M6 owns the
+transactional runtime; M17 owns format interpretation and exchange composition.
+Do not make M7 wait for a finished parser library or make M17 rebuild its storage.
+
+[Planning provenance and earlier records](../history/roadmap.md#m18)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

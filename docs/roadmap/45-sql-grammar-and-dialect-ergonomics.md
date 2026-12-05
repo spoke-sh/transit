@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Audit and harmonize SQL and deductive grammar, dialect ergonomics and executable capability evidence.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Audit and harmonize Transit's complete declarative SQL grammar against formal ISO
 standards (**SQL:2023** `Foundation`, `SQL/JSON`, `SQL/PGQ`, `SQL/MED` and
 **GQL**), deductive rule languages (**Datalog** / `Soufflé` / `egglog`) and
@@ -19,7 +32,7 @@ dataflow lifecycle DDL (`ACTIVATE`, `SUSPEND`, `RESUME`, `REFRESH`, `RETIRE`),
 and provide actionable compiler diagnostics when callers write foreign dialect
 spellings.
 
-## Prerequisites and architectural rationale
+### Prerequisites and architectural rationale
 
 Build on the delivered and planned foundations across
 [statement results](04-statement-results-and-consumption.md),
@@ -97,7 +110,7 @@ interface/UI grammar's separate scope explicit.
    return a targeted rewrite hint naming the exact Transit syntax instead of a
    generic parse error.
 
-## Standards and industry dialect comparison scope
+### Standards and industry dialect comparison scope
 
 | Standard or dialect | Primary audit scope | Target adoption & boundary in Transit |
 | --- | --- | --- |
@@ -110,7 +123,9 @@ interface/UI grammar's separate scope explicit.
 | **Materialize / RisingWave / Flink SQL** | `CREATE SOURCE`, `CREATE SINK`, `CREATE MATERIALIZED VIEW`, `SUBSCRIBE`, watermark/lateness declarations and savepoint/checkpoint job controls | Compare streaming DDL and watermark/retraction contracts against Transit's `STREAM`, `QUEUE` and WAL-activated dataflows ([Milestone 6](06-streams-queues-and-durable-runtime.md), [Milestone 14](14-sql-and-dataflows.md)) |
 | **Deductive Datalog & Equivalence Graphs** (`Soufflé`, `Logica`, `egglog`) | Stratified Horn clauses, mutually recursive multi-head `WITH RECURSIVE` blocks, monotonic lattice aggregations, Union-Find equivalence rules and derivation witness requests | Audit concise deductive rule syntax and multi-table recursive CTE ergonomics ([Milestone 43](43-deductive-rules-datalog-and-equivalence-graphs.md), [Milestone 44](44-hardware-design-rtl-and-eda-verification.md)) that desugar deterministically to canonical stratified `FQP1` fixpoint plans |
 
-## Delivery sequence
+## Delivery checklist
+
+### Required capability coverage
 
 Preserve M12's two compilation stages within one language family: `.transit`
 source (including `build.transit`) composes typed modules and emits executable
@@ -121,7 +136,7 @@ M12 owns the source semantics and initial proofs; this milestone audits their
 integration with the broader dialect. Runtime recursive SQL and compile-time
 module recursion have distinct semantics and resource bounds.
 
-1. **Publish the machine-readable grammar & dialect comparison matrix and verification corpus.**
+- [ ] **Publish the machine-readable grammar & dialect comparison matrix and verification corpus.**
    Extend [Milestone 10's](10-standards-and-catalogs.md) standards ledger and
    [`contracts/sql/corpus/`](../../contracts/sql/README.md) with a comprehensive,
    reproducible comparison corpus spanning **SQL:2023**, **PostgreSQL 17**,
@@ -148,7 +163,7 @@ module recursion have distinct semantics and resource bounds.
    fixtures for `.transit` parsing, emitted SQL reparsing and source-only rejection
    by ordinary clients. Grammar acceptance must not imply runtime support.
 
-2. **Implement DuckDB-style `FROM`-first query syntax and compositional relational ergonomics.**
+- [ ] **Implement DuckDB-style `FROM`-first query syntax and compositional relational ergonomics.**
    Extend the reference grammar, production Zig relational/analytical compilers,
    `transit console` and [Board's](32-board-reimplementation.md) SQL editor/autocomplete
    to support prefix `FROM` queries and schema-bound projection shorthands:
@@ -201,7 +216,7 @@ module recursion have distinct semantics and resource bounds.
      with **numeric literal underscores** (`1_000_000`, `0xfeed_face`) across all
      SQL compilers.
 
-3. **Standardize declarative lifecycle DDL across Dataflows, Materialized Views, Streams, Queues and Subscriptions.**
+- [ ] **Standardize declarative lifecycle DDL across Dataflows, Materialized Views, Streams, Queues and Subscriptions.**
    Harmonize state-management DDL across [Milestone 6](06-streams-queues-and-durable-runtime.md)
    and [Milestone 14](14-sql-and-dataflows.md) so every long-lived declarative
    computation and connector binding exposes an inspectable, unambiguous state
@@ -233,7 +248,7 @@ module recursion have distinct semantics and resource bounds.
      `ENABLE` / `DISABLE` on a stateful dataflow or materialized view so the
      caller chooses the intended lifecycle transition explicitly.
 
-4. **Standardize declarative `DIFF`, `DIFF_SCHEMA` and Git-like remote/branch sync SQL grammar.**
+- [ ] **Standardize declarative `DIFF`, `DIFF_SCHEMA` and Git-like remote/branch sync SQL grammar.**
    Audit relational and schema diff syntax across ISO SQL (`EXCEPT [ALL]`,
    `FOR SYSTEM_TIME FROM a TO b`), Dolt (`DOLT_DIFF`, `DOLT_SCHEMA_DIFF`), and
    Snowflake/Delta (`CHANGES` / `table_changes`), and expose [Milestone 22's](22-branches-merges-and-restore.md)
@@ -265,7 +280,7 @@ module recursion have distinct semantics and resource bounds.
      masking, and fence external connector effects during local branch
      execution.
 
-5. **Qualify grammar unambiguity, canonical plan equivalence, formatter round-trips and editor autocomplete.**
+- [ ] **Qualify grammar unambiguity, canonical plan equivalence, formatter round-trips and editor autocomplete.**
    - **Source-to-SQL equivalence:** Qualify nested build/module composition,
      hygienic expansion, source maps and formatting across `.transit` and emitted
      `.sql`. Compare generated and hand-expanded SQL through ordinary compilers
@@ -288,3 +303,21 @@ module recursion have distinct semantics and resource bounds.
      and [Board](32-board-reimplementation.md) that writing `FROM <table_name> `
      immediately provides schema-scoped column completions for subsequent
      `WHERE`, `JOIN`, `GROUP BY` and `SELECT` clauses.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m45)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

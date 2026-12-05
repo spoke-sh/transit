@@ -12,6 +12,9 @@ UI/UX proposals and review outcomes belong in [Design](../design/README.md).
 
 ## Reading the archive
 
+[Roadmap planning history](roadmap.md) preserves superseded milestone and
+implementation reviews, their source revisions and current delivery owners.
+
 The [qualification archive](qualification/README.md) groups executed test and
 measurement accounts by subject, preserving their original sources and outcomes.
 Use the [test index](../../tests/README.md) for current commands and ownership.

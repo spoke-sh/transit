@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Cook and stream versioned game assets and simulation data through bounded, recoverable computation.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Deliver first-class **game-engine asset storage, transactional Derived Data Cache
 (DDC) cooking dataflows, deformable skeletal animation, virtualized
 meshlet/texture/voxel streaming, incremental Navigation Mesh (`NavMesh`) and
@@ -20,7 +33,7 @@ Transit as their unified **versioned asset repository, content-addressed cooking
 cache, lock-free collaborative world database, continuum telemetry store, and
 spatial Area-of-Interest (AoI) streaming runtime**.
 
-## Prerequisites and architectural rationale
+### Prerequisites and architectural rationale
 
 Consume [data identities](01-declarative-data-lifecycle.md),
 [`.tseg` storage and codecs](02-storage-and-query-performance.md),
@@ -258,7 +271,7 @@ flowchart LR
   Nav --> AoI
 ```
 
-## Orthogonal game asset, animation, cooking and simulation matrix ($\tau \perp \kappa_{\text{asset}} \perp \epsilon$)
+### Orthogonal game asset, animation, cooking and simulation matrix ($\tau \perp \kappa_{\text{asset}} \perp \epsilon$)
 
 | Logical Type ($\tau$) | Asset, Rig, Navigation & Target Profile Rules ($\kappa_{\text{asset}}$) | Physical `.tseg` & `Batch` Codecs ($\epsilon$) | Five-State & Incremental DBSP Semantics |
 | --- | --- | --- | --- |
@@ -272,7 +285,7 @@ flowchart LR
 | **`NAVMESH` (`NavMesh` walkable cellular complex & portal graph)** | Agent locomotion profile $\kappa_{\text{nav}} = (r_{\text{agent}}, h_{\text{agent}}, h_{\text{step}}, \theta_{\max})$ over $\kappa_{\text{spatial}}$ plus dynamic obstacle clearance classes | **`.nav_topo`**: walkable 2.5D/3D `.topo_face` convex polygons + `.topo_arc` shared portal edges (`[left_poly, right_poly, portal_width, traversal_cost]`) partitioned by `OCT_CELL` tiles | Incremental DBSP Z-set maintenance: inserting/moving/deleting geometry in `OCT_CELL` $c$ updates only tile $c$'s walkable polygons and boundary portals in $O(|\Delta \text{octants}|)$, feeding SQL/PGQ `A*` and funnel string-pulling |
 | **ECS Archetype & Prefab Instance (`PREFAB_OVERRIDE`)** | Archetype component signature `(CompId_1..CompId_m)`, deterministic system tick order, and `LIVRPS`-ordered prototype-to-instance override resolution rule | 64-byte-aligned columnar `TablePartition` (`.tseg`) component vectors + 16-byte inline spatial headers + per-row `prototype_id` and sparse override bitmask (`override_mask: u64`) | Component schema mismatch or broken `prototype_id` $\to$ `IS TYPE_ERROR`; concurrent branch edits to the same `(entity_id, component_id)` slot surface as `IS CONFLICT` during 3-way world merge |
 
-## Measurement and workload handoff
+### Measurement and workload handoff
 
 Keep capture validity, measurement quality and numerical approximation distinct.
 Saturated samples and small finite values are not automatically malformed;
@@ -295,9 +308,51 @@ crossings, changing relative gates and retractions. Record decoded bytes and
 viewport-sized summary reads; publish actual pruning rates and error instead of
 unconditional constant-time or percentage claims.
 
-## Delivery sequence
+### Later owners
 
-1. **Formalize the game/simulation asset catalog, $\tau \perp \kappa_{\text{asset}} \perp \epsilon$ descriptors and five-state asset validation.**
+- [Branches, merges and restore](22-branches-merges-and-restore.md) extends
+  $O(1)$ `.tseg` segment sharing, `REMOTE` / `FETCH` lazy `.tseg` hydration
+  (replacing standalone Unreal Zen / Perforce DDC servers) and spatial/prefab
+  three-way `DIFF` and `MERGE` across `.mesh_cluster_dag`, `.tex_mip_morton`,
+  `SCENE3D` and ECS prefab override tables, surfacing conflicting entity/component
+  edits and 3D level clashes as `IS CONFLICT` cells.
+- [Service and SDK coverage](23-service-and-sdk-coverage.md) and
+  [language-native programming model](36-programming-model.md) expose zero-copy
+  C ABI / Zig / C++ / Rust / C# / TypeScript client readers for streaming
+  `.mesh_cluster_dag` pages, `.tex_mip_morton` tiles and ECS archetype batches
+  directly into host game engines and GPU upload rings.
+- [Formal semantics and implementation correspondence](24-formal-semantics-and-correspondence.md)
+  extends **A2 (`CollationOrder.lean`)** to prove meshlet cluster DAG error-cut
+  monotonicity, backface normal-cone culling soundness, `.float_zfp` `(min, max)`
+  isosurface zone-map pruning soundness and skinned `BBOX3D` bound inclusion,
+  **A3 (`FuzeDelta.lean`)** to prove incremental DBSP `NavMesh` tile equivalence
+  under `+row`/`-row` obstacle deltas and discrete Stokes / Gauss–Ostrogradsky
+  cochain face-flux cancellation ($(+\Phi_f) + (-\Phi_f) = 0$) for control-volume
+  conservation views, and **A5 (`CodecProofs.lean`)** to prove 2D/3D Morton
+  virtual-texture tile addressing, `.mesh_cluster_dag` crack-free boundary
+  invariants and `.float_zfp` pointwise $L_\infty$ error bounds
+  ($\|\hat{u} - u\|_\infty \le \varepsilon_{\text{abs}}$).
+- [Enterprise identity and the Control & Policy Plane](29-control-and-policy-plane.md)
+  enforces **3D Perception / Fog-of-War Spatial RLS** and WLM resource-group
+  isolation between authoritative simulation ticks, interactive viewport
+  streaming, background DDC asset cooking and autonomous agent queries.
+- [Board reimplementation and data-first workbench](32-board-reimplementation.md)
+  renders read-only interactive 3D world viewports with progressive
+  `.mesh_cluster_dag` and `.tex_mip_morton` streaming, skeletal animation
+  scrubbing, `NavMesh` / clearance overlays, DDC cooking lineage and visual
+  three-way level `DIFF` / `IS CONFLICT` inspection over public APIs.
+- [MCP service](33-mcp-service-and-apps.md),
+  [reactive context and agent activation](34-reactive-context-and-agent-activation.md)
+  and [recorded outbound MCP](35-recorded-mcp-integrations.md) allow governed AI
+  agents and NPCs to observe authorized spatial AoI context, query `ST_FindPath3D`
+  navigation paths, and propose level-design or prefab edits on isolated branches
+  with deterministic replay.
+
+## Delivery checklist
+
+### Required capability coverage
+
+- [ ] **Formalize the game/simulation asset catalog, $\tau \perp \kappa_{\text{asset}} \perp \epsilon$ descriptors and five-state asset validation.**
    Extend [`FUZE_TYPES_V1.md`](../../contracts/FUZE_TYPES_V1.md),
    [`TABLE_SCHEMA_V1.md`](../../contracts/TABLE_SCHEMA_V1.md) and `DirectCatalog`
    on top of [Milestone 19's](19-geospatial-and-spatio-temporal-computing.md)
@@ -321,7 +376,7 @@ unconditional constant-time or percentage claims.
      `OpenVDB` tree offsets or failed shader graph ports as `IS TYPE_ERROR` cells
      with exact `(asset_id, submesh_or_mip, element_id)` provenance inspectable via
      `ST_AssetDiagnostic(col)` without aborting bulk asset imports or world scans.
-2. **Deliver virtualized `.mesh_cluster_dag` meshlets, `.tex_mip_morton` virtual texture pyramids, `.vdb_hierarchy` sparse grids and `.splat_hilbert` codecs in `.tseg`.**
+- [ ] **Deliver virtualized `.mesh_cluster_dag` meshlets, `.tex_mip_morton` virtual texture pyramids, `.vdb_hierarchy` sparse grids and `.splat_hilbert` codecs in `.tseg`.**
    - **`.mesh_cluster_dag` (Virtualized Micropolygon Cluster DAGs):** partition
      high-poly `MESH3D` surfaces into 64–128-triangle meshlets grouped into a
      hierarchical DAG of simplification clusters with locked boundary edges (via
@@ -350,7 +405,7 @@ unconditional constant-time or percentage claims.
      `VDB_RayMarch`), and encode 3D Gaussian Splatting radiance fields in
      `HILBERT_3D`-clustered `.splat_hilbert` blocks with `BBOX3D` and opacity
      zone maps.
-3. **Deliver `SKELETON3D`, `.skin_weights` and `.anim_acl` keyframe animation codecs and vectorized pose evaluation in `Fuze`.**
+- [ ] **Deliver `SKELETON3D`, `.skin_weights` and `.anim_acl` keyframe animation codecs and vectorized pose evaluation in `Fuze`.**
    - Represent skeletal hierarchies (`SKELETON3D`) as topologically sorted bone
      arrays (parent index $< \text{bone index}$ for single-pass forward kinematics)
      with 48-byte rest and inverse-bind `TRANSFORM3D` ($SE(3)/\text{Sim}(3)$)
@@ -367,7 +422,7 @@ unconditional constant-time or percentage claims.
      `ST_BlendPoses(pose_a, pose_b, alpha)`, `ST_SkinnedBBox3D(mesh, skeleton, pose)`
      computing tight world-space `BBOX3D` bounds from bone palettes and precomputed
      per-bone vertex bounds in $O(\text{bones})$ without transforming every vertex).
-4. **Deliver the transactional Derived Data Cache (DDC) and incremental DBSP `NavMesh` & `HLOD` cooking dataflows.**
+- [ ] **Deliver the transactional Derived Data Cache (DDC) and incremental DBSP `NavMesh` & `HLOD` cooking dataflows.**
    Build on [Milestone 14's](14-sql-and-dataflows.md) five-state managed
    computation lifecycle (`Published`, `Authorized`, `Active`, `Suspended`,
    `Retired`) and DBSP Z-set engine:
@@ -395,7 +450,7 @@ unconditional constant-time or percentage claims.
        cross-tile portals in $O(|\Delta \text{octants}|)$, exposing `ST_FindPath3D(navmesh, start_pt, goal_pt, agent_radius)`
        (combining SQL/PGQ `A*` graph search with funnel string-pulling) for both
        AI agents and level validation queries.
-5. **Deliver vectorized fluid-dynamics / continuum differential operators, `ST_IsoSurface` / `ST_Streamlines` feature extraction, $2h$ SPH particle neighbor sweeps and incremental DBSP conservation / Lift-Drag force audits.**
+- [ ] **Deliver vectorized fluid-dynamics / continuum differential operators, `ST_IsoSurface` / `ST_Streamlines` feature extraction, $2h$ SPH particle neighbor sweeps and incremental DBSP conservation / Lift-Drag force audits.**
    - **Fused Cache-Blocked Face-Sweep Differential & Vortex Operators in `Fuze`:**
      exploit [Milestone 19's](19-geospatial-and-spatio-temporal-computing.md)
      `HILBERT_3D` / Reverse Cuthill–McKee (`RCM`) `.topo_face` ordering and
@@ -453,7 +508,7 @@ unconditional constant-time or percentage claims.
      violations ($\text{CFL} > C_{\max}$), negative absolute pressure/density,
      `NaN`/`Inf` fluxes or conservation residual blowups as **`IS TYPE_ERROR`**
      cells with `(timestep, cell_id, face_id, cfl, residual)` provenance.
-6. **Deliver columnar ECS archetype tables, Prefab prototype inheritance and Spatial Area-of-Interest (AoI) / Frustum & Progressive Bitplane streaming under Fog-of-War RLS.**
+- [ ] **Deliver columnar ECS archetype tables, Prefab prototype inheritance and Spatial Area-of-Interest (AoI) / Frustum & Progressive Bitplane streaming under Fog-of-War RLS.**
    - **Columnar ECS Archetypes & Prefab Overrides:** map ECS entity tables onto
      `TablePartition` with 16-byte inline spatial headers in `Batch.zig` and
      declarative `PREFAB_OVERRIDE` resolution (`SELECT ... FROM ECS_RESOLVE(entity_table, prefab_table)`),
@@ -483,7 +538,7 @@ unconditional constant-time or percentage claims.
      hidden entities, occluded rooms or unauthorized asset layers across SQL,
      Arrow Flight or reactive subscriptions, and recheck `policy_epoch` before
      emitting each buffered frame batch.
-7. **Qualify correctness, deterministic cooking, continuum conservation, frame-budget streaming and multi-branch level/simulation merging against independent engine and CFD oracles.**
+- [ ] **Qualify correctness, deterministic cooking, continuum conservation, frame-budget streaming and multi-branch level/simulation merging against independent engine and CFD oracles.**
    Verify `.mesh_cluster_dag` simplification cuts (zero boundary cracks across
    all $\tau_{\text{px}}$ thresholds), `.tex_mip_morton` Morton tile addressing,
    `.anim_acl` pose evaluation (against reference linear/dual-quaternion skinning
@@ -497,7 +552,16 @@ unconditional constant-time or percentage claims.
    ECS/frustum/face-sweep scan hot paths, and benchmark asset streaming and DDC
    throughput in the [proof ledger](../history/qualification/README.md).
 
-## Completion evidence
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
 
 | Journey | Required evidence |
 | --- | --- |
@@ -507,42 +571,11 @@ unconditional constant-time or percentage claims.
 | Authoritative ECS simulation turns, Prefab overrides & Fog-of-War Spatial RLS | Concurrent ECS transactions updating disjoint `OCT_CELL` regions commit under 3D spatial SSI; `ECS_RESOLVE` composes prefab prototypes with sparse entity overrides and surfaces conflicting branch edits as `IS CONFLICT`; security-barrier 3D Spatial RLS (fog-of-war) prevents unauthorized clients from observing hidden entities or side-channel statistics across SQL, Flight and reactive AoI streams, including mid-stream `policy_epoch` revocation |
 | Continuum & fluid dynamics operators, DBSP conservation audits & progressive `.float_zfp` streaming | Fused face-sweep `ST_Gradient`, `ST_Divergence`, `ST_Curl`, `ST_QCriterion`, zone-map-pruned `ST_IsoSurface` (to `MESH3D` / `.mesh_cluster_dag`), `RK4` `ST_Streamlines` (to `TRAJECTORY`), and $2h$ Hilbert SPH neighbor sweeps match independent analytical (Taylor–Green vortex) and OpenFOAM / VTK reference solutions within declared `.float_zfp` $\varepsilon_{\text{abs}}$ bounds; incremental DBSP control-volume conservation residuals ($(+\Phi_f) + (-\Phi_f) = 0$) and wall Lift/Drag integrals match full-mesh recomputation; injected CFL violations ($\text{CFL} > C_{\max}$), negative pressure/density or `NaN` fluxes surface as `IS TYPE_ERROR` with exact `(timestep, cell_id, face_id)` provenance |
 
-## Later owners
+## Delivered scope and evidence
 
-- [Branches, merges and restore](22-branches-merges-and-restore.md) extends
-  $O(1)$ `.tseg` segment sharing, `REMOTE` / `FETCH` lazy `.tseg` hydration
-  (replacing standalone Unreal Zen / Perforce DDC servers) and spatial/prefab
-  three-way `DIFF` and `MERGE` across `.mesh_cluster_dag`, `.tex_mip_morton`,
-  `SCENE3D` and ECS prefab override tables, surfacing conflicting entity/component
-  edits and 3D level clashes as `IS CONFLICT` cells.
-- [Service and SDK coverage](23-service-and-sdk-coverage.md) and
-  [language-native programming model](36-programming-model.md) expose zero-copy
-  C ABI / Zig / C++ / Rust / C# / TypeScript client readers for streaming
-  `.mesh_cluster_dag` pages, `.tex_mip_morton` tiles and ECS archetype batches
-  directly into host game engines and GPU upload rings.
-- [Formal semantics and implementation correspondence](24-formal-semantics-and-correspondence.md)
-  extends **A2 (`CollationOrder.lean`)** to prove meshlet cluster DAG error-cut
-  monotonicity, backface normal-cone culling soundness, `.float_zfp` `(min, max)`
-  isosurface zone-map pruning soundness and skinned `BBOX3D` bound inclusion,
-  **A3 (`FuzeDelta.lean`)** to prove incremental DBSP `NavMesh` tile equivalence
-  under `+row`/`-row` obstacle deltas and discrete Stokes / Gauss–Ostrogradsky
-  cochain face-flux cancellation ($(+\Phi_f) + (-\Phi_f) = 0$) for control-volume
-  conservation views, and **A5 (`CodecProofs.lean`)** to prove 2D/3D Morton
-  virtual-texture tile addressing, `.mesh_cluster_dag` crack-free boundary
-  invariants and `.float_zfp` pointwise $L_\infty$ error bounds
-  ($\|\hat{u} - u\|_\infty \le \varepsilon_{\text{abs}}$).
-- [Enterprise identity and the Control & Policy Plane](29-control-and-policy-plane.md)
-  enforces **3D Perception / Fog-of-War Spatial RLS** and WLM resource-group
-  isolation between authoritative simulation ticks, interactive viewport
-  streaming, background DDC asset cooking and autonomous agent queries.
-- [Board reimplementation and data-first workbench](32-board-reimplementation.md)
-  renders read-only interactive 3D world viewports with progressive
-  `.mesh_cluster_dag` and `.tex_mip_morton` streaming, skeletal animation
-  scrubbing, `NavMesh` / clearance overlays, DDC cooking lineage and visual
-  three-way level `DIFF` / `IS CONFLICT` inspection over public APIs.
-- [MCP service](33-mcp-service-and-apps.md),
-  [reactive context and agent activation](34-reactive-context-and-agent-activation.md)
-  and [recorded outbound MCP](35-recorded-mcp-integrations.md) allow governed AI
-  agents and NPCs to observe authorized spatial AoI context, query `ST_FindPath3D`
-  navigation paths, and propose level-design or prefab edits on isolated branches
-  with deterministic replay.
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m21)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · [Issue #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Compose native and foreign models through typed relations, bounded ingestion and attributable query results.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Compose KV, Table, Document, Graph, 2D/3D Geospatial, Volumetric 3D Model and external dataset formats using the
 [`.tseg` codec and collation architecture](02-storage-and-query-performance.md),
 [logical Document storage](07-document-storage-and-station-decoupling.md),
@@ -42,7 +55,65 @@ owns elaborated Verilog/RTL, netlist, digital waveform (`VCD`/`FST`) and physica
 layout (`DRC`/`LVS`) verification lifecycles. Existing format slices retain their
 gates. A format reader alone supplies none of those application lifecycles.
 
-## Delivery sequence
+### Time-dependent resource-constrained routing
+
+[Issue #358](https://github.com/spoke-sh/transit/issues/358) extends the graph
+work in delivery item 2 with Time-Dependent Resource-Constrained Shortest Path
+(TD-RCSP). This file is the current M19 owner; the request's
+`18-graph-storage-and-analytics.md` / S5 reference is not a separate milestone.
+Keep `SHORTEST PATH`/`A*` spellings proposed until shared typed plans, checked
+grammar and execution agree. Follow the [query contract](../handbook/reference/queries.md),
+[SQL grammar](../../contracts/sql/README.md) and
+[result lifecycle](../../contracts/SQL_RESULTS_V1.md); no console-only route API.
+
+1. **Freeze a route problem.** Bind graph/edge identities and source cuts,
+   departure time and finite horizon, destination, objective/tie rules, vehicle
+   state, units, constraints and exact edge-transition definitions. Evaluate
+   `c(e, t_entry, s_vehicle)` as a deterministic, budgeted transition returning
+   exit time, successor resource state, cost and feasibility evidence. Separate
+   graph adjacency from these semantics; a CSR or `.tseg` access path supplies
+   neither resource policy nor current permission.
+2. **Represent time and resources.** Compose M10 RANGE/MULTIRANGE time windows
+   with M12 knowledge cuts and M18 trajectories/weather fields. Cover runway
+   EDCT/berth and synodic launch windows, mode transfers, wind-dependent travel,
+   fuel/propellant and payload mass, battery/thermal state, HOS duty/rest resets,
+   refueling/charging and cold-chain excursions. Declare waiting locations and
+   duration choices, including waiting's resource cost and reset behavior.
+   Applications supply regulations, vehicle models and mission constraints;
+   Transit does not choose them. M41 owns the numerical helper and candidate
+   lifecycle extensions used by the full logistics workload.
+3. **Qualify search assumptions.** State whether each arrival function is FIFO
+   (later entry cannot arrive earlier) and prove dominance for the full retained
+   state, including reset/mode history needed for future feasibility. Do not
+   retain only the earliest label per vertex. For non-FIFO profiles use a bounded
+   label-correcting or time-expanded search with declared exactness/discretization
+   error; do not apply FIFO label-setting or naive componentwise dominance.
+   Waiting, recharge and HOS resets require counterexamples to unsafe pruning.
+   A* requires an admissible bound for the selected objective and transition
+   model; straight-line distance is not automatically a fuel or time bound.
+4. **Bound and expose outcomes.** Meter frontier/label count, transitions,
+   refinement, resident/scratch/spill bytes and horizon. Use shared paged/spill
+   owners where admitted; a fixed label cap must yield incomplete/unknown when
+   exhausted. Distinguish a feasible route, proved optimum/no feasible route for
+   the admitted model, and incomplete search, with path, per-edge times/resource
+   trace, objective/bound and source evidence. Cancellation or a partial frontier
+   cannot certify infeasibility or optimality. M41 handles recoverable solver
+   candidates and reviewed publication without changing finite query semantics.
+
+Acceptance requires independent exhaustive enumeration on small finite graphs
+and a separately implemented time-expanded oracle where its discretization is
+exact or error-bounded. Include FIFO and non-FIFO overtaking, waiting-only routes,
+parallel modes, disjoint windows, reset-dependent feasibility, refueling cycles,
+zero/negative transition anomalies and unreachable destinations. Compare pruned
+and unpruned results and replay each returned resource trace independently.
+Exercise graph/weather/ephemeris revisions, denied reads, revoked buffered
+results, cancellation, missing history and beyond-RAM frontier recovery.
+Terrestrial and orbital examples share the same typed transition contract;
+their numeric and end-to-end gates are owned by M41 and M45.
+
+## Delivery checklist
+
+### Required capability coverage
 
 Reuse [index identities, maintenance and coverage](11-indexing-and-access-paths.md)
 and [first-class strings and vectorized search](16-vectorized-strings-and-search.md)
@@ -60,14 +131,14 @@ captured manifest and comparison semantics. Extend the
 foreign decoding, pruning, graph multiplicity, multi-model lexical/structural/vector
 retrieval, streaming CDC ingestion and import/export costs.
 
-1. **Define explicit Document-to-SQL (`DOCUMENT_TABLE`) and richer multi-model projections with stable identities:**
+- [ ] **Define explicit Document-to-SQL (`DOCUMENT_TABLE`) and richer multi-model projections with stable identities:**
    specify `missing`/`null`/`conflict`/`type_error` and arithmetic overflow
    behavior across [Milestone 7's](07-document-storage-and-station-decoupling.md)
    logical Document trees and [Milestone 18's](18-document-profiles-and-gateway-exchange-lifecycle.md)
    structured, protocol and compound document profiles (including `XLSX`/`ODS`
    worksheet projections and `PDF` layout spans) with no implicit conflict
    winner or silent default value.
-2. **Map finite property graphs, 2D spatial networks and 3D coboundary / scene-graph topologies over existing resources:** lower fixed-pattern
+- [ ] **Map finite property graphs, 2D spatial networks and 3D coboundary / scene-graph topologies over existing resources:** lower fixed-pattern
    SQL/PGQ through graph-aware `Fuze` operators and
    [Milestone 15's](15-data-structures-and-performance.md) Diamond-Hardened /
    Worst-Case Optimal Joins (WCOJ) over `.tseg` adjacency/edge indexes—and compose
@@ -83,7 +154,7 @@ retrieval, streaming CDC ingestion and import/export costs.
    multiplicity.
    Extend finite routing through the [time/resource profile](#time-dependent-resource-constrained-routing)
    below; static geometric weights and heuristics do not qualify that profile.
-3. **Compose segment-backed lexical/structural search, 2D/3D spatial coverings and Vector / Hybrid Retrieval across Tables, Documents, 3D Scenes and Graph projections:**
+- [ ] **Compose segment-backed lexical/structural search, 2D/3D spatial coverings and Vector / Hybrid Retrieval across Tables, Documents, 3D Scenes and Graph projections:**
    build on [Milestone 16's](16-vectorized-strings-and-search.md) declarative
    search boundary, 256-document Block-Max posting blocks, vectorized
    `MAXSCORE` / Block-Max WAND operators,
@@ -112,7 +183,7 @@ retrieval, streaming CDC ingestion and import/export costs.
      [Milestone 34](34-reactive-context-and-agent-activation.md) and
      declarative sequence/context synthesis research to
      [Milestone 48](48-declarative-language-context-and-synthesis.md).
-4. **Implement multi-format `FOREIGN TABLE` and `COPY` readers over POSIX and `TransitObjectStore` (S3/GCS/R2):**
+- [ ] **Implement multi-format `FOREIGN TABLE` and `COPY` readers over POSIX and `TransitObjectStore` (S3/GCS/R2):**
    - Bind external object-store and HTTP credentials through catalog `SECRET`
      declarations (`CREATE SECRET ... TYPE s3 | gcs | r2 | http ... SCOPE ...` in
      [Milestone 29](29-control-and-policy-plane.md)), requiring both an exact
@@ -241,7 +312,7 @@ retrieval, streaming CDC ingestion and import/export costs.
      does not establish lossless source preservation. Distinguish field-local
      conversion failures from unreadable/corrupt record framing; incomplete
      capture must not be published as a complete relation.
-5. **Deliver typed import/export and continuous Change Data Capture (CDC) ingress:**
+- [ ] **Deliver typed import/export and continuous Change Data Capture (CDC) ingress:**
    support native `.tseg`, Parquet/`GeoParquet`, Arrow IPC/`GeoArrow`, `glTF`/`3D Tiles`, `LAS`/`LAZ`, `CGNS`/`VTU`/`Zarr`/`NetCDF` and CSV/JSONL transfer with explicit
    schemas, codecs, collations, five-state/error policy and bounded progress.
    Alongside batch `COPY`, provide governed **streaming CDC and logical-replication
@@ -254,68 +325,21 @@ retrieval, streaming CDC ingestion and import/export costs.
    before atomic publication where promised; export bytes are external
    disclosure/effects and cannot be undone by database rollback. Qualify each
    actual format/direction.
-6. **Extend maintained composition after independent finite verification:**
+- [ ] **Extend maintained composition after independent finite verification:**
    include updates/deletes, graph changes, 2D/3D spatial and scene-graph pose updates, full-text/vector index catch-up,
    streaming CDC watermarks, captured foreign-manifest refresh and backfill.
    Completed source bases must equal finite recomputation.
 
-## Time-dependent resource-constrained routing
+## Acceptance checklist
 
-[Issue #358](https://github.com/spoke-sh/transit/issues/358) extends the graph
-work in delivery item 2 with Time-Dependent Resource-Constrained Shortest Path
-(TD-RCSP). This file is the current M19 owner; the request's
-`18-graph-storage-and-analytics.md` / S5 reference is not a separate milestone.
-Keep `SHORTEST PATH`/`A*` spellings proposed until shared typed plans, checked
-grammar and execution agree. Follow the [query contract](../handbook/reference/queries.md),
-[SQL grammar](../../contracts/sql/README.md) and
-[result lifecycle](../../contracts/SQL_RESULTS_V1.md); no console-only route API.
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-1. **Freeze a route problem.** Bind graph/edge identities and source cuts,
-   departure time and finite horizon, destination, objective/tie rules, vehicle
-   state, units, constraints and exact edge-transition definitions. Evaluate
-   `c(e, t_entry, s_vehicle)` as a deterministic, budgeted transition returning
-   exit time, successor resource state, cost and feasibility evidence. Separate
-   graph adjacency from these semantics; a CSR or `.tseg` access path supplies
-   neither resource policy nor current permission.
-2. **Represent time and resources.** Compose M10 RANGE/MULTIRANGE time windows
-   with M12 knowledge cuts and M18 trajectories/weather fields. Cover runway
-   EDCT/berth and synodic launch windows, mode transfers, wind-dependent travel,
-   fuel/propellant and payload mass, battery/thermal state, HOS duty/rest resets,
-   refueling/charging and cold-chain excursions. Declare waiting locations and
-   duration choices, including waiting's resource cost and reset behavior.
-   Applications supply regulations, vehicle models and mission constraints;
-   Transit does not choose them. M41 owns the numerical helper and candidate
-   lifecycle extensions used by the full logistics workload.
-3. **Qualify search assumptions.** State whether each arrival function is FIFO
-   (later entry cannot arrive earlier) and prove dominance for the full retained
-   state, including reset/mode history needed for future feasibility. Do not
-   retain only the earliest label per vertex. For non-FIFO profiles use a bounded
-   label-correcting or time-expanded search with declared exactness/discretization
-   error; do not apply FIFO label-setting or naive componentwise dominance.
-   Waiting, recharge and HOS resets require counterexamples to unsafe pruning.
-   A* requires an admissible bound for the selected objective and transition
-   model; straight-line distance is not automatically a fuel or time bound.
-4. **Bound and expose outcomes.** Meter frontier/label count, transitions,
-   refinement, resident/scratch/spill bytes and horizon. Use shared paged/spill
-   owners where admitted; a fixed label cap must yield incomplete/unknown when
-   exhausted. Distinguish a feasible route, proved optimum/no feasible route for
-   the admitted model, and incomplete search, with path, per-edge times/resource
-   trace, objective/bound and source evidence. Cancellation or a partial frontier
-   cannot certify infeasibility or optimality. M41 handles recoverable solver
-   candidates and reviewed publication without changing finite query semantics.
-
-Acceptance requires independent exhaustive enumeration on small finite graphs
-and a separately implemented time-expanded oracle where its discretization is
-exact or error-bounded. Include FIFO and non-FIFO overtaking, waiting-only routes,
-parallel modes, disjoint windows, reset-dependent feasibility, refueling cycles,
-zero/negative transition anomalies and unreachable destinations. Compare pruned
-and unpruned results and replay each returned resource trace independently.
-Exercise graph/weather/ephemeris revisions, denied reads, revoked buffered
-results, cancellation, missing history and beyond-RAM frontier recovery.
-Terrestrial and orbital examples share the same typed transition contract;
-their numeric and end-to-end gates are owned by M41 and M45.
-
-## Completion evidence
+### Completion evidence
 
 Use independent relational, graph, 2D/3D spatial/CAD/BIM, scientific/CFD (`CGNS`/`VTU`/`OpenFOAM`/`Zarr`) and mainframe-dataset oracles and current
 source rights. Qualify changed or missing files/objects, ETag mismatches,
@@ -335,3 +359,12 @@ External writes remain separately activated recorded effects. Declarations do no
 grant raw filesystem, network or backend access. Publish grammar, types, encodings,
 collations, bounds and exclusions through consistent capability views across
 shared interfaces.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m20)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

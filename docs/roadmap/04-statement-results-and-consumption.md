@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · **Status:** Completed
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Deliver typed statement outcomes and complete result sets through a shared, bounded client lifecycle.
+
+The accepted scope is closed. The delivered evidence below retains its original
+revision, profile and limits; later owners keep their separate obligations.
+
+## Design
+
+### Scope boundaries
+
 Let a caller execute a statement and inspect one authoritative command outcome
 or consume one logical typed result set, independently of storage pages, execution
 vectors and transport batches. SELECT, SHOW, DESCRIBE and EXPLAIN share the result
@@ -15,40 +28,7 @@ retry, raw decoding and settlement polling belong below that interface. Faster
 batching and a single rendered table support this goal; they do not complete the
 milestone without that abstraction.
 
-## Delivered integration boundary
-
-PR #190 supplies concrete shared interfaces for milestone 3 integration; the
-completion branch finishes the database adapters and qualification. The boundary is
-`transit-sql-results` for logical schemas, row/column batches, observation evidence
-and terminal progress; `transit-sql-client.Executor` owns submission/settlement and
-returns the common result reader. Ordinary consumers do not operate native fetch
-or status state machines. Service read variants fill independently bounded SQL
-batches while retaining their owning source cuts and current disclosure checks.
-
-Native result carriage uses binary columns and supplies schema/observation once,
-with immutable commitments thereafter. It reuses Fuze's plain TCP1 representation
-and compatible Arrow value buffers. This is a shared-definition hard cutover;
-matching services, clients, generated resources and fresh compatible fixtures
-must move together. It does not reinterpret earlier retained installations.
-Prepared metadata and parameters remain in bounded JSON control messages.
-
-Milestone 3 should preserve the `Read` ownership/disclosure boundary and supply
-its source evidence through `Observation`, without exposing storage page sizes to
-consumers or replacing independent cuts with an atomic-snapshot claim. Changes to
-source buffers must keep borrowed values alive until copying/encoding completes.
-SQL binary frames are transient representations and acquire no storage authority.
-
-The [installed/fault qualification](../history/qualification/sql.md#transport-independent-statement-results--2026-10-27)
-and [paired seeded measurements](../history/qualification/performance.md#statement-result-batching-and-consumption--2026-10-27)
-record executed outcomes and limits. The
-[combined qualification](../history/qualification/sql.md#combined-qualification)
-passes all ordinary and Chromium checks, with a separate local full check after
-the documentation-only rebase. The retained installed ALTER operation from an earlier failed run
-remains an unresolved original attempt, not a passing outcome. Both performance
-arms include the same early milestone 3 storage cutover. Compression remains an
-experiment; the implemented native result profile admits identity encoding only.
-
-## Prerequisites and scope
+### Prerequisites and scope
 
 Follow the [live storage and SQL cutover](03-live-storage-and-sql-cutover.md),
 consuming the catalog/snapshot and reader ownership contracts from
@@ -58,7 +38,7 @@ and bounded batching improvements can proceed alongside that cutover; they do
 not require every provider or codec to finish. Existing cutover obligations for
 safe bounded reads remain with their owner.
 
-The approved [early integration handoff](03-live-storage-and-sql-cutover.md#early-integration-pr-and-statement-result-handoff)
+The approved [early integration handoff](03-live-storage-and-sql-cutover.md#delivery-checklist)
 separates that dependency from completion of the entire storage milestone. Start
 implementation from the merged early PR, which qualifies installed direct SQL,
 automatic point flushing, lazy schema projection over mixed WAL/segment data and
@@ -106,7 +86,9 @@ implements transaction sessions and proves their commit/rollback interactions.
 This does not make executable transactions a prerequisite for the autocommit
 result-reader delivery.
 
-## Implementation plan
+### Accepted implementation and extension boundaries
+
+### Detailed delivery requirements
 
 The original plan was prepared on 2026-10-27 against `5962c10d2`, the merge of
 [PR #188](https://github.com/spoke-sh/transit/pull/188). Implementation began after
@@ -115,7 +97,7 @@ its API sketches retain their planning context. Current interfaces and limits
 belong to the linked contracts, public references and package guides, with
 executed evidence in qualification history.
 
-### Executable outcomes
+#### Executable outcomes
 
 | Caller action | Outcome to deliver |
 | --- | --- |
@@ -132,7 +114,7 @@ its SQL LIMIT. It does not establish coverage of an entire source Table, freshne
 beyond its declared basis, or a future transaction commit. A consumer-imposed
 display limit is a separate fact.
 
-### Formal result model and abstraction boundary
+#### Formal result model and abstraction boundary
 
 The result model is a semantic contract that exists independently of HTTP, Unix
 sockets, JSON, PostgreSQL/MySQL frames, cursor acknowledgements and storage pages.
@@ -266,7 +248,7 @@ outcome is unchanged. A Console implementation that still interprets raw SQL
 response tags or fetch state does not satisfy this milestone, even if it renders
 one table and runs faster.
 
-### Reviewed starting point
+#### Reviewed starting point
 
 The following observations are from source inspection at the revision above;
 they are not fresh benchmark or test results.
@@ -289,7 +271,7 @@ These limits belong to different layers. This milestone decouples their
 implementation and makes exhaustion explicit; raising constants alone is not
 its performance deliverable.
 
-### Representation and performance refinement
+#### Representation and performance refinement
 
 The result model must admit both row and columnar consumption. Row iteration is
 an ergonomic view, not a requirement to materialize every columnar input as
@@ -326,7 +308,7 @@ and Flight transport. Existing rich logical IPC segment limits and the narrower
 Flight profile remain explicit; neither is a limit on the semantic batch model.
 A readable Arrow end marker cannot replace verified Transit completion evidence.
 
-### Scope and concurrent ownership
+#### Scope and concurrent ownership
 
 | Area | Milestone 4 responsibility | Boundary |
 | --- | --- | --- |
@@ -351,7 +333,7 @@ cutover. If the storage branch has already changed the definition, reconcile the
 combined contracts and regenerate all dependent resources together. Neither
 branch may retain an alternate accepted definition or silently reset old data.
 
-### Decisions to carry into contract review
+#### Decisions to carry into contract review
 
 The recommendations below make implementation concrete. P0 freezes their exact
 public types and failure mappings in the contract owners before dependent runtime
@@ -502,7 +484,7 @@ when a complete batch was received but only part was displayed. A display cap
 stops further fetching and closes the cursor; it does not drain the query to
 manufacture completion. Keep machine stdout parseable and diagnostics separate.
 
-## Delivery sequence
+### Required capability coverage
 
 Implement in the following dependency order. Each package should have scoped,
 logical commits with its meaningful tests. The gates are review points, not an
@@ -519,26 +501,26 @@ branch diff before its coordinated current-v1 cutover is ready to merge.
 | P5 — Coordinated cutover | P1–P4 | One current definition, regenerated contracts/resources/fixtures and updated existing consumers/public documentation |
 | P6 — End-to-end qualification and closure | P5 | Independent value/count/basis oracles, fault/security/bounds evidence and measured batching improvements at one committed revision |
 
-### P0 — Freeze the semantic model, contracts and baseline
+#### P0 — Freeze the semantic model, contracts and baseline
 
-- [x] Inventory all `Prepared` variants, native actions, durable operation owners,
+- Inventory all `Prepared` variants, native actions, durable operation owners,
   callers and generated consumers. Record which operations return rows, commands,
   durable pending work or no statement result; include captured `result` access.
-- [x] Define the transport-independent semantic contract, abstract transitions,
+- Define the transport-independent semantic contract, abstract transitions,
   invariants and communication projection before choosing message layouts. Specify
   the dependency boundary and ordinary consumer API sketch. Review its transaction
   extension points without implementing transactions.
-- [x] Put the realization of those semantics in
+- Put the realization of those semantics in
   [SQL_SESSION_V1](../../contracts/SQL_SESSION_V1.md) and shared Zig types. Specify
   the PostgreSQL/MySQL mappings in
   [SQL_GATEWAY_V1](../../contracts/SQL_GATEWAY_V1.md). List any required retained
   record changes and the resources affected by the shared definition.
-- [x] Resolve metadata observation evidence against `SessionSettings`,
+- Resolve metadata observation evidence against `SessionSettings`,
   `SessionInspection` and their catalog/configuration owners. Agree the M3 P6
   extension seam and the M5 attribution/cursor hooks without adding those features.
-- [x] Freeze independent fixtures for empty/multi-batch results, owner count
+- Freeze independent fixtures for empty/multi-batch results, owner count
   semantics, retries, malformed evidence and uncertainty before changing consumers.
-- [x] Capture the current native/console/database-adapter workload with pinned
+- Capture the current native/console/database-adapter workload with pinned
   builds, cold/warm settings, data/schema shapes and actual limits. Record fetches,
   source/authority calls, transferred bytes, first-row/terminal latency and peak
   resident memory. Keep baseline results in qualification evidence, not this plan.
@@ -549,26 +531,26 @@ Review the semantic/protocol boundary, memory accounting, retry transitions and
 experiment before committing dependent API decisions. No performance improvement is claimed
 from source inspection alone.
 
-### P1 — Implement the shared model, outcomes and result transitions
+#### P1 — Implement the shared model, outcomes and result transitions
 
 Owners: proposed `transit-sql-results`, `transit-sql-protocol` types/codec/schema,
 `transit-sql` preparation,
 `SessionOperations`, `Terminal`, `Registry` and retained records where necessary.
 
-- [x] Implement the transport-independent value/transition library with direct
+- Implement the transport-independent value/transition library with direct
   dependencies and package checks. Keep native SQL messages and I/O outside it.
-- [x] Implement the independent semantic oracle and communication projection
+- Implement the independent semantic oracle and communication projection
   checks against the actual transition owner, including generated schedules and
   negative controls. Register executable checks with the owning task inventory.
-- [x] Project typed command outcomes from current authorized owner evidence and
+- Project typed command outcomes from current authorized owner evidence and
   retain the command kind through delayed settlement, restart and token lookup.
-- [x] Separate result description, batch transport and terminal completion in the
+- Separate result description, batch transport and terminal completion in the
   shared types. Require correct result identity/schema/basis and cumulative count;
   validate overflow, row arity, illegal field combinations and premature terminal.
-- [x] Preserve exact next-or-repeat acknowledgement, final-batch repetition and
+- Preserve exact next-or-repeat acknowledgement, final-batch repetition and
   single-borrower serialization. Make terminal/resource-close transitions explicit
   so repeatability does not retain the executing reader or reopen a snapshot.
-- [x] Add independent contract fixtures and deterministic transition tests for
+- Add independent contract fixtures and deterministic transition tests for
   duplicate/lost/out-of-order requests, initial/final empty results, cancellation,
   count mismatch and incomplete outcomes. Keep format fixtures independent of
   production encoders when they serve as an oracle.
@@ -579,24 +561,24 @@ and missing terminal evidence cannot pass as completion. An
 incompatible shape is not exposed under the old shared definition; implement
 its coordinated replacement with P5 before any affected slice is merged.
 
-### P2 — Fill safe bounded service batches
+#### P2 — Fill safe bounded service batches
 
 Owners: `ReadBatch`, `Session.Read`, `Registry`, `SessionSettings`,
 `SessionInspection`, `SourceSession`, `CapturedOperations` and `ReadPins`.
 
-- [x] Introduce the independent SQL batch builder and limits. Consume multiple
+- Introduce the independent SQL batch builder and limits. Consume multiple
   source pulls when budgets permit; retain explicit ownership across scratch resets
   and source batch boundaries. Return terminal with the final data when known.
-- [x] Split on row and byte limits without dropping the row that did not fit.
+- Split on row and byte limits without dropping the row that did not fit.
   Enforce complete message and resident limits, including encoded expansion.
   Release partial allocations on all error paths.
-- [x] Make metadata and relational paths use the same builder as single-Table,
+- Make metadata and relational paths use the same builder as single-Table,
   source and captured reads. Preserve source-specific execution work budgets and
   diagnostics; adapters cannot convert a work-limit failure into exhaustion.
-- [x] Validate authority after buffering in every native and wire disclosure path,
+- Validate authority after buffering in every native and wire disclosure path,
   including repeats and final counts. Test mutation of credentials/roles/object
   policy between acquisition and serialization.
-- [x] Close executing reads/pins on terminal, failure, explicit close and expiry.
+- Close executing reads/pins on terminal, failure, explicit close and expiry.
   Retain existing cleanup records on unavailable/denied release; prove later
   authorized recovery without treating a session lease as durable-pin expiry.
 
@@ -605,24 +587,24 @@ response can fill beyond one storage page without increasing the storage page
 bound; resident usage plateaus; revocation after buffering discloses no protected
 batch. Both data-bearing and empty terminal forms are valid.
 
-### P3 — Add the shared typed client
+#### P3 — Add the shared typed client
 
 Owners: `transit-sql-client` public exports, new reader/submission modules as
 needed, `Client` and existing `Pending`.
 
-- [x] Publish explicit ownership, allocator, borrower, deadline and error contracts.
+- Publish explicit ownership, allocator, borrower, deadline and error contracts.
   Expose schema and observation evidence once, typed row/chunk iteration, terminal
   evidence and finite cleanup. Preserve a low-level call API for explicit controls.
-- [x] Own decode validation and unique row accounting in the reader. Exercise
+- Own decode validation and unique row accounting in the reader. Exercise
   nested/variable-width/five-state values, maximum-width integers/decimals,
   malformed peers, allocation failure and use across successive batches.
-- [x] Retry only the retained fetch ordinal within the surviving session and
+- Retry only the retained fetch ordinal within the surviving session and
   original budget. Never replay execute, replace a lost result with a new SELECT,
   or combine an old prefix with a reopened captured result.
-- [x] Move reusable submission/settlement decisions out of Console while retaining
+- Move reusable submission/settlement decisions out of Console while retaining
   `Pending` identity checks, deadlines and separately authenticated observation.
   Return typed command completion or explicit original-operation uncertainty.
-- [x] Add bounded copying/materialization and early-close support; ensure failure,
+- Add bounded copying/materialization and early-close support; ensure failure,
   client teardown and lost cleanup leave deterministic local ownership and bounded
   service cleanup/recovery. Specify slow-consumer lease renewal and expiry.
 
@@ -632,23 +614,23 @@ The same consumer works with different physical chunking and a scripted source.
 Fault injection proves exactly one SQL submission and no duplicated rows after a
 fetch reply is lost.
 
-### P4 — Migrate the console and database adapters
+#### P4 — Migrate the console and database adapters
 
 Owners: CLI `Console`/`Results`, SQL gateway composition,
 `transit-postgres` and `transit-mysql`.
 
-- [x] Replace console fetch/decode/status loops with shared semantic client calls;
+- Replace console fetch/decode/status loops with shared semantic client calls;
   remove raw SQL response/cursor handling from presentation. Keep
   editor cancellation, timing, diagnostics and control transport behavior intact.
-- [x] Implement one-table streaming rendering with bounded sampling and explicit
+- Implement one-table streaming rendering with bounded sampling and explicit
   truncation. Preserve JSON value fidelity and truthful terminal coverage/counts.
   Exercise empty results and byte/row cutoffs between and within transport batches.
-- [x] Migrate PostgreSQL command tags and portal suspension/resumption without
+- Migrate PostgreSQL command tags and portal suspension/resumption without
   acknowledging undisclosed buffered rows. Preserve each Execute row limit and
   current validation after materialization/resumption.
-- [x] Migrate MySQL OK/result termination and found-rows mapping. Keep scalar
+- Migrate MySQL OK/result termination and found-rows mapping. Keep scalar
   rejections, text/binary formats, finite frame budgets and disconnect cleanup.
-- [x] Audit all repository consumers of changed definitions/messages, including
+- Audit all repository consumers of changed definitions/messages, including
   fixtures and installed tests. Route semantic changes through shared types;
   keep adapters for unaffected query APIs small and explicit.
 
@@ -658,26 +640,26 @@ in its result presentation path. Independent PostgreSQL/MySQL clients observe
 correct values/counts and completion with no console-specific protocol or new recovery
 promise for those wire clients.
 
-### P5 — Finish the current-v1 cutover and documentation
+#### P5 — Finish the current-v1 cutover and documentation
 
 This is an integration obligation spanning P1–P4, not a deferred compatibility
 layer. Compatible internal refactors can land independently; changed public or
 stored semantics, their current definition and affected consumers ship together.
 
-- [x] Replace the shared definition, regenerate SQL session schemas and binding
+- Replace the shared definition, regenerate SQL session schemas and binding
   resources, refresh independent signed fixtures and remove superseded paths.
   Preserve missing/foreign definition and retained-format rejection before work.
-- [x] Run the existing schema/contract generators from their owners, including
+- Run the existing schema/contract generators from their owners, including
   `just contract::sql-session-generate`, and the other generators identified by
   the definition dependency inventory. Do not hand-edit derived schemas.
-- [x] Reconcile with the latest M3 definition and reader/inspection changes,
+- Reconcile with the latest M3 definition and reader/inspection changes,
   resolving both source and semantic conflicts. Prove no fallback decoding,
   silent data reset, fresh dispatch of retained work or manufactured completion.
-- [x] Update current behavior in the SQL session/gateway contracts, query/SQL
+- Update current behavior in the SQL session/gateway contracts, query/SQL
   references, client/service READMEs and CLI console guide. Add supported budgets,
   ownership examples, incomplete-result handling and exact recovery limits.
   Update consolidated Internals reasoning where it changes, following its standard.
-- [x] Register meaningful checks with existing domain owners/tasks and preserve
+- Register meaningful checks with existing domain owners/tasks and preserve
   generated coverage/invariant inventories. Keep `tests/README.md` navigational;
   execution records belong in qualification history with raw evidence links.
 
@@ -685,9 +667,20 @@ stored semantics, their current definition and affected consumers ship together.
 Existing consumers either speak that definition or reject before execution;
 public usage does not require reading this roadmap.
 
-## Completion evidence
+## Delivery checklist
 
-### Required proof matrix
+- [x] Deliver the transport-independent statement/result contract and migrate generated wire and binding resources.
+- [x] Integrate shared submission/settlement and bounded result consumption in the service, clients and adapters.
+- [x] Qualify the recorded empty/multi-batch, lifetime, revocation, cancellation and incomplete-result controls.
+
+## Acceptance checklist
+
+- [x] Record acceptance for the selected profile with attributable evidence.
+- [x] Publish the supported scope and retain the limits and transferred obligations.
+
+### Completion evidence
+
+#### Required proof matrix
 
 Use independently constructed expected values, owner outcomes and source cuts;
 do not compare only two paths through the same encoder. Extend the existing test
@@ -715,7 +708,7 @@ of any observed prefix and release/recoverability of temporary resources. Every
 uncertain-write case counts submissions and verifies the original operation; a
 matching final value alone cannot prove absence of duplicate work.
 
-### Performance experiment and acceptance
+#### Performance experiment and acceptance
 
 Extend [session measurements](../../tests/interfaces/sql_sessions/measurements.py)
 and [console latency](../../tests/performance/console/console_latency.py) with a
@@ -742,7 +735,7 @@ one-storage-page network responses, with resident memory bounded independently o
 total result size. Do not invent a latency target before collecting the baseline;
 report first-row latency and any regressions alongside throughput improvements.
 
-### Validation and completion gate
+#### Validation and completion gate
 
 Use the pinned `nix develop` environment and owning Just recipes. During
 implementation run focused package tests plus `just test::sql-wire-contracts`,
@@ -783,7 +776,7 @@ with the corresponding changes.
   in [qualification history](../history/qualification/README.md), then mark this
   milestone and its roadmap index row **Completed** together.
 
-### Risks and review checkpoints
+#### Risks and review checkpoints
 
 The highest-risk changes are scratch-buffer ownership during batch assembly,
 metadata attribution without a common snapshot, typed outcomes across durable
@@ -803,3 +796,42 @@ queries and new language SDKs do not enter this milestone through those reviews.
 completed result reader and settlement contract into language-native direct
 clients and mixed Station applications. It does not define another result
 lifecycle or defer this milestone's existing-consumer obligations.
+
+## Delivered scope and evidence
+
+### Delivered integration boundary
+
+PR #190 supplies concrete shared interfaces for milestone 3 integration; the
+completion branch finishes the database adapters and qualification. The boundary is
+`transit-sql-results` for logical schemas, row/column batches, observation evidence
+and terminal progress; `transit-sql-client.Executor` owns submission/settlement and
+returns the common result reader. Ordinary consumers do not operate native fetch
+or status state machines. Service read variants fill independently bounded SQL
+batches while retaining their owning source cuts and current disclosure checks.
+
+Native result carriage uses binary columns and supplies schema/observation once,
+with immutable commitments thereafter. It reuses Fuze's plain TCP1 representation
+and compatible Arrow value buffers. This is a shared-definition hard cutover;
+matching services, clients, generated resources and fresh compatible fixtures
+must move together. It does not reinterpret earlier retained installations.
+Prepared metadata and parameters remain in bounded JSON control messages.
+
+Milestone 3 should preserve the `Read` ownership/disclosure boundary and supply
+its source evidence through `Observation`, without exposing storage page sizes to
+consumers or replacing independent cuts with an atomic-snapshot claim. Changes to
+source buffers must keep borrowed values alive until copying/encoding completes.
+SQL binary frames are transient representations and acquire no storage authority.
+
+The [installed/fault qualification](../history/qualification/sql.md#transport-independent-statement-results--2026-10-27)
+and [paired seeded measurements](../history/qualification/performance.md#statement-result-batching-and-consumption--2026-10-27)
+record executed outcomes and limits. The
+[combined qualification](../history/qualification/sql.md#combined-qualification)
+passes all ordinary and Chromium checks, with a separate local full check after
+the documentation-only rebase. The retained installed ALTER operation from an earlier failed run
+remains an unresolved original attempt, not a passing outcome. Both performance
+arms include the same early milestone 3 storage cutover. Compression remains an
+experiment; the implemented native result profile admits identity encoding only.
+
+[Planning provenance and earlier records](../history/roadmap.md#m04)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

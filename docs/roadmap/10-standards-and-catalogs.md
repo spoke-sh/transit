@@ -1,53 +1,22 @@
 # 10. Standards, collations and historical catalogs
 
-[Roadmap](README.md) · [Issue #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** In Progress ([remaining implementation plan](#remaining-implementation-plan--2026-11-02); [integrated baseline](#integrated-baseline-and-remaining-obligations))
+[Roadmap](README.md) · [Issue #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** In Progress
 
-Establish historical query, collation/encoding fidelity, multi-model and branch
-semantics using the [grammar inventory](../handbook/reference/sql/grammar-surface.md),
-[query model](../handbook/internals/query-engine.md) and
-[state model](../handbook/internals/state-model.md).
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-Extend the [shared data lifecycle](01-declarative-data-lifecycle.md) and
-[manifest-backed storage hierarchy](02-storage-and-query-performance.md), using
-the [transaction/snapshot contract](05-transactions-and-atomic-composition.md).
-Historical retention extends a qualified basis; it neither keeps a transaction
-session open nor makes unrelated source versions globally atomic.
-Historical inspection must answer which definition, physical encoding and
-collation interpreted the data, which immutable Manifest (`manifest/v{N}`) and
-`.tseg` segments formed the snapshot, what a derived result depended on and
-which current policy (`policy_epoch`) permits disclosure. Do not introduce a
-second catalog identity or confuse a historical definition with current rights.
+## Outcome and scope
 
-## Progress PR scope — 2026-11-01
+Preserve type, collation, constraint and historical catalog interpretation across supported callers.
 
-The progress implementation supplies the standards/capability ledger, distinct
-CP037 PAD SPACE and CP1047 NO PAD collations, companion logical values and
-persisted interpretation rules, durable CHECK and staged foreign-key bindings,
-lazy schema projection, retained historical catalogs, historical SQL and
-versioned view/graph/foreign descriptors. Python, TypeScript and read-only Board
-inspection use the shared operations. Current contracts and limits are owned by
-the [historical SQL reference](../handbook/reference/sql/as-of.md),
-[Table schema contract](../../contracts/TABLE_SCHEMA_V1.md),
-[historical catalog contract](../../contracts/HISTORICAL_CATALOG_V1.md) and
-[catalog definition contract](../../contracts/CATALOG_DEFINITIONS_V1.md).
+**Next delivery:** Resolve the recorded semantic/consumer failures and complete independent-reader, recovery, collection and bounded-work evidence at one revision.
 
-Integration with current main preserves managed computations, compact string
-execution, gateway startup, logical Document storage and its collection roots,
-Document Profiles and the spatial reference owner.
-Opaque BINARY column metadata uses `transit-spatial.Reference` and its canonical
-`SPR1` envelope; it does not enable spatial SQL. The shared definition and Table
-schema definition change together, and the superseded definitions reject.
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
 
-Milestone 10 remains **In Progress**. The
-[executed pre-integration evidence](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
-retains exact revisions, successful lanes, failures and incomplete runs. The
-progress PR reports its own checks separately. Closing P8 still requires the
-common-revision acceptance matrix and remaining installed storage, browser and
-consumer schedules, including the unresolved failure outcomes below. Earlier
-passes do not qualify the replacement definition, and a progress merge does not
-close those gates or the broader umbrella issue.
+## Design
 
-## Delivery sequence
+### Required capability coverage
 
 This is the milestone's full target. The [integrated baseline](#integrated-baseline-and-remaining-obligations)
 and current completion plan below distinguish delivered profiles from remaining
@@ -136,97 +105,6 @@ over those contracts, rather than introducing a second snapshot representation.
    manifest provenance, constraint dependencies and per-segment schema projection
    coverage.
 
-## Boundaries and evidence
-
-Bind [index definitions and coverage](11-indexing-and-access-paths.md) to these
-same retained source/column identities, declared `FOREIGN KEY`/`CHECK` constraints
-and exact comparison/collation versions.
-Specify rejection or rebuild when an index cannot interpret a requested cut;
-current physical indexes are not automatically valid for historical queries.
-Register indexing DDL/access-method options as explicit Transit extensions with
-separate parse, execution and recovery evidence. A normalized key codec must be
-proved against every admitted comparison profile; its existence does not imply
-universal UCA, type, direction or five-state support.
-
-Target selected SQL:2023, SQL/JSON, SQL/PGQ and SQL/MED features explicitly.
-GQL, Cypher and PGQL need separate frontend/compatibility evidence; the later
-[SQL grammar, standards comparison and dialect ergonomics milestone](45-sql-grammar-and-dialect-ergonomics.md)
-audits the complete pre-release SQL grammar against industry dialects (PostgreSQL,
-DuckDB, Snowflake, ClickHouse, GoogleSQL and Materialize/Flink) and qualifies
-compile-time ergonomic desugarings (`FROM`-first queries, `GROUP BY ALL`,
-`ORDER BY ALL`, `SELECT * EXCLUDE/REPLACE`). Reserve
-system-time syntax for temporal semantics; resource revisions, application
-revisions, `TransitLog` LSNs and snapshot manifest versions remain distinct types.
-
-Qualify rename/drop/recreate, changed historical views, collation-sensitive
-historical comparisons (`EBCDIC` versus `UCS_BASIC`), unavailable/expired
-`.tseg` history, lazy multi-version `.tseg` schema projection, declarative `CHECK`
-and `FOREIGN KEY` catalog bindings, old-column success/new-column rejection,
-explicit projections, metadata-only rights, revocation after a prefix and branch
-movement after admission. Publish independent transition/canonical fixtures before
-implementing branch storage.
-
-## Remaining implementation plan — 2026-11-02
-
-### Outcome, source basis and scope
-
-**Source basis:** fetched `origin/main` at
-`5e00b53bfed8a552dc7306e1338394ec037ac9bb`, including the M10 progress merge
-(`9d7a15fd6`, PR #320), subsequent integration, and Board's independent computation
-inspection (PRs #339–340). This is a source and evidence audit, not a new runtime
-qualification. Milestone 10 remains **In Progress**.
-
-An application must be able to retain selected data and definitions, evolve the
-live catalog, then query the retained basis with its original interpretation and
-inspect why that interpretation applies. Another caller with current rights must
-be able to inspect that evidence without acquiring the publisher's authority.
-Integrity declarations must distinguish enforced CHECK from staged foreign keys.
-An interrupted acquisition, query capture or release must preserve its original
-identity, retained obligations and observable outcome.
-
-The work is now completion of the integrated owners and their evidence. Do not
-restart the October helper-to-runtime implementation sequence. Preserve its P0–P8
-acceptance scope through the mapping below. The
-[earlier plan](#remaining-implementation-plan--2026-11-01) and
-[pre-integration qualification](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
-retain the original implementation history and failures.
-
-The required executable profile comprises direct Tables, native SQL sessions,
-qualified PostgreSQL/MySQL projections, public Zig and Python/TypeScript callers,
-and read-only Board inspection. It includes companion values and expressions,
-explicit schema projection, common-cut transfer, captured historical Tables,
-finite historical views and versioned graph/foreign metadata. It does not infer
-historical KV/Stream/Queue/Document execution from their descriptors. Existing
-consumer refusals are part of qualification, not permission to silently discard
-unsupported values. Broader language and transport support retains its owner.
-
-### Integrated baseline and remaining obligations
-
-Read the current public owners before changing semantics: [historical SQL](../handbook/reference/sql/as-of.md),
-[Tables](../handbook/reference/tables.md), [types](../handbook/reference/sql/types.md),
-[expressions](../handbook/reference/sql/expressions.md), [queries](../handbook/reference/queries.md)
-and [caller semantics](../handbook/reference/callers.md).
-
-| Original package | Implemented at the source basis | Remaining completion obligation |
-| --- | --- | --- |
-| P0 — Standards/effects | [Ledger](../../contracts/sql/standards-ledger.json), generated capabilities and production `OperatorTraits`; resolved CHECK/DML/projection traits and metadata-only EXPLAIN | Reconcile feature/stage/surface claims with the integrated entry points and independently executed cases. Preserve explicit unverified standards references; generation consistency alone is not conformance. |
-| P1 — Types/interpretation | Stored RANGE/MULTIRANGE, aligned dense VECTOR, exact decimal programs/SUM, pinned TZif operations, CP037 PAD SPACE and CP1047 NO PAD; persisted `transit-spatial.Reference` metadata | Repeat storage/query/Arrow/neutral correspondence across the combined definition and M15 paths. Verify each narrower wire/SDK refusal and every changed-format rejection. UCA/locale execution remains refused. |
-| P2 — Integrity | Persisted bounded CHECK and explicitly staged FK descriptors, owner-enforced writes, validation and recoverable dependency finalization | Prove all actual write/admission paths and interruption points at the integrated source. FK dependency protection is not parent/child enforcement; M11 owns enforcement and referential actions. |
-| P3 — Evolution/projection | Accepted definition and ADD-origin directories; lazy evolution, validation/rewrite classification, signed/SQL explicit targets and paged physical interpretation | Qualify mixed segment/WAL generations, retained defaults, stable-column identity and current-policy disclosure through installed consumers. Directory coverage must not claim payload verification. |
-| P4 — Historical retention | [`DirectHistory`](../../packages/zig/transit-catalog/src/DirectHistory.zig), paged directories, original-token acquisition/release, independent/common cuts and exact pin copies | Complete integrated fault/collection/growth evidence, including current mixed-transaction and Document roots. No partial cut or cleanup prefix may become a completed result. |
-| P5 — Historical queries | `AS OF SNAPSHOT`, retained namespace selection, explicit Table projection, prepared reuse and captured Table descriptors/copy grants | Requalify installed history and capture after all shared-definition changes; cover result lifetimes, release races and buffered revocation. Temporal `FOR SYSTEM_TIME AS OF` remains separate. |
-| P6 — Versioned interpretations | [`DirectDefinition`](../../packages/zig/transit-catalog/src/DirectDefinition.zig) atomically publishes metadata/dependencies; finite historical view expansion, graph mappings and captured foreign-layout artifacts | Qualify replacement, lost replies, retention/collection and independent metadata inspection. Graph traversal, general foreign scans and captured/joined views remain outside the admitted profile. |
-| P7 — Callers/inspection | Shared Catalog history/definitions/projection operations, owned Python/TypeScript values and Board read surfaces | Repeat installed SDK and full Board schedules at the closure source; add real independently granted metadata/row readers where recent fixtures used injected UI denial. Preserve original recovery and explicit cleanup. |
-| P8 — Closure | Substantial component, installed and clean-lane evidence at separately identified revisions | Resolve or reproduce recorded failures, complete missing schedules and qualify all required profiles at one committed revision. No sum of earlier passes closes this gate. |
-
-The contracts already exist: [historical catalog](../../contracts/HISTORICAL_CATALOG_V1.md),
-[catalog interpretations](../../contracts/CATALOG_DEFINITIONS_V1.md),
-[Table schema](../../contracts/TABLE_SCHEMA_V1.md), [DDL](../../contracts/TABLE_DDL_V1.md),
-[logical types](../../contracts/FUZE_TYPES_V1.md), [direct operations](../../contracts/DIRECT_TABLE_V1.md),
-[results](../../contracts/SQL_RESULTS_V1.md) and [sessions](../../contracts/SQL_SESSION_V1.md).
-Amend these owners before dependent runtime changes if an acceptance case exposes
-a missing rule; do not introduce a second history/result protocol.
-
 ### Recent progress and future milestone dependencies
 
 Milestone numbers express ownership and sequencing, not completion. Consume only
@@ -291,40 +169,14 @@ completion without waiting for their entire delivery.
    execution, with original bytes and uncertain work preserved. Old dated hashes
    in proof records are evidence for those runs, not today's compatibility ID.
 
-### Integrated qualification progress — 2026-11-02
+## Delivery checklist
 
-The [standards/collation record](../history/qualification/catalog.md#integrated-standards-ledger-and-retained-collation-cuts--2026-11-02)
-records the executed R0/R1 increment: the ledger maps 83 implemented stage
-claims to executable owners, its negative controls and 65 clean fast checks
-pass, and the signed disk schedule recovers both original pre-flush and sealed
-collation cuts after restart. The new fixture's compile error was repaired;
-this is selected evidence, not execution of every mapped owner or R1 closure.
-
-The [independent-reader record](../history/qualification/interfaces.md#independent-historical-board-readers--2026-11-02)
-preserves the installed Board attempts, original acquisition recovery and R3
-fixture repairs. Each principal now has a separate signing file. Historical
-settlement retains bounded per-step evidence, and uncertain physical flushes
-resume their saved object/frontier target, including an injected lost reply.
-The complete ordinary workbench driver passes at `6eae861d4`, including all
-12 browser cases and the real independent-reader/revocation assertions.
-Request deadlines and 32-attempt bounds are unchanged. Earlier failed runs
-remain failed; a successful recovery or narrower schedule does not replace them.
-
-The [native historical collection record](../history/qualification/catalog.md#native-historical-obligations-through-disk-collection--2026-11-03)
-adds an R2 disk increment at `35b0fe983`: signed JSON and typed local dispatch
-both preserve original acquisition/closure identities through seven lost replies,
-three physical collections and three cold owner reopens per case. Unpublished
-retained state, concurrent abandonment/release, terminal replay and independent private
-pin ownership pass with exact original rows and an orphan reclamation witness.
-All 66 clean fast checks pass at that source. This is local service coverage for
-a single Table; it does not close common-cut transfer, installed process/transport
-faults or the full storage/query lane.
-
-M10 remains **In Progress**. R2's complete retention/collection matrix, R4's
-integrated work/allocation evidence, remaining consumer schedules and R5's
-common-revision clean lanes remain open. Use the records above for exact
-sources, completed checks, failures and omissions; the acceptance matrix below
-continues to specify the full closure obligation.
+- [ ] [R0 — Reconcile capability claims and preserve the failure baseline](#r0--reconcile-capability-claims-and-preserve-the-failure-baseline).
+- [ ] [R1 — Close semantic and consumer integration gaps](#r1--close-semantic-and-consumer-integration-gaps).
+- [ ] [R2 — Qualify complete historical acquisition, execution and cleanup](#r2--qualify-complete-historical-acquisition-execution-and-cleanup).
+- [ ] [R3 — Complete public caller and independent inspection journeys](#r3--complete-public-caller-and-independent-inspection-journeys).
+- [ ] [R4 — Establish bounded work and implementation correspondence](#r4--establish-bounded-work-and-implementation-correspondence).
+- [ ] [R5 — Close at one committed revision](#r5--close-at-one-committed-revision).
 
 ### Review units and delivery order
 
@@ -397,28 +249,28 @@ Definition changes reopen affected downstream qualification.
 
 Extend the installed disk schedules only where their matrix is incomplete:
 
-- Interrupt before/after source-pin acceptance, catalog publication, common-cut
+- [ ] Interrupt before/after source-pin acceptance, catalog publication, common-cut
   reservation/copy, abandonment and release. Lose acknowledgements and restart
   the owner; inspect the same original operation. Unpublished prefixes stay
   unavailable; no acquired pin becomes an untracked collection obligation.
-- Transfer the exact acquired transaction closure while commit/abort and cleanup
+- [ ] Transfer the exact acquired transaction closure while commit/abort and cleanup
   race. Preserve mixed participant commitments, copying only the selected Table
   sources admitted by history. Published history and the transaction own separate
   pins; cleanup neither releases the other's copy nor bypasses a reservation.
-- Compile retained namespace/table/column names before and after rename, DROP,
+- [ ] Compile retained namespace/table/column names before and after rename, DROP,
   recreation and later defaults. Reuse prepared queries; exercise explicit
   projection and old-column success/new-column rejection. Never splice a newer
   snapshot into an incomplete read.
-- Capture an exact historical Table while copy acknowledgement is lost and live
+- [ ] Capture an exact historical Table while copy acknowledgement is lost and live
   DDL/frontiers advance. Release before copy acceptance fails explicitly;
   release after acceptance leaves the query-owned copy usable. Replacement and
   closure reconcile the original copy without acquiring a newer basis.
-- Replace/drop a view, graph mapping and foreign decoder; retain original exact
+- [ ] Replace/drop a view, graph mapping and foreign decoder; retain original exact
   dependencies, typed view filters and captured bytes through real collection.
   Verify view filtering before an outer fallible expression, zero-source foreign
   metadata selections, unavailable bytes and corrupt checksums. Replay never
   fetches a mutable URI or activates an effect/computation.
-- Checkpoint/trim/flush/compact and reopen with cold caches. Keep schema origins,
+- [ ] Checkpoint/trim/flush/compact and reopen with cold caches. Keep schema origins,
   TZif and decoder artifacts, `.tseg`/`.tdel`, WAL-only rows, required decisions,
   branch/history/managed-result obligations and current Document roots reachable.
   Collect a separately staged orphan to show that retention is not blanket
@@ -512,21 +364,44 @@ owning qualification topics. Update this milestone and the roadmap index togethe
 only when every required gate passes. Do not close the broader standards issue or
 move unfinished M10 obligations to a later milestone to obtain completion.
 
-### Failure baseline and what remains to resolve
+## Acceptance checklist
 
-The [M10 pre-integration record](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
-is the failure baseline. Later [Board storage evidence](../history/qualification/interfaces.md#board-readable-storage-and-deferred-features--2026-11-02)
-and [computation inspection evidence](../history/qualification/interfaces.md#board-computation-inspection--2026-11-02)
-qualify their stated sources and selected profiles.
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-| Recorded observation | Current interpretation | Required next evidence |
-| --- | --- | --- |
-| C logical fixture expected unsupported companion construction; corrected profile passed independently | A corrected focused check is not a passed systems SDK lane | R1/R5: run the complete current `sdks-systems` inventory, retaining admitted values and explicit refusals |
-| Board acquisition returned 409 although the original operation later published; original-token recovery fixes and focused retries passed | Preserve the original failure; later success does not explain its cause | R2/R3: reproduce lost/pending/capacity outcomes under original identities; R5: complete installation/UI lane |
-| Browser admission exceeded the unchanged bound; another stopped-authority attempt returned 503 and lost its saved token | Later workbench browser passes narrow the pending scope but do not resolve the old unknown operation | R3: retain exact pre-dispatch recovery state, prove original settlement and run complete browser profiles; do not increase timeouts or resubmit SQL |
-| Storage-query checkout disappeared after twelve successful targets; common-source runners were interrupted | Missing raw records and unexecuted targets remain missing evidence | R0/R5: isolated preserved checkout/report paths, then a complete storage-query run |
-| Core continuation and corrected `transit-sql-results` target passed separately | Neither makes the earlier failed/incomplete aggregate pass | R5: use real inventory targets and complete clean core plus required dependent lanes |
-| New Board retained-placement/independent-computation focused schedules pass; full connection profiles retain SQL-only 503/timeout failures | Reuse successful fixture coverage, keep full-profile failures open | R3/R5: real metadata/row grant splits, original SQL outcome diagnostics and complete installation/browser evidence without hidden retries |
+### Boundaries and evidence
+
+Bind [index definitions and coverage](11-indexing-and-access-paths.md) to these
+same retained source/column identities, declared `FOREIGN KEY`/`CHECK` constraints
+and exact comparison/collation versions.
+Specify rejection or rebuild when an index cannot interpret a requested cut;
+current physical indexes are not automatically valid for historical queries.
+Register indexing DDL/access-method options as explicit Transit extensions with
+separate parse, execution and recovery evidence. A normalized key codec must be
+proved against every admitted comparison profile; its existence does not imply
+universal UCA, type, direction or five-state support.
+
+Target selected SQL:2023, SQL/JSON, SQL/PGQ and SQL/MED features explicitly.
+GQL, Cypher and PGQL need separate frontend/compatibility evidence; the later
+[SQL grammar, standards comparison and dialect ergonomics milestone](45-sql-grammar-and-dialect-ergonomics.md)
+audits the complete pre-release SQL grammar against industry dialects (PostgreSQL,
+DuckDB, Snowflake, ClickHouse, GoogleSQL and Materialize/Flink) and qualifies
+compile-time ergonomic desugarings (`FROM`-first queries, `GROUP BY ALL`,
+`ORDER BY ALL`, `SELECT * EXCLUDE/REPLACE`). Reserve
+system-time syntax for temporal semantics; resource revisions, application
+revisions, `TransitLog` LSNs and snapshot manifest versions remain distinct types.
+
+Qualify rename/drop/recreate, changed historical views, collation-sensitive
+historical comparisons (`EBCDIC` versus `UCS_BASIC`), unavailable/expired
+`.tseg` history, lazy multi-version `.tseg` schema projection, declarative `CHECK`
+and `FOREIGN KEY` catalog bindings, old-column success/new-column rejection,
+explicit projections, metadata-only rights, revocation after a prefix and branch
+movement after admission. Publish independent transition/canonical fixtures before
+implementing branch storage.
 
 ### Acceptance matrix and runnable checks
 
@@ -566,26 +441,114 @@ profiles. Check repository links/whitespace and affected handbook builds. This
 plan establishes no runtime guarantee by itself; executed scopes belong in the
 qualification records above. Milestone status remains In Progress.
 
-## Remaining implementation plan — 2026-11-01
+## Delivered scope and evidence
 
-The [complete prior plan and increment record at this plan's source](https://github.com/spoke-sh/transit/blob/5e00b53bfed8a552dc7306e1338394ec037ac9bb/docs/roadmap/10-standards-and-catalogs.md#remaining-implementation-plan--2026-11-01)
-preserves the original P0–P8 work packages, intermediate definition identities,
-source audits, development checks and acceptance matrix. The November 2 plan
-above supersedes its scheduling and stale open-work assessments. Implemented
-collations, CHECK/FK metadata, historical catalogs, SQL, views and caller surfaces
-must not be treated as unimplemented because an earlier paragraph predates their
-increment. Earlier passes retain their original revision and limits; the
-[qualification record](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
-preserves failures and incomplete runs.
+### Progress PR scope — 2026-11-01
 
-## Implementation plan — 2026-10-30
+The progress implementation supplies the standards/capability ledger, distinct
+CP037 PAD SPACE and CP1047 NO PAD collations, companion logical values and
+persisted interpretation rules, durable CHECK and staged foreign-key bindings,
+lazy schema projection, retained historical catalogs, historical SQL and
+versioned view/graph/foreign descriptors. Python, TypeScript and read-only Board
+inspection use the shared operations. Current contracts and limits are owned by
+the [historical SQL reference](../handbook/reference/sql/as-of.md),
+[Table schema contract](../../contracts/TABLE_SCHEMA_V1.md),
+[historical catalog contract](../../contracts/HISTORICAL_CATALOG_V1.md) and
+[catalog definition contract](../../contracts/CATALOG_DEFINITIONS_V1.md).
 
-The [original plan at the audited main revision](https://github.com/spoke-sh/transit/blob/c8d060cb2dfcf3bc531ef2e41fcdf7d4f172c2d5/docs/roadmap/10-standards-and-catalogs.md#implementation-plan--2026-10-30)
-retains its source assessment, P0–P8 sequence and proposed decisions. The current
-plan above supersedes its scheduling and integration assumptions, including the
-CP037 padding change, temporal-selector conflation and Table-only transaction
-baseline. The delivered record below preserves the original helper evidence and
-its limits; it does not establish production integration.
+Integration with current main preserves managed computations, compact string
+execution, gateway startup, logical Document storage and its collection roots,
+Document Profiles and the spatial reference owner.
+Opaque BINARY column metadata uses `transit-spatial.Reference` and its canonical
+`SPR1` envelope; it does not enable spatial SQL. The shared definition and Table
+schema definition change together, and the superseded definitions reject.
+
+Milestone 10 remains **In Progress**. The
+[executed pre-integration evidence](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
+retains exact revisions, successful lanes, failures and incomplete runs. The
+progress PR reports its own checks separately. Closing P8 still requires the
+common-revision acceptance matrix and remaining installed storage, browser and
+consumer schedules, including the unresolved failure outcomes below. Earlier
+passes do not qualify the replacement definition, and a progress merge does not
+close those gates or the broader umbrella issue.
+
+### Integrated baseline and remaining obligations
+
+Read the current public owners before changing semantics: [historical SQL](../handbook/reference/sql/as-of.md),
+[Tables](../handbook/reference/tables.md), [types](../handbook/reference/sql/types.md),
+[expressions](../handbook/reference/sql/expressions.md), [queries](../handbook/reference/queries.md)
+and [caller semantics](../handbook/reference/callers.md).
+
+| Original package | Implemented at the source basis | Remaining completion obligation |
+| --- | --- | --- |
+| P0 — Standards/effects | [Ledger](../../contracts/sql/standards-ledger.json), generated capabilities and production `OperatorTraits`; resolved CHECK/DML/projection traits and metadata-only EXPLAIN | Reconcile feature/stage/surface claims with the integrated entry points and independently executed cases. Preserve explicit unverified standards references; generation consistency alone is not conformance. |
+| P1 — Types/interpretation | Stored RANGE/MULTIRANGE, aligned dense VECTOR, exact decimal programs/SUM, pinned TZif operations, CP037 PAD SPACE and CP1047 NO PAD; persisted `transit-spatial.Reference` metadata | Repeat storage/query/Arrow/neutral correspondence across the combined definition and M15 paths. Verify each narrower wire/SDK refusal and every changed-format rejection. UCA/locale execution remains refused. |
+| P2 — Integrity | Persisted bounded CHECK and explicitly staged FK descriptors, owner-enforced writes, validation and recoverable dependency finalization | Prove all actual write/admission paths and interruption points at the integrated source. FK dependency protection is not parent/child enforcement; M11 owns enforcement and referential actions. |
+| P3 — Evolution/projection | Accepted definition and ADD-origin directories; lazy evolution, validation/rewrite classification, signed/SQL explicit targets and paged physical interpretation | Qualify mixed segment/WAL generations, retained defaults, stable-column identity and current-policy disclosure through installed consumers. Directory coverage must not claim payload verification. |
+| P4 — Historical retention | [`DirectHistory`](../../packages/zig/transit-catalog/src/DirectHistory.zig), paged directories, original-token acquisition/release, independent/common cuts and exact pin copies | Complete integrated fault/collection/growth evidence, including current mixed-transaction and Document roots. No partial cut or cleanup prefix may become a completed result. |
+| P5 — Historical queries | `AS OF SNAPSHOT`, retained namespace selection, explicit Table projection, prepared reuse and captured Table descriptors/copy grants | Requalify installed history and capture after all shared-definition changes; cover result lifetimes, release races and buffered revocation. Temporal `FOR SYSTEM_TIME AS OF` remains separate. |
+| P6 — Versioned interpretations | [`DirectDefinition`](../../packages/zig/transit-catalog/src/DirectDefinition.zig) atomically publishes metadata/dependencies; finite historical view expansion, graph mappings and captured foreign-layout artifacts | Qualify replacement, lost replies, retention/collection and independent metadata inspection. Graph traversal, general foreign scans and captured/joined views remain outside the admitted profile. |
+| P7 — Callers/inspection | Shared Catalog history/definitions/projection operations, owned Python/TypeScript values and Board read surfaces | Repeat installed SDK and full Board schedules at the closure source; add real independently granted metadata/row readers where recent fixtures used injected UI denial. Preserve original recovery and explicit cleanup. |
+| P8 — Closure | Substantial component, installed and clean-lane evidence at separately identified revisions | Resolve or reproduce recorded failures, complete missing schedules and qualify all required profiles at one committed revision. No sum of earlier passes closes this gate. |
+
+The contracts already exist: [historical catalog](../../contracts/HISTORICAL_CATALOG_V1.md),
+[catalog interpretations](../../contracts/CATALOG_DEFINITIONS_V1.md),
+[Table schema](../../contracts/TABLE_SCHEMA_V1.md), [DDL](../../contracts/TABLE_DDL_V1.md),
+[logical types](../../contracts/FUZE_TYPES_V1.md), [direct operations](../../contracts/DIRECT_TABLE_V1.md),
+[results](../../contracts/SQL_RESULTS_V1.md) and [sessions](../../contracts/SQL_SESSION_V1.md).
+Amend these owners before dependent runtime changes if an acceptance case exposes
+a missing rule; do not introduce a second history/result protocol.
+
+### Integrated qualification progress — 2026-11-02
+
+The [standards/collation record](../history/qualification/catalog.md#integrated-standards-ledger-and-retained-collation-cuts--2026-11-02)
+records the executed R0/R1 increment: the ledger maps 83 implemented stage
+claims to executable owners, its negative controls and 65 clean fast checks
+pass, and the signed disk schedule recovers both original pre-flush and sealed
+collation cuts after restart. The new fixture's compile error was repaired;
+this is selected evidence, not execution of every mapped owner or R1 closure.
+
+The [independent-reader record](../history/qualification/interfaces.md#independent-historical-board-readers--2026-11-02)
+preserves the installed Board attempts, original acquisition recovery and R3
+fixture repairs. Each principal now has a separate signing file. Historical
+settlement retains bounded per-step evidence, and uncertain physical flushes
+resume their saved object/frontier target, including an injected lost reply.
+The complete ordinary workbench driver passes at `6eae861d4`, including all
+12 browser cases and the real independent-reader/revocation assertions.
+Request deadlines and 32-attempt bounds are unchanged. Earlier failed runs
+remain failed; a successful recovery or narrower schedule does not replace them.
+
+The [native historical collection record](../history/qualification/catalog.md#native-historical-obligations-through-disk-collection--2026-11-03)
+adds an R2 disk increment at `35b0fe983`: signed JSON and typed local dispatch
+both preserve original acquisition/closure identities through seven lost replies,
+three physical collections and three cold owner reopens per case. Unpublished
+retained state, concurrent abandonment/release, terminal replay and independent private
+pin ownership pass with exact original rows and an orphan reclamation witness.
+All 66 clean fast checks pass at that source. This is local service coverage for
+a single Table; it does not close common-cut transfer, installed process/transport
+faults or the full storage/query lane.
+
+M10 remains **In Progress**. R2's complete retention/collection matrix, R4's
+integrated work/allocation evidence, remaining consumer schedules and R5's
+common-revision clean lanes remain open. Use the records above for exact
+sources, completed checks, failures and omissions; the acceptance matrix below
+continues to specify the full closure obligation.
+
+### Failure baseline and what remains to resolve
+
+The [M10 pre-integration record](../history/qualification/catalog.md#standards-and-historical-catalogs-before-main-integration--2026-11-01)
+is the failure baseline. Later [Board storage evidence](../history/qualification/interfaces.md#board-readable-storage-and-deferred-features--2026-11-02)
+and [computation inspection evidence](../history/qualification/interfaces.md#board-computation-inspection--2026-11-02)
+qualify their stated sources and selected profiles.
+
+| Recorded observation | Current interpretation | Required next evidence |
+| --- | --- | --- |
+| C logical fixture expected unsupported companion construction; corrected profile passed independently | A corrected focused check is not a passed systems SDK lane | R1/R5: run the complete current `sdks-systems` inventory, retaining admitted values and explicit refusals |
+| Board acquisition returned 409 although the original operation later published; original-token recovery fixes and focused retries passed | Preserve the original failure; later success does not explain its cause | R2/R3: reproduce lost/pending/capacity outcomes under original identities; R5: complete installation/UI lane |
+| Browser admission exceeded the unchanged bound; another stopped-authority attempt returned 503 and lost its saved token | Later workbench browser passes narrow the pending scope but do not resolve the old unknown operation | R3: retain exact pre-dispatch recovery state, prove original settlement and run complete browser profiles; do not increase timeouts or resubmit SQL |
+| Storage-query checkout disappeared after twelve successful targets; common-source runners were interrupted | Missing raw records and unexecuted targets remain missing evidence | R0/R5: isolated preserved checkout/report paths, then a complete storage-query run |
+| Core continuation and corrected `transit-sql-results` target passed separately | Neither makes the earlier failed/incomplete aggregate pass | R5: use real inventory targets and complete clean core plus required dependent lanes |
+| New Board retained-placement/independent-computation focused schedules pass; full connection profiles retain SQL-only 503/timeout failures | Reuse successful fixture coverage, keep full-profile failures open | R3/R5: real metadata/row grant splits, original SQL outcome diagnostics and complete installation/browser evidence without hidden retries |
 
 ### Delivered implementation evidence — 2026-10-30
 
@@ -618,3 +581,7 @@ The installed Python and Node history schedules pass at `95e82586f`: 457 and
 replacement, lost acquisition/release replies, retained original identities,
 rename/DROP/name reuse and current revocation. This evidence predates the accepted
 interpretation/projection cutover and must be repeated at the final PR revision.
+
+[Planning provenance and earlier records](../history/roadmap.md#m10)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

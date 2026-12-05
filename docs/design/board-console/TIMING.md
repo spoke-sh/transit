@@ -158,4 +158,4 @@ prediction expiry and invalidation for plan changes, new data scale, load and
 cache transitions, plus calibration on held-out workloads. Check accessible
 descriptions without per-tick announcements and no query on timing inspection.
 The public observation/prediction contract and execution tests belong to a new
-qualified implementation scope under the [roadmap sequence](../../roadmap/README.md#maintaining-the-sequence).
+qualified implementation scope under the [roadmap sequence](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/README.md#maintaining-the-sequence).
