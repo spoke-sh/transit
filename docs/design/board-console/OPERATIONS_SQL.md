@@ -305,4 +305,4 @@ The [current HTTP contract](../../../contracts/STATION_HTTP_V1.md#requests-and-s
 and [worker configuration](../../../apps/transit-station-http-worker/README.md)
 already provide pinned binding versions, scoped private resolution and omitted
 capture values. Managed stores, live catalog mutation and the operator SQL above
-are additional scope under the [roadmap sequencing rule](../../roadmap/README.md#maintaining-the-sequence).
+are additional scope under the [roadmap sequencing rule](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/README.md#maintaining-the-sequence).

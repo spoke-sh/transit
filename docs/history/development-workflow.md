@@ -1,6 +1,6 @@
 # Development workflow and test ownership implementation
 
-[Roadmap](README.md) · **Status: Completed**
+[Roadmap](../roadmap/README.md) · **Status: Completed**
 
 This supporting engineering plan completes the test organization and development
 feedback work begun in PRs #175–#181. It does not insert or renumber a product
@@ -23,12 +23,12 @@ The starting revision is `a610ecd5dcff22f2d0177b61b905a8e985252c13` (PR #181).
 Its tracked inventory contains 1,405 files under `tests/`, including 487 root
 files: 276 Python and 107 Zig files. Ordinary CI selects 103 tasks in seven lanes.
 The cost budgets at the start qualify an earlier 33-task inventory. The final
-[calibration](../history/qualification/verification.md#test-ownership-and-development-workflow--2026-10-27)
+[calibration](qualification/verification.md#test-ownership-and-development-workflow--2026-10-27)
 establishes separate limits for the expanded suite. These counts describe the starting revision, not a future quota.
-The [source and execution baseline](development-workflow-baseline.json) preserves
+The [source and execution baseline](../../tests/runner/development-workflow-baseline.json) preserves
 every tracked test file's size/hash and the original check/lane/nesting catalogs.
 It is a migration audit record, not another live execution inventory or a passing
-qualification result. The [file disposition map](development-workflow-migration.json)
+qualification result. The [file disposition map](../../tests/runner/development-workflow-migration.json)
 records every original file's destination, role and original reference consumers.
 The [ownership audit](development-workflow-audit.md) records current task/artifact
 boundaries, dynamic consumers and explicitly unregistered helpers.
@@ -208,8 +208,8 @@ dependency analyzer or new scheduling framework. Documentation caching and share
 fixtures may conclude with a recorded decision to keep the current implementation
 when the measured saving does not justify added invalidation or isolation risk.
 
-[Milestone 2](02-storage-and-query-performance.md) owns local WAL/object/segment
-mechanisms and bounded readers. [Milestone 3](03-live-storage-and-sql-cutover.md)
+[Milestone 2](../roadmap/02-storage-and-query-performance.md) owns local WAL/object/segment
+mechanisms and bounded readers. [Milestone 3](../roadmap/03-live-storage-and-sql-cutover.md)
 owns the remaining installed storage/SQL wiring and retirement of superseded
 Table staging. This branch does not optimize actor mailbox batching, Table
 fragmentation, durable-operation round trips or storage synchronization merely
@@ -480,7 +480,7 @@ they are not automatically deferred to a later milestone or follow-up PR.
 
 The [earlier detailed checkpoints](https://github.com/spoke-sh/transit/blob/8dd62c8db/docs/roadmap/development-workflow.md#progress-and-evidence)
 preserve intermediate file counts, failed runs, corrections and original source
-attribution. The final [qualification account](../history/qualification/verification.md#test-ownership-and-development-workflow--2026-10-27)
+attribution. The final [qualification account](qualification/verification.md#test-ownership-and-development-workflow--2026-10-27)
 and [selected automatic records](../../tests/evidence/development-workflow-2026-10-27/README.md)
 reconcile the checklist below. An earlier pass does not qualify a later source
 automatically; failed manual profiles retain their outcomes.

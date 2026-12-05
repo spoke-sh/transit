@@ -2,6 +2,22 @@
 
 [Roadmap](README.md) · **Status:** In Progress
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Connect selected formal models and algebraic laws to executable implementation evidence and explicit limits.
+
+**Next delivery:** Select the remaining settled contracts and connect their finite models to production replay or independent fixtures before later-owner extensions.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Scope boundaries
+
 Make the delivered data, computation and policy guarantees easier to preserve
 while changing their implementation. Extract small temporal models and algebraic
 specifications from the qualified local system, connect them to production
@@ -9,7 +25,7 @@ behavior, and retain executable counterexamples as development tools. The outcom
 is a reviewed set of semantic obligations with reproducible implementation
 checks, clearer ownership and simpler recovery or transformation logic.
 
-## Prerequisites and timing
+### Prerequisites and timing
 
 Close phase II after [service and SDK coverage](23-service-and-sdk-coverage.md),
 before [provider and concurrent-writer qualification](25-storage-providers-and-concurrency.md).
@@ -48,41 +64,7 @@ full compiler/runtime refinement from source grammar or generated-model agreemen
 Contract investigations for later providers may overlap once their prerequisites
 exist; a new deployment profile must recheck the assumptions of any reused model.
 
-## Discussion provenance and existing foundation
-
-The user supplied a discussion with Google Gemini Argon in
-`formal_models_transcript.txt`, reviewed alongside local source `0214f42d`.
-Its SHA-256 is
-`70427ab02f04444f4193c22bfc8e9c44fc2b2c30b13786d4f550128bcf8f1375`.
-The local transcript is source material, not a required repository artifact or
-capability contract. This plan preserves its seven temporal and six algebraic
-candidate families, motivating schedules and intended development benefits, with
-the corrections below. Its proposed 23-milestone numbering is superseded by the
-current sequence. Candidate identifiers here provide traceability without
-requiring the transcript to understand the work.
-
-The planning baseline `b65546ff` contains the finite Authority, Delivery and Console models
-and four Lean rewrite theorems. The reviewed local storage branch additionally
-contains `Wal.tla`; that observation does not establish its merged availability
-or passing qualification at a later revision. Reassess the actual merged
-baseline when this milestone starts. Existing owners are the
-[model guide](../../tests/verification/models/README.md),
-[rewrite specification](../../contracts/sql/FuzeRewrite.lean),
-[invariant inventory](../../tests/verification/invariants.json),
-[verification reference](../handbook/reference/verification.md) and
-[executed proof ledger](../history/qualification/README.md).
-
-Retain the useful distinction among finite exploration, deductive theorems,
-implementation correspondence and integration experiments. Console exports its
-finite graph and replays every edge from a representative path against the Zig
-reducer; Authority bridges selected removed-guard counterexamples. Delivery's
-current task checks bounded safety without that replay bridge. The reviewed WAL
-work separates visible and durable storage under stated filesystem assumptions.
-The Lean theorems describe selected abstract transformations, not all Fuze Cells
-or Zig executions. None of these alone proves arbitrary histories, cardinality,
-hardware behavior or a complete implementation refinement.
-
-## Temporal candidate families
+### Temporal candidate families
 
 Use TLA+/TLC where interleavings, ownership, durable decisions or uncertainty are
 the difficult part. Prefer several composable small models to one product-sized
@@ -90,7 +72,7 @@ state graph. Abstract payloads deliberately while retaining the identities,
 dependencies and evidence needed to falsify each claim. The filenames suggested
 in the discussion are labels for candidates, not required files.
 
-### T1. Storage publication, retained readers and reclamation
+#### T1. Storage publication, retained readers and reclamation
 
 Candidate: `StorageLifecycle.tla`. Follow accepted writes through WAL and active
 memory, immutable `.tseg`/`.tdel` staging, conditional root publication, flush,
@@ -118,7 +100,7 @@ and [retention reference](../handbook/reference/retention.md) own those distinct
 The benefit is one reviewable publication/reclamation argument across maintenance
 implementations without assuming a shared transaction across independent owners.
 
-### T2. Statement results, disclosure and uncertain settlement
+#### T2. Statement results, disclosure and uncertain settlement
 
 The finite result-consumption slice is implemented ahead of the broader phase-II
 closure: [StatementResult.tla](../../tests/verification/models/StatementResult.tla)
@@ -149,7 +131,7 @@ events and separately test scratch-buffer ownership, cancellation joins and real
 transport. The [SQL session contract](../../contracts/SQL_SESSION_V1.md) is the
 starting owner, not a frozen definition of the future result API.
 
-### T3. Selected concurrent index algorithms
+#### T3. Selected concurrent index algorithms
 
 Candidate: `BBTreeOLC.tla`, only if the structure milestone selects the relevant
 algorithm. Model a small root/leaf/split configuration with readers, writers,
@@ -166,7 +148,7 @@ and optimistic lock coupling are evaluation inputs. This work should expose a
 small concurrency protocol that developers can change and check independently
 of layout and SIMD optimizations.
 
-### T4. Transaction decisions, isolation and atomic outbox publication
+#### T4. Transaction decisions, isolation and atomic outbox publication
 
 The executable [decision-journal](../../tests/verification/models/README.md#finite-transaction-decision-model)
 and [local Table transaction](../../tests/verification/models/README.md#finite-local-table-transaction-model)
@@ -202,7 +184,7 @@ replay. Keep native turns and direct transactions separate unless their owning
 participant contracts explicitly compose them. See the
 [transaction scope](05-transactions-and-atomic-composition.md).
 
-### T5. Snapshot-to-history handoff and consumer checkpoints
+#### T5. Snapshot-to-history handoff and consumer checkpoints
 
 Candidate: `SubscriptionHandoff.tla`. Model backfill at an exact accepted cut,
 concurrent writes/flush/trim, handoff to retained changes, bounded delivery,
@@ -219,7 +201,7 @@ Net relation changes, latest-result refresh and every-change consumption keep
 their distinct contracts. The benefit is shared handoff and coverage reasoning
 for indexes, maintained computations and client subscriptions.
 
-### T6. Branch isolation, logical merge and reviewed publication
+#### T6. Branch isolation, logical merge and reviewed publication
 
 Candidate: `BranchMerge.tla`. The local slice covers complete branch creation
 including pinned WAL tails, independent writes, physical compaction, frozen
@@ -237,7 +219,7 @@ actor checks wait for the enterprise identity contract. Keep that extension with
 [reviewed collaboration](31-reviewed-data-collaboration.md); local branch-model
 completion does not depend on that later experience.
 
-### T7. Provider fencing, replication and failover
+#### T7. Provider fencing, replication and failover
 
 Candidate: `LeaseFailover.tla`, owned by the later distributed milestones. Model
 partition ownership and policy epochs, log/object publication, delayed requests,
@@ -254,7 +236,7 @@ only after establishing that the provider satisfies those assumptions. This
 family supplies a protocol reference for provider and placement implementations;
 it does not choose replication topology or qualify hardware by model checking.
 
-### T8. Catalog DDL evolution and dataflow lifecycle state machines
+#### T8. Catalog DDL evolution and dataflow lifecycle state machines
 
 Candidate: `DdlAndDataflowLifecycle.tla`. Because DDL in Transit is not a
 stop-the-world global mutex, model the coupled state machines of **schema/index
@@ -300,7 +282,7 @@ Replay the finite state-graph edges of `DdlAndDataflowLifecycle.tla` directly
 against the production Zig catalog and dataflow state reducers (following the
 exact correspondence pattern of `Console.tla` and `StatementResult.tla`).
 
-## Algebraic and structural candidate families
+### Algebraic and structural candidate families
 
 Extend the pinned Lean foundation when universal laws over values, collections
 or transformations are the question. Use narrow SMT/bit-vector checks or a
@@ -309,7 +291,7 @@ obligation; adding a new tool requires deliberate pinning and CI-cost review.
 Executable independent fixtures and differential tests connect formal functions
 to the actual Zig implementation. No toolchain change is part of this plan.
 
-### A1. Five-state Cells and query rewrites
+#### A1. Five-state Cells and query rewrites
 
 Extend `FuzeRewrite.lean` toward the delivered `value`, `null`, `missing`,
 `type_error` and `conflict` semantics. Use the actual conflict representation and
@@ -326,7 +308,7 @@ Tie each selected theorem to planner eligibility and independent execution
 fixtures before enabling a rewrite; permissions, allocation and cancellation
 remain separately checked obligations.
 
-### A2. Collation keys, composite encodings and sound pruning
+#### A2. Collation keys, composite encodings and sound pruning
 
 Candidate: `CollationOrder.lean`. Relate declared logical comparison to byte-key
 comparison for valid values. Cover embedded-zero escaping, variable lengths,
@@ -344,7 +326,7 @@ strict order.
 Keep format/codec, collation identity and query support separate. This provides
 reusable laws for storage, indexes and optimizers as physical layouts evolve.
 
-### A3. Incremental dataflow equivalence
+#### A3. Incremental dataflow equivalence
 
 Candidate: `FuzeDelta.lean`, informed by DBSP and integer-weighted multisets.
 For a selected operator, define `Q(S + dS) = Q(S) + dQ(S, dS)` with explicit
@@ -375,7 +357,7 @@ finite recomputation oracle, including simultaneous changes on both sides.
 Use the [DBSP paper](https://arxiv.org/abs/2203.16684) as a mathematical input,
 not evidence that all of Transit's operators meet its premises.
 
-### A4. Logical merge and safe segment skipping
+#### A4. Logical merge and safe segment skipping
 
 Candidate: `BranchMergeAlgebra.lean`. Define merge over logical data and exact
 schema/identity under the selected conflict and constraint rules. Investigate
@@ -392,7 +374,7 @@ Compaction must not introduce false conflicts. Establish semantic equivalence
 separately from a sublinear complexity claim, which requires an explicit cost
 model and workload assumptions.
 
-### A5. Physical codecs and selected bitmap representations
+#### A5. Physical codecs and selected bitmap representations
 
 Candidate: `CodecProofs.lean` with bounded bit-vector checks where useful. Prove
 `decode(encode(x)) = x` over each admitted, representable value domain, preserving
@@ -418,7 +400,7 @@ Keep algorithm selection with the structure owner. Use independent byte fixtures
 allocation bounds and fuzzing to cover implementation behavior outside the
 formal encoding functions.
 
-### A6. Authorization, delegation and protected publication
+#### A6. Authorization, delegation and protected publication
 
 Candidate: `PolicyLattice.lean`, after the enterprise policy contract settles.
 Model authenticated actor, represented subject, scope/audience, delegation chain,
@@ -445,45 +427,7 @@ model may help find graph counterexamples; temporal revocation and approval race
 still need temporal checks. This family belongs to the later identity and review
 owners, with shared evaluation across SQL, SDK, MCP and browser callers.
 
-## Delivery and implementation correspondence
-
-1. **Select a bounded tranche from the delivered contracts.** Review all T1–T8
-   and A1–A6 against the actual merged system. Record the owner, stable claim,
-   motivating failure, technique, abstraction, implementation projection and
-   dependencies for each selection or justified deferral. Require executable
-   work on both temporal and algebraic families; copying an inventory does not
-   complete the milestone. Later distributed/governance candidates keep their
-   explicit owners below. Do not require fourteen predetermined model files.
-2. **Expose deterministic decisions where it simplifies the implementation.**
-   Keep storage, time and external effects behind explicit inputs/outcomes.
-   Reuse production reducers and operations, with a named projection from their
-   state to the model. A second implementation that repeats expected answers
-   cannot establish correspondence. Preserve public ownership and commit domains;
-   do not force all subsystems into one universal lifecycle or rewrite code solely
-   to resemble a model.
-3. **Check claims and challenge their premises.** Exhaust the stated finite
-   domain; distinguish state bounds from depth cutoffs. Add removed-guard or
-   alternative-formula controls that fail the intended property. Parser errors,
-   timeouts, incomplete queues and unsupported cases are inconclusive failures.
-   Record fairness/storage assumptions for progress; a safe terminal refusal is
-   not availability. Deductive proofs identify their domain, premises and axioms
-   and contain no unproved placeholders for claimed results.
-4. **Connect evidence to production behavior.** Use complete finite graph-edge
-   replay where tractable, selected trace replay and differential/metamorphic
-   fixtures elsewhere. Compare observable identity, outcome, basis, progress and
-   effects, not only success codes. Preserve counterexample schedules and their
-   safe implementation behavior. Abstract-edge replay does not prove all concrete
-   histories, weak-memory correctness, arena ownership or hardware durability;
-   retain focused integration, allocator, disk and provider checks.
-5. **Make the suite useful during development.** Integrate selected checks with
-   the existing task/invariant inventory. Pin tools, retain source/tool/binary
-   provenance and complete reports, and measure ordinary versus extended
-   exploration costs before assigning CI lanes. Do not promise a fixed runtime
-   from a small example. Publish consolidated reasoning, assumptions and limits
-   in the owning Internals topics under their scientific standard; keep interface
-   semantics in public contracts/references and execution results in the ledger.
-
-## Later ownership and extensions
+### Later ownership and extensions
 
 Local completion does not wait for every future deployment or governance model.
 As later contracts settle, their owners reassess these candidates, extend the
@@ -509,7 +453,56 @@ inherit a proof whose assumptions the new profile violates.
 | [SQL grammar and dialect ergonomics](45-sql-grammar-and-dialect-ergonomics.md) | T8 and A1/A4: byte-identical plan lowering for ergonomic SQL desugarings, 2-way/3-way `DIFF` / `DIFF_SCHEMA` equivalence and DDL lifecycle state transitions |
 | [Complete qualification](46-qualification-and-benchmarks.md) | Execute the selected local and later suites at one revision alongside installed workloads and physical failure evidence |
 
-## Completion evidence
+## Delivery checklist
+
+### Delivery and implementation correspondence
+
+- [ ] **Select a bounded tranche from the delivered contracts.** Review all T1–T8
+   and A1–A6 against the actual merged system. Record the owner, stable claim,
+   motivating failure, technique, abstraction, implementation projection and
+   dependencies for each selection or justified deferral. Require executable
+   work on both temporal and algebraic families; copying an inventory does not
+   complete the milestone. Later distributed/governance candidates keep their
+   explicit owners below. Do not require fourteen predetermined model files.
+- [ ] **Expose deterministic decisions where it simplifies the implementation.**
+   Keep storage, time and external effects behind explicit inputs/outcomes.
+   Reuse production reducers and operations, with a named projection from their
+   state to the model. A second implementation that repeats expected answers
+   cannot establish correspondence. Preserve public ownership and commit domains;
+   do not force all subsystems into one universal lifecycle or rewrite code solely
+   to resemble a model.
+- [ ] **Check claims and challenge their premises.** Exhaust the stated finite
+   domain; distinguish state bounds from depth cutoffs. Add removed-guard or
+   alternative-formula controls that fail the intended property. Parser errors,
+   timeouts, incomplete queues and unsupported cases are inconclusive failures.
+   Record fairness/storage assumptions for progress; a safe terminal refusal is
+   not availability. Deductive proofs identify their domain, premises and axioms
+   and contain no unproved placeholders for claimed results.
+- [ ] **Connect evidence to production behavior.** Use complete finite graph-edge
+   replay where tractable, selected trace replay and differential/metamorphic
+   fixtures elsewhere. Compare observable identity, outcome, basis, progress and
+   effects, not only success codes. Preserve counterexample schedules and their
+   safe implementation behavior. Abstract-edge replay does not prove all concrete
+   histories, weak-memory correctness, arena ownership or hardware durability;
+   retain focused integration, allocator, disk and provider checks.
+- [ ] **Make the suite useful during development.** Integrate selected checks with
+   the existing task/invariant inventory. Pin tools, retain source/tool/binary
+   provenance and complete reports, and measure ordinary versus extended
+   exploration costs before assigning CI lanes. Do not promise a fixed runtime
+   from a small example. Publish consolidated reasoning, assumptions and limits
+   in the owning Internals topics under their scientific standard; keep interface
+   semantics in public contracts/references and execution results in the ledger.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
 
 Deliver at least one new lifecycle model and one new algebraic proof family from
 the selected local scope, each connected to an actual implementation and its
@@ -527,3 +520,43 @@ passing model without implementation correspondence is insufficient. The
 evidence with later extensions; it does not replace this milestone's execution.
 No new runtime guarantee, model pass, SQL interface or algorithm selection is
 established by this planning change.
+
+## Delivered scope and evidence
+
+### Discussion provenance and existing foundation
+
+The user supplied a discussion with Google Gemini Argon in
+`formal_models_transcript.txt`, reviewed alongside local source `0214f42d`.
+Its SHA-256 is
+`70427ab02f04444f4193c22bfc8e9c44fc2b2c30b13786d4f550128bcf8f1375`.
+The local transcript is source material, not a required repository artifact or
+capability contract. This plan preserves its seven temporal and six algebraic
+candidate families, motivating schedules and intended development benefits, with
+the corrections below. Its proposed 23-milestone numbering is superseded by the
+current sequence. Candidate identifiers here provide traceability without
+requiring the transcript to understand the work.
+
+The planning baseline `b65546ff` contains the finite Authority, Delivery and Console models
+and four Lean rewrite theorems. The reviewed local storage branch additionally
+contains `Wal.tla`; that observation does not establish its merged availability
+or passing qualification at a later revision. Reassess the actual merged
+baseline when this milestone starts. Existing owners are the
+[model guide](../../tests/verification/models/README.md),
+[rewrite specification](../../contracts/sql/FuzeRewrite.lean),
+[invariant inventory](../../tests/verification/invariants.json),
+[verification reference](../handbook/reference/verification.md) and
+[executed proof ledger](../history/qualification/README.md).
+
+Retain the useful distinction among finite exploration, deductive theorems,
+implementation correspondence and integration experiments. Console exports its
+finite graph and replays every edge from a representative path against the Zig
+reducer; Authority bridges selected removed-guard counterexamples. Delivery's
+current task checks bounded safety without that replay bridge. The reviewed WAL
+work separates visible and durable storage under stated filesystem assumptions.
+The Lean theorems describe selected abstract transformations, not all Fuze Cells
+or Zig executions. None of these alone proves arbitrary histories, cardinality,
+hardware behavior or a complete implementation refinement.
+
+[Planning provenance and earlier records](../history/roadmap.md#m24)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

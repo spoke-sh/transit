@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Declare and maintain snapshot-correct indexes, online builds and index-backed constraints.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Let an application declare an access path over its data, inspect build progress
 and coverage, and use it through SQL and typed queries without changing result
 truth, transaction guarantees or current permissions. Deliver bounded primary
@@ -9,7 +22,7 @@ and secondary access paths, recoverable online maintenance and shared inspection
 An index definition, a populated generation and eligibility for a particular
 query are separate observations.
 
-## Prerequisites and existing obligations
+### Prerequisites and existing obligations
 
 Consume [data identities](01-declarative-data-lifecycle.md),
 [local storage](02-storage-and-query-performance.md),
@@ -56,9 +69,36 @@ options need an explicit Transit extension contract and capability evidence.
 [PostgreSQL's compatibility statement](https://www.postgresql.org/docs/current/sql-createindex.html#SQL-CREATEINDEX-COMPATIBILITY)
 does not supply a portable cross-vendor indexing grammar.
 
-## Delivery sequence
+### Later owners
 
-1. **Define one catalog and access-method contract.** Bind stable index identity
+- [Managed computations](14-sql-and-dataflows.md) use complete source commits
+  and compatible access paths without equating an index generation to a derived
+  computation's completed revision.
+- [Multi-model access](20-multi-model-and-foreign-relations.md) qualifies graph
+  adjacency and selected document projections against this lifecycle; specialized
+  index semantics and external-source coverage need independent evidence.
+- [Branches](22-branches-merges-and-restore.md) qualify sharing, divergence,
+  constraint validation and GC reachability. Immutable reuse alone supplies no
+  constant-time preparation, merge or historical-correctness guarantee.
+- [Providers](25-storage-providers-and-concurrency.md),
+  [replication](26-replication-and-failover.md),
+  [operations](27-operations-and-recovery.md) and
+  [clustered execution](28-clustered-execution.md) extend writer scope, copy/rebuild
+  decisions, recovery readiness and distributed uniqueness explicitly.
+- [Board](32-board-reimplementation.md) presents shared definitions, progress,
+  coverage and plans. Inspection remains read-only; administrative actions use
+  separately authorized public operations.
+
+Publish supported indexing semantics and limits with the public Table/query/SQL
+owners and exact contracts as each slice lands. The Control & Policy Plane owns
+definitions and authorization; storage and Fuze own access and maintenance.
+Direct ingestion and index maintenance must not require per-row Station actors.
+
+## Delivery checklist
+
+### Required capability coverage
+
+- [ ] **Define one catalog and access-method contract.** Bind stable index identity
    and immutable definition to source object/column identities, branch/catalog
    scope, policy, ordered keys and dependencies. Separate logical key comparison
    from physical encoding, abbreviated keys, collation version and layout
@@ -68,7 +108,7 @@ does not supply a portable cross-vendor indexing grammar.
    acceleration index from a constraint-owned index: dropping or rebuilding the
    physical structure cannot silently remove a uniqueness guarantee. Define
    permitted combinations and reject unsupported ones before accepting work.
-2. **Deliver bounded ordered and exact-match access over hot and immutable data.**
+- [ ] **Deliver bounded ordered and exact-match access over hot and immutable data.**
    Implement single-column and composite primary/secondary equality and range
    access, nonunique entries and constraint-backed unique indexes in the
    supported local transaction domain. Bind entries to stable row/version
@@ -92,7 +132,7 @@ does not supply a portable cross-vendor indexing grammar.
    Bound candidate-segment discovery, index pages, row fetches, batches and
    resident memory. Report overlapping-segment costs and cold/warm I/O; a fast
    per-segment index does not establish bounded table-wide lookup work.
-3. **Integrate transaction maintenance, fine-grained conflict tracking, referential integrity and recoverable online builds.**
+- [ ] **Integrate transaction maintenance, fine-grained conflict tracking, referential integrity and recoverable online builds.**
    Keep row changes, required index changes and constraint validation consistent
    with the owning commit decision. Upgrade the local transaction validator from
    [Milestone 5's](05-transactions-and-atomic-composition.md) conservative
@@ -121,7 +161,7 @@ does not supply a portable cross-vendor indexing grammar.
    requested cut or combine with the complete committed delta; otherwise use
    another qualified path. Unique, `CHECK` and `FOREIGN KEY` constraint
    enforcement cannot lag behind accepted writes.
-4. **Add covering and deterministic partial-index slices.** Define included
+- [ ] **Add covering and deterministic partial-index slices.** Define included
    payload columns separately from comparison keys and uniqueness. An index-only
    read must establish requested-version visibility and current authorization;
    a deletion bitmap alone does not prove transaction visibility. Restrict the
@@ -140,7 +180,7 @@ does not supply a portable cross-vendor indexing grammar.
    [multi-model and foreign relations](20-multi-model-and-foreign-relations.md),
    [reactive agent context](34-reactive-context-and-agent-activation.md) and
    [declarative language, context and synthesis research](48-declarative-language-context-and-synthesis.md).
-5. **Integrate the planner and shared public operations.** Expose define, inspect,
+- [ ] **Integrate the planner and shared public operations.** Expose define, inspect,
    build/rebuild and retire/drop through owning typed operations and SQL adapters,
    using shared statement outcomes and original-operation recovery. Define DDL
    transaction interactions explicitly; no hidden commits or retry as fresh work.
@@ -151,7 +191,7 @@ does not supply a portable cross-vendor indexing grammar.
    query. Inspection reports definition, generation, coverage, progress, resource
    use and attributable failures under current rights. Recheck rights after
    buffering, including index-only results, metadata and completion evidence.
-6. **Qualify retirement, historical reads and the current-v1 cutover.** Preserve
+- [ ] **Qualify retirement, historical reads and the current-v1 cutover.** Preserve
    active readers and retained generations during rebuild, drop and compaction.
    An old root is neither an authorization grant nor a retention pin. Historical
    queries bind exact definitions/collations and data cuts; a current index cannot
@@ -161,7 +201,16 @@ does not supply a portable cross-vendor indexing grammar.
    declarations and fixtures together under the current-v1 policy. Reject foreign
    definitions without reinterpreting accepted work or resetting data.
 
-## Completion evidence
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
 
 | Journey | Required evidence |
 | --- | --- |
@@ -180,27 +229,11 @@ success as winning a map microbenchmark. Record scoped results in the
 [proof ledger](../history/qualification/README.md) and
 [performance reference](../handbook/reference/performance.md).
 
-## Later owners
+## Delivered scope and evidence
 
-- [Managed computations](14-sql-and-dataflows.md) use complete source commits
-  and compatible access paths without equating an index generation to a derived
-  computation's completed revision.
-- [Multi-model access](20-multi-model-and-foreign-relations.md) qualifies graph
-  adjacency and selected document projections against this lifecycle; specialized
-  index semantics and external-source coverage need independent evidence.
-- [Branches](22-branches-merges-and-restore.md) qualify sharing, divergence,
-  constraint validation and GC reachability. Immutable reuse alone supplies no
-  constant-time preparation, merge or historical-correctness guarantee.
-- [Providers](25-storage-providers-and-concurrency.md),
-  [replication](26-replication-and-failover.md),
-  [operations](27-operations-and-recovery.md) and
-  [clustered execution](28-clustered-execution.md) extend writer scope, copy/rebuild
-  decisions, recovery readiness and distributed uniqueness explicitly.
-- [Board](32-board-reimplementation.md) presents shared definitions, progress,
-  coverage and plans. Inspection remains read-only; administrative actions use
-  separately authorized public operations.
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
 
-Publish supported indexing semantics and limits with the public Table/query/SQL
-owners and exact contracts as each slice lands. The Control & Policy Plane owns
-definitions and authorization; storage and Fuze own access and maintenance.
-Direct ingestion and index maintenance must not require per-row Station actors.
+[Planning provenance and earlier records](../history/roadmap.md#m11)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

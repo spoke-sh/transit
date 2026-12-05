@@ -3,7 +3,7 @@
 These three SQL files are exact copies of Platform's intended fresh-installation
 history at `e79691c9972084965bf4a777e7cca6939b6ad815`. They are source inputs,
 not credentials, a deployed installation or a claim that the whole application
-executes. The [implementation plan](../../../docs/roadmap/downstream-application-language.md)
+executes. The [implementation plan](../../../docs/roadmap/14-sql-and-dataflows.md)
 records the owning contracts and qualification gates.
 
 `inputs.json` freezes byte counts, SHA-256 hashes and independently reviewed

@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Evaluate declarative language, structural context and synthesis hypotheses through bounded, reproducible experiments.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Explore how far Transit's declarative data, query, branching and durable-runtime
 primitives can go toward language understanding, structural context navigation,
 autocompletion, domain-grounded synthesis and safe agency—while keeping the
@@ -18,13 +31,13 @@ measurement. The architectural goal is to define **declarative contracts**
 verified against deterministic scalar reference oracles, and evaluated on the
 [qualification scorecard](46-qualification-and-benchmarks.md).
 
-The supporting [on-demand specialization research workflow](on-demand-specialization-research.md)
+The [optional specialization research method](17-data-centric-compilation-and-specialization.md#optional-specialization-research)
 defines a bounded candidate-generation, verification, measurement and activation
 loop that this research can consume. It starts with CPU and hardware-analysis
 experiments and keeps optional physical hardware execution separately qualified;
 it adds no dependency to the release gates.
 
-## Prerequisites and scope
+### Prerequisites and scope
 
 Build on the delivered and planned foundations across
 [statement results](04-statement-results-and-consumption.md),
@@ -60,7 +73,7 @@ depending on this speculative synthesis research. Reuse that attribution when
 evaluating predictors here. Reasoning loops and application objectives retain
 their existing boundary; research does not expand execution authority.
 
-## Declarative research pillars and swappable implementations
+### Declarative research pillars and swappable implementations
 
 ```mermaid
 flowchart LR
@@ -84,7 +97,7 @@ flowchart LR
   S4 --> P4
 ```
 
-### 1. Declarative segmentation, spans and recursive symbol projection
+#### 1. Declarative segmentation, spans and recursive symbol projection
 
 A bag-of-words tokenizer destroys the recursive structure of code and natural
 language at index time. Instead of baking a single tokenization scheme into
@@ -113,7 +126,7 @@ storage or search:
     non-terminal DAG rules while supporting direct compressed-domain pattern
     matching.
 
-### 2. Declarative proximity and the structural map of text ("what to pay attention to")
+#### 2. Declarative proximity and the structural map of text ("what to pay attention to")
 
 Linear word distance is only a rough proxy for relevance: in both natural
 language and code, two spans separated by dozens of tokens in a nested clause or
@@ -148,7 +161,7 @@ reference graph.
     [Milestone 15's](15-data-structures-and-performance.md) Worst-Case Optimal
     Joins (WCOJ) and SIMD bitmask intersections.
 
-### 3. Declarative context-conditioned continuation and synthesis
+#### 3. Declarative context-conditioned continuation and synthesis
 
 Viewed through information theory and database systems, sequence prediction and
 draft synthesis are **context-conditioned retrieval, reranking and
@@ -195,7 +208,7 @@ computed:
     ([Milestone 35](35-recorded-mcp-integrations.md)) behind the same declarative
     `CONTEXT`, `CONSTRAINT` and provenance boundary.
 
-### 4. Declarative agency: branch-isolated exploration, verification gates and outcome ledgers
+#### 4. Declarative agency: branch-isolated exploration, verification gates and outcome ledgers
 
 Crossing from autocompletion and synthesis (System 1) to agency (System 2) does
 not require hardcoding a specific agent planning algorithm into the Transit
@@ -236,7 +249,24 @@ stream primitives:
     `Station` workflows, or external MCP agents—all interchangeable beneath the
     same declarative `WHEN` / `ON BRANCH` / `VERIFY` / outcome contract.
 
-## Evaluation and selection gates
+## Delivery checklist
+
+- [ ] Freeze the admitted semantics, datasets, scalar oracles and resource budgets for each research pillar.
+- [ ] Implement and compare versioned segmentation/span projections and multi-scale structural proximity.
+- [ ] Compare context-conditioned continuation implementations with exact input, model and source attribution.
+- [ ] Exercise branch-verified candidate generation and publication under bounded search and current authorization.
+- [ ] Publish measured successes, failures and selection decisions; explicitly reject or defer candidates that fail the declared criteria.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Evaluation and selection gates
 
 | Research area | Required baseline & evaluation before promoting any candidate to the core roadmap |
 | --- | --- |
@@ -244,3 +274,12 @@ stream primitives:
 | Multi-Scale Proximity (`NEAR`) | Exact agreement with the finite linear/interval/graph reference oracle; measured latency, index size, build/compaction amplification and selective pruning across Block-Max BM25, trigram/automaton, succinct tree (`BP`) and WCOJ graph profiles |
 | Context-Conditioned Continuation | Provenance completeness (zero leakage from unauthorized or `.tdel`-deleted rows), grammar/catalog constraint soundness, and comparative quality/latency/memory scorecards (exact scan vs. bounded $n$-gram vs. succinct `r-index`/Wavelet Tree vs. hybrid predictors) on SQL/code completion and enterprise synthesis workloads |
 | Branch-Verified Agency | Strict branch isolation, budget enforcement and deterministic replay; measured observation-to-consequence uplift ([qualification plan](46-qualification-and-benchmarks.md#observation-and-consequence-evidence)) when prior verified branch outcomes are indexed back into the `CONTEXT` corpus |
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m48)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

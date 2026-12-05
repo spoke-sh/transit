@@ -14,7 +14,7 @@ and [test index](../../../tests/README.md) for current navigation.
 This increment delivers Unit `D.1` (`EXPORT REFERENCE TABLE`), multi-schema `C.1`
 Table migrations, multi-schema SQL/Dataflow execution and admitted `UUID`,
 `TIMESTAMPTZ` and `BINARY` application scalars for
-[Milestone 12](../../roadmap/application-modules-completion.md) at implementation
+[Milestone 12](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/application-modules-completion.md) at implementation
 revision `65a776797` (branched from `main` at `c1f2680d9`, replacing the shared
 current v1 definition with
 `f311e893f8d2f4c21f426790172fadfebe7eb2364615eb1566c09f11d39bb0bb` across
@@ -50,7 +50,7 @@ preserving the four-level `referenced by:` workspace import trace.
 ## Workspace delegation, module-instance DAGs and fragment composition — 2026-11-18
 
 This increment delivers Layer 1 of workspace composition for
-[Milestone 12](../../roadmap/application-modules-completion.md) at implementation
+[Milestone 12](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/application-modules-completion.md) at implementation
 revision `e7ce70823` (branched from `main` at `0b903c933`, current v1 definition
 `06091bff7096eeaceb3fc0d62bc0aa0d1bc184b20c3b275df74e8c93bf8b13e5`): intra-package
 `./` and `../` path normalization, `IMPORT [MODULE]`, `EXPORT MODULE`,
@@ -85,7 +85,7 @@ and `referenced by:` workspace import trace.
 ## Explicit-basis Table migrations and returning inline calls — 2026-11-16
 
 This increment delivers the three initial units of the
-[M12 completion plan](../../roadmap/application-modules-completion.md): C.1a's
+[M12 completion plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/application-modules-completion.md): C.1a's
 pure Table diff, C.1b's immutable CLI artifacts and original-operation recovery,
 and B.2a's typed value-returning inline calls. The rebased implementation is
 `83f18ac94dfb561814ed3faaa143fbcf505560dd`, on `main` at
@@ -415,7 +415,7 @@ qualification, nightly container performance or evidence for remaining M12 featu
 ## Pure functions, ordered guards and inline atomic procedures — 2026-11-15
 
 This slice implements Slices A and B.1 of the
-[M12 completion plan](../../roadmap/application-modules-completion.md) on top of
+[M12 completion plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/application-modules-completion.md) on top of
 streaming SQL statement framing ([PR #461](https://github.com/spoke-sh/transit/pull/461),
 base `b36d806c5a25beff25d1090859ce2c1d2e99ba99`): pure deterministic
 `CREATE [PUBLIC] FUNCTION`, ordered `CREATE [PUBLIC] GUARD` / `CHECK GUARD`,
@@ -481,7 +481,7 @@ remain open.
 
 ## Actionable source diagnostics and nominal Queue programs — 2026-11-13
 
-This slice implements the [reviewed M12 plan](../../roadmap/application-typed-queue-implementation.md):
+This slice implements the [reviewed M12 plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/application-typed-queue-implementation.md):
 actionable build/test diagnostics, source discovery in ordinary repositories and
 nominal domains through public Queue programs. Current semantics belong to the
 [source contract](../../../contracts/APPLICATION_SOURCE_V1.md),

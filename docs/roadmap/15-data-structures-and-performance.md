@@ -2,6 +2,22 @@
 
 [Roadmap](README.md) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · [Allocation guidance #194](https://github.com/spoke-sh/transit/issues/194) · **Status:** In Progress
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Meet reviewed local workload budgets through measured storage, query and runtime improvements.
+
+**Next delivery:** Freeze the workload baselines and numeric budgets, then complete the remaining allocation, metering and measured access-path work.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Scope boundaries
+
 Make declared data operations and durable runtime work fast under explicit
 latency, throughput, memory and recovery budgets. Pursue leadership against
 reproducible database and runtime baselines, with equal semantics and resources.
@@ -10,7 +26,7 @@ improvements through actual callers. Performance claims identify the workload,
 configuration, comparison and evidence; the ambition to be the fastest database
 and runtime does not establish a universal ranking.
 
-## Prerequisites and scope
+### Prerequisites and scope
 
 Consume the qualified [local engine](02-storage-and-query-performance.md),
 [installed cutover](03-live-storage-and-sql-cutover.md),
@@ -40,18 +56,117 @@ Start from [performance](../handbook/reference/performance.md),
 [benchmark tooling](../../tests/performance/declarative/README.md).
 The current component benchmark inventory does not execute complete TPC suites.
 
-The [issue #194 implementation plan](#implementation-plan-for-issue-194)
+The [issue #194 implementation plan](#allocation-and-resource-implementation-units)
 sequences allocation removal in existing paths and tracks the related string,
 search and compilation work through its numbered owners. Phases A–E are accepted early implementation work; the broader milestone
 prerequisites and later phases remain outstanding.
 
-## Delivery sequence
+### Nightly container scorecard and distributed handoffs
+
+[Tracker #378](https://github.com/spoke-sh/transit/issues/378) coordinates build
+composition, runtime placement and partition authority as separate boundaries.
+The [container suite](../../tests/performance/load/containers.md) starts with one
+local authority and three explicitly client-routed independent authorities on
+one Docker host, using equal aggregate CPU/memory limits. Schedule the campaign
+at 19:17 UTC, twelve hours after the regular nightly release, against one frozen
+promoted OCI digest. Preserve separate driver/runtime revisions, all failed
+attempts and exact value/completion checks. Hosted execution and numerical
+regression budgets need attributable evidence before they can be claimed.
+
+Use shared/separate Tables, persistent clients, complete scans, writes, mixed
+load and retained restart to establish the first observations. Extend them with
+independently offered load, generator saturation, TCP/TLS clients, hot-key/skew
+profiles, larger-than-memory state and sustained flush/compaction/collection.
+Attribute backend-wide append locking, catalog directory/token/transaction
+serialization, resident-owner churn, durable publications/syncs, runnable threads
+and reserved control progress. Missing internal counters remain unavailable;
+Docker memory/I/O observations do not substitute for allocator or sync counts.
+
+Replace measured serialization with partition-scoped ownership only after the
+policy and publication contracts preserve current authorization and original
+accepted outcomes. Raising thread/lane/stripe constants is not the scaling plan.
+Keep local database operations independent of Station turns. Build/asset/link
+costs and deployment image sizes have separate measurements from runtime speed.
+
+M8 owns local/remote ingress and scheduling; M24 extends the workload to real
+providers and enforceably fenced independent writers; M25 adds complete-history
+replication and safe promotion; M26 adds operations under load; M27 adds automatic
+placement and distributed queries. M45 owns the combined comparisons and M46
+the artifact profiles. Three independent containers do not complete any of those
+distributed obligations. Keep all milestone statuses and earlier gates intact.
+
+### Candidate structures and selection evidence
+
+| Work and candidate | Evidence required before selection |
+| --- | --- |
+| Hot ordered indexes: cache-conscious B/B+ trees, adaptive radix trees, compact prefixes, SIMD and batched probes | Point/range/mixed-write workloads, composite and collated keys, collision/full-key checks, version visibility, contention, allocation failure and memory reclamation under growth and shrink |
+| Immutable indexes: paged prefix trees, sparse directories, per-segment minimal perfect hashing / association tables and segment-level routing | Actual index depth, single-probe equality versus binary-search cost, candidate segments, range requests and bytes fetched under cold/warm caches, projected columns, compaction and retained snapshots; no universal one/two-read claim |
+| Membership filters: cardinality-sized conventional or split-block Bloom filters | False-positive rate, bits per distinct key, hash/collation consistency, filter loading/build cost and net I/O avoided across skew and saturation; no false negatives |
+| Deletion and candidate sets: sparse arrays, dense bitmaps and Roaring-style containers | Sparse/dense/run-heavy distributions, intersection/union cost, version/deletion correctness, conversion and resident/storage overhead |
+| Join, window, temporal and aggregation working state: CedarDB-style directory-tagged relational join hash tables (~10-instruction probe filter with embedded 16-bit Bloom tags), Diamond-Hardened / Worst-Case Optimal Joins (WCOJ / FreeJoin), Swiss-style or Robin-Hood aggregation tables, partitioned arenas, streaming `AS OF` merge and external NVMe spill | Join Order Benchmark (JOB) and cyclic/many-to-many join graphs, key skew, collisions, bounded resize, larger-than-RAM execution (grace/hybrid hash join, external merge sort, window-frame spill), deterministic error behavior and checkpoint/recovery composition; an ephemeral hash table does not replace durable ordered roots by itself |
+| Compaction, partitioning, clustering and LeanStore/Umbra-style buffer caching: leveled/tiered `.tseg` mergers, Z-order/Hilbert clustering keys, pointer-swizzled / optimistic version-latched variable size-class slabs ($64\text{ KiB}\text{–}1\text{ MiB}$), admission-only SHA-256 verification and 2Q/ARC/W-TinyLFU caches | Overlapping-run bounds ($K_{\max}$), `.tdel` tombstone reclamation, multi-attribute segment pruning ratios, $O(1)$ partition-drop retention, zero per-hit SHA-256/`@memcpy` overhead on warm RAM hits, multi-core latch scalability, OLTP cache hit-rate preservation during concurrent sequential scans and background I/O pacing |
+| Vector and encoded execution: encoded column predicates, late materialization and batching (extended by [Milestone 16](16-vectorized-strings-and-search.md) for 16B collation-prefixed strings, perfect hashing and Block-Max BM25, and [Milestone 17](17-data-centric-compilation-and-specialization.md) for data-centric pipeline fusion and AOT specialization) | Independent encoded/decoded oracles, trailing buffer padding guarantees (16–64 bytes) for branchless SIMD loads, CPU portability, allocation/copy counts and end-to-end gains over required storage codecs; no universal zero-copy assumption |
+| Runtime dispatch, zero-steady-state-allocation slabs and resource metering: pre-allocated `scratch`/`output` arenas, hierarchical `MeteredAllocator` vtables, per-`Batch` morsel CPU/IOPS accounting, bounded queues and scheduler/wakeup structures | Zero steady-state heap allocations after warmup under counting-allocator gates, deterministic Tier 2 NVMe spill or typed budget refusal on exhaustion, durable completion latency/throughput, contention, starvation controls, overload/backpressure, recovery capacity and caller cancellation/uncertainty under mixed load |
+
+[BBTree](https://github.com/XiangpengHao/bbtree) and its
+[design discussion](https://blog.xiangpeng.systems/posts/bbtree/) are named
+evaluation inputs for compact keys, batched traversal and concurrency. They do
+not select a Transit algorithm or supply measured Transit speedups. Evaluate
+retained allocation/high-water behavior and safe reclamation for each owner;
+optimistic version validation alone does not prove race freedom, lock-freedom
+or transaction serializability. Implement selected runtime structures in Zig,
+with portable fallback and independently qualified target-specific SIMD. Verify
+generated instructions and bounds; a vector expression promises no fixed
+instruction count or speedup.
+
+[Parquet's split-block filter specification](https://parquet.apache.org/docs/file-format/bloomfilter/#sizing-an-sbbf)
+provides sizing guidance; a 256-bit block is an implementation unit, not a fixed
+budget for every row group or a guaranteed false-positive rate.
+[Swiss-table design notes](https://abseil.io/about/design/swisstables) inform
+group-by working-state comparisons, while
+[Umbra](https://umbra-db.com/) (Neumann & Freitag, CIDR 2020),
+[LeanStore](https://db.in.tum.de/~leis/papers/leanstore.pdf) (Leis et al., CIDR 2018),
+[CedarDB](https://cedardb.com/) and
+[Diamond-Hardened Joins](https://www.vldb.org/pvldb/vol17/p3215-birler.pdf)
+(Birler, Kemper & Neumann, VLDB 2024) inform pointer-swizzled variable size-class
+buffer management, ~10-instruction directory-tagged relational join hash tables
+and Worst-Case Optimal Joins (WCOJ); they do not supply Transit's durable
+publication, snapshot or ordered-iteration contract.
+[Egres's resource-control architecture](https://manishrjain.com/egres/) informs
+per-query and per-tenant CPU tick, disk IOPS and Zig allocator byte metering;
+Transit binds those meters to `Fuze` batch morsels, Tier 2 NVMe spill thresholds
+and [Milestone 29's](29-control-and-policy-plane.md) Hierarchical Workload
+Management (WLM) without replacing durable acceptance or authority boundaries.
+Keep upstream algorithms and license attribution separate from evidence for the
+selected Zig implementation.
+
+### Continuing performance ownership
+
+[First-class strings and search](16-vectorized-strings-and-search.md),
+[data-centric compilation and specialization](17-data-centric-compilation-and-specialization.md),
+[foreign models](20-multi-model-and-foreign-relations.md),
+[branches](22-branches-merges-and-restore.md),
+[providers through clustered execution](25-storage-providers-and-concurrency.md),
+[language composition](36-programming-model.md),
+[deductive Datalog and equivalence graphs](43-deductive-rules-datalog-and-equivalence-graphs.md)
+and [hardware RTL/EDA verification](44-hardware-design-rtl-and-eda-verification.md) extend this scorecard for their
+new semantics and placements. Include index build/rebuild, historical-read and
+recovery interference rather than measuring only a steady-state hot lookup.
+The [combined qualification](46-qualification-and-benchmarks.md) owner repeats
+database and runtime comparisons with the complete supported system and full
+benchmark drivers. It does not defer earlier measurement or regression gates.
+Publish supported limits and reproduced findings in the existing performance,
+benchmark and Internals owners as implementation lands.
+
+## Delivery checklist
+
+### Required capability coverage
 
 The [nightly container scorecard](#nightly-container-scorecard-and-distributed-handoffs)
 provides a published-artifact measurement entry point. It does not replace the
 component, failure or allocation gates below.
 
-1. **Freeze workload contracts and establish baselines before choosing winners.**
+- [ ] **Freeze workload contracts and establish baselines before choosing winners.**
    Define supported operations, correctness oracles, selected competitor versions,
    hardware/toolchains, resource budgets, durability, isolation, retained history
    and measured boundaries. Set numeric latency/throughput and regression budgets
@@ -61,7 +176,7 @@ component, failure or allocation gates below.
    as the durable-work boundary. Publish baseline gaps and failed/unexecuted cases
    alongside wins. Benchmarks and focused improvements begin in earlier milestones;
    this owner expands and compares them at a common local revision.
-2. **Evaluate and deliver physical structures and zero-steady-state-allocation hot paths against their real lifetimes.**
+- [ ] **Evaluate and deliver physical structures and zero-steady-state-allocation hot paths against their real lifetimes.**
    Use the candidate matrix below, maintaining a simple independent oracle and
    matched baseline for each replacement. Preserve collation, five-state errors,
    stable row/version identity, current authorization and atomic publication.
@@ -75,7 +190,7 @@ component, failure or allocation gates below.
    before reporting a faster replacement. Keep 64-byte CPU cache-line alignment,
    L1d/L2 working-set residency, storage pages, execution vectors and wire/display
    batches independently budgeted.
-3. **Deliver statistics, deep join-graph optimization, physical plan selection, partitioning and clustering layouts.**
+- [ ] **Deliver statistics, deep join-graph optimization, physical plan selection, partitioning and clustering layouts.**
    Maintain bounded, inspectable statistics with source/definition provenance:
    row/distinct counts, histograms/distributions, relevant correlations, declared
    `FOREIGN KEY` referential cardinality invariants and collection cost. Define
@@ -107,7 +222,7 @@ component, failure or allocation gates below.
    fallibility, multiplicity and any specified result ordering. `EXPLAIN` remains
    non-executing; observed execution counters come from a separately authorized,
    explicit execution.
-4. **Enforce LSM/segment compaction invariants, true LSM cutover for `TablePartition`/`KVPartition`, WiscKey value-blob separation, shared `StreamPartition`/`QueuePartition`/`Dataflow` `.tseg` + Roaring-bitmap structures, LeanStore/Umbra-inspired zero-copy buffer management, scan-resistant caching and fine-grained resource metering.**
+- [ ] **Enforce LSM/segment compaction invariants, true LSM cutover for `TablePartition`/`KVPartition`, WiscKey value-blob separation, shared `StreamPartition`/`QueuePartition`/`Dataflow` `.tseg` + Roaring-bitmap structures, LeanStore/Umbra-inspired zero-copy buffer management, scan-resistant caching and fine-grained resource metering.**
    Retire per-turn global Copy-on-Write `TreeStore` (`TDIX`) B-tree page rewrites
    (`rows`, `scan_rows`, `identities`, `ordered_rows`) from the hot write path of
    [`TablePartition`](../../packages/zig/transit-storage/src/TablePartition.zig)
@@ -157,7 +272,7 @@ component, failure or allocation gates below.
    Tier 2 NVMe or fail with a typed budget error rather than OOM-crashing the
    process, providing the local enforcement substrate for
    [Hierarchical Workload Management (WLM)](29-control-and-policy-plane.md).
-5. **Optimize the durable runtime and shared client path.** Measure admission,
+- [ ] **Optimize the durable runtime and shared client path.** Measure admission,
    WAL append/sync, mailbox selection, dispatch/wakeup, turn commit, checkpoint,
    recovery and result delivery separately. Evaluate batching/group commit,
    allocation/copy reduction, `comptime` perfect hashing with 16-byte SIMD string
@@ -170,7 +285,7 @@ component, failure or allocation gates below.
    of actor mailbox limits when no actor logic is invoked. In-process rates are
    separate from durable disk and installed caller rates; effect replay never
    dispatches to improve a score.
-6. **Qualify selected implementations and maintain regression gates.** Run mixed
+- [ ] **Qualify selected implementations and maintain regression gates.** Run mixed
    database/runtime load with background index builds, flush, compaction and
    maintained computations. Establish sustained throughput at declared tail-
    latency budgets, bounded memory and recovery progress. Reject incorrect or
@@ -179,138 +294,7 @@ component, failure or allocation gates below.
    legacy runtime protocols. Any incompatible format/ABI change follows the
    current-v1 cutover with consumer/fixture migration and accepted-work recovery.
 
-## Nightly container scorecard and distributed handoffs
-
-[Tracker #378](https://github.com/spoke-sh/transit/issues/378) coordinates build
-composition, runtime placement and partition authority as separate boundaries.
-The [container suite](../../tests/performance/load/containers.md) starts with one
-local authority and three explicitly client-routed independent authorities on
-one Docker host, using equal aggregate CPU/memory limits. Schedule the campaign
-at 19:17 UTC, twelve hours after the regular nightly release, against one frozen
-promoted OCI digest. Preserve separate driver/runtime revisions, all failed
-attempts and exact value/completion checks. Hosted execution and numerical
-regression budgets need attributable evidence before they can be claimed.
-
-Use shared/separate Tables, persistent clients, complete scans, writes, mixed
-load and retained restart to establish the first observations. Extend them with
-independently offered load, generator saturation, TCP/TLS clients, hot-key/skew
-profiles, larger-than-memory state and sustained flush/compaction/collection.
-Attribute backend-wide append locking, catalog directory/token/transaction
-serialization, resident-owner churn, durable publications/syncs, runnable threads
-and reserved control progress. Missing internal counters remain unavailable;
-Docker memory/I/O observations do not substitute for allocator or sync counts.
-
-Replace measured serialization with partition-scoped ownership only after the
-policy and publication contracts preserve current authorization and original
-accepted outcomes. Raising thread/lane/stripe constants is not the scaling plan.
-Keep local database operations independent of Station turns. Build/asset/link
-costs and deployment image sizes have separate measurements from runtime speed.
-
-M8 owns local/remote ingress and scheduling; M24 extends the workload to real
-providers and enforceably fenced independent writers; M25 adds complete-history
-replication and safe promotion; M26 adds operations under load; M27 adds automatic
-placement and distributed queries. M45 owns the combined comparisons and M46
-the artifact profiles. Three independent containers do not complete any of those
-distributed obligations. Keep all milestone statuses and earlier gates intact.
-
-## Candidate structures and selection evidence
-
-| Work and candidate | Evidence required before selection |
-| --- | --- |
-| Hot ordered indexes: cache-conscious B/B+ trees, adaptive radix trees, compact prefixes, SIMD and batched probes | Point/range/mixed-write workloads, composite and collated keys, collision/full-key checks, version visibility, contention, allocation failure and memory reclamation under growth and shrink |
-| Immutable indexes: paged prefix trees, sparse directories, per-segment minimal perfect hashing / association tables and segment-level routing | Actual index depth, single-probe equality versus binary-search cost, candidate segments, range requests and bytes fetched under cold/warm caches, projected columns, compaction and retained snapshots; no universal one/two-read claim |
-| Membership filters: cardinality-sized conventional or split-block Bloom filters | False-positive rate, bits per distinct key, hash/collation consistency, filter loading/build cost and net I/O avoided across skew and saturation; no false negatives |
-| Deletion and candidate sets: sparse arrays, dense bitmaps and Roaring-style containers | Sparse/dense/run-heavy distributions, intersection/union cost, version/deletion correctness, conversion and resident/storage overhead |
-| Join, window, temporal and aggregation working state: CedarDB-style directory-tagged relational join hash tables (~10-instruction probe filter with embedded 16-bit Bloom tags), Diamond-Hardened / Worst-Case Optimal Joins (WCOJ / FreeJoin), Swiss-style or Robin-Hood aggregation tables, partitioned arenas, streaming `AS OF` merge and external NVMe spill | Join Order Benchmark (JOB) and cyclic/many-to-many join graphs, key skew, collisions, bounded resize, larger-than-RAM execution (grace/hybrid hash join, external merge sort, window-frame spill), deterministic error behavior and checkpoint/recovery composition; an ephemeral hash table does not replace durable ordered roots by itself |
-| Compaction, partitioning, clustering and LeanStore/Umbra-style buffer caching: leveled/tiered `.tseg` mergers, Z-order/Hilbert clustering keys, pointer-swizzled / optimistic version-latched variable size-class slabs ($64\text{ KiB}\text{–}1\text{ MiB}$), admission-only SHA-256 verification and 2Q/ARC/W-TinyLFU caches | Overlapping-run bounds ($K_{\max}$), `.tdel` tombstone reclamation, multi-attribute segment pruning ratios, $O(1)$ partition-drop retention, zero per-hit SHA-256/`@memcpy` overhead on warm RAM hits, multi-core latch scalability, OLTP cache hit-rate preservation during concurrent sequential scans and background I/O pacing |
-| Vector and encoded execution: encoded column predicates, late materialization and batching (extended by [Milestone 16](16-vectorized-strings-and-search.md) for 16B collation-prefixed strings, perfect hashing and Block-Max BM25, and [Milestone 17](17-data-centric-compilation-and-specialization.md) for data-centric pipeline fusion and AOT specialization) | Independent encoded/decoded oracles, trailing buffer padding guarantees (16–64 bytes) for branchless SIMD loads, CPU portability, allocation/copy counts and end-to-end gains over required storage codecs; no universal zero-copy assumption |
-| Runtime dispatch, zero-steady-state-allocation slabs and resource metering: pre-allocated `scratch`/`output` arenas, hierarchical `MeteredAllocator` vtables, per-`Batch` morsel CPU/IOPS accounting, bounded queues and scheduler/wakeup structures | Zero steady-state heap allocations after warmup under counting-allocator gates, deterministic Tier 2 NVMe spill or typed budget refusal on exhaustion, durable completion latency/throughput, contention, starvation controls, overload/backpressure, recovery capacity and caller cancellation/uncertainty under mixed load |
-
-[BBTree](https://github.com/XiangpengHao/bbtree) and its
-[design discussion](https://blog.xiangpeng.systems/posts/bbtree/) are named
-evaluation inputs for compact keys, batched traversal and concurrency. They do
-not select a Transit algorithm or supply measured Transit speedups. Evaluate
-retained allocation/high-water behavior and safe reclamation for each owner;
-optimistic version validation alone does not prove race freedom, lock-freedom
-or transaction serializability. Implement selected runtime structures in Zig,
-with portable fallback and independently qualified target-specific SIMD. Verify
-generated instructions and bounds; a vector expression promises no fixed
-instruction count or speedup.
-
-[Parquet's split-block filter specification](https://parquet.apache.org/docs/file-format/bloomfilter/#sizing-an-sbbf)
-provides sizing guidance; a 256-bit block is an implementation unit, not a fixed
-budget for every row group or a guaranteed false-positive rate.
-[Swiss-table design notes](https://abseil.io/about/design/swisstables) inform
-group-by working-state comparisons, while
-[Umbra](https://umbra-db.com/) (Neumann & Freitag, CIDR 2020),
-[LeanStore](https://db.in.tum.de/~leis/papers/leanstore.pdf) (Leis et al., CIDR 2018),
-[CedarDB](https://cedardb.com/) and
-[Diamond-Hardened Joins](https://www.vldb.org/pvldb/vol17/p3215-birler.pdf)
-(Birler, Kemper & Neumann, VLDB 2024) inform pointer-swizzled variable size-class
-buffer management, ~10-instruction directory-tagged relational join hash tables
-and Worst-Case Optimal Joins (WCOJ); they do not supply Transit's durable
-publication, snapshot or ordered-iteration contract.
-[Egres's resource-control architecture](https://manishrjain.com/egres/) informs
-per-query and per-tenant CPU tick, disk IOPS and Zig allocator byte metering;
-Transit binds those meters to `Fuze` batch morsels, Tier 2 NVMe spill thresholds
-and [Milestone 29's](29-control-and-policy-plane.md) Hierarchical Workload
-Management (WLM) without replacing durable acceptance or authority boundaries.
-Keep upstream algorithms and license attribution separate from evidence for the
-selected Zig implementation.
-
-## Workload scorecard and completion evidence
-
-| Family | Required local journey and observations |
-| --- | --- |
-| Transactional data | Point/range reads, inserts/updates/deletes, composite secondary access, constraint checks and mixed transactions; committed throughput, conflict/abort rates, p50/p95/p99 latency, WAL/sync and index-maintenance cost |
-| Analytical computation | Selective and broad scans, joins, grouping, sorting and bounded spill on supported operators; first-row and verified-completion latency, rows/bytes processed, peak memory and temporary I/O |
-| Maintained computation | Committed source changes through activation, catch-up and completed revisions; freshness lag, retained backlog, amplification, backfill interference and recovery |
-| Durable runtime | Accepted messages through delivery/turn completion, KV/Document state and recorded intent handling; latency distributions, sustained throughput, fairness, active/resident bounds and restart recovery |
-
-Vary uniform and skewed keys, hits/misses, numeric/string/composite/collated keys,
-range selectivity, read/write mix, batch size and concurrency. Cross cache and
-RAM boundaries; measure cold/warm disk, repeated growth/shrink, retained history
-and background maintenance. Cover claimed x86-64 and ARM profiles separately.
-Report throughput versus offered load, queueing/tail latency and overload
-outcomes; a benchmark that omits stalled work cannot establish a latency target.
-
-Pin source/compiler/build flags, hardware, datasets, seeds, configuration and
-comparison versions. Use warm-up, repeated paired runs, sufficient tail samples
-and disclosed variance. Keep durability/isolation/resource budgets equivalent
-for comparative claims; identify genuinely different profiles separately. Include
-memory, index/storage footprint, read/write/space amplification, build cost and
-recovery time so a speedup's tradeoffs remain visible. Compare actual workload
-results with independent oracles and exercise faults on each selected structure.
-
-Completion requires installed improvements for the named database and runtime
-bottlenecks, a populated scorecard with predeclared targets and regression
-budgets met, reproducible raw samples and explicit remaining competitive gaps.
-An evaluated candidate may lose; shipping a particular named tree is not a gate.
-Preserve every required workload in the report, including unsupported or blocked
-comparisons; revise an unattainable scope/target explicitly rather than omitting
-its result. A common-revision report must distinguish measured leadership from
-the broader ambition and must not present reduced workloads as compliant TPC
-scores.
-
-## Continuing performance ownership
-
-[First-class strings and search](16-vectorized-strings-and-search.md),
-[data-centric compilation and specialization](17-data-centric-compilation-and-specialization.md),
-[foreign models](20-multi-model-and-foreign-relations.md),
-[branches](22-branches-merges-and-restore.md),
-[providers through clustered execution](25-storage-providers-and-concurrency.md),
-[language composition](36-programming-model.md),
-[deductive Datalog and equivalence graphs](43-deductive-rules-datalog-and-equivalence-graphs.md)
-and [hardware RTL/EDA verification](44-hardware-design-rtl-and-eda-verification.md) extend this scorecard for their
-new semantics and placements. Include index build/rebuild, historical-read and
-recovery interference rather than measuring only a steady-state hot lookup.
-The [combined qualification](46-qualification-and-benchmarks.md) owner repeats
-database and runtime comparisons with the complete supported system and full
-benchmark drivers. It does not defer earlier measurement or regression gates.
-Publish supported limits and reproduced findings in the existing performance,
-benchmark and Internals owners as implementation lands.
-
-## Implementation plan for issue #194
+### Allocation and resource implementation units
 
 **Review status: phases A–E implemented; scoped qualification recorded below.**
 Source inspection uses `e377f2945`, which includes
@@ -336,7 +320,7 @@ The issue stays open across those checkpoints. Completing its first checkpoint
 does not complete the broader guidance or this milestone's unrelated optimizer
 and workload obligations.
 
-### Result-path implementation checkpoint
+#### Result-path implementation checkpoint
 
 The A–E implementation exposes `transit-memory` and `transit-io` as independently
 buildable libraries and adopts them in result, client, console, SQL session and
@@ -378,7 +362,7 @@ allocators remain outside the admitted result-path profiles. Source and durable
 owners remain F work, followed by G–I and J's composed qualification. No whole-service
 zero-allocation or end-to-end speedup claim follows from the A–E component gates.
 
-### Allocation contract and measurement boundary
+#### Allocation contract and measurement boundary
 
 Each tested profile declares its owner lifetime, maximum active concurrency,
 input/schema/row/byte bounds, reserve capacities, finite warmup schedule and
@@ -412,7 +396,7 @@ queries obtain reusable slots from a bounded host reserve. Unsupported capacity
 or an unqualified external runtime path remains an explicit open item; it cannot
 be omitted from a broader zero-allocation claim.
 
-### Inspected starting points
+#### Inspected starting points
 
 These observations identify implementation work, not a complete allocation
 profile. Phase A records actual counts through all allocator layers.
@@ -434,7 +418,7 @@ records 30,001 → 1,565 encoder and 10,002 → 314 decoder allocation calls for
 service execution, source authorization and storage. Preserve that evidence and
 its hashes; generate new reports for the new measurement boundary.
 
-### Ownership and resource model
+#### Ownership and resource model
 
 Introduce a small shared Zig memory library only for the real cross-package
 primitives used by Fuze, storage and clients: bounded aligned slabs, workspace
@@ -471,7 +455,7 @@ that during warmup and test the returned state; replacing `.free_all` text alone
 does not establish zero allocations. Reserve sufficient alignment/descriptor
 overhead within the existing byte budget and test retained-capacity fragmentation.
 
-### Delivery sequence and reviewable changes
+#### Delivery sequence and reviewable changes
 
 The merged [result models](../../tests/verification/models/README.md#finite-sql-result-models)
 constrain these changes: allocation/reset/release cannot create completion,
@@ -697,7 +681,7 @@ binary, fixture, harness and host identities. Link the completed implementation
 and evidence for every issue checklist item. An unexecuted or unsupported required
 profile keeps that item open, even when another profile is faster.
 
-### Verification matrix and publication gates
+#### Verification matrix and publication gates
 
 | Layer | Required cases | Gate |
 | --- | --- | --- |
@@ -751,3 +735,55 @@ Review defaults are: implement A–E first; retain existing byte/row limits; all
 internal reservations from bounded preallocated storage; enforce zero backing
 allocation attempts; and keep the issue open until F–J and the full guidance
 have their required evidence. Phases A–E are authorized for implementation.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Workload scorecard and completion evidence
+
+| Family | Required local journey and observations |
+| --- | --- |
+| Transactional data | Point/range reads, inserts/updates/deletes, composite secondary access, constraint checks and mixed transactions; committed throughput, conflict/abort rates, p50/p95/p99 latency, WAL/sync and index-maintenance cost |
+| Analytical computation | Selective and broad scans, joins, grouping, sorting and bounded spill on supported operators; first-row and verified-completion latency, rows/bytes processed, peak memory and temporary I/O |
+| Maintained computation | Committed source changes through activation, catch-up and completed revisions; freshness lag, retained backlog, amplification, backfill interference and recovery |
+| Durable runtime | Accepted messages through delivery/turn completion, KV/Document state and recorded intent handling; latency distributions, sustained throughput, fairness, active/resident bounds and restart recovery |
+
+Vary uniform and skewed keys, hits/misses, numeric/string/composite/collated keys,
+range selectivity, read/write mix, batch size and concurrency. Cross cache and
+RAM boundaries; measure cold/warm disk, repeated growth/shrink, retained history
+and background maintenance. Cover claimed x86-64 and ARM profiles separately.
+Report throughput versus offered load, queueing/tail latency and overload
+outcomes; a benchmark that omits stalled work cannot establish a latency target.
+
+Pin source/compiler/build flags, hardware, datasets, seeds, configuration and
+comparison versions. Use warm-up, repeated paired runs, sufficient tail samples
+and disclosed variance. Keep durability/isolation/resource budgets equivalent
+for comparative claims; identify genuinely different profiles separately. Include
+memory, index/storage footprint, read/write/space amplification, build cost and
+recovery time so a speedup's tradeoffs remain visible. Compare actual workload
+results with independent oracles and exercise faults on each selected structure.
+
+Completion requires installed improvements for the named database and runtime
+bottlenecks, a populated scorecard with predeclared targets and regression
+budgets met, reproducible raw samples and explicit remaining competitive gaps.
+An evaluated candidate may lose; shipping a particular named tree is not a gate.
+Preserve every required workload in the report, including unsupported or blocked
+comparisons; revise an unattainable scope/target explicitly rather than omitting
+its result. A common-revision report must distinguish measured leadership from
+the broader ambition and must not present reduced workloads as compliant TPC
+scores.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m15)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

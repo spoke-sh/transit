@@ -535,7 +535,7 @@ the governed-workbench gates are outside this delivery. M30 remains In Progress.
 The question is whether Board can bound background work and preserve original
 result/control identities while each view reacts to configuration, visibility,
 refusal and replacement. This implements R1 of the approved
-[M32 sequence](../../roadmap/32-board-reimplementation.md#next-implementation-sequence-after-pr-326--2026-11-01).
+[M32 sequence](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/32-board-reimplementation.md#next-implementation-sequence-after-pr-326--2026-11-01).
 The broad integration source is committed `8b91285ac`, including `origin/main` at
 `095544060`. Final runtime source `a72de1a76` additionally stops automatic
 retries after a changed shared result identity, preserves binding objects for a

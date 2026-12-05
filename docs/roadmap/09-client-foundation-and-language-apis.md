@@ -1,13 +1,22 @@
 # 9. Shared client foundation and language-native APIs
 
-[Roadmap](README.md) · **Status:** In Progress ([remaining implementation plan](#remaining-implementation-plan--2026-11-01))
+[Roadmap](README.md) · **Status:** In Progress
 
-Let ordinary applications use data, queries and transactions through idiomatic
-language clients without adopting Station. Establish reusable package ownership,
-bounded client infrastructure and recovery semantics before expanding the SDK
-matrix or building collaboration adapters on those APIs.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-## Prerequisites and split ownership
+## Outcome and scope
+
+Give installed language clients shared operation ownership, bounded results and exact uncertain-outcome recovery.
+
+**Next delivery:** Finish context coordination, ordinary settlement and managed handles before expanding installed bindings; M7 gates direct Document integration.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Prerequisites and split ownership
 
 Consume the [installed data lifecycle](03-live-storage-and-sql-cutover.md),
 [statement results](04-statement-results-and-consumption.md),
@@ -37,106 +46,6 @@ the publication/subscription contract and representative browser/REPL journeys
 over this foundation. Reuse its typed consumption, recovery and cleanup semantics;
 do not introduce UI-specific result protocols or require Station for API access.
 
-## Delivery sequence
-
-1. **Review shared application contracts before package moves.** Map identities,
-   definitions, typed values/codecs, references, credentials, result readers,
-   transactions, accepted-operation handles and execution scopes to their owners.
-   Distinguish pure preparation, reads, independent commits, transaction-scoped
-   changes, native turn proposals and recorded effects. Review side-by-side
-   direct, transaction, recovery and mixed-mode sketches in Python, TypeScript,
-   Rust, Go, Zig and BEAM, then every claimed language. Mark future capability
-   sketches as proposals; executing a later mixed journey is not this gate.
-   Select native error, cancellation, iteration, ownership and cleanup behavior
-   without requiring identical class layouts or scheduling models.
-2. **Extract reusable data implementation from Station adapters.** Give shared
-   Table storage/publication/index and catalog/query clients real Zig package
-   owners under `packages/`, with manifests and direct dependencies. Keep behavior
-   and turn adapters with Station. Runtime apps cannot depend on `sdks/` facades;
-   the kernel remains independent of Station. Migrate current consumers through
-   the package interfaces and preserve their existing qualified behavior. The
-   ordinary client artifact must not require a Station runner or caller-hosted
-   actor merely to use data. Keep pure codecs usable without credentials or I/O.
-3. **Unify bounded client and host infrastructure.** Make data/catalog/query
-   facets compose in one client context while leaving room for subscriptions,
-   effects and service calls from their later owners. Replace mutually exclusive
-   client host modes where they prevent composition. Define principal-sequence
-   coordination, handle/buffer ownership, fair admission, worker/queue bounds,
-   cancellation and joined shutdown. A context need not use one socket or thread;
-   slow queries must not starve control progress. Preserve application-owned
-   native loops and explicit Zig allocator/I/O control. Separate native-host and
-   browser transport, credential and recovery-store profiles.
-4. **Provide ordinary operations and explicit recovery control.** Reuse shared
-   SQL result readers and owner-managed submission/staging/settlement so ordinary
-   calls do not require application upload/poll/continuation queues. Keep
-   prepare/save/dispatch and low-level step control for advanced callers. Specify
-   recovery-store hooks, failures and the guarantee without a store; persist exact
-   prepared work before dispatch when caller-loss recovery is promised. Bind
-   operation keys to scope, content, definition and receipt lifetime. Preserve
-   uncertainty, incomplete results and original identity; a local await is not
-   a durable record, and retry does not authorize new work. Transaction helpers
-   must preserve provisional statement results, explicit commit outcomes and
-   the callback/outbox boundaries from the transaction owner.
-5. **Ship the foundation through representative installed clients.** Qualify
-   direct data/query/transaction and recovery paths in Zig, Python and TypeScript
-   first, including concurrent facets through the shared host. Existing consumers
-   in every affected language migrate coherently; the representative set does
-   not excuse a broken existing binding. Broader new operation/platform coverage
-   remains [M23](23-service-and-sdk-coverage.md); full mixed and Station ergonomics
-   remain [M36](36-programming-model.md).
-   Apply the current-v1 cutover policy to incompatible ABI/stored semantics,
-   regenerate fixtures, reject incompatible saved artifacts, and publish current
-   behavior in caller/component/SDK owners as each slice lands.
-
-## Remaining implementation plan — 2026-11-01
-
-**Source basis:** `origin/main` at
-`c8d060cb2dfcf3bc531ef2e41fcdf7d4f172c2d5`. Deliver ordinary data applications
-through the public Zig, Python sync/async and TypeScript/Node clients on Linux
-x86_64: declare and inspect a Table, write typed values, stream a verified SQL
-result, commit a local transaction and recover the original uncertain operation
-after caller loss. The installed application needs no Station artifact, caller
-actor or application-managed staging/poll queue. KV, Stream, Queue and the
-owner-gated Document facet remain required for full M9 completion.
-
-This is the current execution sequence for the existing P0–P8 work packages.
-It supersedes the incoming-gate assessments and next-step ordering in the
-[October 31 plan](#remaining-implementation-plan--2026-10-31), while preserving
-its delivered work and the [original acceptance matrix](#acceptance-matrix).
-The records cited below qualify their own revisions; they do not establish a
-combined pass at this source. M9 remains **In Progress**.
-
-**Integration update:** the implementation was integrated with `origin/main` at
-`f1c07455b8f3a788e8e91bce9981fae90a0706f6`. Its current-v1 definition cutover
-and shared native/Go Serving caller are part of the integrated baseline; Serving
-coverage does not supply the independent data bindings planned here. Roadmap
-references use the new numbering: asset pipelines are M20, branches M21,
-service/SDK breadth M22 and mixed programming M35. The source assessment below
-retains the original planning revision; the delivered increment is recorded
-[separately](#implemented-context-and-kv-recovery-increment--2026-11-01).
-
-### Source assessment and changed prerequisites
-
-| Owner | Available at this source | Consequence for M9 |
-| --- | --- | --- |
-| M9 shared packages | `transit-data-client`, Fuze `QueryValues`/`NeutralEncoding` and `transit-query-direct` already provide Station-independent Catalog, value and retained-reader owners. The data-client build rejects transitive Station imports. | Finish the binding/package extraction; do not repeat the delivered implementation move or add Catalog beneath the raw client, which would create a cycle. |
-| M9 context | [`Context`](../../packages/zig/transit-data-client/docs/context.md) has bounded Catalog/SQL directories, separate active data/control permits, generation checks, SQL leases and joined closure. It has no admission queue, fairness guarantee or principal allocator. Each SQL facet reserves 40 MiB for its primary/control clients, plus metadata. | Extend the existing context. Managed result/transaction handles and aggregate resource accounting remain work; a lease wrapper alone does not provide them. |
-| M9 persistence | [`LocalRecoveryStore` and `SqlRecovery`](../../packages/zig/transit-data-client/docs/recovery.md) persist frozen SQL submissions and command evidence with explicit process locking, atomic file publication and bounded enumeration. [`Executor.before_submit`](../../packages/zig/transit-sql-client/README.md#persisting-an-original-attempt) already closes the pre-send persistence gap. | Add domain adapters and real-service caller-death schedules. Do not rebuild the hook/store or describe loopback/file tests as installed recovery. Store ownership does not coordinate principal sequences. |
-| M4/M5 | Completed shared statement results and local Table transactions supply bounded readers, authoritative completion, provisional statements, savepoints and original decision recovery. | Compose those owners directly. SQL BEGIN still selects Tables; native mixed selection has a separate explicit contract. |
-| M6 direct KV | [`Catalog.callKV`](../../packages/zig/transit-catalog/docs/direct-kv.md) now declares, mutates, reads, pins and recovers named KV without a writer PID. [Installed KV evidence](../history/qualification/catalog.md#named-direct-kv-cutover--2026-10-31) covers lost replies and node replacement. | KV is available for client composition now. `Context` currently exposes only Table/log/Stream/Queue calls, so add its KV facet and owned recovery adapter. SQL `CREATE KV` remains unsupported. |
-| M6 native transactions | [`DirectTransactionClient`](../../packages/zig/transit-catalog/src/DirectTransactionClient.zig) composes Table/KV state, Stream/Queue appends and offset/ACK settlements. [Installed mixed evidence](../history/qualification/transactions.md#installed-mixed-state-output-and-input-settlement--2026-10-31) recovers original statements and the common decision after two node replacements. | Begin the native transaction facet and recovery integration now. Preserve explicit object/partition selection, one statement sequence and savepoints. The remaining preparation/finalization fault matrix and clean integrated qualification still gate the broader claim. |
-| M6 logs and SQL | Stream/Queue lifecycle, finite reads, claim waits and settlements are implemented. [Installed declaration SQL](../history/qualification/sql.md#stream-and-queue-declaration-sql--2026-10-31) covers DDL and metadata through native SQL, console, PostgreSQL and MySQL. Explicit paired DLQ statements are implemented. | Compose typed payload operations and reuse SQL results for declarations. Workload SQL verbs, retained `STREAM_SLICE`, mixed SQL, automatic DLQ scheduling and installed transfer qualification remain M6 work. |
-| M7 Documents | Logical algebra, `DocumentPartition`, tree/shredding and retained-storage foundations exist; the [public caller and consumer cutover](07-document-storage-and-station-decoupling.md#implementation-plan-for-remaining-work) remains unfinished. | Keep direct Document APIs and transaction participation gated. M7 supplies the minimal public caller and migrates affected consumers; it must not wait for M9's complete language redesign. |
-| M8 gateways | Event-driven recovery and local SQL composition are delivered. [Resumable PG/MySQL command engines](08-gateway-architecture-and-protocol-ingress.md#resumable-command-session-implementation--2026-10-31) now emit neutral requests/output; the installed host still has blocking workers and timer races. [Startup reductions](08-gateway-architecture-and-protocol-ingress.md#installed-startup-reduction-plan--2026-10-31) have paired iteration evidence. | Use the existing SQL client/service seam. CPU-scaled scheduling, socket deadlines, coarse remote execution, broader ingress and final performance gates remain M8 obligations. Measure SDK startup separately from server readiness. |
-| M21 branches | A [read-only immutable single-Table branch](22-branches-merges-and-restore.md#local-table-branch-increment) is available through typed callers with retained definition/data attribution. Whole-catalog and writable branches remain open. | Preserve full branch identity and existing branch reads through extraction. Do not globally force branch one, widen transaction branch support or promise writable/merged branches. |
-
-The [client qualification record](../history/qualification/sdk.md#local-sql-recovery-and-context-leases--2026-10-31)
-includes passing package/native checks and actual-file plus scripted SQL tests.
-It also retains earlier failed/incomplete clean lanes. Recent KV, mixed and SQL
-records likewise distinguish installed schedules from clean co-built lanes.
-Re-run affected gates at the integrated definition; neither unioning old passes
-nor fixing a fixture certifies the new client boundary.
-
 ### Dependency order and completion checkpoints
 
 Keep P0–P8 stable so earlier implementation and evidence remain traceable.
@@ -159,596 +68,6 @@ all of M6–M8, historical catalogs or Station's replacement. Add already availa
 KV/log facets as their adapters pass; do not postpone their shared contract design
 until after ABI publication. Document-specific completion remains conditional on
 M7. A Table-only release cannot close M9.
-
-### 1. Finish the contract and resource baseline
-
-Update the [neutral context decisions](#proposed-neutral-client-context-contract)
-against the implemented context and recovery guides before extending public
-handles. Domain truth stays in
-[data lifecycle](../../contracts/DATA_LIFECYCLE_V1.md),
-[direct operations](../../contracts/DIRECT_TABLE_V1.md),
-[SQL results](../../contracts/SQL_RESULTS_V1.md) and
-[SQL sessions](../../contracts/SQL_SESSION_V1.md).
-Specify which operations prepare pure values, read metadata, commit independently,
-propose transaction work or merely observe accepted work. Map each operation to
-its current capability, authority, cancellation and recovery owner.
-
-Freeze fixtures for exact scope/content identity, five-state cells, wide integers,
-decimal coefficient/scale, definitions and collation descriptors. Review the
-[language sketches](#language-contract-review) against direct writes, bounded
-reads, lost commit replies and cleanup failure in every affected language.
-Generated declarations carry these semantics; SDKs still own idiomatic types,
-iteration and scheduling. Unsupported server/type/participant combinations must
-refuse explicitly rather than falling back to Station or a different operation.
-
-Run the [SDK baseline workloads](#sdk-performance-baseline-and-optimization-gates)
-through currently shipped Zig/Python/Node packages before optimizing. Charge
-the existing 40 MiB SQL facet reserves, recovery buffers, host workers, queues,
-retained batches and language objects separately. Freeze workload-specific
-latency/throughput/memory/control-delay budgets from those measurements. Existing
-console and startup improvements are comparison context, not SDK results.
-
-### 2. Complete context coordination and ownership
-
-Extend `transit-data-client.Context` and its admission owner; retain explicit Zig
-allocator/I/O injection and the existing generation/close checks. Add finite
-queued-admission counts/bytes and deadlines, FIFO within a lane and fair selection
-among eligible facets. Preserve immediate typed refusal as an explicit policy.
-Parked Queue/Stream waits and slow results must leave independent bounded capacity
-for cancellation, lease controls, receipt observation and unrelated facets.
-Use shared `transit-io`/memory owners; do not create a pool per facet.
-
-Coordinate native sequences by realm/principal within the original authority
-instance across participating handles, separately from domain operation IDs and
-SQL client tokens. Use explicit exclusive
-principal ownership for the first profile; external/cross-process allocation
-requires its own owner-qualified contract. A recovery-directory lock or observed
-server counter cannot reserve sequences. Uncertainty blocks only the sequence
-scope whose owner requires it, and credential refresh preserves the original
-identity. Reject conflicting ownership rather than silently assigning new work.
-
-Define managed operation/result/transaction handles with explicit charged bytes
-and generation checks. Closing refuses new data, allows bounded control work,
-joins active native ownership and reports unresolved remote work separately.
-Cancelling the close await leaves a retained owner responsible for joining.
-Keep live memory and native code mappings until their actual lifetime fence;
-do not replace the existing Rust/.NET loader guarantees with a timer.
-
-### 3. Finish ordinary operations and durable recovery
-
-Build bounded domain adapters over `Catalog` and the existing saved-operation
-codecs. Ordinary calls and advanced prepare/save/dispatch/step APIs must share
-one implementation of preparation, staging, admission and observation. Accepted
-execution remains with the service owner; use its bounded public progress calls
-where necessary, without asking applications to operate a continuation queue or
-adding a client-owned durable scheduler. Stop recovery activity when settled.
-
-Use `LocalRecoveryStore` as the first explicit Linux store, with its process-held
-exclusive lock; per-record expiring claims are not a prerequisite. Custom store
-hooks must meet the same exact-original, atomic-update and bounded-enumeration
-contract. Preserve the current SQL adapter and extend recovery to Catalog, direct
-KV, Stream/Queue mutations and transaction controls. Persist original bytes
-before any accepting send and returned staging/statement references before a
-dependent send. Size admission against the whole encoded record; the default
-store budget is not enough for every legal domain payload. Refuse oversized work
-before dispatch or admit it under an explicitly configured bounded budget.
-
-Preserve two independent observations: what the remote owner established and
-whether local evidence was saved. Store failure after a known commit cannot
-become rejection or authorize a new token. Records saved before a send may remain
-unresolved when the owner has no status; absence is not proof of rejection.
-Reopen with current credentials and the exact instance/account/scope. SQL recovery
-observes the original token without replay; other domains use only their specified
-exact-retry operations. Never restore an interactive SELECT by executing it again.
-Without a store, return owned recovery material and promise no caller-loss
-recovery once that material is lost. No implicit expiry or quota-driven forgetting.
-
-### 4. Own results and transactions through the shared context
-
-Compose `Executor`, `ResultSet`, `Window` and `Pending` through managed handles
-above the existing SQL leases. The handle must outlive executor calls and borrowed
-batches; schema/observation, copied windows and transport storage keep distinct
-owners. Reserve a separate control path while a result is held. Verify empty,
-multi-batch and nested values, early close, retained copies, malformed completion,
-session loss and current authorization after buffering. A display limit, transport
-EOF or missing terminal never supplies complete coverage.
-
-Expose explicit begin/statement/savepoint/commit/rollback/inspect/attach controls
-before transaction context managers. SQL Table transactions retain their current
-selection and service-managed tokens. The native facet uses M6's
-`DirectTransactionClient`, explicit object/partition directory and original
-statement requests; it must not widen SQL BEGIN or add another coordinator.
-Preserve provisional counts, common cuts, permanent consumed identities, stale
-workspace-read rejection and final decision versus cleanup progress. Persist
-BEGIN, staged statements, savepoints and decision controls with their distinct
-owner identities. Reattachment is explicit; inspection alone does not attach.
-
-Language scope exit must preserve both an application exception and unresolved
-commit/rollback/cleanup evidence. Never rerun a callback automatically. A mixed
-transaction can atomically settle an input, mutate state and append an intent;
-that does not dispatch an external effect. Keep Document participants refused
-until M7 supplies the same decision obligations.
-
-### 5. Extract the data binding and migrate installed clients
-
-Implement the proposed `packages/zig/transit-data-bindings` and
-`apps/transit-data-host` only after the shared ownership semantics above exist.
-Keep `apps/transit-client-host` usable as the lightweight raw port. One data host
-composes Catalog, SQL and qualified facets with bounded request IDs, work queues,
-frames and output. A slow port consumer must not starve control or cause unlimited
-buffering. Native batch borrows and port-owned copies have separate lifetimes
-and bounds. Pure codecs remain usable without credentials or a running host.
-
-Extract ordinary Catalog/query/value bindings from Station; retain behavior and
-turn actions there. Real libraries own manifests, direct dependencies, generated
-schemas and checks. Runtime code imports shared packages, never `sdks/` facades.
-Client-only installations must actually load/run without Station native images;
-renaming exports is insufficient. Preserve shared type identity when client and
-Station packages are installed together.
-
-Ship the reviewed public Zig, Python sync/async and Node journeys first. Python
-cancellation and Node `AbortSignal` preserve native join ownership and original
-outcomes; iteration uses bounded demand. Migrate every incompatible existing
-language, runtime/browser consumer, generated resource and example in the same
-current-v1 cutover. Internal components can land incrementally; superseded public
-data exports cannot remain as compatibility shims. Replace the shared definition
-identifier for incompatible ABI or stored semantics and regenerate schemas,
-binding resources and signing fixtures together. Keep root `VERSION` and exact
-pins aligned and reject old definitions in native libraries, hosts and saved
-records without deleting recovery material. New language/platform breadth stays
-with M22; preserving an existing affected binding is an M9 obligation.
-
-### 6. Complete data-kind integration and later handoffs
-
-| Facet or later owner | Required M9 integration or preserved extension point | Gate retained by the owner |
-| --- | --- | --- |
-| Direct KV | Add `Context` access, ordinary declare/resolve/mutate/get/pin/release and exact recovery; qualify values above native-turn limits and missing versus NULL. | Reuse the implemented M6 direct caller and native transaction profile. Native resource associations/grants are not direct KV authorization. |
-| Stream | Compose append, finite retained reads/waits, assignment, offset settlement and explicit read release with the same context/store. | Reading or iterator close never commits an offset. Continuous subscriptions and snapshot-to-tail delivery remain M12/M33/M35 work. |
-| Queue | Compose enqueue, original claim/wait recovery, pages, ACK/NACK/extension and payload-read release. Carry original leases through language values. | Wait timeout is not an accepted empty claim; payload-read release is not NACK. Stale leases cannot settle. Automatic DLQ scheduling stays in M6. |
-| Native mixed work | Expose the existing state/append/settlement participant vocabulary and exact decision recovery; add paired transfer after its installed gate. | M6 owns remaining mixed fault qualification and Station/effect consumer migration. A typed variant alone does not qualify an installed transfer. |
-| Document | Integrate M7's shared direct caller, accepted revisions, five-state cells, exact recovery and qualified participant when delivered. | M7 owns public dispatch, the acceptance/consumer cutover and atomic Document participation. Private candidate bytes are not accepted revisions. |
-| [M10](10-standards-and-catalogs.md#delivered-implementation-evidence--2026-10-30) / [M11](11-indexing-and-access-paths.md) | Preserve exact definitions, comparison/type descriptors, operation progress and metadata observation through generated/native APIs. | Standards/helper tests do not establish executable historical catalogs, constraints or indexes. Their durable runtime/SQL integrations stay with those owners. |
-| [M14](14-sql-and-dataflows.md#delivered-implementation-evidence--2026-10-30)–[M17](17-data-centric-compilation-and-specialization.md) | Bounded batch/lease APIs and measured bridge costs must accept later operators without changing logical completion. Preserve finite, captured and maintained lifetimes. | Component dataflow/string helpers do not establish durable activation, a metered service, integrated search or AOT execution. No SDK-side query scheduler. |
-| [M18](18-document-profiles-and-gateway-exchange-lifecycle.md)–[M22](22-branches-merges-and-restore.md) | Keep typed codec and kind/definition/branch attribution extensible; retain the implemented immutable Table branch profile. | Document profiles, spatial/foreign adapters, asset pipelines, writable branches, merge and restore require their own current-v1 integration and proof. |
-| [M23](23-service-and-sdk-coverage.md) / [M36](36-programming-model.md) | Supply independent packages, composable facets and shared recovery semantics. | M22 expands operations/platforms/Flight/browser coverage. M35 owns complete mixed programs, standalone recorded effects, durable subscriptions and typed Station calls. A Node filesystem store proves no browser recovery profile. |
-| [M24](24-formal-semantics-and-correspondence.md), [M25](25-storage-providers-and-concurrency.md)–[M28](28-clustered-execution.md), [M29](29-control-and-policy-plane.md)–[M35](35-recorded-mcp-integrations.md) | Preserve replayable transitions, exact authority identity, current authorization and source-bound public observations. | Formal/distributed, governance, Board, publication and agent integrations do not extend M9's local delivery claim. Board inspection stays read-only. |
-
-### Verification and first implementation changes
-
-Retain the [acceptance matrix](#acceptance-matrix) and
-[performance experiment](#sdk-performance-baseline-and-optimization-gates).
-The following checks are planned work, not results of this planning change.
-
-| Boundary | Required checks |
-| --- | --- |
-| Context and recovery | Owning `zig build test`/`check`; deterministic multi-scope admission/sequence/close traces; allocation failure; disk-full/torn-record/lock/sync failures; SIGKILL the caller before send, after acceptance and before receipt save against a real Transit service. Reopen and reconcile only the original work. |
-| SQL and native participants | Existing SQL result/gateway and `just test::sql-transactions` schedules; `just test::direct-kv`, `just test::direct-state-transaction`, `just test::direct-mixed-transaction`; extend them through the composed client. Include buffered revocation, final lease expiry, lost decisions, retained cuts and cleanup failure. |
-| Logs and declarations | Existing `just test::direct-table-service tables`, `queues`, `stream-maintenance` and `just test::sql-log-declarations`; extend installed clients for original claim recovery, explicit offset/lease settlement and empty/multi-batch metadata. |
-| ABI and installed packages | `just check contracts`, `just bindings::check`, public Zig consumer and independent ABI/port consumers; installed Python/Node catalog feedback plus new context/SQL/recovery journeys; every affected language's complete suite. Test malformed values, incompatible definitions and actual loaded dependency closure. |
-| Resources and progress | Fixed resident budget while retained records exceed caches; counting-allocator checks after warmup for admitted shared hot paths; slow queries/parked waits alongside control and multiple principals. Measure OS/I/O allocations separately from bridge/language allocation and GC. |
-| Integrated revision | Affected committed-source `core`, `storage-query`, `interfaces-sql`, `interfaces-relational`, `sdks-conformance`, `sdks-scripting`, `sdks-systems`, `sdks-managed` and installation/browser lanes selected from the final diff. Preserve failed, skipped and incomplete runs; do not describe selected lanes as complete qualification. |
-
-Use the pinned shells, [SDK inventory](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md),
-[interface schedules](../../tests/interfaces/README.md) and existing
-[task owners](../../tasks/README.md). Register new executable scenarios with their
-actual callers; do not add placeholder success tasks. Record source and artifact
-hashes, toolchains, workload/bounds and raw results in
-[SDK qualification](../history/qualification/sdk.md), linking domain proof owners.
-Promote supported behavior into caller/SDK/component documentation with each
-implementation slice. Run link/whitespace and affected handbook checks, and
-`python3 -B tasks/version.py` after manifest changes.
-
-The next three implementation changes are concrete:
-
-1. Complete P0's source/capability and installed resource baseline; specify the
-   principal/admission and managed-handle transitions over the existing context.
-2. Implement those P2 transitions, add the missing context KV dispatch and its
-   data/control classification, and prove bounded concurrency/close without
-   changing the owning KV semantics.
-3. Add P4's ordinary Catalog/KV recovery adapters and real-service killed-caller
-   proof using the existing store. Build P5's result/native transaction ownership
-   on those transitions before publishing the independent data ABI.
-
-Keep M9 open until the complete installed representative matrix, all promised
-facets and common-revision resource/recovery gates pass. M45/M46 can combine and
-distribute that evidence later; they cannot substitute for M9's own exit gates.
-
-### Implemented context and KV recovery increment — 2026-11-01
-
-The source assessment above remains tied to its recorded base. This increment
-adds `Context.callKV` with the existing direct owner's data/control classification,
-plus opt-in finite admission waits for Catalog, KV/log/Stream/Queue and SQL leases.
-Queue metadata is preallocated, lanes remain separate, eligible waiters keep FIFO
-order and cancelled/expired/closing data waiters release their facet ownership.
-Control waits survive closing until joined. Queue counts bound metadata, not the
-host's stacks, borrowed buffers or whole-process memory.
-
-`KVRecovery` reuses `LocalRecoveryStore` and the existing saved-mutation codec.
-It persists before dispatch, observes the original binding under current rights,
-validates accepted evidence with the storage owner and keeps receipt-storage
-failure separate from the known service outcome. The installed KV schedule now
-kills the caller after acceptance and before reply delivery, removes the old
-standalone fixture save, and replaces both caller and node before recovery from
-the store. The [executed qualification](../history/qualification/sdk.md#bounded-admission-and-direct-kv-recovery--2026-11-01)
-records the passing scoped checks and failed/incomplete broad lanes separately.
-
-P0/P2/P4/P5 remain **In Progress**. Direct data requests use domain operation
-identities and signed proofs, so they do not consume or allocate native principal
-sequences. Native sequence coordination remains required when native commands
-join the context. The resource baseline, aggregate byte accounting, ordinary
-Catalog/log settlement, managed results/native transactions, independent data
-ABI/port, installed Python/Node matrix and Document handoff remain open. This
-increment does not close M9 or substitute local queue tests for host scheduling
-or installed-language evidence.
-
-## Remaining implementation plan — 2026-10-31
-
-Historical source assessment and delivery order, superseded by the
-[November 1 plan](#remaining-implementation-plan--2026-11-01). The implementation
-and qualification records below retain their original scope; incoming KV,
-transaction, SQL and gateway gates describe the earlier source.
-
-**Source basis:** `40917354507bdc38658ad5dca8c8448da6807f02`. This refresh
-sequences the remaining P0–P8 work against the checked-in implementation. The
-[initial plan and extraction records](#implementation-plan--2026-10-29) retain
-their dated evidence; their earlier incoming-gate assessments are historical.
-This planning change establishes no new runtime qualification.
-
-### Implemented context and submission slice
-
-The implementation from this refresh is based on `b60f12154` after
-integrating the latest M8 wire and M21 branch work. It advances P2 and the SQL
-submission prerequisite of P4; it does not complete either work package.
-
-- `transit-data-client.Context` owns bounded, generation-checked Catalog facets
-  over supplied allocator/I/O. Separate data/control admission covers the existing
-  Table/log/Stream/Queue operations. Closing refuses new data work, retains
-  control access until joined, and preserves ownership after timeout/cancellation.
-- SQL facets now compose through explicit context leases over the existing
-  executor. Negotiation, borrowed-result lifetime and cancellation are explicit;
-  primary/control clients retain independent reserves. This advances P5 without
-  establishing managed result handles, shared concurrent response storage or
-  installed language composition.
-- `Executor.Options.before_submit` freezes SQL text, canonical parameters,
-  original token and observed account/instance/database/source/transaction scope
-  before execute. Its borrowed `Submission` excludes session credentials.
-  Callback failure prevents dispatch; recovery validates the original definition
-  and account/instance and uses the existing token observer without replaying SQL.
-- Package tests cover deterministic capacity, allocation failure, stale handles,
-  close races and result ownership. SQL loopback tests check persistence ordering,
-  store failure/cancellation, scope substitution, context denial, lost replies
-  and recovery-record validation.
-- `LocalRecoveryStore` now supplies explicit Linux local-file storage with a
-  process-held exclusive lock, checksummed definition-bound records, immutable
-  original bytes, revision-checked evidence updates, atomic publication and
-  bounded enumeration. `SqlRecovery` connects it to the executor and preserves
-  known command outcomes when receipt persistence fails. Actual-file and loopback
-  tests do not establish real-service caller-loss, power-loss or installed
-  foreign-language qualification.
-
-The [context guide](../../packages/zig/transit-data-client/docs/context.md) and
-[SQL persistence API](../../packages/zig/transit-sql-client/README.md#persisting-an-original-attempt)
-own the current semantics. Remaining work includes P0's representative resource
-baseline, principal coordination, fair queued admission, managed result/transaction handles,
-store process-loss qualification and ordinary Catalog settlement, generated data ABI/host,
-installed language APIs, and each M6/M7 public handoff. The source inventory below
-records the pre-implementation audit; the ordered work packages remain the
-completion gates.
-
-[Executed qualification](../history/qualification/sdk.md#local-sql-recovery-and-context-leases--2026-10-31)
-records the local store and SQL lease checks. The earlier context/submission
-account records native checks, the reproduced baseline CLI diagnostic failure
-and the SQL source-provisioning timeout. Neither clean lane is a complete pass.
-
-The first installed outcome remains a Linux x86_64 application using the public
-Zig, Python sync/async or TypeScript/Node client to declare a Table, inspect its
-definition, write typed values, stream SQL results, commit a local multi-Table
-transaction and recover the original uncertain operation. It requires no Station
-artifact, caller actor or application-managed staging/poll queue. Full M9 closure
-also requires the qualified KV, Document, Stream and Queue facets; Table delivery
-alone does not complete the milestone.
-
-### Current implementation and gaps
-
-| Boundary at this source | Available implementation | Remaining M9 work |
-| --- | --- | --- |
-| Independent data caller | [`transit-data-client.Catalog`](../../packages/zig/transit-data-client/src/Catalog.zig) owns explicit Catalog calls and per-attempt evidence; its build rejects transitive Station imports | Shared context, admission, principal coordination, ordinary completion and durable recovery-store integration. The current handle returns `Busy` on overlap and creates no pool. |
-| Values and direct readers | Fuze `QueryValues` / `NeutralEncoding` and `transit-query-direct` own the extracted deterministic values and retained Table readers | Preserve exact shared types and qualified source lifetimes; remove remaining ordinary data binding/package coupling without moving native-turn helpers indiscriminately. |
-| SQL and transactions | M4's `Executor`/`ResultSet` and M5's local Table transactions are implemented; the Zig SDK exports their owners | Bind them once into the common data context and language APIs. Expose a pre-dispatch persistence boundary for SQL attempts and transaction controls. |
-| Stream and Queue | `Catalog.callLog`, `callStream` and `callQueue` already provide typed lifecycle/payload/recovery operations, finite reads, fenced settlements and bounded waits | Compose these operations into the context and representative clients. New primitive semantics, SQL verbs, atomic DLQ and mixed participants remain M6 work. |
-| KV and Document | M6 has `KVPartition` and KV authority; M7 has direct Document contracts, algebra, `DocumentPartition`, authority and storage-graph foundations | Named direct KV and public direct Document dispatch/caller cutovers remain incoming gates. Neither a storage type nor a generated descriptor establishes an installed API. |
-| Native bindings and ports | Raw ABI/host remain independent. Catalog/relational language APIs still live under Station; Station host modes remain exclusive | Independent data ABI, composable data host, generated resources, language ownership and coherent migration of every affected consumer. |
-| Packaging and qualification | Existing installed SDK schedules and the earlier SQL resource baseline are reusable | Demonstrate actual client-only dependency closure, simultaneous facets, caller-loss recovery and common-revision correctness/resource evidence. |
-
-The [Queue wait evidence](../history/qualification/catalog.md#bounded-public-queue-claim-waits--2026-10-31)
-includes a passing focused installed Queue schedule, a failed clean core lane
-and a later failed Station service deadline. The separate successful recovery
-of that service's original input does not turn either failed run into a pass.
-Reproduce affected baselines before attributing new failures to M9; preserve
-original recovery material and unchanged correctness/deadline assertions.
-
-### Previous milestones and incoming gates
-
-| Owner | What M9 consumes | Dependency boundary |
-| --- | --- | --- |
-| [M1](01-declarative-data-lifecycle.md), [M2](02-storage-and-query-performance.md), Completed | Scoped object/definition identities, frozen work, retention and bounded durable storage contracts | Reuse identities and public callers. No client-owned catalog, storage access, implicit expiry or total-cardinality resident queue. |
-| [M3](03-live-storage-and-sql-cutover.md), In Progress | Installed direct lifecycle, definition changes, retained reads and restart paths | Run client journeys against those installed owners. Remaining M3 qualification stays with M3; a client wrapper cannot repair an unqualified service profile. |
-| [M4](04-statement-results-and-consumption.md), Completed | Command outcomes, one logical result, typed batches, observation and verified terminal coverage | P5 adapts these types rather than introducing another result protocol or parsing SQL text to infer command kind. |
-| [M5](05-transactions-and-atomic-composition.md), Completed for local Tables | Common cuts, provisional DML, savepoints, original decisions and explicit reattachment | Deliver Table transaction APIs now. KV/Document/append/settlement participation requires the separate M6/M7 handoff. |
-| [M6](06-streams-queues-and-durable-runtime.md#work-packages-and-dependencies), In Progress | Existing direct database separation and typed Stream/Queue operations, including waits | Start standalone Stream/Queue composition after the context boundary. Named KV, mixed transactions and the Station consumer replacement remain separately gated. |
-| [M7](07-document-storage-and-station-decoupling.md#remaining-work-packages-and-gates), In Progress | Delivered internal Document foundation; future public caller and atomic consumer replacement | M7 supplies the minimal shared caller/ABI with its cutover. It must not wait for M9's complete host or language redesign; M9 subsequently composes that caller. |
-| [M8](08-gateway-architecture-and-protocol-ingress.md#remaining-implementation-plan--2026-10-29), In Progress | Event-driven recovery, typed local dispatch and selected node SQL co-hosting | Use the delivered local service seam. Configuration handoff, coarse remote execution, transport scheduling and integrated performance remain owner work; qualify each placement before claiming it. |
-
-Do not turn these milestones into an all-or-nothing start gate. P0/P1 and
-deterministic P2 work can proceed immediately. Table/SQL delivery uses the
-implemented M3–M5 owners and selected M8 placement. Standalone Stream/Queue
-facets need their public operation evidence, not a completed Station migration.
-Only mixed participant exposure and dependent Station changes wait for M6/M7
-atomicity. M9 stays open while any promised facet remains unqualified.
-
-### Ordered implementation changes
-
-Keep the existing P0–P8 identifiers. Each change below carries its owning public
-documentation and focused verification; generated declarations are never the
-sole evidence that an operation executes.
-
-1. **Complete P0 with executable contracts and a measured baseline.** Extend
-   `transit-data-client` with neutral context configuration, scoped facet handles,
-   operation knowledge, ownership and recovery-store types. Specify them in a
-   package-owned contract guide before exporting an ABI. Retain domain meanings
-   in `DATA_LIFECYCLE_V1`, `DIRECT_TABLE_V1`, `SQL_RESULTS_V1` and
-   `SQL_SESSION_V1`. Generate shared fixtures for validation failure,
-   pre-dispatch refusal, possible acceptance, known terminal outcome and cleanup
-   failure. Review the existing language sketches against these exact cases.
-   Measure current native, Python and Node startup, processes/threads, reserved
-   memory, copies, completion latency and close/cancel cost with matching
-   installed inputs; the historical console baseline cannot stand in for these
-   client measurements. **Exit:** neutral transitions and negative fixtures
-   execute, package ownership is acyclic, and comparison workloads/budgets are
-   recorded before implementation claims.
-2. **Finish P1 and implement P2's context independently of an ABI.** Keep Catalog
-   below `transit-data-client` and the raw client below Catalog. Compose the
-   existing SQL client and shared `transit-io`/memory reserves above those owners.
-   Supply Zig allocator/I/O injection and one host-owned resource configuration
-   for foreign callers. Add bounded data and control admission, generation-checked
-   handles, per-scope sequence coordination, and `open -> closing -> joined`
-   ownership. A slow SQL fetch or parked Queue/Stream wait must leave capacity
-   for control and unrelated facets. A store claim alone does not allocate a
-   native principal sequence across processes: require explicit exclusive
-   principal ownership or an owner-qualified external allocator.
-   **Exit:** deterministic saturation/cancellation/close tests, counting-allocator
-   checks after warmup and existing Catalog/value/reader regressions pass; one
-   context does not allocate a worker pool per facet.
-3. **Implement P4's frozen-attempt and store boundary before convenience APIs.**
-   Add shared ordinary Catalog preparation/staging/admission/settlement over
-   the existing explicit calls. First extend the shared SQL executor so the
-   original account/instance/token and canonical request can be persisted before
-   its first potentially accepting send. The implemented callback now exposes
-   this ordering; integrate it with the durable store and ordinary Catalog path.
-   Saving only the returned `Outcome` leaves a caller-crash gap. Make ordinary `execute` and advanced
-   prepare/persist/submit consume the same implementation. Freeze the owning
-   fingerprint inputs, selected database/source, parameters, execution mode and
-   applicable transaction/session binding without serializing credentials.
-   Persist subsequent owner references before dependent dispatch. Lost initial
-   SQL replies use the original token and observation owner; a missing status
-   is not permission to recompile or send a replacement statement. Interactive
-   SELECT results remain non-resumable after session loss. Apply this ordering
-   to BEGIN, statements and COMMIT, not only Table writes.
-   The local store and SQL adapter now provide atomic update, exclusive process
-   ownership, bounded paging and private permissions. Add the remaining domain
-   adapters, recovery claims and real-service process-loss qualification.
-   **Exit:** injected failure
-   at each store/send/receipt boundary preserves the original identity; known
-   commitment and failed receipt persistence remain separate observations.
-4. **Implement P5's SQL/result/transaction facet in Zig.** Compose existing
-   `Executor`, `ResultSet`, `Window`, `Pending` and explicit transaction controls
-   under context permits. Keep schema/observation ownership separate from batch
-   borrows, bounded retained copies and transport buffers. A retained result
-   cannot silently monopolize the control connection. Preserve incomplete
-   prefixes, authoritative counts, provisional transaction statements, stale
-   workspace-cursor rejection, original commit decisions and cleanup progress.
-   Define transaction-scope exit before adding context-manager conveniences:
-   explicit commit/rollback can remain unresolved; host cancellation or close
-   establishes neither. Never retry an application callback.
-   **Exit:** real local SQL tests cover empty/multi-batch/nested results, early
-   close, current authorization, lost commit replies and replacement-session
-   reattachment through this composed caller.
-5. **Implement P3's independent data boundary and perform the P6 cutover.**
-   Add the proposed `transit-data-bindings` package with generated context,
-   operation, result/batch, cancellation and shutdown resources. Preserve the
-   lightweight raw-only `transit-client-host`; compose all data facets in one
-   proposed `transit-data-host` executable rather than expanding raw-only
-   dependencies or starting one process per facet. The data host may also expose
-   raw operations through their existing owner. Station's behavior host consumes
-   shared types/bindings where needed; it does not remain the ordinary data API
-   entry point. Bound multiplexed request IDs, frames, queued work and output;
-   prove control progress under blocked reads and a slow stdout consumer.
-   Native borrowed batches and port-owned copies have distinct explicit bounds.
-   Migrate Python and Node public client packages, native distributions and the
-   public Zig SDK with every incompatible affected SDK/runtime/generated
-   consumer in one coordinated current-v1 cutover. Internal components can land
-   first; do not leave old public data exports as forwarding compatibility
-   shims. **Exit:** isolated installed declare/write/query/transaction/recovery
-   programs run with Station artifacts absent; raw and existing affected
-   capabilities still work with matching definitions and type identity.
-6. **Integrate P7 per qualified data kind.** First compose delivered `callLog`,
-   `callStream` and `callQueue` into the same context/store and representative
-   clients. Wait timeout, an accepted empty claim, an incomplete read and a
-   completed read remain different outcomes. Preserve original claim selection,
-   current lease/generation checks and explicit Stream offset settlement.
-   Distinguish Queue payload-read `release` from NACK and from freeing a local
-   page. Iterator close frees local buffers; remote payload-read release and
-   lease settlement remain explicit operations. Add direct KV and Document after
-   M6/M7 deliver their public caller and replacement gates. Qualify each
-   standalone facet separately, then expose transaction participation only when
-   the owning mixed envelope executes. **Exit:** declaration, mutation,
-   bounded read, lost-reply recovery and revocation pass for each promised kind;
-   generated participant variants alone remain refused.
-7. **Complete P8 on one integrated committed revision.** Run the affected
-   installed language matrix, actual local and claimed remote gateway paths,
-   caller/store/process-loss faults and resource comparisons. Carry the
-   [acceptance matrix](#acceptance-matrix) into registered schedules, including
-   preserved raw/Station consumers and incompatible-definition rejection.
-   Promote supported APIs and limits to caller/SDK references, component guides
-   and language docs as each slice lands. **Exit:** all P0–P8 obligations,
-   including gated P7 facets, have attributed evidence; update the milestone
-   header and roadmap index together only then.
-
-The immediate reviewable change is step 1 plus deterministic context admission
-types from step 2, followed by the SQL frozen-attempt seam from step 3. Do not
-begin by moving Python/Node imports: their package boundary cannot become
-independent until the shared data ABI and its complete dependency closure exist.
-P3 follows the shared P4/P5 semantics even though its numeric label is earlier;
-those labels identify work packages, not a requirement to publish adapters first.
-
-### Later milestones and extension boundaries
-
-| Later owner | Foundation M9 must leave usable | Work retained by that owner |
-| --- | --- | --- |
-| [M10](10-standards-and-catalogs.md), [M11](11-indexing-and-access-paths.md) | Lossless logical values and orthogonal type/collation/codec descriptors; exact definitions, pins, operation progress and diagnostics | Historical interpretation, constraints and index/rewrite operations. Support follows the executed owner, not a type tag or parser capability. |
-| [M14](14-sql-and-dataflows.md), [M15](15-data-structures-and-performance.md), [M16](16-vectorized-strings-and-search.md), [M17](17-data-centric-compilation-and-specialization.md) | Bounded result batches, transferable ownership, measured bridge costs and distinct computation lifetimes | Managed computation activation, query/search operators, resource policies and compilation. No SDK scheduler, result-materialization requirement or baked-in storage/vector page size. |
-| [M18](18-document-profiles-and-gateway-exchange-lifecycle.md)–[M22](22-branches-merges-and-restore.md) | Exact kind/definition/branch attribution, five-state values and owner-extensible typed codecs | Document profiles, spatial types, foreign relations and branches. Preserve branch fields while refusing unsupported branches; do not add executable placeholders or silently assume all references mean branch one. |
-| [M23](23-service-and-sdk-coverage.md) | Independent client packages, shared ABI/port contracts and representative installed journeys | New language, service, browser, Flight/ADBC and platform breadth. Existing affected bindings still migrate in M9; Node filesystem recovery proves no browser profile. |
-| [M24](24-formal-semantics-and-correspondence.md), [M25](25-storage-providers-and-concurrency.md)–[M28](28-clustered-execution.md) | Replayable deterministic context/knowledge transitions and original authority/instance identity | Formal correspondence and distributed/provider/failover qualification. Reconnecting to a different authority never silently resubmits accepted work. |
-| [M29](29-control-and-policy-plane.md)–[M33](33-mcp-service-and-apps.md) | Current authorization and source-bound, bounded observations through shared public operations | Enterprise identity, published resources/investigations, reviewed changes, Board and MCP. Runtime consumers use shared packages; Board inspection keeps its read-only grant. |
-| [M34](34-reactive-context-and-agent-activation.md)–[M36](36-programming-model.md) | Composable facets, shared values, original-operation recovery and explicit transaction/effect boundaries | Durable subscriptions, standalone recorded effects, typed Station calls and full direct/Station/mixed journeys. Finite Stream waits do not establish continuous subscriptions. |
-| [M45](45-sql-grammar-and-dialect-ergonomics.md), [M46](46-qualification-and-benchmarks.md), [M47](47-releases.md) | Version-bound generated resources, precise capability reporting, installed examples and reproducible measurements | Grammar harmonization, combined qualification and distribution. M9 cannot defer its own installed correctness or matching artifact checks to release work. |
-
-### Verification and delivery checklist
-
-Use the pinned development shells and existing owners in
-[installed SDK checks](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md),
-[SQL interfaces](../../tests/interfaces/README.md) and the
-[task reference](../../tasks/README.md). Extend their scenarios and inventory
-with the new context/store/data-client journeys; do not invent successful
-placeholder tasks. Planned checks below are not executed evidence.
-
-| Change | Focused checks and required evidence |
-| --- | --- |
-| P0/P1/P2/P4 shared types, context and store | Owning package `zig build test`/`check`; independent failure-transition fixtures; allocator fault injection; real disk store reopen/torn-write/disk-full/concurrent-owner tests; retained Catalog and direct-reader regressions |
-| P3 boundary/cutover | `just check contracts`, `just bindings::check`, independent ABI and port consumers, foreign/missing-definition refusal, stale handles, malformed values, bounded frames and joined close |
-| P5 SQL/transactions | SQL client/result package checks and existing gateway/transaction schedules; inspect original receipts after lost replies, verify denied buffered disclosure, no snapshot splice and no callback replay |
-| P6 installed consumers | `just bindings::feedback python --scope catalog` and `just bindings::feedback node --scope catalog` for the existing boundary; extend installed schedules for new context/SQL/store journeys; run the public Zig SDK and full affected language suites before claiming the cutover |
-| P7 facets | `just test::direct-table-service tables` (includes Stream operations), `just test::direct-table-service queues` and `just test::direct-table-service stream-maintenance`, plus new representative language schedules; add KV/Document/mixed-participant schedules only with those public owners |
-| P8 integration | Selected `just ci clean --lane core`, `--lane storage-query`, `--lane interfaces`, `--lane sdks` and installation/consumer lanes affected by the final diff, at committed HEAD; retain failed and skipped results distinctly |
-| Documentation and packaging | `python3 -B tests/runner/docs.py`, whitespace checks and affected handbook checks; `python3 -B tasks/version.py` after manifests change; isolated installation and loaded-artifact checks |
-
-Resource acceptance compares identical data, server revision, durability,
-authorization and result consumption. Report cold startup separately from warm
-steady state, native backing allocations separately from language objects/GC,
-and completion/settlement separately from transport latency. Increase retained
-rows and operations past cache/page capacity at a fixed resident budget; no
-resident-memory term may grow with retained cardinality. Exercise slow reads
-alongside Catalog work, parked waits, transaction controls and multiple principals. Record
-concurrency, byte/queue limits and maximum observed control delay; do not call
-admission fair merely because a single request completes. Set regression budgets
-from the P0 baseline before comparing candidates, and retain regressions openly.
-
-Record runtime results in [SDK qualification](../history/qualification/sdk.md)
-with source, artifact hashes, toolchains, commands, workloads and raw reports;
-link SQL/transaction/catalog/performance owners for their evidence. The repository
-documentation check validates this plan's links and fences only.
-
-## Implementation plan — 2026-10-29
-
-**Source basis:** committed checkout `607c53fbace7bfb25ab5b4a119d5e84d4b49fbff`,
-refreshed from the initial `b8aab78fb` audit after M8's first recovery slice
-merged as PR #235 during this review. This is a source and contract assessment,
-not new executed qualification. M8 is `In Progress`: foreground settlement and
-event-driven recovery are implemented, while typed dispatch, co-hosting, coarse
-remote execution and the remaining ingress/qualification gates stay open.
-Further unmerged work is outside this source basis. The initial implementation
-slice below starts M9 without claiming its remaining gateway or data-kind gates.
-
-**Integration refresh:** the value/reader slice is rebased onto
-`d64ebb7ce78346f83b96e81d498e38c90e591999`, including M8's PR #239. Typed
-signed Table/native dispatch and installed node SQL co-hosting are now delivered
-for the selected path. Configuration/reload still belongs to the installation
-gateway; coarse remote execution, the remaining transport work and full placement
-qualification stay open. Consume this partial handoff without treating P2a–P2c
-as complete. The retained resource comparison below predates co-hosting and
-measures the historical remote gateway placement, not this rebased runtime.
-
-### Starting point and selected outcome
-
-An ordinary installed application should declare a Table, inspect its exact
-definition, write typed values, stream a finite SQL result, compose a local
-Table transaction and recover the original uncertain operation without importing
-Station, running a handler, allocating a caller actor or implementing an
-upload/poll loop. Retain explicit low-level controls for applications that need
-them. The initial representative targets are Zig, Python sync/async and
-TypeScript on Node, on the currently supported Linux x86_64 installation profile.
-
-| Evidence at the source basis | Consequence for this implementation |
-| --- | --- |
-| [Catalog](../../packages/zig/transit-catalog/README.md), [direct Query](../../packages/zig/transit-query-direct/README.md) and SQL already exclude Station from their database implementation | Preserve that extraction. Do not redo the old package assessment in M35 or move every `Table*` file merely because it remains in Station. |
-| [Station exports](../../packages/zig/transit-station/src/root.zig) still include Table, Publication and ImmutableIndex helpers; [Query](../../packages/zig/transit-query/build.zig.zon) still composes Station and Station Document | Classify remaining reusable code separately from native-turn, captured-query and behavior adapters. Removing an import alone does not preserve their accepted-work or atomicity contracts. |
-| [M4's shared client](../../packages/zig/transit-sql-client/README.md) supplies `Executor`, `ResultSet`, bounded windows, uncertainty and cleanup; [M5](05-transactions-and-atomic-composition.md#closeout--2026-10-28) is completed for local Table transactions | Bind these implemented owners. Do not create a new SDK result protocol or transaction coordinator. Native KV/Document, Stream/Queue and Station transaction participants remain later owner work. |
-| [Python catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/catalog.md) and [TypeScript catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/catalog.md) expose direct operations from Station packages; existing SDK catalog users drive prepare/stage/admit/execute themselves | Move ordinary data APIs into the client packages and add shared completion helpers, preserving advanced saved-intent controls and exact identities. |
-| [Raw ABI](../../packages/zig/transit-client/docs/bindings.md) and [client host](../../apps/transit-client-host/README.md) are already independent; [Station host](../../apps/transit-station-host/README.md) has exclusive catalog/query/behavior/codec profiles | Preserve raw-only use while adding a composable data context. Avoid requiring one child process and I/O pool for each facet. |
-| [M8 recovery evidence](../history/qualification/sql.md#event-driven-sql-recovery--2026-10-29) qualifies foreground pending settlement and event-driven recovery; the [matched comparison](../history/qualification/performance.md#event-driven-sql-recovery--2026-10-29) records zero post-statement idle upstream calls alongside write-latency regressions | Consume this delivered owner. Do not rebuild its recovery loop in clients or treat less idle traffic as proof that the latency target is met. |
-| [M7](07-document-storage-and-station-decoupling.md#implementation-plan-for-initial-document-decoupling) has delivered the deterministic `transit-document` core and private `DocumentIndex` staging | This is not a public `DocumentPartition` service. Gate direct Document APIs on acceptance, retention, authorization and the coordinated consumer cutover. |
-| [M15](15-data-structures-and-performance.md#implementation-plan-for-issue-194) and the SQL client already establish reusable reserves and explicit batch/statement lifetimes | Reuse those primitives and measure all added bridge/host costs. A new context must not reintroduce per-facet pools or per-row backing allocation. |
-
-The first Table/SQL slice can ship before all of M6/M7. It is an intermediate
-foundation gate, not completion of every declared data facet. P7 below requires
-the owner-qualified KV/Document/Stream/Queue profiles and preserves their
-remaining dependency gates. M22 owns broader new language, operation and
-platform coverage; M35 owns complete mixed programs and Station ergonomics.
-Existing affected bindings must migrate in the relevant cutover regardless of
-whether they are in the representative new-feature set.
-
-### Coordination and incoming gates
-
-| Owner and status at the source basis | Handoff consumed by M9 | Work that can proceed and gate that remains |
-| --- | --- | --- |
-| [M3](03-live-storage-and-sql-cutover.md), In Progress | Installed catalog/data lifecycle, exact retained reads, maintenance/restart evidence and single-executable packaging | Inventory and Table API work can start now. Reuse the installed lifecycle schedules; M9 does not close M3's remaining storage/performance gates. |
-| [M4](04-statement-results-and-consumption.md), Completed | Logical results, observation evidence, borrowed batches and terminal counts | P0/P5/P6 use the current result owner and its failure semantics directly. |
-| [M5](05-transactions-and-atomic-composition.md), Completed for local Tables | Signed controls, provisional results, savepoints, original transaction handle, common cuts and explicit reattachment | P5 exposes the selected profile. Preserve whole-Table conflicts, explicit decision/cleanup and unsupported-participant refusal; do not assume reserved participant tags execute. |
-| [M6](06-streams-queues-and-durable-runtime.md), In Progress | Delivered database/SQL decoupling; future direct KV, Stream/Queue operations and state/input/output transaction composition | P1 preserves the delivered database boundary. P7 waits for native operations, recovery evidence and the Station atomicity migration where affected. |
-| [M7](07-document-storage-and-station-decoupling.md), In Progress | Shared Document semantics now; direct Document lifecycle and public replacement later | Reuse its types without copying merge logic. Do not expose private staged roots as accepted revisions or implement a temporary Station-backed direct Document API. |
-| [M8](08-gateway-architecture-and-protocol-ingress.md#implementation-plan--2026-10-28), In Progress | Delivered foreground settlement/event-driven recovery and selected typed local dispatch/node co-hosting; configuration handoff, coarse remote submission, transport/control lanes and sans-I/O work remain | P0/P1 and deterministic context work can proceed. P4–P6 consume the delivered local seam while preserving M8's remaining P2a–P2c and applicable P3/P4 gates. P8 needs those qualified paths, not completion of unrelated Flight/Serving or new data-kind coverage. |
-| [M15](15-data-structures-and-performance.md), In Progress | Memory/I/O reserves, accounting definitions, current SQL result lifetimes and regression measures | Share allocator/context changes and baseline workloads. M9 owns new client/bridge overhead; M14 owns broader database optimization and scorecards. |
-| [M23](23-service-and-sdk-coverage.md), In Progress | Existing Go raw and SDK/console coverage | Preserve existing installed consumers during migration. New parity follows this foundation instead of extending the Station-shaped data bridge. |
-| [M24](24-formal-semantics-and-correspondence.md#t2-statement-results-disclosure-and-uncertain-settlement), In Progress | Result/settlement models and implementation correspondence | Supply deterministic context/recovery transitions and replay fixtures; do not wait for all formal work or claim full refinement from bounded checks. |
-| [M32](32-board-reimplementation.md), In Progress | Public catalog/SQL/browser consumers | Migrate shared boundary changes with their consumers, preserving read-only inspection and browser-specific credentials. Board runtime code never imports consumer SDKs. |
-| [M47](47-releases.md), In Progress | Installed native/client packaging and release checks | Add matching generated resources and independent artifacts to current installation checks. New platforms and registry publication remain release/coverage work. |
-
-Agree the M8 handoff before changing common code:
-
-- The gateway owner owns `DatabaseRuntime`, service placement, session recovery,
-  ingress pumps and wire-codec refactoring. M9 owns caller composition, native
-  bindings, recovery-store integration and language adapters. Changes to
-  `transit-sql-client`, `transit-io`, result lifetimes or generated definitions
-  need one coordinated implementation and fixture update.
-- Record the actual statement/control/recovery operations, capabilities,
-  deadlines, cancellation behavior, session/instance binding and result leases
-  in the owning contracts. Do not code against provisional `DatabaseHost` names
-  or import server runtime/storage implementations into a SQL client.
-- Preserve the delivered recovery distinction: a verified terminal data outcome
-  can coexist with pending accounting or transaction cleanup. Status remains
-  observation-only. Client cancellation, a failed receipt-store update or lost
-  reply must not withdraw known completion or allocate replacement SQL.
-- Ordinary SQL submission executes once through the shared client and M8's
-  server-owned runtime. The remote placement's coarse submission is not a
-  promise that fetching all rows or observing an uncertain outcome uses one
-  exchange. Bounded observation through the existing settlement owner remains
-  valid; new periodic SDK recovery daemons do not.
-- Typed Table operations keep their owning catalog contract. If a new coarse
-  typed submission is needed, specify it with Catalog/M8 first; hiding the old
-  server orchestration cascade in a language wrapper does not meet that gate.
-  Advanced staging controls remain explicit and bounded.
-- Qualify co-hosted and supported standalone gateway paths against the same
-  installed workload. Rebase the source inventory when the M8 handoff lands;
-  earlier request-count/latency observations are historical baselines, not
-  measured improvements for the new clients.
-
-M7's direct contract and minimal shared Zig caller/ABI seam must not wait for
-this milestone's complete context or language consolidation. M7 owns the atomic
-public Document replacement and its affected-consumer migration; M9 then
-composes that qualified caller into the common context. M8 hosts only qualified
-routes. This ordering avoids a cycle in which M7 waits for M9 while M9 P7 waits
-for M7. The same rule applies to M6's new primitive/participant handoffs.
 
 ### SDK performance baseline and optimization gates
 
@@ -795,9 +114,9 @@ where attribution supports them. Re-run correctness/recovery and all affected
 language consumers with each shared change. Report SDK improvements against their
 own baseline; #211's historical SQL target is not a blanket SDK speedup claim.
 
-#### SDK performance implementation sequence — 2026-11-01
+#### SDK performance implementation sequence
 
-The [November 2 performance implementation plan](08-gateway-architecture-and-protocol-ingress.md#next-performance-implementation-after-milestones--2026-11-02)
+The [November 2 performance implementation plan](08-gateway-architecture-and-protocol-ingress.md#next-performance-implementation-after-milestones)
 refreshes the implementation order at `095544060`, after the owned-result
 definition cutover and encoded-string/Document construction merges. Rebuild
 matching installed artifacts before new measurements. Its R1/C4a work preserves
@@ -808,7 +127,7 @@ authority and saved-operation changes precede language adapters. Keep exact and
 fresh read measurements separate and retain original release uncertainty.
 
 **Status: In Progress within P0/P8.** Coordinate with the
-[M8 post-merge review plan](08-gateway-architecture-and-protocol-ingress.md#post-merge-performance-delivery-plan--2026-11-01)
+[M8 post-merge review plan](08-gateway-architecture-and-protocol-ingress.md#delivery-checklist)
 at merged source `86df3afb5`. Its F0/R1/V2/C4/Q8 packets define baseline,
 reliability, build-time validators, shared-client optimization and final budgets.
 Source-attributed measurements and clean conformance checks have distinct scope;
@@ -964,120 +283,6 @@ owners only where the operation requires it. Apply the current-v1 cutover policy
 to incompatible ABI or saved semantics, regenerate signing/schema/binding
 fixtures together, and reject missing/foreign definitions before dispatch.
 Do not add v2, dual decoders or old Station import shims.
-
-### Reviewable work packages
-
-P0 and P1 are **In Progress** through the initial extraction below. P2 and P4 are
-**In Progress** through the context/submission slice, and P5 through explicit
-SQL leases; P3 and P6–P8 remain
-**Planned**. Contract work and independent internal pieces may overlap, but a
-dependent public adapter cannot advertise an unqualified operation.
-
-| Package | Reviewable result | Prerequisites | Exit gate |
-| --- | --- | --- | --- |
-| P0 | Contract inventory, language sketches, capability matrix and measured baseline | Current M3–M8 owners | Operation, ownership, recovery and package decisions are explicit before moves/adapters |
-| P1 | Reusable data ownership and acyclic package graph | P0; coordinate M6/M7 extraction | Existing affected semantics preserved; direct foundation builds without Station |
-| P2 | Bounded shared context and principal coordination | P0/P1; M8/M14 resource agreement | Concurrent facets, fair control progress and joined close under deterministic faults |
-| P3 | Data ABI/port and generated resources | P0–P2; P4/P5 shared semantics before public adapters | Independent native/port consumers validate handles, values, errors and compatibility |
-| P4 | Ordinary data operations and exact recovery-store integration | P0–P2; relevant M8/Catalog handoff | One shared prepare/dispatch/settle implementation survives caller/store/transport failures |
-| P5 | Shared SQL and transaction consumption | P0–P2; delivered M4/M5 and M8 execution boundary | Complete/incomplete results and original transaction decisions preserved through the bridge |
-| P6 | Installed Zig, Python and Node foundation; affected-binding migration | P3–P5 | Direct Table/query/transaction/recovery applications run without Station artifacts |
-| P7 | Owner-gated KV/Document/Stream/Queue facets | P1–P6 plus each M6/M7 public and transaction cutover | Each claimed facet uses the direct owner with its exact lifecycle, authority and recovery evidence |
-| P8 | Common-revision qualification and public documentation | P1–P7 plus relevant installed M3/M8 gates | Acceptance matrix passes; artifacts, supported profiles and remaining exclusions agree |
-
-### Initial implementation slice — catalog caller ownership
-
-The first slice introduces
-[`transit-data-client`](../../packages/zig/transit-data-client/README.md) with a
-real direct Catalog caller and migrates `CatalogAbi` to consume it. The public
-Zig SDK exports the exact shared module. Transport/local-intent ownership and
-per-call mutation evidence leave Station's ABI implementation; canonical data
-operations, validation and acceptance remain with Catalog. Existing native ABI,
-port actions, saved work, definition identifier and language APIs are unchanged.
-This is an internal ownership extraction plus a Zig API, not the P6 public
-language-package cutover or an alternate catalog protocol.
-
-The extraction uses these already-defined contract boundaries:
-
-| Operation class | Owner and inspectable result | Extraction rule |
-| --- | --- | --- |
-| Load/forget and local capabilities | `DirectTableBridge` local immutable intent/summary and generated capabilities | No network or permission assertion; failed replacement preserves prior intent |
-| Compile/prepare/preview | Catalog lowering and current authorized metadata | Separate local validation from reads; no admission or automatic dispatch |
-| Stage/admit/execute/cancel | Original direct binding, accepted owner observation and per-call attempt evidence | Preserve explicit steps and frozen work; neither transport failure nor output-copy failure establishes rejection |
-| Metadata, dependency and retention operations | Existing exact definitions, current policy and saved pin owners | Owned output survives client close; closing local transport never releases durable pins |
-| SQL and transactions | Existing `transit-sql-client` and M4/M5 | No new adapter, scope or recovery loop in this slice; M8 execution handoff remains required |
-
-`Catalog` takes caller-owned allocator/I/O and starts no pool. The ABI retains
-its existing host-owned pool, status mapping and joined-call responsibilities.
-This permits shared I/O composition but does not establish P2 admission fairness,
-principal-sequence coordination or a unified catalog/SQL context. No native
-artifact or ordinary API has been added for Python/Node yet.
-
-The P0 language review direction is recorded below; names are proposed vocabulary,
-not shipped foreign-language signatures. Each design must retain original work
-and distinguish provisional statement results from the final transaction decision.
-
-| Language | Direct and result use | Transaction and recovery use |
-| --- | --- | --- |
-| Zig | Explicit allocator/I/O, owned outcomes and scoped borrowed batches | Explicit controls and original handles; caller-owned durable store hook |
-| Python | Context-managed sync/async clients and iterators with exact Python integers | Explicit decision on scope exit; exceptions retain original recovery material and cleanup failure |
-| TypeScript/Node | Promise operations, async iterators, validated tagged cells and `bigint` | AbortSignal stops waiting without inferring rollback; store/recover exact original operation |
-| Rust | Exclusive client borrows, owned handles and iterator-scoped batch borrows | Typed provisional/decision outcomes; dropping a future cannot free active native ownership |
-| Go | Context-aware operations on bounded native workers and explicit result close | Context cancellation preserves uncertainty; original handles/store survive goroutine lifetime |
-| BEAM | Supervised port ownership, immutable records/structs and bounded requests | Monitor/timeout is host evidence; recover the recorded operation without rerunning a callback |
-
-The following slice extends P0 with the affected-language ownership review and
-context/store decisions, and P1 with the remaining query/value inventory and
-selected extraction. It does not wait for M8's pending P2 transport
-interfaces because it preserves the existing direct caller operations. It does
-not qualify new coarse submission, automatic settlement, SQL/transaction
-conveniences or the KV/Document/Stream/Queue facets.
-
-### Value and direct-reader extraction
-
-**Audit basis:** `cf6f5ab533b01b15b141f74f20ffe42c1168d95d`, including the
-merged Catalog extraction. This slice implements the moves in the following
-source inventory and selects the neutral ownership contract below before adding
-a context ABI. Fuze owns `QueryValues` and the shared `NeutralEncoding` helpers;
-`transit-query-direct` owns the relational bridge and Table history reader.
-The contract is proposed; it does not describe an implemented context, recovery
-store, ordinary foreign-language SQL API or new server capability.
-
-| Audited boundary | Decision and consumer migration |
-| --- | --- |
-| Fuze `LogicalCodec`, `LogicalJson`, `Types` | Already pure canonical owners. Make the Station logical ABI wrapper import Fuze directly; preserve its buffer/status boundary and every existing language codec. |
-| Query `Values` columns, scalar/cell projections, predicates and plans | Move deterministic conversion to Fuze `QueryValues`, preserving exact types, errors, collations, integers and allocator ownership. Query continues to compose those types with source/bundle declarations. |
-| Station Document `JsonValues` integer/hex helpers | Move the shared conversion implementation with those values; retain the Document reference adapter with its current accepted-revision owner. Preserve existing error names and bytes. |
-| Query `Values.Source`, `Capture`, `Bundle`, `Limits` and `Action` | Retain with captured/native query composition: they bind `SourceDefinition`, publication identity, requester authorization and legacy KV/Document decoders. They are not the ordinary SQL result model. |
-| Query `RelationalBridge` | Move its direct retained-Table session, pages, budgets and disclosure rules into `transit-query-direct`; migrate the composed Query export to that exact module. |
-| Query `TableChangeReader` | Move the existing direct history reader into `transit-query-direct`; preserve original history acquisition, checkpoint and explicit release rules. |
-| `QueryAbi`, `QueryBridge`, Query `Bridge`, `Workspace`, `RelationalCaller`, `ApiDiagnostic` | Retain mixed captured/interactive hosting and diagnostic composition. Do not rename this closure into the independent data client. A later data boundary binds SQL's existing `Executor` and `ResultSet`. |
-| Station `TableData`, `TableCandidate`, `TablePages`, `TableHead`, `TableHistory`, `TableChanges`, `TableReader` | Retain native-turn resource readers, candidate state and history adapters. Direct storage/query owners already exist separately; moving these aliases would not replace their accepted-turn semantics. |
-| Station `TableCreation`, `TableWrite`, `TableStatement`, `TableCleanup`, `TableAlter` | Retain native Table lifecycle/turn controls until their owning atomic migration. They are not a second direct Table commit owner. |
-| Station `Publication`, `PublicationReference`, `PublicationParts`, `PublicationUpload`, `ImmutableIndex` | Retain accepted native-resource publication and immutable index composition used by behaviors, captured jobs and Station Document. Pure hashing alone does not make the lifecycle a database primitive. |
-
-Affected native consumers are the Station ABI/exporters and port, Query's bundle,
-relational and captured adapters, Board, CLI, query host, SQL captured integration
-and Flight. They consume the same exported types after extraction. The Zig SDK
-adds the independent direct Query module and verifies shared type identity.
-Python, Node, Rust, Ruby, C/C++, Java, .NET and Erlang/Elixir retain their current
-ABI/port operations and generated resources; Go remains a raw-client consumer.
-No language receives an additional operation merely because its generated
-schema mentions a shared type. Contract drift and independent ABI/port fixtures
-must remain unchanged for this package-only extraction.
-
-P0/P1 remain **In Progress**. The context/store decisions below still need
-executable neutral types, failure schedules and reflected ABI resources before
-P2/P3 adapters land. The installed SQL baseline covers the current console and
-owned service processes; per-language native/port startup, allocation reserves,
-cancellation and joined-close measurements remain part of P0/P8. The future data
-bridge and shared catalog/SQL context are not supplied by these package moves.
-
-The [installed SQL resource baseline](../history/qualification/performance.md#shared-client-resource-baseline--2026-10-29)
-records 47 verified statements in both arms with matching measurement drivers,
-8 owned processes and 9 console threads. It retains the observed slower
-candidate timings and shared-host limits; it establishes no resource-sharing
-improvement or zero-allocation claim.
 
 ### Proposed neutral client-context contract
 
@@ -1427,6 +632,248 @@ then the affected installed language matrix and actual gateway paths at one
 committed revision. Preserve prior failures and report unavailable/skipped
 profiles separately.
 
+### Later consumers and scope boundaries
+
+- [M10](10-standards-and-catalogs.md) and
+  [M11](11-indexing-and-access-paths.md) extend exact definitions, historical
+  interpretation, constraints and index progress through these types and
+  operation handles. No SDK-owned index scheduler or alternative snapshot truth.
+- [M14](14-sql-and-dataflows.md),
+  [M18](18-document-profiles-and-gateway-exchange-lifecycle.md),
+  [M19](19-geospatial-and-spatio-temporal-computing.md) and
+  [M22–M22](22-branches-merges-and-restore.md) extend computation, Document profiles,
+  geospatial/spatio-temporal computing, foreign data and branches through their own contracts. Reserve composition
+  points, not executable placeholder APIs or hardcoded branch-one assumptions
+  in otherwise neutral references.
+- [M23](23-service-and-sdk-coverage.md) expands language/service/platform parity,
+  including Flight/ADBC and browser/reactive profiles. M9's Node host/store and
+  native Arrow ownership do not establish those interfaces.
+- [M28–M28](28-clustered-execution.md) own provider/distributed placement and
+  failover. A client must preserve instance/audience/definition and original
+  identity; automatic failover cannot silently resubmit against another authority.
+- [M29–M29](29-control-and-policy-plane.md) consume shared current authorization,
+  publication and bounded observations. M9 neither adds enterprise identity nor
+  broadens Board's inspection grant or invents a UI/MCP configuration authority.
+- [M34](34-reactive-context-and-agent-activation.md),
+  [M35](35-recorded-mcp-integrations.md) and
+  [M36](36-programming-model.md) add durable subscriptions, standalone recorded
+  effects, typed Station calls and full mixed/behavior journeys. Context
+  composition and shared values land here; those later capabilities do not.
+- [M46](46-qualification-and-benchmarks.md) and
+  [M47](47-releases.md) combine evidence and distribution at a release revision.
+  M9 still requires its own installed acceptance before that later qualification.
+
+## Delivery checklist
+
+- [ ] [1. Finish the contract and resource baseline](#1-finish-the-contract-and-resource-baseline).
+- [ ] [2. Complete context coordination and ownership](#2-complete-context-coordination-and-ownership).
+- [ ] [3. Finish ordinary operations and durable recovery](#3-finish-ordinary-operations-and-durable-recovery).
+- [ ] [4. Own results and transactions through the shared context](#4-own-results-and-transactions-through-the-shared-context).
+- [ ] [5. Extract the data binding and migrate installed clients](#5-extract-the-data-binding-and-migrate-installed-clients).
+- [ ] [6. Complete data-kind integration and later handoffs](#6-complete-data-kind-integration-and-later-handoffs).
+
+### 1. Finish the contract and resource baseline
+
+Update the [neutral context decisions](#proposed-neutral-client-context-contract)
+against the implemented context and recovery guides before extending public
+handles. Domain truth stays in
+[data lifecycle](../../contracts/DATA_LIFECYCLE_V1.md),
+[direct operations](../../contracts/DIRECT_TABLE_V1.md),
+[SQL results](../../contracts/SQL_RESULTS_V1.md) and
+[SQL sessions](../../contracts/SQL_SESSION_V1.md).
+Specify which operations prepare pure values, read metadata, commit independently,
+propose transaction work or merely observe accepted work. Map each operation to
+its current capability, authority, cancellation and recovery owner.
+
+Freeze fixtures for exact scope/content identity, five-state cells, wide integers,
+decimal coefficient/scale, definitions and collation descriptors. Review the
+[language sketches](#language-contract-review) against direct writes, bounded
+reads, lost commit replies and cleanup failure in every affected language.
+Generated declarations carry these semantics; SDKs still own idiomatic types,
+iteration and scheduling. Unsupported server/type/participant combinations must
+refuse explicitly rather than falling back to Station or a different operation.
+
+Run the [SDK baseline workloads](#sdk-performance-baseline-and-optimization-gates)
+through currently shipped Zig/Python/Node packages before optimizing. Charge
+the existing 40 MiB SQL facet reserves, recovery buffers, host workers, queues,
+retained batches and language objects separately. Freeze workload-specific
+latency/throughput/memory/control-delay budgets from those measurements. Existing
+console and startup improvements are comparison context, not SDK results.
+
+### 2. Complete context coordination and ownership
+
+Extend `transit-data-client.Context` and its admission owner; retain explicit Zig
+allocator/I/O injection and the existing generation/close checks. Add finite
+queued-admission counts/bytes and deadlines, FIFO within a lane and fair selection
+among eligible facets. Preserve immediate typed refusal as an explicit policy.
+Parked Queue/Stream waits and slow results must leave independent bounded capacity
+for cancellation, lease controls, receipt observation and unrelated facets.
+Use shared `transit-io`/memory owners; do not create a pool per facet.
+
+Coordinate native sequences by realm/principal within the original authority
+instance across participating handles, separately from domain operation IDs and
+SQL client tokens. Use explicit exclusive
+principal ownership for the first profile; external/cross-process allocation
+requires its own owner-qualified contract. A recovery-directory lock or observed
+server counter cannot reserve sequences. Uncertainty blocks only the sequence
+scope whose owner requires it, and credential refresh preserves the original
+identity. Reject conflicting ownership rather than silently assigning new work.
+
+Define managed operation/result/transaction handles with explicit charged bytes
+and generation checks. Closing refuses new data, allows bounded control work,
+joins active native ownership and reports unresolved remote work separately.
+Cancelling the close await leaves a retained owner responsible for joining.
+Keep live memory and native code mappings until their actual lifetime fence;
+do not replace the existing Rust/.NET loader guarantees with a timer.
+
+### 3. Finish ordinary operations and durable recovery
+
+Build bounded domain adapters over `Catalog` and the existing saved-operation
+codecs. Ordinary calls and advanced prepare/save/dispatch/step APIs must share
+one implementation of preparation, staging, admission and observation. Accepted
+execution remains with the service owner; use its bounded public progress calls
+where necessary, without asking applications to operate a continuation queue or
+adding a client-owned durable scheduler. Stop recovery activity when settled.
+
+Use `LocalRecoveryStore` as the first explicit Linux store, with its process-held
+exclusive lock; per-record expiring claims are not a prerequisite. Custom store
+hooks must meet the same exact-original, atomic-update and bounded-enumeration
+contract. Preserve the current SQL adapter and extend recovery to Catalog, direct
+KV, Stream/Queue mutations and transaction controls. Persist original bytes
+before any accepting send and returned staging/statement references before a
+dependent send. Size admission against the whole encoded record; the default
+store budget is not enough for every legal domain payload. Refuse oversized work
+before dispatch or admit it under an explicitly configured bounded budget.
+
+Preserve two independent observations: what the remote owner established and
+whether local evidence was saved. Store failure after a known commit cannot
+become rejection or authorize a new token. Records saved before a send may remain
+unresolved when the owner has no status; absence is not proof of rejection.
+Reopen with current credentials and the exact instance/account/scope. SQL recovery
+observes the original token without replay; other domains use only their specified
+exact-retry operations. Never restore an interactive SELECT by executing it again.
+Without a store, return owned recovery material and promise no caller-loss
+recovery once that material is lost. No implicit expiry or quota-driven forgetting.
+
+### 4. Own results and transactions through the shared context
+
+Compose `Executor`, `ResultSet`, `Window` and `Pending` through managed handles
+above the existing SQL leases. The handle must outlive executor calls and borrowed
+batches; schema/observation, copied windows and transport storage keep distinct
+owners. Reserve a separate control path while a result is held. Verify empty,
+multi-batch and nested values, early close, retained copies, malformed completion,
+session loss and current authorization after buffering. A display limit, transport
+EOF or missing terminal never supplies complete coverage.
+
+Expose explicit begin/statement/savepoint/commit/rollback/inspect/attach controls
+before transaction context managers. SQL Table transactions retain their current
+selection and service-managed tokens. The native facet uses M6's
+`DirectTransactionClient`, explicit object/partition directory and original
+statement requests; it must not widen SQL BEGIN or add another coordinator.
+Preserve provisional counts, common cuts, permanent consumed identities, stale
+workspace-read rejection and final decision versus cleanup progress. Persist
+BEGIN, staged statements, savepoints and decision controls with their distinct
+owner identities. Reattachment is explicit; inspection alone does not attach.
+
+Language scope exit must preserve both an application exception and unresolved
+commit/rollback/cleanup evidence. Never rerun a callback automatically. A mixed
+transaction can atomically settle an input, mutate state and append an intent;
+that does not dispatch an external effect. Keep Document participants refused
+until M7 supplies the same decision obligations.
+
+### 5. Extract the data binding and migrate installed clients
+
+Implement the proposed `packages/zig/transit-data-bindings` and
+`apps/transit-data-host` only after the shared ownership semantics above exist.
+Keep `apps/transit-client-host` usable as the lightweight raw port. One data host
+composes Catalog, SQL and qualified facets with bounded request IDs, work queues,
+frames and output. A slow port consumer must not starve control or cause unlimited
+buffering. Native batch borrows and port-owned copies have separate lifetimes
+and bounds. Pure codecs remain usable without credentials or a running host.
+
+Extract ordinary Catalog/query/value bindings from Station; retain behavior and
+turn actions there. Real libraries own manifests, direct dependencies, generated
+schemas and checks. Runtime code imports shared packages, never `sdks/` facades.
+Client-only installations must actually load/run without Station native images;
+renaming exports is insufficient. Preserve shared type identity when client and
+Station packages are installed together.
+
+Ship the reviewed public Zig, Python sync/async and Node journeys first. Python
+cancellation and Node `AbortSignal` preserve native join ownership and original
+outcomes; iteration uses bounded demand. Migrate every incompatible existing
+language, runtime/browser consumer, generated resource and example in the same
+current-v1 cutover. Internal components can land incrementally; superseded public
+data exports cannot remain as compatibility shims. Replace the shared definition
+identifier for incompatible ABI or stored semantics and regenerate schemas,
+binding resources and signing fixtures together. Keep root `VERSION` and exact
+pins aligned and reject old definitions in native libraries, hosts and saved
+records without deleting recovery material. New language/platform breadth stays
+with M22; preserving an existing affected binding is an M9 obligation.
+
+### 6. Complete data-kind integration and later handoffs
+
+| Facet or later owner | Required M9 integration or preserved extension point | Gate retained by the owner |
+| --- | --- | --- |
+| Direct KV | Add `Context` access, ordinary declare/resolve/mutate/get/pin/release and exact recovery; qualify values above native-turn limits and missing versus NULL. | Reuse the implemented M6 direct caller and native transaction profile. Native resource associations/grants are not direct KV authorization. |
+| Stream | Compose append, finite retained reads/waits, assignment, offset settlement and explicit read release with the same context/store. | Reading or iterator close never commits an offset. Continuous subscriptions and snapshot-to-tail delivery remain M12/M33/M35 work. |
+| Queue | Compose enqueue, original claim/wait recovery, pages, ACK/NACK/extension and payload-read release. Carry original leases through language values. | Wait timeout is not an accepted empty claim; payload-read release is not NACK. Stale leases cannot settle. Automatic DLQ scheduling stays in M6. |
+| Native mixed work | Expose the existing state/append/settlement participant vocabulary and exact decision recovery; add paired transfer after its installed gate. | M6 owns remaining mixed fault qualification and Station/effect consumer migration. A typed variant alone does not qualify an installed transfer. |
+| Document | Integrate M7's shared direct caller, accepted revisions, five-state cells, exact recovery and qualified participant when delivered. | M7 owns public dispatch, the acceptance/consumer cutover and atomic Document participation. Private candidate bytes are not accepted revisions. |
+| [M10](10-standards-and-catalogs.md#delivered-implementation-evidence--2026-10-30) / [M11](11-indexing-and-access-paths.md) | Preserve exact definitions, comparison/type descriptors, operation progress and metadata observation through generated/native APIs. | Standards/helper tests do not establish executable historical catalogs, constraints or indexes. Their durable runtime/SQL integrations stay with those owners. |
+| [M14](14-sql-and-dataflows.md#delivered-implementation-evidence--2026-10-30)–[M17](17-data-centric-compilation-and-specialization.md) | Bounded batch/lease APIs and measured bridge costs must accept later operators without changing logical completion. Preserve finite, captured and maintained lifetimes. | Component dataflow/string helpers do not establish durable activation, a metered service, integrated search or AOT execution. No SDK-side query scheduler. |
+| [M18](18-document-profiles-and-gateway-exchange-lifecycle.md)–[M22](22-branches-merges-and-restore.md) | Keep typed codec and kind/definition/branch attribution extensible; retain the implemented immutable Table branch profile. | Document profiles, spatial/foreign adapters, asset pipelines, writable branches, merge and restore require their own current-v1 integration and proof. |
+| [M23](23-service-and-sdk-coverage.md) / [M36](36-programming-model.md) | Supply independent packages, composable facets and shared recovery semantics. | M22 expands operations/platforms/Flight/browser coverage. M35 owns complete mixed programs, standalone recorded effects, durable subscriptions and typed Station calls. A Node filesystem store proves no browser recovery profile. |
+| [M24](24-formal-semantics-and-correspondence.md), [M25](25-storage-providers-and-concurrency.md)–[M28](28-clustered-execution.md), [M29](29-control-and-policy-plane.md)–[M35](35-recorded-mcp-integrations.md) | Preserve replayable transitions, exact authority identity, current authorization and source-bound public observations. | Formal/distributed, governance, Board, publication and agent integrations do not extend M9's local delivery claim. Board inspection stays read-only. |
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Verification and first implementation changes
+
+Retain the [acceptance matrix](#acceptance-matrix) and
+[performance experiment](#sdk-performance-baseline-and-optimization-gates).
+The following checks are planned work, not results of this planning change.
+
+| Boundary | Required checks |
+| --- | --- |
+| Context and recovery | Owning `zig build test`/`check`; deterministic multi-scope admission/sequence/close traces; allocation failure; disk-full/torn-record/lock/sync failures; SIGKILL the caller before send, after acceptance and before receipt save against a real Transit service. Reopen and reconcile only the original work. |
+| SQL and native participants | Existing SQL result/gateway and `just test::sql-transactions` schedules; `just test::direct-kv`, `just test::direct-state-transaction`, `just test::direct-mixed-transaction`; extend them through the composed client. Include buffered revocation, final lease expiry, lost decisions, retained cuts and cleanup failure. |
+| Logs and declarations | Existing `just test::direct-table-service tables`, `queues`, `stream-maintenance` and `just test::sql-log-declarations`; extend installed clients for original claim recovery, explicit offset/lease settlement and empty/multi-batch metadata. |
+| ABI and installed packages | `just check contracts`, `just bindings::check`, public Zig consumer and independent ABI/port consumers; installed Python/Node catalog feedback plus new context/SQL/recovery journeys; every affected language's complete suite. Test malformed values, incompatible definitions and actual loaded dependency closure. |
+| Resources and progress | Fixed resident budget while retained records exceed caches; counting-allocator checks after warmup for admitted shared hot paths; slow queries/parked waits alongside control and multiple principals. Measure OS/I/O allocations separately from bridge/language allocation and GC. |
+| Integrated revision | Affected committed-source `core`, `storage-query`, `interfaces-sql`, `interfaces-relational`, `sdks-conformance`, `sdks-scripting`, `sdks-systems`, `sdks-managed` and installation/browser lanes selected from the final diff. Preserve failed, skipped and incomplete runs; do not describe selected lanes as complete qualification. |
+
+Use the pinned shells, [SDK inventory](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/README.md),
+[interface schedules](../../tests/interfaces/README.md) and existing
+[task owners](../../tasks/README.md). Register new executable scenarios with their
+actual callers; do not add placeholder success tasks. Record source and artifact
+hashes, toolchains, workload/bounds and raw results in
+[SDK qualification](../history/qualification/sdk.md), linking domain proof owners.
+Promote supported behavior into caller/SDK/component documentation with each
+implementation slice. Run link/whitespace and affected handbook checks, and
+`python3 -B tasks/version.py` after manifest changes.
+
+The next three implementation changes are concrete:
+
+- [ ] Complete P0's source/capability and installed resource baseline; specify the
+   principal/admission and managed-handle transitions over the existing context.
+- [ ] Implement those P2 transitions, add the missing context KV dispatch and its
+   data/control classification, and prove bounded concurrency/close without
+   changing the owning KV semantics.
+- [ ] Add P4's ordinary Catalog/KV recovery adapters and real-service killed-caller
+   proof using the existing store. Build P5's result/native transaction ownership
+   on those transitions before publishing the independent data ABI.
+
+Keep M9 open until the complete installed representative matrix, all promised
+facets and common-revision resource/recovery gates pass. M45/M46 can combine and
+distribute that evidence later; they cannot substitute for M9's own exit gates.
+
 ### Acceptance matrix
 
 | Boundary | Required evidence and forbidden outcome |
@@ -1459,38 +906,7 @@ per-language documentation in each implementation slice. M9 closes only when
 P0–P8 and the selected acceptance matrix are complete; partial Table delivery
 does not silently waive P7. Update this milestone and the roadmap index together.
 
-### Later consumers and scope boundaries
-
-- [M10](10-standards-and-catalogs.md) and
-  [M11](11-indexing-and-access-paths.md) extend exact definitions, historical
-  interpretation, constraints and index progress through these types and
-  operation handles. No SDK-owned index scheduler or alternative snapshot truth.
-- [M14](14-sql-and-dataflows.md),
-  [M18](18-document-profiles-and-gateway-exchange-lifecycle.md),
-  [M19](19-geospatial-and-spatio-temporal-computing.md) and
-  [M22–M22](22-branches-merges-and-restore.md) extend computation, Document profiles,
-  geospatial/spatio-temporal computing, foreign data and branches through their own contracts. Reserve composition
-  points, not executable placeholder APIs or hardcoded branch-one assumptions
-  in otherwise neutral references.
-- [M23](23-service-and-sdk-coverage.md) expands language/service/platform parity,
-  including Flight/ADBC and browser/reactive profiles. M9's Node host/store and
-  native Arrow ownership do not establish those interfaces.
-- [M28–M28](28-clustered-execution.md) own provider/distributed placement and
-  failover. A client must preserve instance/audience/definition and original
-  identity; automatic failover cannot silently resubmit against another authority.
-- [M29–M29](29-control-and-policy-plane.md) consume shared current authorization,
-  publication and bounded observations. M9 neither adds enterprise identity nor
-  broadens Board's inspection grant or invents a UI/MCP configuration authority.
-- [M34](34-reactive-context-and-agent-activation.md),
-  [M35](35-recorded-mcp-integrations.md) and
-  [M36](36-programming-model.md) add durable subscriptions, standalone recorded
-  effects, typed Station calls and full mixed/behavior journeys. Context
-  composition and shared values land here; those later capabilities do not.
-- [M46](46-qualification-and-benchmarks.md) and
-  [M47](47-releases.md) combine evidence and distribution at a release revision.
-  M9 still requires its own installed acceptance before that later qualification.
-
-## Completion evidence
+### Completion evidence
 
 Measure the representative installed clients' allocation/copy counts, bounded
 streaming, cancellation/settlement cost and durable completion latency against
@@ -1513,3 +929,37 @@ queue bounds and control fairness. Preserve existing native and SDK recovery
 proofs across the package cutover. Language sketches alone do not establish API,
 platform or worker-deployment support; record executed profiles in the
 [proof ledger](../history/qualification/README.md).
+
+## Delivered scope and evidence
+
+### Implemented context and KV recovery increment — 2026-11-01
+
+The source assessment above remains tied to its recorded base. This increment
+adds `Context.callKV` with the existing direct owner's data/control classification,
+plus opt-in finite admission waits for Catalog, KV/log/Stream/Queue and SQL leases.
+Queue metadata is preallocated, lanes remain separate, eligible waiters keep FIFO
+order and cancelled/expired/closing data waiters release their facet ownership.
+Control waits survive closing until joined. Queue counts bound metadata, not the
+host's stacks, borrowed buffers or whole-process memory.
+
+`KVRecovery` reuses `LocalRecoveryStore` and the existing saved-mutation codec.
+It persists before dispatch, observes the original binding under current rights,
+validates accepted evidence with the storage owner and keeps receipt-storage
+failure separate from the known service outcome. The installed KV schedule now
+kills the caller after acceptance and before reply delivery, removes the old
+standalone fixture save, and replaces both caller and node before recovery from
+the store. The [executed qualification](../history/qualification/sdk.md#bounded-admission-and-direct-kv-recovery--2026-11-01)
+records the passing scoped checks and failed/incomplete broad lanes separately.
+
+P0/P2/P4/P5 remain **In Progress**. Direct data requests use domain operation
+identities and signed proofs, so they do not consume or allocate native principal
+sequences. Native sequence coordination remains required when native commands
+join the context. The resource baseline, aggregate byte accounting, ordinary
+Catalog/log settlement, managed results/native transactions, independent data
+ABI/port, installed Python/Node matrix and Document handoff remain open. This
+increment does not close M9 or substitute local queue tests for host scheduling
+or installed-language evidence.
+
+[Planning provenance and earlier records](../history/roadmap.md#m09)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

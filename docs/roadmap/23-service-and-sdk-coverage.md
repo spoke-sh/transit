@@ -2,6 +2,22 @@
 
 [Roadmap](README.md) · **Status:** In Progress
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Qualify the declared service, language and platform matrix over shared client and runtime semantics.
+
+**Next delivery:** Close the named SQL type/interface regressions and installed smoke matrix before expanding the supported language and service claims.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Scope boundaries
+
 Extend source, type and lifecycle limits documented by
 [connectors](../handbook/reference/connectors.md), [reactive APIs](../handbook/reference/reactive.md),
 [Flight/ADBC](../handbook/reference/flight.md) and the [SDKs](../handbook/reference/sdks.md).
@@ -30,7 +46,7 @@ through additional languages, types and transports. Its installed browser/REPL
 foundation and Station-independent semantics belong to Phase I; this coverage
 milestone must not become their first delivery owner.
 
-## Console assistance slice
+### Console assistance slice
 
 The [console assistance](../../apps/transit-cli/docs/console.md#terminal-editing-and-history) extends the
 existing grammar/catalog assistance operation with typed coverage and context
@@ -43,7 +59,7 @@ current-v1 cutover migrates the native session and shared query consumers togeth
 covers native units, terminal peers and actual TLS session completion. Manual
 terminal/SSH delivery and broader service/SDK parity are not established by it.
 
-## SQL type parity and installed interface smoke loop
+### SQL type parity and installed interface smoke loop
 
 **Implementation plan — 2026-11-04. Status: Implemented; scoped qualification below.** Make ordinary Table
 definitions usable through the native console, PostgreSQL and MySQL interfaces,
@@ -60,7 +76,7 @@ identifies the executed clean build, latency, installed, gateway and session che
 The design below preserves the original plan and broader qualification targets;
 it is not evidence that every listed full lane or fault schedule has run.
 
-### Failure and current coverage
+#### Failure and current coverage
 
 The motivating sequence is:
 
@@ -92,7 +108,7 @@ journeys, but do not exercise this declaration through all three clients.
 This diagnosis is source evidence; execution evidence for the expanded matrix
 must come from the checks below.
 
-### Contract and coverage decisions
+#### Contract and coverage decisions
 
 Define the matrix in the existing [gateway contract](../../contracts/SQL_GATEWAY_V1.md)
 before extending codecs. Retain the logical descriptor through preparation,
@@ -140,7 +156,7 @@ general SQL type support through this work. The required installed smoke below
 is console/psql/mysql; native session checks additionally verify typed metadata
 and exact values without depending on console formatting.
 
-### Implementation sequence
+#### Implementation units
 
 1. **Freeze the regression and neutral corpus.** Add the exact employees case,
    isolated INT-only and DECIMAL-only cases, and independent expected values and
@@ -198,7 +214,7 @@ and exact values without depending on console formatting.
    and migrate consumers together. Do not reinterpret saved schemas, silently
    reset installations, or introduce a parallel legacy profile.
 
-### Installed scenario and independent assertions
+#### Installed scenario and independent assertions
 
 Run one copied, matching ReleaseSafe `transit` executable outside the checkout
 with its embedded roles, a disposable disk-backed installation and explicitly
@@ -238,7 +254,7 @@ authority/schema/fault schedules instead of copying their recovery machinery.
 Do not retry an uncertain write as fresh SQL or splice a restarted SELECT into
 an earlier result.
 
-### Build and test loops
+#### Build and test loops
 
 Keep compilation, ordinary correctness checks and latency measurements distinct.
 The following new commands are proposed interfaces, not existing passing checks.
@@ -289,7 +305,7 @@ adapters, installed packaging or this corpus must select the relevant gates.
 Do not hide the scenario in an optional performance job or run the heavy matrix
 inside `just check fast`.
 
-### Completion gates for this slice
+#### Completion gates for this slice
 
 - The original employees declaration and empty/populated reads pass through all
   three creating and reading interfaces, including exact salary values after
@@ -313,9 +329,11 @@ inside `just check fast`.
   package guides and [contributor workflow](../handbook/guides/contributing.md).
   Users must not need this roadmap to discover current supported types.
 
-## Remaining work
+## Delivery checklist
 
-### Go SDK
+### Remaining work
+
+#### Go SDK
 
 The raw Go client slice implements typed input preparation, current capability
 reads, canonical saved-operation recovery and explicit dispatch over the shared
@@ -334,22 +352,22 @@ Broader relational/SQL-session APIs, supervisor integration and additional
 platform distribution retain their own shared-contract and qualification gates.
 The raw slice does not complete this milestone or establish those profiles.
 
-### Shared coverage
+#### Shared coverage
 
-- Expose the qualified data/computation lifecycle through each selected SDK and
+- [ ] Expose the qualified data/computation lifecycle through each selected SDK and
   service adapter: definitions, apply/recovery, dependencies, policy references
   and observed progress. Reuse neutral types and owning operations; transport
   parity does not imply every kind, lifetime or administrative action is supported.
-- Extend Flight/ADBC and reactive interfaces beyond selected source/type profiles
+- [ ] Extend Flight/ADBC and reactive interfaces beyond selected source/type profiles
   with shared codecs, metadata, current authorization and exact source bases.
   Finite results, refresh and continuous subscriptions remain distinct.
-- Define interactive outbound streaming/resumption: durable acknowledgements,
+- [ ] Define interactive outbound streaming/resumption: durable acknowledgements,
   receiver admission, cancellation, unknown outcomes, reconciliation and restart.
   A reopened socket cannot imply safe replay.
-- Broaden SDK/host/platform coverage through the shared Zig implementation,
+- [ ] Broaden SDK/host/platform coverage through the shared Zig implementation,
   installed consumers and neutral fixtures. Host scheduling and temporary handler
   memory are not durable state.
-- Define identity/sharing before exposing private inspection or collaboration to
+- [ ] Define identity/sharing before exposing private inspection or collaboration to
   multiple users. Viewer authentication, upstream grants and application rights
   remain separate responsibilities.
 
@@ -376,7 +394,16 @@ land. This milestone's operation/platform promises and delivered slices remain
 here; their package/API foundation is a prerequisite, not deferred cleanup. A larger adapter matrix alone does not establish that ordinary data
 applications and Station behaviors compose naturally.
 
-## Completion evidence
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
 
 Carry [index lifecycle](11-indexing-and-access-paths.md) operations and inspection
 through every claimed adapter using shared outcomes and recovery. Repeat the
@@ -395,3 +422,12 @@ interoperability.
 Run the same declare/apply/inspect/change/recover scenario through the qualified
 interfaces and compare object identities, definition revisions and outcomes.
 Document differences in type and lifecycle coverage beside each caller.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m23)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

@@ -2389,9 +2389,9 @@ physical-disk, recovery, protocol or browser coverage. It evaluates test ownersh
 build inputs, artifact reuse, check selection and scheduling. It does not qualify
 a new storage engine or change the application's accepted-operation semantics.
 
-The [implementation plan](../../roadmap/development-workflow.md),
-[file dispositions](../../roadmap/development-workflow-migration.json) and
-[ownership audit](../../roadmap/development-workflow-audit.md) retain the delivery
+The [implementation plan](../development-workflow.md),
+[file dispositions](../../../tests/runner/development-workflow-migration.json) and
+[ownership audit](../development-workflow-audit.md) retain the delivery
 and migration details. Current commands and limits belong to the
 [runner](../../../tests/runner/README.md), [task guide](../../../tasks/README.md)
 and [toolchain guide](../../../nix/README.md).

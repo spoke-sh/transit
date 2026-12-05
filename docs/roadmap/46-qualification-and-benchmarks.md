@@ -2,149 +2,26 @@
 
 [Roadmap](README.md) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Qualify the combined workload, failure and performance matrix at one committed revision.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Turn component coverage into complete workload and release evidence. The
 [verification reference](../handbook/reference/verification.md),
 [benchmark inventory](../handbook/reference/benchmarks.md) and
 [test ledger](../../tests/README.md) own current results. Focused qualification
 remains a gate for every preceding milestone.
 
-## Remaining work
-
-- Own the combined [nightly container scorecard](15-data-structures-and-performance.md#nightly-container-scorecard-and-distributed-handoffs)
-  tracked by [#378](https://github.com/spoke-sh/transit/issues/378). Require one
-  digest-pinned promoted nightly across the scenario matrix, exact source/driver
-  attribution, raw failures and verified complete outcomes. Establish reviewed
-  regression budgets from matched repeated campaigns; exploratory distributions
-  alone are not budgets. Keep single-authority, independent-authority, replicated
-  and clustered/multi-host coverage separate, with unavailable topologies explicit.
-  Include offered-load saturation, maintenance debt, control progress, resource
-  bounds and retained recovery before claiming sustained capacity. Build/image
-  costs remain separate from operation timings.
-
-- Execute the [SQL grammar, standards comparison and dialect ergonomics corpus](45-sql-grammar-and-dialect-ergonomics.md)
-  at the common committed revision: verify zero ANTLR/production grammar
-  conflicts, byte-identical `FQP1`/`FDM1`/`FTS1` plan lowering for ergonomic
-  desugarings (`FROM`-first queries, `SELECT * EXCLUDE/REPLACE`, `GROUP BY ALL`,
-  `ORDER BY ALL`, multi-head deductive/recursive rule blocks, trailing commas and numeric underscores), stateful dataflow
-  lifecycle DDL (`ACTIVATE`, `SUSPEND`, `RESUME`, `REFRESH`, `RETIRE`),
-  2-way/3-way `DIFF(...)` and `DIFF_SCHEMA(...)` over `.tseg` segment skipping
-  and 5-state `IS CONFLICT` cells, `REMOTE`/`FETCH`/`MIRROR` incremental sync
-  and reviewed foreign-dialect diagnostic hints.
-- Execute the [formal semantics and correspondence suite](24-formal-semantics-and-correspondence.md)
-  with its selected provider, replication, recovery, placement, policy and review
-  extensions at the common committed revision. Retain finite bounds, theorem
-  premises/axioms, fairness and storage assumptions, implementation projections,
-  negative controls and complete tool reports. Recheck each profile's assumptions;
-  report unmodeled or deferred claims explicitly. Model exploration, deductive
-  proofs, concrete replay and physical experiments remain distinct evidence.
-  The local milestone and later owners deliver their focused checks earlier;
-  this exercise establishes their combined revision and workload correspondence.
-
-- Compose [index lifecycle](11-indexing-and-access-paths.md) evidence across
-  transactions, retained history, branches, providers, failover, backup/PITR and
-  moving placements. Include partial/covering reads, unique-key conflicts,
-  index-backed `FOREIGN KEY` and `CHECK` enforcement, fine-grained key-range/predicate
-  Serializable Snapshot Isolation (SSI), online phased table rewrites,
-  segment-backed BM25 full-text and vector/hybrid search, interrupted builds,
-  branch-aware compaction and retirement under current authorization.
-- Repeat the [data structures, query and runtime scorecard](15-data-structures-and-performance.md),
-  [first-class strings, perfect hashing and vectorized search scorecard](16-vectorized-strings-and-search.md),
-  [data-centric compilation and specialization scorecard](17-data-centric-compilation-and-specialization.md)
-  and [geospatial and spatio-temporal computing scorecard](19-geospatial-and-spatio-temporal-computing.md)
-  at the common revision with installed callers, concurrent maintenance and
-  durable runtime workloads. Include zero-steady-state-allocation hot-path
-  verification, per-morsel CPU/memory/IOPS metering, LeanStore/Umbra-style
-  pointer-swizzled variable size-class buffer slabs (with admission-only SHA-256
-  verification), CedarDB-style ~10-instruction directory-tagged join hash tables
-  and Worst-Case Optimal Joins (WCOJ), 16-byte collation-prefixed Umbra/German
-  strings, 16-byte inline 2D/3D spatial headers, `.geoarrow`/`.twkb_delta`/`.mesh_edgebreaker`/`.topo_arc`/`.topo_face`/`.s2_roaring`/`.octree_roaring`/`.scene_dag`/`.pcloud_hilbert`
-  2D/3D spatial codecs and DBSP Z-set incremental `ST_Union`, `ST_3DUnion`, Discrete Divergence Theorem linear 3D volume aggregates and 2D/3D spatial/clash joins, compressed-domain `.dictionary`/`.fsst` evaluation, `comptime`/immutable
-  perfect hashing, vectorized 256-doc Block-Max BM25 and hybrid search, HyPer-style
-  data-centric push pipeline fusion, per-row-group dense non-null specialization,
-  Flying-Start Adaptive Morsel Tier-Up, `transitc build` AOT-compiled queries/views,
-  leveled/tiered `.tseg` compaction bounds, `.tdel` tombstone reclamation,
-  declarative partitioning/multi-dimensional clustering (`PARTITION BY`,
-  `CLUSTER BY`), scan-resistant caching, external NVMe spill for window/join/sort
-  operators and bitemporal `AS OF JOIN` merge execution. Preserve numeric
-  budgets, matched competitor versions/configurations (including HyPer, Umbra,
-  CedarDB, DuckDB and ClickHouse baselines on the VLDB 2018
-  compiled-versus-vectorized microbenchmarks, the Join Order Benchmark (JOB),
-  ClickBench and the HTAP CH-benCHmark), raw samples and visible
-  failures/regressions. Report leadership only for reproduced equivalent workload
-  profiles; a component win or reduced TPC workload is not a universal
-  database/runtime ranking.
-
-- Qualify [M12's source-to-SQL toolchain](12-application-modules-compilation-and-testing.md)
-  at the common revision: recursive root/child `build.transit` composition,
-  monorepo and pinned repository dependencies, explicit local overrides, frozen
-  offline rebuilds, deterministic SQL and cache invalidation. Execute emitted
-  SQL through installed ordinary clients with source packages absent. Include
-  capability/visibility failures, bounded evaluation, migration drift, dependency
-  upgrades and replay of original migration bytes after source/compiler changes.
-  `transitc test` must use the production emitter; report simulation coverage
-  separately from provider and physical-durability evidence.
-
-- Qualify full declaration lifecycles: define data and computation, apply policy,
-  inspect publication/results/progress, evolve dependencies and recover accepted
-  work after faults. Use independent data/result oracles at exact source bases;
-  process health and parser coverage cannot substitute for fulfilled intent.
-- Execute required suites at a common committed revision: installed SDKs, protocol
-  peers, browsers and selected physical placements. Distinguish failures and
-  unexecuted checks from passing evidence.
-- Extend deterministic schedules and external faults at new storage, historical,
-  branching and distributed boundaries. Save reproducible counterexamples and
-  check forbidden outcomes as well as eventual success.
-- Qualify [transactions and atomic composition](05-transactions-and-atomic-composition.md)
-  across the selected local, provider, replicated and distributed profiles at one
-  revision. Use independent history/business-invariant oracles for write skew,
-  predicates, partial participants, lost commit replies, savepoints after spill,
-  current authorization and outbox recovery. Include retained investigations,
-  branch publication, complete dataflow commits and backup/PITR cuts. Earlier
-  transaction correctness gates remain required; this is combined qualification.
-- Compose the [result-set](04-statement-results-and-consumption.md),
-  [replication](26-replication-and-failover.md) and
-  [operations](27-operations-and-recovery.md) evidence at the same revision:
-  complete/incomplete result delivery, failover, verified backups, restore
-  activation and upgrades during real caller workloads and placement changes.
-  Their focused acceptance gates remain required before this combined exercise.
-- Qualify [direct-client, Station and mixed applications](36-programming-model.md)
-  through real installed language packages, including cross-language typed service
-  calls, original-operation recovery, explicit commit scopes and bounded host
-  scheduling. Compare the same data/outcomes across modes; shared native code
-  does not substitute for language-specific ownership and lifecycle evidence.
-- Qualify the shared enterprise journey across SQL, SDK, MCP and browser callers:
-  delegated identity, authorized resource discovery, security-barrier Row-Level
-  Security (RLS) and dynamic column masking, KMS envelope encryption, GDPR/CCPA
-  crypto-shredding and audited cross-branch purge, Hierarchical Workload
-  Management (WLM) isolation under concurrent OLTP + analytical + MCP agent load,
-  one retained investigation basis, isolated branch proposals, denied merges and
-  reviewed publication. Include identity-provider outages, stale membership,
-  offboarding, side-channel `type_error` non-leakage on RLS-filtered rows, agent
-  attempts to approve their own work, destination movement and lost acceptance
-  replies.
-- Compose the installed [Board workbench](32-board-reimplementation.md) with
-  those shared callers at the same revision. Compare catalog/preview/workbook,
-  lineage and change-review evidence with independent public-operation results;
-  include current authorization, uncertain transaction/publication recovery,
-  retained bases and the supported private inspection profile. Repeat bounded
-  browser work, accessibility and packaged-asset checks. Board's focused
-  acceptance closes in its own milestone rather than waiting for this exercise.
-- Verify MCP host/version/extension combinations independently, including useful
-  text-only results, Apps, subscriptions and tasks. Compare every representation
-  with the same typed result and source basis. Measure result correctness,
-  freshness, disclosure boundaries and bounded activation cost; tool counts and
-  successful connections are not outcome evidence.
-- Build full benchmark drivers after prerequisites exist: generators/scales,
-  variants, schemas, result/transaction oracles, load/refresh/concurrency schedules
-  and disk recovery.
-- Cover inventoried TPC-C, TPC-E, TPC-H and TPC-DS operations without presenting
-  component measurements as compliant full-suite scores. Keep standard versions
-  and workload semantics explicit.
-- Measure hosted setup/build/fixture/scenario/cleanup costs before changing CI
-  lanes. Reuse artifacts without sharing authority or dropping coverage; local
-  timings do not establish hosted budgets.
-
-## Scientific, media and evidence workload qualification
+### Scientific, media and evidence workload qualification
 
 Combine the dedicated workload owners at the same committed revision. Each
 must first pass its own installed caller and recovery gates; this matrix does
@@ -174,7 +51,7 @@ output, complete-result latency, catch-up and control progress under mixed load.
 Report a supported-profile matrix and failed/unexecuted cases; no aggregate
 score establishes universal speed, accuracy, codec coverage or physical safety.
 
-## Terrestrial and orbital logistics qualification
+### Terrestrial and orbital logistics qualification
 
 Close [issue #358's workload coverage](https://github.com/spoke-sh/transit/issues/358)
 only with composed evidence from M12, M18, M19 and M41 at one committed revision.
@@ -207,7 +84,7 @@ performance targets from these baselines rather than inheriting O(1) claims.
 Publish failed, unsupported and unexecuted cells; this evidence is scoped
 computation qualification, not certification of real-world flight safety.
 
-## Observation and consequence evidence
+### Observation and consequence evidence
 
 Qualify the product thesis behind the
 [observation and feedback loop](../handbook/reference/collaborative-decisions.md#the-observation-and-feedback-loop):
@@ -266,14 +143,7 @@ Business outcome quality and causal benefit need separate application evaluation
 Observation provenance makes an explanation inspectable; correlating an action
 with a later event does not establish that the action caused that event.
 
-## Completion evidence
-
-Record source/toolchain/binary provenance, workload configuration, ordinary versus
-instrumented measurements, samples and host-variance limits. Require full oracles,
-negative controls, nonzero coverage gates, bounded resources and explicit failures.
-Publish reproducible commands and limits with claims instead of delivery history.
-
-## Documentation publication
+### Documentation publication
 
 The handbook is deployed through GitHub Pages; the
 [publication evidence](../history/qualification/interfaces.md#published-handbook-observations-2026-10-21)
@@ -293,3 +163,166 @@ is qualification of that existing service, not implementing publication again:
 
 These checks do not claim runtime qualification. Release-versioned documentation
 and immutable release links remain part of [release distribution](47-releases.md).
+
+## Delivery checklist
+
+### Remaining work
+
+- [ ] Own the combined [nightly container scorecard](15-data-structures-and-performance.md#nightly-container-scorecard-and-distributed-handoffs)
+  tracked by [#378](https://github.com/spoke-sh/transit/issues/378). Require one
+  digest-pinned promoted nightly across the scenario matrix, exact source/driver
+  attribution, raw failures and verified complete outcomes. Establish reviewed
+  regression budgets from matched repeated campaigns; exploratory distributions
+  alone are not budgets. Keep single-authority, independent-authority, replicated
+  and clustered/multi-host coverage separate, with unavailable topologies explicit.
+  Include offered-load saturation, maintenance debt, control progress, resource
+  bounds and retained recovery before claiming sustained capacity. Build/image
+  costs remain separate from operation timings.
+
+- [ ] Execute the [SQL grammar, standards comparison and dialect ergonomics corpus](45-sql-grammar-and-dialect-ergonomics.md)
+  at the common committed revision: verify zero ANTLR/production grammar
+  conflicts, byte-identical `FQP1`/`FDM1`/`FTS1` plan lowering for ergonomic
+  desugarings (`FROM`-first queries, `SELECT * EXCLUDE/REPLACE`, `GROUP BY ALL`,
+  `ORDER BY ALL`, multi-head deductive/recursive rule blocks, trailing commas and numeric underscores), stateful dataflow
+  lifecycle DDL (`ACTIVATE`, `SUSPEND`, `RESUME`, `REFRESH`, `RETIRE`),
+  2-way/3-way `DIFF(...)` and `DIFF_SCHEMA(...)` over `.tseg` segment skipping
+  and 5-state `IS CONFLICT` cells, `REMOTE`/`FETCH`/`MIRROR` incremental sync
+  and reviewed foreign-dialect diagnostic hints.
+- [ ] Execute the [formal semantics and correspondence suite](24-formal-semantics-and-correspondence.md)
+  with its selected provider, replication, recovery, placement, policy and review
+  extensions at the common committed revision. Retain finite bounds, theorem
+  premises/axioms, fairness and storage assumptions, implementation projections,
+  negative controls and complete tool reports. Recheck each profile's assumptions;
+  report unmodeled or deferred claims explicitly. Model exploration, deductive
+  proofs, concrete replay and physical experiments remain distinct evidence.
+  The local milestone and later owners deliver their focused checks earlier;
+  this exercise establishes their combined revision and workload correspondence.
+
+- [ ] Compose [index lifecycle](11-indexing-and-access-paths.md) evidence across
+  transactions, retained history, branches, providers, failover, backup/PITR and
+  moving placements. Include partial/covering reads, unique-key conflicts,
+  index-backed `FOREIGN KEY` and `CHECK` enforcement, fine-grained key-range/predicate
+  Serializable Snapshot Isolation (SSI), online phased table rewrites,
+  segment-backed BM25 full-text and vector/hybrid search, interrupted builds,
+  branch-aware compaction and retirement under current authorization.
+- [ ] Repeat the [data structures, query and runtime scorecard](15-data-structures-and-performance.md),
+  [first-class strings, perfect hashing and vectorized search scorecard](16-vectorized-strings-and-search.md),
+  [data-centric compilation and specialization scorecard](17-data-centric-compilation-and-specialization.md)
+  and [geospatial and spatio-temporal computing scorecard](19-geospatial-and-spatio-temporal-computing.md)
+  at the common revision with installed callers, concurrent maintenance and
+  durable runtime workloads. Include zero-steady-state-allocation hot-path
+  verification, per-morsel CPU/memory/IOPS metering, LeanStore/Umbra-style
+  pointer-swizzled variable size-class buffer slabs (with admission-only SHA-256
+  verification), CedarDB-style ~10-instruction directory-tagged join hash tables
+  and Worst-Case Optimal Joins (WCOJ), 16-byte collation-prefixed Umbra/German
+  strings, 16-byte inline 2D/3D spatial headers, `.geoarrow`/`.twkb_delta`/`.mesh_edgebreaker`/`.topo_arc`/`.topo_face`/`.s2_roaring`/`.octree_roaring`/`.scene_dag`/`.pcloud_hilbert`
+  2D/3D spatial codecs and DBSP Z-set incremental `ST_Union`, `ST_3DUnion`, Discrete Divergence Theorem linear 3D volume aggregates and 2D/3D spatial/clash joins, compressed-domain `.dictionary`/`.fsst` evaluation, `comptime`/immutable
+  perfect hashing, vectorized 256-doc Block-Max BM25 and hybrid search, HyPer-style
+  data-centric push pipeline fusion, per-row-group dense non-null specialization,
+  Flying-Start Adaptive Morsel Tier-Up, `transitc build` AOT-compiled queries/views,
+  leveled/tiered `.tseg` compaction bounds, `.tdel` tombstone reclamation,
+  declarative partitioning/multi-dimensional clustering (`PARTITION BY`,
+  `CLUSTER BY`), scan-resistant caching, external NVMe spill for window/join/sort
+  operators and bitemporal `AS OF JOIN` merge execution. Preserve numeric
+  budgets, matched competitor versions/configurations (including HyPer, Umbra,
+  CedarDB, DuckDB and ClickHouse baselines on the VLDB 2018
+  compiled-versus-vectorized microbenchmarks, the Join Order Benchmark (JOB),
+  ClickBench and the HTAP CH-benCHmark), raw samples and visible
+  failures/regressions. Report leadership only for reproduced equivalent workload
+  profiles; a component win or reduced TPC workload is not a universal
+  database/runtime ranking.
+
+- [ ] Qualify [M12's source-to-SQL toolchain](12-application-modules-compilation-and-testing.md)
+  at the common revision: recursive root/child `build.transit` composition,
+  monorepo and pinned repository dependencies, explicit local overrides, frozen
+  offline rebuilds, deterministic SQL and cache invalidation. Execute emitted
+  SQL through installed ordinary clients with source packages absent. Include
+  capability/visibility failures, bounded evaluation, migration drift, dependency
+  upgrades and replay of original migration bytes after source/compiler changes.
+  `transitc test` must use the production emitter; report simulation coverage
+  separately from provider and physical-durability evidence.
+
+- [ ] Qualify full declaration lifecycles: define data and computation, apply policy,
+  inspect publication/results/progress, evolve dependencies and recover accepted
+  work after faults. Use independent data/result oracles at exact source bases;
+  process health and parser coverage cannot substitute for fulfilled intent.
+- [ ] Execute required suites at a common committed revision: installed SDKs, protocol
+  peers, browsers and selected physical placements. Distinguish failures and
+  unexecuted checks from passing evidence.
+- [ ] Extend deterministic schedules and external faults at new storage, historical,
+  branching and distributed boundaries. Save reproducible counterexamples and
+  check forbidden outcomes as well as eventual success.
+- [ ] Qualify [transactions and atomic composition](05-transactions-and-atomic-composition.md)
+  across the selected local, provider, replicated and distributed profiles at one
+  revision. Use independent history/business-invariant oracles for write skew,
+  predicates, partial participants, lost commit replies, savepoints after spill,
+  current authorization and outbox recovery. Include retained investigations,
+  branch publication, complete dataflow commits and backup/PITR cuts. Earlier
+  transaction correctness gates remain required; this is combined qualification.
+- [ ] Compose the [result-set](04-statement-results-and-consumption.md),
+  [replication](26-replication-and-failover.md) and
+  [operations](27-operations-and-recovery.md) evidence at the same revision:
+  complete/incomplete result delivery, failover, verified backups, restore
+  activation and upgrades during real caller workloads and placement changes.
+  Their focused acceptance gates remain required before this combined exercise.
+- [ ] Qualify [direct-client, Station and mixed applications](36-programming-model.md)
+  through real installed language packages, including cross-language typed service
+  calls, original-operation recovery, explicit commit scopes and bounded host
+  scheduling. Compare the same data/outcomes across modes; shared native code
+  does not substitute for language-specific ownership and lifecycle evidence.
+- [ ] Qualify the shared enterprise journey across SQL, SDK, MCP and browser callers:
+  delegated identity, authorized resource discovery, security-barrier Row-Level
+  Security (RLS) and dynamic column masking, KMS envelope encryption, GDPR/CCPA
+  crypto-shredding and audited cross-branch purge, Hierarchical Workload
+  Management (WLM) isolation under concurrent OLTP + analytical + MCP agent load,
+  one retained investigation basis, isolated branch proposals, denied merges and
+  reviewed publication. Include identity-provider outages, stale membership,
+  offboarding, side-channel `type_error` non-leakage on RLS-filtered rows, agent
+  attempts to approve their own work, destination movement and lost acceptance
+  replies.
+- [ ] Compose the installed [Board workbench](32-board-reimplementation.md) with
+  those shared callers at the same revision. Compare catalog/preview/workbook,
+  lineage and change-review evidence with independent public-operation results;
+  include current authorization, uncertain transaction/publication recovery,
+  retained bases and the supported private inspection profile. Repeat bounded
+  browser work, accessibility and packaged-asset checks. Board's focused
+  acceptance closes in its own milestone rather than waiting for this exercise.
+- [ ] Verify MCP host/version/extension combinations independently, including useful
+  text-only results, Apps, subscriptions and tasks. Compare every representation
+  with the same typed result and source basis. Measure result correctness,
+  freshness, disclosure boundaries and bounded activation cost; tool counts and
+  successful connections are not outcome evidence.
+- [ ] Build full benchmark drivers after prerequisites exist: generators/scales,
+  variants, schemas, result/transaction oracles, load/refresh/concurrency schedules
+  and disk recovery.
+- [ ] Cover inventoried TPC-C, TPC-E, TPC-H and TPC-DS operations without presenting
+  component measurements as compliant full-suite scores. Keep standard versions
+  and workload semantics explicit.
+- [ ] Measure hosted setup/build/fixture/scenario/cleanup costs before changing CI
+  lanes. Reuse artifacts without sharing authority or dropping coverage; local
+  timings do not establish hosted budgets.
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
+
+Record source/toolchain/binary provenance, workload configuration, ordinary versus
+instrumented measurements, samples and host-variance limits. Require full oracles,
+negative controls, nonzero coverage gates, bounded resources and explicit failures.
+Publish reproducible commands and limits with claims instead of delivery history.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m46)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

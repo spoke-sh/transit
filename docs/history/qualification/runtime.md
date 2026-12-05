@@ -295,7 +295,7 @@ subsequent hosted branch pass is recorded above with its own environment and
 source. No budget, lease, clock or durability limit changed during these
 investigations.
 
-The [implementation handoff](../../roadmap/station-transaction-implementation.md#implemented-ownership-and-later-consumer-cutover)
+The [implementation handoff](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/station-transaction-implementation.md#implemented-ownership-and-later-consumer-cutover)
 keeps public calls/replies, timers, supervision, effect dispatch, automatic
 accepted-claim payload closure and SDK/runtime replacement separate. The larger
 actor/backlog population and integrated actor collection-pressure matrix is not

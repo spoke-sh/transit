@@ -1,45 +1,25 @@
 # 22. Branches, merges and restore
 
-[Roadmap](README.md) · [Issue #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** In Progress ([remaining implementation plan](#implementation-plan--2026-11-02); [local Table branch increment](#local-table-branch-increment); [foundation increment](#foundation-increment--2026-10-31))
+[Roadmap](README.md) · [Issue #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** In Progress
 
-Add isolated application-state branching, three-way merging and point-in-time
-restore built directly on the [immutable `.tseg` segment and Manifest architecture](02-storage-and-query-performance.md)
-and [historical catalog binding](10-standards-and-catalogs.md). The
-[state model](../handbook/internals/state-model.md) owns the authority/lifetime
-model. Branching is the underlying versioning primitive within a realm. Branches
-never copy live process identities, grants or effect rights.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-Restore here means publishing earlier application data as a new forward successor
-under current authority. [Operations](27-operations-and-recovery.md) separately
-owns backup capture, installation disaster recovery and runtime upgrades; a
-branch snapshot alone is not sufficient recovery material for an installation.
+## Outcome and scope
 
-Make branches understandable as separately advancing histories of declared
-application data and its catalog interpretation under the realm's current policy.
-Branch creation is not inherently export, new ownership or a new authority
-boundary. Define branch visibility, permissions and any inheritance explicitly;
-creation does not freeze source privileges. A higher-level project/application
-fork relationship is outside this milestone. In the target representation,
-committed table state uses immutable **Manifests (`manifest/v{N}`)** referencing immutable
-**`.tseg` Data Segments** and **`.tdel` Deletion Vectors** in `TransitObjectStore`,
-branch-head publication targets an $O(1)$ metadata operation over an already
-durable, pinned snapshot without copying all data files. Snapshot preparation
-and retained-tail ownership have separate costs and guarantees. Inspection must
-show definition/data differences, dependency changes, merge conflicts and pending recomputation
-through the shared lifecycle. Copying a definition must not activate its
-computations or renew old policy.
+Create, inspect, merge and restore branches without changing original identities or bypassing current policy.
 
-Consume [transaction snapshots and publication](05-transactions-and-atomic-composition.md)
-without equating a branch to an open transaction. A branch is a durable history
-containing multiple commits, with separate merge validation, lifetime and policy.
-Merge must preserve its selected atomic domain, constraints and original decision
-recovery; segment reuse alone supplies no isolation guarantee. Staged or historical
-outbox records cannot become executable merely through branch creation or merge.
+**Next delivery:** Finish the conditional publication boundary, exact cut preparation and retained reachability before broadening merge and restore profiles.
 
-## Delivery sequence
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Required capability coverage
 
 The operations and SQL forms in this sequence are delivery targets. The
-[source audit](#source-audit-reuse-and-unfinished-integration) distinguishes
+[delivered evidence](#delivered-scope-and-evidence) distinguishes
 existing component helpers from executable branch operations.
 
 Use [#125](https://github.com/spoke-sh/transit/issues/125) for catalog/snapshot
@@ -141,7 +121,7 @@ authority/process evidence separate from branchable application state.
      three-way `DIFF` / `DIFF_SCHEMA` review, constraint validation and atomic
      `manifest/v{N+1}` publication.
 
-## Policy and collaboration boundary
+### Policy and collaboration boundary
 
 Extend the [index lifecycle](11-indexing-and-access-paths.md) and
 [compaction/clustering policies](15-data-structures-and-performance.md) to
@@ -171,85 +151,6 @@ binds external subjects and delegated actors, and
 [reviewed collaboration](31-reviewed-data-collaboration.md) adds published
 proposals, intent-bound approval and shared human/agent review. Reading or
 copying historical application data cannot restore historical grants.
-
-## Completion evidence
-
-Require copy/merge oracles, write/delete isolation across parent and child
-branches, current source/branch authority, GC reachability across multi-branch
-manifests, stale-head OCC rejection, collation-aware key conflict detection,
-lost-reply recovery and bounded cleanup. Test data, branch and conflict counts
-beyond resident RAM and NVMe caches. Include branch creation before flush, concurrent
-compaction/GC, retained-tail trim and parent/child restart. Measure head-publication
-latency separately from preparing/pinning the durable snapshot, merge work against
-actual logical changes and physical rewrites, and shared versus branch-owned
-`.tseg` bytes.
-
-Never revive retired processes, restore revoked rights or redispatch historical
-effects. Independent exports, higher-level forks, cross-realm collaboration and
-live realm rollback require separate contracts.
-
-## Implementation plan — 2026-11-02
-
-### Outcome, baseline and delivery profile
-
-A caller selects an exact retained application-data cut, creates an independently
-writable branch, inspects bounded data/schema differences, and conditionally
-publishes a validated merge or forward restore. After disconnect or restart the
-caller recovers the original operation and its decision. Readers can identify
-the branch, definitions, source cut, completeness and current access basis.
-
-**Audited baseline:** fetched `origin/main` at
-`5e00b53bfed8a552dc7306e1338394ec037ac9bb`, 2026-11-02, including the independent
-computation reader and Board integration in PRs #339/#340. This plan updates the
-[October 31 plan](#implementation-plan--2026-10-31), preserving its `R0`–`R10`
-work-package identities, completion gates and the milestone's full scope. The
-[local Table branch increment](#local-table-branch-increment) and
-[foundation increment](#foundation-increment--2026-10-31) remain delivered
-evidence at their recorded revisions. This source audit executes no runtime
-qualification and closes no remaining gate. Milestone 21 remains **In Progress**.
-
-The next implementation is an extension of the installed immutable Table branch
-owner, not a new branch service. Reuse M10's retained catalogs and transferred
-transaction cuts, M6's direct KV/mixed decision, and M12's retained computation
-revisions. The critical path is **coherent catalog/data publication → writable
-Table histories → complete diff/merge → fenced forward restore**. Bounded
-comparison of already retained immutable cuts can proceed before write exposure.
-Multi-model and remote delivery remain explicit later gates; neither M30 review
-nor M31 UI work is a prerequisite for the native local lifecycle.
-
-Start with one local catalog/database, one realm, a fenced authority and the
-existing disk-backed storage providers. Tables are the first executable data
-profile. Extend KV, Documents and other declared objects only through their
-qualified owners. This is a delivery order, not removal of the multi-model or
-remote-sync completion criteria. A Table-only slice cannot close M21.
-
-Use the [branch contract](../../contracts/BRANCH_V1.md),
-[data lifecycle identities](../../contracts/DATA_LIFECYCLE_V1.md),
-[direct operations](../../contracts/DIRECT_TABLE_V1.md),
-[historical catalog acquisition](../../contracts/HISTORICAL_CATALOG_V1.md),
-[native retained versions](../../contracts/READ_VERSIONS_V1.md),
-[current authorization](../../contracts/AUTHORIZATION_V1.md) and the
-[state model](../handbook/internals/state-model.md#schema-history-and-branches).
-The state-model branch sections are design analysis, not an executable contract.
-Resolve differences there as implementation establishes behavior; in particular,
-branch publication must use the database owner, not the historical proposal to
-coordinate through a Station resource turn.
-
-### Source audit: reuse and unfinished integration
-
-| Area | Evidence at the audited baseline | Implementation consequence |
-| --- | --- | --- |
-| Neutral branch contract | [`Branch`](../../packages/zig/transit-protocol/src/Branch.zig) and [BRANCH_V1](../../contracts/BRANCH_V1.md) already define committed content, ancestry, frozen attempts, validation and decisions. | Extend the existing definition for executable publication and dispositions; do not recreate R0 or treat pure validators as an accepted decision. |
-| Installed immutable branches | [`DirectBranch`](../../packages/zig/transit-catalog/src/DirectBranch.zig), `DirectCatalog.advanceBranch` and [`DirectCatalogRoots`](../../packages/zig/transit-catalog/src/DirectCatalogRoots.zig) implement original-token admission, paged branch/name/owner indexes, protected Table pins and atomic head/terminal-result publication. | Preserve this single-Table genesis profile. It has no published drop, fork, write, merge, restore or SQL adapter; inspection still requires the original principal and current source rights. |
-| Frozen artifacts and ancestry | [`BranchSnapshot`](../../packages/zig/transit-storage/src/BranchSnapshot.zig) stores paged Table directories and canonical manifests; [`BranchAncestry`](../../packages/zig/transit-storage/src/BranchAncestry.zig) bounds persistent traversal and distinguishes unique, unrelated and ambiguous bases. | Reuse them. Standalone staging neither pins dependencies nor roots them for collection. Extend Table-only entries to catalog interpretation and qualified kinds without losing exact-root pagination. |
-| Retained historical catalogs | [`DirectHistory`](../../packages/zig/transit-catalog/src/DirectHistory.zig), [`DirectHistoryDirectory`](../../packages/zig/transit-catalog/src/DirectHistoryDirectory.zig) and [historical SQL](../handbook/reference/sql/as-of.md) supply exact names/definitions, retained data, current disclosure and independent pin copies from acquired transactions. | Use these acquisition/transfer protocols. A selected directory is not whole-database coverage; `independent` and `common_transaction` cuts stay distinct. Common transfer currently requires Table-only selections even when the source transaction includes other participants. |
-| Ordinary branch selection | [`DataLifecycle.ResourceInitialization`](../../packages/zig/transit-protocol/src/DataLifecycle.zig), [`DirectCatalogRecords.Configuration`](../../packages/zig/transit-catalog/src/DirectCatalogRecords.zig) and [`DirectTableProtocol.Connection`](../../packages/zig/transit-catalog/src/DirectTableProtocol.zig) retain branch-one restrictions. [`HistoricalCatalog`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig) still rejects multi-commit non-main publication. | Remove guards only with branch-local catalog/data ownership and a coherent visibility decision. The existing direct branch read carries its head separately from the main connection. |
-| Decision and retention owners | [`DirectTransaction`](../../packages/zig/transit-catalog/src/DirectTransaction.zig), [`TransactionDecisionLog`](../../packages/zig/transit-storage/src/TransactionDecisionLog.zig), [`TableSnapshot`](../../packages/zig/transit-storage/src/TableSnapshot.zig) and [`DirectStorageGraph`](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig) supply common decisions, pins and physical collection. Published immutable branches are already collector roots. | Extend the common decision to branch schema/data/head visibility and extend the graph for candidate/history/drop work. Ordinary Table acceptance remains independent of a branch head; a head-only CAS cannot fix that. |
-| Diff and merge models | [`BranchDiff`](../../packages/zig/transit-fuze/src/BranchDiff.zig), [`BranchLifecycle`](../../packages/zig/transit-catalog/src/BranchLifecycle.zig) and [`BranchMergeRestore`](../../packages/zig/transit-catalog/src/BranchMergeRestore.zig) remain finite supplied-input models. Merge rows now use explicit caller-owned storage and retries bind all request inputs; fabricated lifecycle metrics were removed. | Preserve useful algebra tests, but replace their runtime role with paged retained iterators, durable candidates and the existing token owner. Fixed model capacities are not production limits or a reason to raise constants. |
-| Restore and remotes | Restore returns modeled dispositions; remote helpers compare supplied content/IDs. | Implement actual consumer fencing, authorized transfer, verified dependency closure and recovery. No returned enum or policy flag establishes dispatch prevention, RLS/masking or mirroring. |
-| Computation observations | [`ManagedInspection`](../../packages/zig/transit-catalog/src/ManagedInspection.zig) and [`ManagedRevision`](../../packages/zig/transit-query-direct/src/ManagedRevision.zig) now expose independent-reader metadata and retained completed evidence; Board consumes it. | Reuse exact source/definition/decision attribution for invalidation and restore inspection. Inspection is not a scheduling fence. Do not impersonate a publisher to inspect its branch or computation. |
-| Caller integration | Signed `/table/v1` and `DirectBranch.call` expose immutable branch operations. [`Statement`](../../packages/zig/transit-sql/src/Statement.zig) exposes historical selection but no branch lifecycle or diff commands. | Extend typed operations first, then shared SQL/native clients and capability reporting. Keep branch merge distinct from relational `MERGE INTO`. |
-| Executed evidence | The [immutable branch qualification](../history/qualification/catalog.md#immutable-single-table-branches--2026-10-31) records disk/component/service checks, 137 branches with one resident page, physical collection and buffered-disclosure denial, alongside failed/incomplete broader runs. [`branch_merge_restore.py`](../../tests/catalog/tables/branch_merge_restore.py) remains a fixture/symbol check. | Retain scoped evidence without promoting it to writable/history/merge/restore qualification or a current-revision full pass. Add real caller/fault/oracle proofs for each new gate. |
 
 ### Recent foundations and upcoming milestone boundaries
 
@@ -443,6 +344,20 @@ constant-time branch claim.
 | Indexes, views and dataflows | Copy definitions inactive. Reuse derived bytes and [Milestone 14](14-sql-and-dataflows.md) `@weight`-bearing `.tseg` DBSP Z-set arrangements in $O(1)$ at the base cut; when a branch activates a dataflow or merges back into `main`, feed the branch's delta `.tseg` Z-set runs (`@weight = +1 / -1`) incrementally into the shared base arrangement where coverage and definition semantics match, or otherwise invalidate and rebuild/recompute through the owner. Retained prior results keep their original basis and cannot masquerade as current. |
 | Foreign data and captured exchanges | Bind immutable content and profile/decoder commitments with explicit availability. A URL is not a snapshot. Missing dependencies fail visibly; replay cannot fetch a live replacement as equivalent evidence. |
 | Grants, credentials, PIDs, operation receipts, retirement and effect control | Remain current authority/recovery evidence outside branchable application data. Do not rewind them. Historical effect intents/outcomes may be inspected but cannot redispatch or be relabeled successful/cancelled. |
+
+## Delivery checklist
+
+- [ ] [R0 — Contracts and one current-v1 cutover](#r0--contracts-and-one-current-v1-cutover).
+- [ ] [R1 — Durable directory, ancestry and recovery](#r1--durable-directory-ancestry-and-recovery).
+- [ ] [R2 — Exact cut preparation and branch creation](#r2--exact-cut-preparation-and-branch-creation).
+- [ ] [R3 — Write isolation, transactions and retained reachability](#r3--write-isolation-transactions-and-retained-reachability).
+- [ ] [R4 — Streaming data/schema diff and candidate inspection](#r4--streaming-dataschema-diff-and-candidate-inspection).
+- [ ] [R5 — Atomic three-way merge and exact retry](#r5--atomic-three-way-merge-and-exact-retry).
+- [ ] [R6 — Multi-model and derived-state integration](#r6--multi-model-and-derived-state-integration).
+- [ ] [R7 — Forward restore and execution discontinuities](#r7--forward-restore-and-execution-discontinuities).
+- [ ] [R8 — Native operations, SQL and existing consumers](#r8--native-operations-sql-and-existing-consumers).
+- [ ] [R9 — Remote transfer, mirroring and local migration testing](#r9--remote-transfer-mirroring-and-local-migration-testing).
+- [ ] [R10 — Qualification, performance and public promotion](#r10--qualification-performance-and-public-promotion).
 
 ### Work packages and delivery gates
 
@@ -819,46 +734,34 @@ Update milestone and index together only when all required gates close; unavaila
 dependent profiles remain named outstanding work. This planning-only change
 requires repository link/fence and whitespace checks; runtime evidence stays open.
 
-### First implementation changes
+## Acceptance checklist
 
-These are review units within R0–R10, not new milestones. Each includes its
-owning contract/reference update and typed caller proof. Preserve the installed
-immutable branch behavior throughout the work; a partial unit does not enable
-general writes or close a broader gate.
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-| Order | Concrete change and owners | Exit evidence |
-| --- | --- | --- |
-| 1 — Settle the publication contract (R0) | Extend `Branch`, `DirectBranch`, `DirectTransaction` and the branch/history/direct contracts with the selected atomic domain, partition/lineage mapping, expected-head guards, independent read/cleanup policy and durable dispositions. Inventory branch-one guards and incompatible consumers. | Executable neutral fixtures reject forged common cuts, incomplete membership, changed tokens, wrong definitions and generic-record substitution. A transition schedule describes every pre/post-decision crash outcome before live guards change. |
-| 2 — Complete retained creation and retirement (R1/R2/R8) | Extend `DirectCatalog` branch directories and `BranchSnapshot` using M10's transferred-cut/pin ownership. Add bounded listing, true parent references, published retirement and resumable release; preserve the existing single-Table genesis path. | Two selected Tables retain unflushed rows, exact names/defaults/collations and a verified common cut after source transaction completion. Lost pin-copy, publication and release replies recover the original identity. A child/read hold survives parent retirement, GC and reopen. |
-| 3 — Enable coherent Table histories (R2/R3/R8) | Implement branch-local Table base/overlay initialization and integrate schema/data/head publication with the common transaction decision. Wire ordinary point/bulk DML, DDL and transactions to that boundary before enabling branch selection. | Independent parent/child copies agree across writes/deletes and schema evolution. Concurrent DDL/DML, policy changes, stale writers, participant-finalization kills, compaction and trim never expose mixed cuts or mutate shared bytes. |
-| 4 — Deliver bounded comparison (R4/R8) | Build retained Table/history adapters around `BranchDiff` and shared Fuze result batches. Land two-way data/schema comparison over current immutable cuts after unit 1; add branch ancestry and three-way conflicts after units 2–3. | Full logical oracle agreement, correct stable-column/default/collation projection, empty and multi-batch completion, partial-preview labeling, revoked buffered disclosure and bounded spill. Equal data after compaction produces no spurious change. |
-| 5 — Publish a reviewed candidate natively (R5/R8) | Persist complete base/source/target membership, conflicts/resolutions, dependency/constraint validation and candidate roots through `DirectCatalog`; publish via unit 3's decision. Here reviewed means explicitly selected by an authorized caller, not M30 approval. | Source advance cannot expand the candidate; target advance rejects it. Cross-Table constraint violations, forged coverage and unresolved conflicts refuse. Lost decision replies recover once without recompilation or replaying SQL as new work. |
-| 6 — Restore forward with real fences (R7/R8) | Reuse candidate publication and retain restore provenance; integrate M12 managed work, existing captured jobs, M6 consumers and reactive/effect owners for every included execution profile. | Old reads keep their authorized cut; stale writers and late computation completions cannot replace restored data. Historical effects never dispatch, unknown external outcomes remain unresolved, and reboot resumes dispositions rather than inferring success. |
+### Completion evidence
 
-The first useful independently reviewable change is unit 1 plus a narrowly
-scoped unit 2 lifecycle extension. Keep unit 3's catalog/data visibility work in
-one coordinated cutover; do not split it into separately enabled head and row
-paths. Unit 4's two-way comparison can be developed against delivered retained
-cuts without waiting for writable branches, but it cannot establish a merge base
-or publish anything.
+Require copy/merge oracles, write/delete isolation across parent and child
+branches, current source/branch authority, GC reachability across multi-branch
+manifests, stale-head OCC rejection, collation-aware key conflict detection,
+lost-reply recovery and bounded cleanup. Test data, branch and conflict counts
+beyond resident RAM and NVMe caches. Include branch creation before flush, concurrent
+compaction/GC, retained-tail trim and parent/child restart. Measure head-publication
+latency separately from preparing/pinning the durable snapshot, merge work against
+actual logical changes and physical rewrites, and shared versus branch-owned
+`.tseg` bytes.
 
-After the local Table path, deliver R6 in owner-sized increments: direct KV,
-qualified M7/M17 Documents, M11 indexes and M12 computations, then M18–M20 models
-and assets. Each keeps unsupported combinations explicit. Start R9's transfer
-and egress contracts after immutable cut commitments settle; eager fetch precedes
-lazy hydration/mirroring and exact upstream candidate transfer. Remote transfer
-needs two real instances and actual policy/effect enforcement before exposure.
-M28 policy and M30 review handoffs do not authorize interim bypasses.
+Never revive retired processes, restore revoked rights or redispatch historical
+effects. Independent exports, higher-level forks, cross-realm collaboration and
+live realm rollback require separate contracts.
 
-Close R10 at one committed revision with G1–G12 and the measured M14 scorecard.
-Carry earlier failed/incomplete branch, storage-growth, browser, session and
-installation attempts into the selected verification inventory; record new
-results separately. Later unrelated passing lanes do not retroactively close
-those runs. Publish supported profiles and remaining limits in the public owners,
-then update milestone/index status together. A local Table-only release still
-leaves multi-model, remote and execution-profile gates open.
+## Delivered scope and evidence
 
-## Immutable Table forks — 2026-11-02
+### Immutable Table forks — 2026-11-02
 
 The installed `DirectBranch.create` intent now distinguishes direct Table
 genesis (`parent: null`) from an immutable fork of an exact published head.
@@ -879,7 +782,7 @@ The [fork qualification record](../history/qualification/catalog.md#immutable-ta
 records the disk recovery, ancestry, repeated physical collection and clean
 formal checks, with exact sources and incomplete attempts kept distinct.
 
-## Immutable branch discovery and retirement — 2026-11-02
+### Immutable branch discovery and retirement — 2026-11-02
 
 This extension of the installed single-Table profile adds bounded `list` and
 explicit published retirement through the existing `DirectBranch` owner.
@@ -900,7 +803,7 @@ above stay open; this increment does not complete M21.
 Executed checks and their scope are recorded in
 [qualification history](../history/qualification/catalog.md#immutable-branch-discovery-and-retirement--2026-11-02).
 
-## Local Table branch increment
+### Local Table branch increment
 
 Implemented on top of `b60f12154`, this R1/R2 slice delivers a named,
 immutable branch of one explicitly selected Table, reached through typed direct
@@ -948,7 +851,7 @@ R1/R2 remain open for complete branch histories and whole-catalog cuts. R3 still
 requires writable isolation, published deletion and concurrent lifetime/GC races;
 R4–R10 retain their existing scope. This increment does not close the milestone.
 
-## Foundation increment — 2026-10-31
+### Foundation increment — 2026-10-31
 
 This is the source-specific first increment, preceding the installed local Table
 slice above. Statements about missing catalog publication and collector roots
@@ -998,23 +901,6 @@ multi-model integration, actual execution fencing, caller APIs and remote I/O.
 The new private artifacts are not storage-collector roots. Their authorization,
 retention and cleanup remain caller responsibilities until owner integration.
 
-## Implementation plan — 2026-10-31
-
-The [October 31 plan at this update's baseline](https://github.com/spoke-sh/transit/blob/5e00b53bfed8a552dc7306e1338394ec037ac9bb/docs/roadmap/21-branches-merges-and-restore.md#implementation-plan--2026-10-31)
-remains historical planning evidence. The [November 2 plan](#implementation-plan--2026-11-02)
-retains its R0–R10 packages and G1–G12 gates while replacing the pre-integration
-audit and next-work sequence. The delivered increments retain their original
-source attribution and qualification limits.
-
-## Implementation plan — 2026-10-30
-
-The [original plan at the audited main revision](https://github.com/spoke-sh/transit/blob/0e2fba44727ca858bd1e8e4a775b62fbcf1a665d/docs/roadmap/21-branches-merges-and-restore.md#implementation-plan--2026-10-30)
-remains historical planning evidence. Its `P0`–`P8` labels describe the inventory
-below. The October 31 plan supersedes its runtime assumptions,
-speculative file paths, unmeasured complexity/compaction claims and
-claimed Lean proof locations. No previously recorded runtime qualification is
-removed or promoted by this revision.
-
 ### Delivered implementation evidence — 2026-10-30
 
 Retained component inventory from the earlier plan. These sources and tests exist;
@@ -1028,3 +914,7 @@ in the source audit.
 | P1/P2 | [`BranchLifecycle.zig`](../../packages/zig/transit-catalog/src/BranchLifecycle.zig): creation/head/ancestry model, supplied tail materialization, reachability and compaction helpers | [`branch_lifecycle_test.zig`](../../packages/zig/transit-catalog/src/branch_lifecycle_test.zig); bounded in-memory model, not persistent branch ownership or physical GC qualification |
 | P3/P5 | [`BranchDiff.zig`](../../packages/zig/transit-fuze/src/BranchDiff.zig): finite segment/row/schema diff and spatial conflict helpers | [`branch_diff_test.zig`](../../packages/zig/transit-fuze/src/branch_diff_test.zig); does not establish installed SQL or M18 spatial execution |
 | P4–P7 | [`BranchMergeRestore.zig`](../../packages/zig/transit-catalog/src/BranchMergeRestore.zig): candidate validation, registry merge/restore, token journal and remote helper results | [`branch_merge_restore_test.zig`](../../packages/zig/transit-catalog/src/branch_merge_restore_test.zig), [`fixtures`](../../contracts/catalog/branch-merge-restore-fixtures.json), [`fixture checker`](../../tests/catalog/tables/branch_merge_restore.py); no durable service/transfer proof follows from these helpers |
+
+[Planning provenance and earlier records](../history/roadmap.md#m22)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

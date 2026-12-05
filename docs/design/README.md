@@ -85,4 +85,4 @@ does not introduce another review sequence.
 Acceptance does not establish implementation, authorization, performance or
 milestone completion. Update the owning product document when a design choice
 changes its intent, and scope implementation through the roadmap's
-[sequencing rule](../roadmap/README.md#maintaining-the-sequence).
+[sequencing rule](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/README.md#maintaining-the-sequence).

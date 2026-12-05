@@ -2,13 +2,26 @@
 
 [Roadmap](README.md) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Qualify complete direct, Station and mixed application experiences in the claimed languages.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Let applications use Transit's data, computations and policies through ordinary
 language APIs, adopt Station for selected durable behaviors, or combine both in
 one application. Shared types, operation identities, results and recovery should
 compose across those choices. Using a Table or calling a Station service must
 not require running a Station handler in the caller.
 
-## Prerequisites and scope
+### Prerequisites and scope
 
 Follow [recorded outbound MCP and application guidance](35-recorded-mcp-integrations.md)
 in the delivery sequence. The earlier
@@ -38,7 +51,7 @@ current owners. Keep the shared Zig implementation and generated binding
 contracts. Language-native APIs need not have identical class layouts or
 scheduling surfaces to preserve the same semantics.
 
-## Planned source-module integration
+### Planned source-module integration
 
 Consume [M12's recursive `.transit` build model](12-application-modules-compilation-and-testing.md)
 for declarative application definitions. Language SDKs execute generated `.sql`
@@ -50,30 +63,7 @@ explicit. Prove that emitted SQL runs without source packages and that dependenc
 upgrades preserve original operation identities and require explicit migrations
 where definitions change. This adds no implicit deployment or grants to a build.
 
-## Source review — 2026-10-24
-
-Review of runtime/SDK source at `94335c2a` establishes these starting points;
-this is an API/source assessment, not newly executed interoperability evidence.
-
-| Current evidence | Programming-model gap |
-| --- | --- |
-| Independent [raw clients](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-client/README.md) expose signed input preparation, capabilities and exact mutation recovery; [Go](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/README.md) currently exposes only that slice | A first-class data application should not have to start from principal sequences and mailbox admission |
-| [TypeScript catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/catalog.md) and [relational](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md) clients work without a handler but are exported from Station; Python has the same catalog/query placement | Package identity mixes ordinary data access with adopting the behavior framework |
-| Zig [Station](../../packages/zig/transit-station/src/root.zig) owns `Table*`, `Publication` and `ImmutableIndex`, used by [catalog](../../packages/zig/transit-catalog/README.md), [query](../../packages/zig/transit-query/README.md), [documents](../../packages/zig/transit-station-document/README.md) and [SQL](../../packages/zig/transit-sql/README.md) | Reusable data implementations and Station behavior adapters need separable package ownership |
-| The [Station bridge](../../packages/zig/transit-station-bindings/README.md) and [host](../../apps/transit-station-host/README.md) expose mutually exclusive `growing_server`, `query_client`, `catalog_client` and `local_codec` modes | Sharing implementation has become coupled to a framework-shaped binding boundary and separate OS processes per client facet |
-| The catalog example exposes save/next/submit/progress steps, while the [SQL client](../../packages/zig/transit-sql-client/README.md) already has service-managed admission and bounded settlement | Ordinary operation completion and advanced protocol control need distinct, composable public levels |
-| [Recorded connectors](../handbook/reference/connectors.md) use Station staging; [Table change readers](../handbook/reference/tables.md#snapshot-and-change-capture) and [reactive watches](../handbook/reference/reactive.md) have separate consumption and coverage contracts | Mixed applications need ordinary caller entry points for recorded effects, durable change consumers and typed Station calls; a notification is not a complete changefeed |
-| [Python handlers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/runtime.md) are synchronous even in `AsyncRunner`; [Node handlers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/runtime.md) await scoped actions; [Rust clients](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-client/README.md) have exclusive blocking ownership | Host scheduling and asynchronous syntax need explicit per-language contracts; neither supplies durable continuations |
-
-Preserve existing strengths: owned values, exact wide numbers and five-state
-cells, explicit credentials, scoped turns, current authorization, original-request
-recovery, bounded admission and joined shutdown. The raw Zig
-[Session](../../packages/zig/transit-client/README.md) and
-[non-Station examples](../../examples/README.md) already permit application-owned
-execution loops. Keep that lower-level option for other frameworks; ordinary
-data clients should not need to implement such a loop.
-
-## Target application modes and package boundary
+### Target application modes and package boundary
 
 The Gemini Argon transcript review makes all three mixed capabilities explicit
 delivery requirements. The entry points below are proposed API vocabulary, not existing
@@ -96,7 +86,7 @@ same application may deploy direct callers, stream consumers and Station workers
 together or separately. Sharing a model or endpoint does not share permission,
 an activation or a transaction.
 
-## Milestone dependencies and completion map
+### Milestone dependencies and completion map
 
 | Capability | Foundation milestones | Completion required here |
 | --- | --- | --- |
@@ -108,9 +98,11 @@ an activation or a transaction.
 | Typed caller-to-actor RPC (`client.service`) | [Milestone 1](01-declarative-data-lifecycle.md), [Milestone 6](06-streams-queues-and-durable-runtime.md), [Milestone 23](23-service-and-sdk-coverage.md), [Milestone 30](30-published-resources-and-investigations.md) | Provide shared service definitions, durable request correlation and outcome settlement from `transit-client` without manual `256B` frame packing or caller-hosted actors |
 | Turn-scoped actor composition (`transit-station`) | [Milestone 1](01-declarative-data-lifecycle.md), [Milestone 3](03-live-storage-and-sql-cutover.md), [Milestone 5](05-transactions-and-atomic-composition.md), [Milestone 6](06-streams-queues-and-durable-runtime.md) | Align `Turn` views and proposals (`turn.kv`, `turn.tables`, `turn.documents`, `turn.streams`, `turn.queues`, `turn.effects`, `turn.call`) with `transit-client` domain types while enforcing the atomic commit boundary |
 
-## Delivery sequence
+## Delivery checklist
 
-1. **Extend the foundation's application contract to complete mixed programs.** Map
+### Required capability coverage
+
+- [ ] **Extend the foundation's application contract to complete mixed programs.** Map
    data/definition identities, typed values/codecs, connections and credentials,
    statement results, accepted-operation handles, service requests and execution
    scopes to their existing owners. Specify which APIs are pure preparation,
@@ -125,7 +117,7 @@ an activation or a transaction.
    expose infrastructure coordinates only when needed. Resolution must bind work
    to exact identities/definitions and current grants, not redirect accepted work
    after a rename or replacement.
-2. **Extend the delivered package/client foundation to mixed capabilities.**
+- [ ] **Extend the delivered package/client foundation to mixed capabilities.**
    Require milestone 9's extraction of reusable Table storage, publication and
    immutable-index primitives from `packages/zig/transit-station` into shared
    implementation packages; verify that subscriptions, effects and service calls
@@ -149,7 +141,7 @@ an activation or a transaction.
    implementations may still use Station internally; `transit-station` layers on
    `transit-client` for applications authoring stateful actor behaviors. Define
    concrete package manifests and dependency direction before moving code.
-3. **Compose ordinary and advanced recovery across the new capabilities.**
+- [ ] **Compose ordinary and advanced recovery across the new capabilities.**
    Reuse milestone 9's submission, bounded settlement and result consumption over
    the owning service/client contracts, including `transit-sql-client`. Applications should
    not each implement upload/sequence/poll loops to execute a normal statement.
@@ -178,7 +170,7 @@ an activation or a transaction.
    I/O on an automatic callback retry or await a staged effect as though it had
    already executed inside the transaction. Direct transactions, native turns and
    consumer checkpoints share a commit only where the owning contract permits.
-4. **Define typed caller-to-actor RPC.**
+- [ ] **Define typed caller-to-actor RPC.**
    Bind service requests, replies and codecs (`client.service`) to explicit
    application definitions and authorized service identities. Specify admission,
    durable correlation, recorded reply/result ownership, observation, cancellation
@@ -188,7 +180,7 @@ an activation or a transaction.
    destinations through name rebinding and replacement. Reuse supported service
    operations; missing invocation/result contracts must be designed explicitly,
    not simulated by an unbounded hidden client worker or private mailbox.
-5. **Expose data-activated consumers with explicit recovery boundaries.** Bind
+- [ ] **Expose data-activated consumers with explicit recovery boundaries.** Bind
    `client.subscribe` iterators/functions to qualified Table/Document or logical
    `TransitLog` feeds, rather than exposing storage implementation records. Define
    complete ordered changes, net changes and recomputation profiles with their
@@ -204,7 +196,7 @@ an activation or a transaction.
    transaction and individual change, not assume a log position identifies one
    row globally. Define concurrent-write preconditions and stale decisions.
    Missing retained history fails explicitly rather than resetting coverage.
-6. **Make standalone effects and turn scopes explicit in mixed code.**
+- [ ] **Make standalone effects and turn scopes explicit in mixed code.**
    Define caller admission, durable intent/attempt/capture ownership, observation
    and reconciliation for `client.effects` using the
    [connector contract](../handbook/reference/connectors.md). Work must remain
@@ -233,7 +225,7 @@ an activation or a transaction.
    object identities; any change of writer
    ownership still needs its explicit fencing/recovery operation and cannot
    reinterpret accepted work.
-7. **Specify the idiomatic API and runtime contract per language.** Review actual
+- [ ] **Specify the idiomatic API and runtime contract per language.** Review actual
    small programs for sync/async calls, typed errors, iteration, ownership,
    cancellation and resource cleanup. Select Python context managers and its
    callback policy, Node promises/async iteration, Rust ownership and explicit
@@ -255,7 +247,7 @@ an activation or a transaction.
    declare external-host deployment or explicitly deliver a language adapter
    through the existing [installation owner](../handbook/reference/applications.md).
    SDK API support alone does not establish managed worker deployment support.
-8. **Migrate the current v1 coherently and publish the model.** Move consumers,
+- [ ] **Migrate the current v1 coherently and publish the model.** Move consumers,
    generated boundaries, installed artifacts and examples together where affected;
    replace the shared definition for incompatible ABI or stored semantics. Keep
    original accepted work and reject incompatible saved artifacts. Publish the
@@ -264,7 +256,16 @@ an activation or a transaction.
    require one universal SDK object, an ORM, a new workflow language, portable
    artifact support or transparent durable execution of arbitrary host code.
 
-## Completion evidence
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
 
 Extend the [performance scorecard](15-data-structures-and-performance.md) across
 direct, Station and mixed applications using the same logical data and outcomes.
@@ -328,3 +329,32 @@ whether examples read naturally in each language. Syntax polish and copied API
 names are insufficient evidence. [SDK coverage](23-service-and-sdk-coverage.md)
 retains its operation/platform matrix; record actual mixed-mode evidence in the
 [proof ledger](../history/qualification/README.md) before claiming this programming model.
+
+## Delivered scope and evidence
+
+### Source review — 2026-10-24
+
+Review of runtime/SDK source at `94335c2a` establishes these starting points;
+this is an API/source assessment, not newly executed interoperability evidence.
+
+| Current evidence | Programming-model gap |
+| --- | --- |
+| Independent [raw clients](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-client/README.md) expose signed input preparation, capabilities and exact mutation recovery; [Go](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/go/README.md) currently exposes only that slice | A first-class data application should not have to start from principal sequences and mailbox admission |
+| [TypeScript catalog](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/catalog.md) and [relational](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/relational.md) clients work without a handler but are exported from Station; Python has the same catalog/query placement | Package identity mixes ordinary data access with adopting the behavior framework |
+| Zig [Station](../../packages/zig/transit-station/src/root.zig) owns `Table*`, `Publication` and `ImmutableIndex`, used by [catalog](../../packages/zig/transit-catalog/README.md), [query](../../packages/zig/transit-query/README.md), [documents](../../packages/zig/transit-station-document/README.md) and [SQL](../../packages/zig/transit-sql/README.md) | Reusable data implementations and Station behavior adapters need separable package ownership |
+| The [Station bridge](../../packages/zig/transit-station-bindings/README.md) and [host](../../apps/transit-station-host/README.md) expose mutually exclusive `growing_server`, `query_client`, `catalog_client` and `local_codec` modes | Sharing implementation has become coupled to a framework-shaped binding boundary and separate OS processes per client facet |
+| The catalog example exposes save/next/submit/progress steps, while the [SQL client](../../packages/zig/transit-sql-client/README.md) already has service-managed admission and bounded settlement | Ordinary operation completion and advanced protocol control need distinct, composable public levels |
+| [Recorded connectors](../handbook/reference/connectors.md) use Station staging; [Table change readers](../handbook/reference/tables.md#snapshot-and-change-capture) and [reactive watches](../handbook/reference/reactive.md) have separate consumption and coverage contracts | Mixed applications need ordinary caller entry points for recorded effects, durable change consumers and typed Station calls; a notification is not a complete changefeed |
+| [Python handlers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/python/transit-station/docs/runtime.md) are synchronous even in `AsyncRunner`; [Node handlers](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/ts/transit-station-sdk/docs/runtime.md) await scoped actions; [Rust clients](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/rust/transit-client/README.md) have exclusive blocking ownership | Host scheduling and asynchronous syntax need explicit per-language contracts; neither supplies durable continuations |
+
+Preserve existing strengths: owned values, exact wide numbers and five-state
+cells, explicit credentials, scoped turns, current authorization, original-request
+recovery, bounded admission and joined shutdown. The raw Zig
+[Session](../../packages/zig/transit-client/README.md) and
+[non-Station examples](../../examples/README.md) already permit application-owned
+execution loops. Keep that lower-level option for other frameworks; ordinary
+data clients should not need to implement such a loop.
+
+[Planning provenance and earlier records](../history/roadmap.md#m36)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

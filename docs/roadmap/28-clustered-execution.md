@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Place and move execution safely, then qualify distributed computation over the established durability owners.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Extend typed exchanges and manual single-authority handoff into automatic
 placement, fenced partition lease transfer and distributed query execution over
 the [disaggregated four-tier storage architecture](02-storage-and-query-performance.md).
@@ -27,7 +40,19 @@ Moving computation does not widen the atomic domain automatically. Distributed
 queries consume the selected complete cut and preserve provisional/terminal
 result meaning; neither partition arrival order nor worker completion is commit.
 
-## Delivery sequence
+### Formal model follow-through
+
+Extend the [T3/T5/T7 and A3 candidates](24-formal-semantics-and-correspondence.md#later-ownership-and-extensions)
+where the selected placement and execution contracts require them. Check owner
+handoff, complete source/transaction coverage and preserved ordering/error
+semantics across worker replacement and repartitioning. Connect selected models
+to production schedules and finite query oracles, recording profile assumptions
+and deferrals. Local concurrency or algebraic proofs do not automatically
+establish distributed memory, progress or snapshot guarantees.
+
+## Delivery checklist
+
+### Required capability coverage
 
 Require [replication and durable failover](26-replication-and-failover.md) and
 [operations, backup, restore and upgrades](27-operations-and-recovery.md) for the
@@ -45,13 +70,13 @@ contract in [#127](https://github.com/spoke-sh/transit/issues/127). This milesto
 adds routing/placement and distributed execution, not a replacement permission
 or commit authority.
 
-1. **Select topologies and define partitioned authority, routing, placement and provider-conformance contracts:**
+- [ ] **Select topologies and define partitioned authority, routing, placement and provider-conformance contracts:**
    close controller gaps before automatic scheduling. Bind placement decisions
    to **Control/Policy Log** epoch leases `(partition_id, writer_epoch, policy_epoch)`
    with an enforceable revocation/handoff boundary at append, publication and
    disclosure. Use the chosen provider mechanism from #117; a cached epoch,
    signed lease or retained storage credential alone does not fence old pods.
-2. **Transfer partition leases and recover workers from checkpoints and retained tails:**
+- [ ] **Transfer partition leases and recover workers from checkpoints and retained tails:**
    when a Station group or Table writer moves to a new node, the new node acquires
    the incremented `writer_epoch` lease, loads the latest committed `manifest/v{N}`
    from `TransitObjectStore`, replays only the uncompacted `TransitLog` tail into
@@ -59,35 +84,34 @@ or commit authority.
    warms its Tier 2 NVMe cache on demand via content-verified
    range reads (`get_range`). Qualify process/grant/mailbox safety before moving
    effects; physical pod readiness never grants execution authority.
-3. **Implement locality-aware distributed `Fuze` query execution over `.tseg` segments:**
+- [ ] **Implement locality-aware distributed `Fuze` query execution over `.tseg` segments:**
    assign `.tseg` segment lists across `Fuze` workers using consistent hashing on
    immutable segment keys so workers keep hot `.tseg` column pages pinned in
    their local Tier 2 NVMe cache and Tier 0 RAM buffer pool. Qualify query
    repartitioning independently of lease reassignment, preserving source vectors,
    batch ownership, explicit collations and checked 5-state arithmetic (partial
    aggregation must not silently reassociate errors).
-4. **Exercise multi-writer OCC publication, compaction, Document windows, serving, watches and Flight tickets across placement changes:**
+- [ ] **Exercise multi-writer OCC publication, compaction, Document windows, serving, watches and Flight tickets across placement changes:**
    ensure background `.tseg` compaction and multi-writer Manifest CAS commits
    proceed safely alongside worker rescheduling without stalling interactive
    reads or `TransitLog` tailing.
-5. **Qualify existing operational procedures across placement changes:**
+- [ ] **Qualify existing operational procedures across placement changes:**
    exercise the operations milestone's backup cuts, restore activation,
    maintenance/drain and upgrades while partitions move and workers fail.
    Expose partial Board observations with their source/coverage evidence. Reuse
    the replication milestone's promotion and copy guarantees; cross-region
    object copying alone cannot establish live failover or point-in-time recovery.
 
-## Formal model follow-through
+## Acceptance checklist
 
-Extend the [T3/T5/T7 and A3 candidates](24-formal-semantics-and-correspondence.md#later-ownership-and-extensions)
-where the selected placement and execution contracts require them. Check owner
-handoff, complete source/transaction coverage and preserved ordering/error
-semantics across worker replacement and repartitioning. Connect selected models
-to production schedules and finite query oracles, recording profile assumptions
-and deferrals. Local concurrency or algebraic proofs do not automatically
-establish distributed memory, progress or snapshot guarantees.
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-## Completion evidence
+### Completion evidence
 
 Deliver shared-data multi-node and physical multi-host profiles for the
 [nightly scorecard](15-data-structures-and-performance.md#nightly-container-scorecard-and-distributed-handoffs)
@@ -128,3 +152,12 @@ prove no partial visibility or lost accepted decision. Recovery alone cannot
 authorize a new external attempt; preserve unresolved external outcomes.
 Measure checkpoint discovery/loading, replay and cache warming separately;
 recovery work is not universally proportional only to the number of WAL frames.
+
+## Delivered scope and evidence
+
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m28)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

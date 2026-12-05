@@ -1,6 +1,22 @@
 # 19. Geospatial types, topological compression, spatial indexing and incremental spatio-temporal queries
 
-[Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress ([implementation plan](#implementation-plan--2026-11-01))
+[Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress
+
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Store and query spatial, volumetric and temporal data with explicit reference systems, numerical rules and sound pruning.
+
+**Next delivery:** Freeze spatial reference, frame/time and encoding contracts with independent fixtures before the first finite installed query journey.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Scope boundaries
 
 An application declares spatial columns and their coordinate, precision and
 temporal rules, writes features through ordinary database operations, and queries
@@ -17,26 +33,7 @@ workloads described below. Keep logical types (τ), spatial semantics
 (κ_spatial) and physical codecs (ε) orthogonal. These are planned capabilities,
 not additional types or SQL accepted by the current build.
 
-## Implemented foundation
-
-[`transit-spatial`](../../packages/zig/transit-spatial/README.md) now owns explicit
-coordinate-reference descriptors and their canonical, definition-bound bytes;
-filtered exact 2D/3D determinant predicates; and bounded scalar planar ring and
-polygon validation, point/segment classification and area. Fuze exposes the
-package through `Spatial`. The old default-filled
-`DecimalArithmetic.SpatialDescriptor` is removed instead of kept as a parallel
-interpretation authority. The [spatial contract](../../contracts/SPATIAL_V1.md)
-records admitted coordinates, 64-component expansion workspace, borrowed
-lifetimes, strict polygon validity and refusal behavior.
-
-`just test::spatial` runs native Debug/ReleaseFast units and an independent
-rational oracle. This is the first S0/S1 implementation slice. Reference and
-predicate APIs do not add spatial Table/SQL/Arrow values, indexes, topological
-codecs or maintained queries. S0 still needs the full type/consumer cutover;
-S1 still needs exact constructions, additional planar operations, transforms,
-geodesic kernels and executed cross-target qualification. S2–S11 remain planned.
-
-## Celestial frames and orbital logistics — issue 358
+### Celestial frames and orbital logistics — issue 358
 
 [Request #358](https://github.com/spoke-sh/transit/issues/358) adds terrestrial,
 cislunar and interplanetary workloads for FLIGHTPLAN and D.A.L.E, with SAGA
@@ -51,7 +48,7 @@ for meter coordinates; coordinate range, numerical precision and kernel-domain
 limits require separate qualification. Existing descriptor/type helpers do not
 qualify the terrestrial application workload either.
 
-### Reference contract and transform gates
+#### Reference contract and transform gates
 
 Extend the single [spatial contract](../../contracts/SPATIAL_V1.md) before
 adapters or persisted values. Keep shape/manifold, reference frame, time scale,
@@ -91,7 +88,7 @@ as independent references. Qualify each admitted transform and time conversion;
 these references do not add a SPICE runtime dependency or make all named frames
 interchangeable.
 
-### Workload handoffs
+#### Workload handoffs
 
 S9 below owns finite motion evaluation and conservative conjunction screening.
 [M14](14-sql-and-dataflows.md#propagation-delay-and-knowledge-time-joins) owns
@@ -104,7 +101,142 @@ Independent finite spatial and graph profiles can land before M41; full logistic
 qualification requires all of these gates. Flight rules, vehicle models, mission
 objectives and dispatch authority remain application policy.
 
-## Implementation plan — 2026-11-01
+### Type and function coverage retained by this plan
+
+| Family | Planned scope | Delivery owner |
+| --- | --- | --- |
+| Types and interpretation | GEOMETRY with POINT/LINESTRING/POLYGON/MULTI*/collections, POLYHEDRALSURFACE/TIN and XY/XYZ/XYM/XYZM; GEOGRAPHY; BBOX2D/3D; S2_CELL/H3_CELL/OCT_CELL; explicit CRS/axes/units/precision; MESH3D/SOLID3D/SCENE3D/TRANSFORM3D/POINTCLOUD/TRAJECTORY | S0–S3, S7–S9; every subtype has its own admitted dimension/operation profile |
+| Constructors, conversions and validation | `ST_Point`, `ST_MakeLine`, `ST_MakePolygon`, `ST_MakeEnvelope`, `ST_3DMakeBox`, `ST_Extrude`, `ST_Transform`, `ST_RotateX/Y/Z`, `ST_Affine`, `SE3_Transform`; WKT/WKB/EWKB/GeoJSON and selected glTF value conversion; `ST_IsValid[Reason]`, `ST_IsSolid`, `ST_MakeValid`, `ST_3DMakeValid` | S1–S3, S7/S8; repair and conversion never implicit |
+| 2D topology | DE-9IM and `ST_Intersects`, `Contains`, `Within`, `Covers`, `CoveredBy`, `Touches`, `Crosses`, `Overlaps`, `Disjoint`, `Equals`, `Relate` | S3/S6; names after the first retain the `ST_` prefix |
+| Measurement | Planar and selected geodesic distance/area/length/perimeter/azimuth/centroid/point-on-surface/envelope/extent and `ST_DWithin`; 3D distance/max-distance/shortest-line/area/volume/centroid/inertia/extent | S3/S7; pin metric, dimensional meaning and numeric rules |
+| Constructive operations | Intersection/union/difference/symmetric difference, buffer, convex hull, simplify, snap-to-grid, Delaunay triangles and Voronoi polygons; 3D union/intersection/difference/convex hull, tetrahedralization, cross-section and quadric-error mesh simplification | S6/S7; general overlays and approximate simplification have separate profiles |
+| 3D predicates and grids | `ST_3DIntersects`, `ST_3DContains`, `ST_3DWithin`, `ST_3DDWithin`, `ST_3DClearance`, `ST_RayIntersects`; S2 point/cell/covering, H3 lat-lng/cell/polygon/grid-disk and OCT point/box/covering/parent/children | S4/S6/S7; grid-specific hierarchy and boundary rules |
+| Access paths | 2D/3D box operators `&&`/`&&&`/`@>`/`<@`, metric `<->`/`<<->>`, zone maps, RTREE/S2/H3/OCTREE, Hilbert/Morton clustering and spatial SSI | S4/S5; syntax remains proposed until checked and executable |
+| Output and motion | `ST_AsText/Binary/GeoJSON`, `ST_AsMVTGeom`/`ST_AsMVT`, `ST_AsGlTF`/`ST_As3DTiles`, `ST_LOD`; `ST_ValueAtTime`, `ST_VelocityAtTime`, `ST_LocateAlong`, `ST_ClosestApproach`, Hermite/Keplerian segments and temporal joins | S8/S9; bounded complete output, explicit LOD/tolerance, convergence and conservative interval bounds |
+| Maintained computation | Union, moment and boundary aggregates, 2D spatial/3D clash joins, pose updates and trajectory geofencing | S10; same finite semantics and source evidence at every completed basis |
+| Scientific arrays and domains | `COCHAIN_FIELD`, `RASTER2D`/`GRID3D`, `SPARSE_MATRIX`; `.float_zfp`, `.raster_morton`, `.sparse_bcsr`, `.layout_manhattan`; field flux conservation, raster/volume algebra, sparse reductions, DRC/LVS spatial participation and structural-biology/omics operators | S0–S3/S6–S11 as mapped in the scientific scope table; M19/M20 own external adapters and simulation/asset extensions |
+
+ISO SQL/MM Spatial and OGC Simple Features guide the standard 2D subset.
+PostGIS/SFCGAL-inspired 3D operations, grid functions and Transit extensions need
+explicit capability entries; their names do not establish standards conformance.
+
+### Resource and performance qualification
+
+Freeze workload sizes, hardware, compiler/build, oracle versions, precision,
+durability, isolation, concurrency and resource limits in S0. Report scalar
+baseline, full scan, vector scan, each access method, topology codec and
+incremental path separately, then run the installed composed journey.
+
+Include points, road lines, polygon coverages and overlaps, global coastlines,
+watertight/cavity solids, repeated assemblies, dense LiDAR and moving entities.
+Use uniform, clustered, skewed and adversarial all-overlap distributions;
+warm/cold cache, beyond-RAM input and concurrent maintenance/revocation are
+separate cases. Compare PostGIS/SFCGAL and DuckDB Spatial only on equivalent
+supported semantics; preserve unsupported cells and regressions in the scorecard.
+
+Measure first-row and verified-completion p50/p95/p99, sustained rows/features
+per second, candidate and narrow-phase counts, bytes read/written, write
+amplification, checkpoint/recovery time, maximum resident/scratch/spill bytes,
+allocation attempts and denied/incomplete outcomes. Compression reports all
+metadata, residuals, topology and refinement bytes.
+
+The hot-path gate is zero steady-state heap/OS allocation attempts after the
+declared warmup for admitted scan/filter/join kernels, checked with
+`AllocationProbe` and relevant backing-owner observations. Report setup,
+decoding, refinement, exact arithmetic and spill separately; do not generalize a
+kernel result to the whole service. Select numeric latency/throughput and
+regression budgets from reproduced baselines before optimization.
+
+The earlier 3–6× delta compression, sub-two-bits/triangle connectivity,
+sub-byte point-cloud and >95%/>98% pruning figures are hypotheses to measure,
+not admission guarantees or completed evidence. Spill must be actual bounded
+I/O through M14/M12 owners; increasing resident arrays or a run counter is not
+spill. Preserve control/recovery reserves and typed refusal when a profile
+cannot execute within its allowed resources.
+
+Spatial joins, boolean overlays, point-cloud scans and MVT/3D Tiles aggregation
+must each demonstrate their admitted beyond-RAM path using real Tier 2 spill
+within the configured disk/work quota. A safe refusal tests resource enforcement
+but does not satisfy that successful-execution gate.
+
+### First delivery unit
+
+1. Land S0's descriptors, canonical fixtures, semantics/capability matrix and
+   complete consumer/cutover inventory. Resolve precision/layout and union/
+   covering assumptions before assigning binary tags.
+2. Land S1's bounded exact predicates and scalar planar reference implementation,
+   including degeneracy, overflow and allocation controls.
+3. Deliver S2/S3's installed planar Table journey through stored values, finite
+   SQL, shared results and original-operation recovery; keep other profiles
+   explicitly unavailable.
+4. Add S4/S5 only against M11's qualified lifecycle, while extending topology
+   and 3D kernels with independent finite oracles. Do not expose a private
+   experimental index as an installed catalog capability.
+5. Integrate S9/S10 when retained Stream/Document sources and durable M12
+   arrangements meet their gates, then run S11 at one common revision.
+
+### Later owners
+
+- [M20 multi-model and foreign relations](20-multi-model-and-foreign-relations.md)
+  composes spatial/3D coboundary adjacency with property graphs, routing, WCOJ
+  and lexical/vector/spatial hybrid search. It owns foreign/COPY adapters for
+  GeoParquet 1.1, FlatGeobuf, GeoArrow, Shapefile/GeoPackage, PMTiles/MVT,
+  glTF/GLB, OpenUSD, IFC, STEP, CityGML/CityJSON, 3D Tiles and LAS/LAZ/COPC.
+  M18 supplies typed values, codecs and spatial operators; it does not imply
+  those complete external source lifecycles.
+- [M21 game assets and simulation](21-game-asset-pipelines-and-simulation-streaming.md)
+  extends the mesh, scene, raster/grid, cochain and trajectory owners with
+  `.mesh_cluster_dag`, `.tex_mip_morton`, `.vdb_hierarchy`, `.splat_hilbert`,
+  skeletal rigs/animation, DDC cooking, NavMesh/HLOD and authoritative ECS/AoI
+  streaming. Its continuum work owns staggered MAC grids, AMR ghost/halo
+  stencils, SPH/MPM neighbour sweeps, gradient/divergence/curl/Q-criterion,
+  isosurface/streamline pipelines and lift/drag audits. M18 provides compatible
+  topology, oriented flux, field codecs and retained result contracts without
+  claiming a simulation solver or rendering runtime.
+- [M22 branches](22-branches-merges-and-restore.md) consumes conservative spatial
+  summaries and stable topology/prototype identities for DIFF and three-way
+  merge. Conflicting edits and clashes need explicit merge policy and
+  `IS CONFLICT` evidence; compression alone establishes neither.
+- [M23 service and SDK coverage](23-service-and-sdk-coverage.md) owns additional
+  language/platform exposure. M18 still migrates every existing consumer affected
+  by its type/ABI cutover and proves representative installed spatial callers.
+- [M24 formal correspondence](24-formal-semantics-and-correspondence.md) owns the
+  broader A2/A3/A5 proof program while M18 supplies concrete spatial invariants,
+  counterexamples and implementation hooks.
+- [M29 policy](29-control-and-policy-plane.md) adds spatial RLS and security
+  barriers. M18 preserves current source rights and prevents pruning/errors
+  from bypassing those checks; it does not enable policy helpers as an RLS service.
+- [M32 Board](32-board-reimplementation.md) renders maps, progressive mesh/scene/
+  point-cloud views, cross-sections, trajectories and conflict overlays through
+  public results. No raw segment access or separate map permission authority.
+- [M43 Datalog](43-deductive-rules-datalog-and-equivalence-graphs.md) and
+  [M44 hardware/EDA verification](44-hardware-design-rtl-and-eda-verification.md)
+  compose `.layout_manhattan`, `.topo_arc` and `COCHAIN_FIELD` thermal/IR-drop
+  fields with stratified Datalog reachability, Union-Find net connectivity,
+  incremental `DRC`/`LVS` and RTL-to-silicon tape-out provenance.
+- [M45 standards](45-sql-grammar-and-dialect-ergonomics.md) audits the complete
+  selected spatial grammar and dialect coverage. M18 still owns correct checked
+  grammar and explicit unsupported forms as each implementation lands.
+- [M46 qualification](46-qualification-and-benchmarks.md) combines spatial evidence
+  with the broader workload matrix; local M18 correctness, recovery and resource
+  gates cannot be postponed to that milestone.
+
+## Delivery checklist
+
+- [ ] [S0 — Define contracts, fixtures and the cutover](#s0--define-contracts-fixtures-and-the-cutover).
+- [ ] [S1 — Implement pure spatial kernels](#s1--implement-pure-spatial-kernels).
+- [ ] [S2 — Carry spatial values through the database](#s2--carry-spatial-values-through-the-database).
+- [ ] [S3 — Deliver the first finite query journey](#s3--deliver-the-first-finite-query-journey).
+- [ ] [S4 — Add sound pruning and spatial access methods](#s4--add-sound-pruning-and-spatial-access-methods).
+- [ ] [S5 — Integrate index publication and transactions](#s5--integrate-index-publication-and-transactions).
+- [ ] [S6 — Implement topology and certified coverings](#s6--implement-topology-and-certified-coverings).
+- [ ] [S7 — Deliver meshes, solids and finite 3D computation](#s7--deliver-meshes-solids-and-finite-3d-computation).
+- [ ] [S8 — Compose scenes, point clouds, fields and output formats](#s8--compose-scenes-point-clouds-fields-and-output-formats).
+- [ ] [S9 — Implement finite trajectories and kinematics](#s9--implement-finite-trajectories-and-kinematics).
+- [ ] [S10 — Maintain spatial results over durable changes](#s10--maintain-spatial-results-over-durable-changes).
+- [ ] [S11 — Qualify and publish the integrated profile](#s11--qualify-and-publish-the-integrated-profile).
+
+### Detailed delivery requirements
 
 **Source basis:** fetched `origin/main` at
 `c8d060cb2dfcf3bc531ef2e41fcdf7d4f172c2d5`. This plan includes merged progress
@@ -132,14 +264,14 @@ The [verification reference](../handbook/reference/verification.md) and
 Historical passing runs qualify their own revisions; their union is not a
 passing integrated spatial profile.
 
-### Delivered foundations and actual gaps
+#### Delivered foundations and actual gaps
 
 | Boundary at the source basis | Reuse | Remaining work relevant to M18 |
 | --- | --- | --- |
 | M1–M5 data, storage and results | Direct Table identities, immutable definitions, retained cuts, WAL/segment publication, original-token recovery, local serializable Table transactions and shared command/result-set lifecycles | Add spatial interpretation to every affected persisted and caller boundary. M5's conservative whole-Table read conflicts do not provide spatial predicate SSI. M3 remains In Progress for its own installed-lifecycle obligations. |
-| [M6 Stream/Queue progress](06-streams-queues-and-durable-runtime.md#r5-extend-the-transaction-owner-and-deliver-direct-kv) | Named direct KV; signed Stream/Queue operations; shared bitmap storage; native Table/KV plus append/ACK/offset composition, including an installed mixed-decision proof; installed Stream/Queue declaration SQL | Workload SQL verbs, retained Fuze `STREAM_SLICE`, transactional Station migration, automatic DLQ scheduling and final integrated fault qualification remain open. Trajectories must consume the real retained Stream owner. |
+| [M6 Stream/Queue progress](06-streams-queues-and-durable-runtime.md#delivery-checklist) | Named direct KV; signed Stream/Queue operations; shared bitmap storage; native Table/KV plus append/ACK/offset composition, including an installed mixed-decision proof; installed Stream/Queue declaration SQL | Workload SQL verbs, retained Fuze `STREAM_SLICE`, transactional Station migration, automatic DLQ scheduling and final integrated fault qualification remain open. Trajectories must consume the real retained Stream owner. |
 | [M7 Document progress](07-document-storage-and-station-decoupling.md#delivered-basis-and-remaining-obligations) | `SuccinctTree`, `SpanText`, shredding and `DocumentPartition` components, authority and retained-graph foundations | Persisted tree/subcolumn integration, database-derived state, direct public operations, transactions and consumer cutover remain unfinished. A BP helper is not a ready paged mesh store or an installed spatial Document source. |
-| [M8 gateway](08-gateway-architecture-and-protocol-ingress.md#current-implementation-and-evidence) and [M9 clients](09-client-foundation-and-language-apis.md#current-implementation-and-gaps) | Co-hosted database SQL, event-driven recovery, resumable wire foundations; extracted data callers, result ownership and frozen SQL submissions | Compose new types with existing owners. Broader managed handles, wire/Flight coverage and coarse remote execution retain their own gates. No spatial polling service or independent retry/result protocol. |
+| [M8 gateway](08-gateway-architecture-and-protocol-ingress.md#current-implementation-and-evidence) and [M9 clients](09-client-foundation-and-language-apis.md#delivery-checklist) | Co-hosted database SQL, event-driven recovery, resumable wire foundations; extracted data callers, result ownership and frozen SQL submissions | Compose new types with existing owners. Broader managed handles, wire/Flight coverage and coarse remote execution retain their own gates. No spatial polling service or independent retry/result protocol. |
 | [M10 types and history](10-standards-and-catalogs.md#delivered-implementation-evidence--2026-10-30) | Standards ledger, comparison helpers and caller-owned historical descriptors | `Types.Tag` and the type contract admit no spatial family. `DecimalArithmetic.SpatialDescriptor` is a standalone helper, rejects SRID 0, and is not persisted in Table schemas. Complete the descriptor/value/schema cutover; do not treat the helper's defaults as a selected CRS policy. |
 | [M11 indexes](11-indexing-and-access-paths.md) | `IndexLifecycle` neutral identities, bindings and coverage descriptors | Milestone remains Planned. No installed secondary-index declaration/build/publication or executable `CREATE INDEX`; spatial access methods require an explicit extension and M11's durable lifecycle. |
 | [M14 dataflows](14-sql-and-dataflows.md#delivered-implementation-evidence--2026-10-30) | Finite analytical and Z-set component oracles, managed-lifecycle helpers and source-frontier contracts | `FuzeDelta.ZSet` has 256 resident entries; `Arrangement` updates resident state and counters. Spatial invocation returns `SpatialZSetExecutionDeferredToM17`. These are not durable spatial arrangements, actual NVMe spill or installed WAL-driven spatial views. |
@@ -166,7 +298,7 @@ spatial retry semantics. The upstream branch fixture also now supplies its
 mandatory Table kind. Evidence from earlier revisions does not qualify these
 integrated changes automatically.
 
-### Scientific scope integrated from recent roadmap changes
+#### Scientific scope integrated from recent roadmap changes
 
 These requirements remain planned and are part of S0–S11, not a capability of
 the implemented scalar reference/predicate package. Define their logical types,
@@ -204,7 +336,7 @@ profiles. M18 supplies their typed spatial/array interpretation and operators.
 M20 extends the same retained topology, fields and numeric rules into simulation
 streaming and asset cooking; see the later-owner boundary below.
 
-### Dependency gates and scope boundaries
+#### Dependency gates and scope boundaries
 
 | Owner | Gate consumed by M18 | Work that can proceed before the whole owner milestone completes |
 | --- | --- | --- |
@@ -225,7 +357,7 @@ qualified finite operators and M12's durable runtime. S11 closes the integrated
 milestone. Independent kernels and fixtures can develop alongside prerequisites;
 a missing prerequisite keeps only its dependent public profile closed.
 
-### Implementation ownership
+#### Implementation ownership
 
 | Owner | M18 responsibility |
 | --- | --- |
@@ -237,7 +369,7 @@ a missing prerequisite keeps only its dependent public profile closed.
 | `transit-data-client`, `transit-sql-results`, `transit-sql-client`, ABI and SDK owners | Typed parameters/values, bounded result ownership, original-operation recovery and complete affected-consumer cutover |
 | `transit-memory`, shared bitmap owners and M12/M14 runtime owners | Accounted reusable buffers, conservative bitmap candidates and real paged/spill/checkpoint machinery |
 
-### Contract decisions before runtime exposure
+#### Contract decisions before runtime exposure
 
 **Identity and lifetime.** A spatial value belongs to its ordinary Table, Stream
 or Document object. Bind source/column identities, exact definition, CRS registry
@@ -328,7 +460,7 @@ or containment: suppress reevaluation only with a predicate-specific bound, and
 never omit required row/projection changes. Unlimited retention remains default;
 watermarks and memory pressure do not authorize deletion.
 
-## Work packages and reviewable outcomes
+### Work packages and reviewable outcomes
 
 Each package includes its neutral fixtures, owning implementation, caller
 integration where applicable, and public documentation for the delivered subset.
@@ -350,7 +482,7 @@ Partial delivery keeps the remaining capability rows explicit.
 | S10 | Durable incremental spatial computation | Relevant S3/S6–S9 operators; M12 P5/P6 | Finite equivalence at every completed basis through faults and spill |
 | S11 | Common-revision qualification and promotion | All declared scope and prerequisite gates | Installed caller, recovery, resource and benchmark evidence; full scope disposition |
 
-### S0 — Define contracts, fixtures and the cutover
+#### S0 — Define contracts, fixtures and the cutover
 
 Extend the owning contracts:
 [`SPATIAL_V1`](../../contracts/SPATIAL_V1.md),
@@ -381,7 +513,7 @@ consumers together. Never reinterpret old artifacts, silently reset data, add a
 legacy decoder or default missing persisted interpretation. Remove the reserved
 spatial helper/hook when its owning implementation replaces it.
 
-### S1 — Implement pure spatial kernels
+#### S1 — Implement pure spatial kernels
 
 Create `transit-spatial` for deterministic geometry/registry code shared by Fuze
 and storage consumers; give it a manifest, declared imports and package checks.
@@ -402,7 +534,7 @@ independent exact arithmetic and pinned GEOS/PostGIS, GeographicLib and grid
 fixtures. Run x86_64/aarch64 fixtures with controlled arithmetic; a cross-compile
 alone does not prove equal execution.
 
-### S2 — Carry spatial values through the database
+#### S2 — Carry spatial values through the database
 
 Extend `Types`, `Values`, logical codecs, `TableSchema`, native schema/value
 carriers and `DirectCatalog` binding before enabling SQL declarations.
@@ -425,7 +557,7 @@ types individually; PostgreSQL/MySQL, Arrow C/IPC and Flight each need their own
 mapping and tests. Unsupported adapters return an explicit refusal rather than
 mislabeling geometry as generic text.
 
-### S3 — Deliver the first finite query journey
+#### S3 — Deliver the first finite query journey
 
 The first installed increment supports a declared planar POINT/LINESTRING/POLYGON
 and BBOX2D profile, explicit precision, WKT/WKB conversion, validation, envelope,
@@ -447,7 +579,7 @@ existing result reader. Test empty and multi-batch results, a single large
 geometry, early close, cancellation and current authorization after buffering
 rows, schema, diagnostics and terminal counts.
 
-### S4 — Add sound pruning and spatial access methods
+#### S4 — Add sound pruning and spatial access methods
 
 Implement conservative row-group/segment BBOX2D/BBOX3D, geodesic cap/wrap bounds
 and cell summaries, bound to the exact descriptor and source interpretation.
@@ -470,7 +602,7 @@ Measure clustering by Hilbert/S2/Morton separately from logical row order.
 EXPLAIN reports actual eligible coverage, broad/narrow-phase work and scan
 fallback without initiating an index build.
 
-### S5 — Integrate index publication and transactions
+#### S5 — Integrate index publication and transactions
 
 Extend M11's shared declaration and access-method contract for `RTREE`, `S2`,
 `H3` and `OCTREE`; do not introduce a spatial-only catalog or worker authority.
@@ -489,7 +621,7 @@ a range decomposition or index alone is not an SSI implementation. Resolve lost
 commit replies using the original decision; index and base visibility must agree
 through preparation, decision, restart and cleanup.
 
-### S6 — Implement topology and certified coverings
+#### S6 — Implement topology and certified coverings
 
 Store canonical shared arcs and oriented faces once per qualified dictionary,
 with signed references, vertices, incidence/coboundary and enough residual data
@@ -510,7 +642,7 @@ against the canonical logical model, independent of byte layout. Measure
 dictionary construction and changed-region work as well as compressed size.
 Expose adjacency data for M19 without implementing its property-graph engine.
 
-### S7 — Deliver meshes, solids and finite 3D computation
+#### S7 — Deliver meshes, solids and finite 3D computation
 
 Implement MESH3D/SOLID3D values with shell/face/edge provenance, exact validity,
 bounded BVHs and triangle narrow phases. Add finite 3D intersection, containment,
@@ -533,7 +665,7 @@ connectivity refusal, exact base reconstruction and retained-page ownership.
 A coarse LOD result identifies its selected level and error; it cannot establish
 full-resolution exact-query completion.
 
-### S8 — Compose scenes, point clouds, fields and output formats
+#### S8 — Compose scenes, point clouds, fields and output formats
 
 Implement `.scene_dag` prototypes and instance identities with cycle/depth
 validation, explicit instance paths for shared children, immutable prototype
@@ -553,18 +685,18 @@ completion and current disclosure remain visible. Container discovery,
 `FOREIGN TABLE`/`COPY` orchestration and external format ecosystems remain
 M19; interactive rendering remains M31.
 
-### S9 — Implement finite trajectories and kinematics
+#### S9 — Implement finite trajectories and kinematics
 
 Bind TRAJECTORY to spatial/time descriptors, interpolation, spatial/angular
 tolerances and an explicit temporal interval. Coordinate RANGE/TIMESTAMPTZ
 integration with M10 instead of treating standalone helpers as stored types.
 Define segment modes independently of physical compression:
 
-- `piecewise_linear` positions and declared slerp/nlerp quaternion rules for
+- [ ] `piecewise_linear` positions and declared slerp/nlerp quaternion rules for
   terrestrial waypoints and poses;
-- `cubic_hermite` endpoint states `(t, r, v)`, with duration-scaled tangents,
+- [ ] `cubic_hermite` endpoint states `(t, r, v)`, with duration-scaled tangents,
   analytic position/velocity evaluation and interpolation-error bounds;
-- `keplerian_conic` two-body arcs with epoch, central body, positive gravitational
+- [ ] `keplerian_conic` two-body arcs with epoch, central body, positive gravitational
   parameter, units and initial state or canonical elements, separated by explicit
   impulsive burn nodes. Define elliptic/parabolic/hyperbolic coverage, singular
   element handling and refusal outside the admitted numeric domain.
@@ -609,7 +741,7 @@ extrema, docking-scale offsets and interplanetary coordinates. Use an independen
 interval/root-isolation oracle for conjunctions; dense sampling alone is not a
 no-missed-conjunction proof. Report lookup, solve and refinement costs separately.
 
-### S10 — Maintain spatial results over durable changes
+#### S10 — Maintain spatial results over durable changes
 
 Replace the reserved spatial hook with finite-equivalent delta operators after
 M12 supplies paged arrangements, actual spill and durable activation. Do not grow
@@ -636,7 +768,7 @@ distance or a projected coordinate is a required negative control. Compare every
 completed basis against finite recomputation, including retractions, duplicate
 polygons/solids and overlapping inputs.
 
-### S11 — Qualify and publish the integrated profile
+#### S11 — Qualify and publish the integrated profile
 
 Run the acceptance journeys below at one committed revision using real public
 operations, disk-backed recovery and installed consumers. Preserve earlier failed
@@ -656,26 +788,16 @@ Closure requires the full scoped function/type matrix, or an explicit roadmap
 scope revision preserving unfinished work; the initial planar slice cannot close
 M18.
 
-## Type and function coverage retained by this plan
+## Acceptance checklist
 
-| Family | Planned scope | Delivery owner |
-| --- | --- | --- |
-| Types and interpretation | GEOMETRY with POINT/LINESTRING/POLYGON/MULTI*/collections, POLYHEDRALSURFACE/TIN and XY/XYZ/XYM/XYZM; GEOGRAPHY; BBOX2D/3D; S2_CELL/H3_CELL/OCT_CELL; explicit CRS/axes/units/precision; MESH3D/SOLID3D/SCENE3D/TRANSFORM3D/POINTCLOUD/TRAJECTORY | S0–S3, S7–S9; every subtype has its own admitted dimension/operation profile |
-| Constructors, conversions and validation | `ST_Point`, `ST_MakeLine`, `ST_MakePolygon`, `ST_MakeEnvelope`, `ST_3DMakeBox`, `ST_Extrude`, `ST_Transform`, `ST_RotateX/Y/Z`, `ST_Affine`, `SE3_Transform`; WKT/WKB/EWKB/GeoJSON and selected glTF value conversion; `ST_IsValid[Reason]`, `ST_IsSolid`, `ST_MakeValid`, `ST_3DMakeValid` | S1–S3, S7/S8; repair and conversion never implicit |
-| 2D topology | DE-9IM and `ST_Intersects`, `Contains`, `Within`, `Covers`, `CoveredBy`, `Touches`, `Crosses`, `Overlaps`, `Disjoint`, `Equals`, `Relate` | S3/S6; names after the first retain the `ST_` prefix |
-| Measurement | Planar and selected geodesic distance/area/length/perimeter/azimuth/centroid/point-on-surface/envelope/extent and `ST_DWithin`; 3D distance/max-distance/shortest-line/area/volume/centroid/inertia/extent | S3/S7; pin metric, dimensional meaning and numeric rules |
-| Constructive operations | Intersection/union/difference/symmetric difference, buffer, convex hull, simplify, snap-to-grid, Delaunay triangles and Voronoi polygons; 3D union/intersection/difference/convex hull, tetrahedralization, cross-section and quadric-error mesh simplification | S6/S7; general overlays and approximate simplification have separate profiles |
-| 3D predicates and grids | `ST_3DIntersects`, `ST_3DContains`, `ST_3DWithin`, `ST_3DDWithin`, `ST_3DClearance`, `ST_RayIntersects`; S2 point/cell/covering, H3 lat-lng/cell/polygon/grid-disk and OCT point/box/covering/parent/children | S4/S6/S7; grid-specific hierarchy and boundary rules |
-| Access paths | 2D/3D box operators `&&`/`&&&`/`@>`/`<@`, metric `<->`/`<<->>`, zone maps, RTREE/S2/H3/OCTREE, Hilbert/Morton clustering and spatial SSI | S4/S5; syntax remains proposed until checked and executable |
-| Output and motion | `ST_AsText/Binary/GeoJSON`, `ST_AsMVTGeom`/`ST_AsMVT`, `ST_AsGlTF`/`ST_As3DTiles`, `ST_LOD`; `ST_ValueAtTime`, `ST_VelocityAtTime`, `ST_LocateAlong`, `ST_ClosestApproach`, Hermite/Keplerian segments and temporal joins | S8/S9; bounded complete output, explicit LOD/tolerance, convergence and conservative interval bounds |
-| Maintained computation | Union, moment and boundary aggregates, 2D spatial/3D clash joins, pose updates and trajectory geofencing | S10; same finite semantics and source evidence at every completed basis |
-| Scientific arrays and domains | `COCHAIN_FIELD`, `RASTER2D`/`GRID3D`, `SPARSE_MATRIX`; `.float_zfp`, `.raster_morton`, `.sparse_bcsr`, `.layout_manhattan`; field flux conservation, raster/volume algebra, sparse reductions, DRC/LVS spatial participation and structural-biology/omics operators | S0–S3/S6–S11 as mapped in the scientific scope table; M19/M20 own external adapters and simulation/asset extensions |
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
 
-ISO SQL/MM Spatial and OGC Simple Features guide the standard 2D subset.
-PostGIS/SFCGAL-inspired 3D operations, grid functions and Transit extensions need
-explicit capability entries; their names do not establish standards conformance.
-
-## Acceptance and verification matrix
+### Acceptance and verification matrix
 
 All rows below are **planned checks**, not executed spatial evidence.
 
@@ -713,103 +835,27 @@ codec/bitmap round trips. Extend models with explicit assumptions and connect
 them to executable Zig negative controls. No unexecuted theorem or bounded model
 substitutes for disk recovery, arithmetic or deployment evidence.
 
-## Resource and performance qualification
+## Delivered scope and evidence
 
-Freeze workload sizes, hardware, compiler/build, oracle versions, precision,
-durability, isolation, concurrency and resource limits in S0. Report scalar
-baseline, full scan, vector scan, each access method, topology codec and
-incremental path separately, then run the installed composed journey.
+### Implemented foundation
 
-Include points, road lines, polygon coverages and overlaps, global coastlines,
-watertight/cavity solids, repeated assemblies, dense LiDAR and moving entities.
-Use uniform, clustered, skewed and adversarial all-overlap distributions;
-warm/cold cache, beyond-RAM input and concurrent maintenance/revocation are
-separate cases. Compare PostGIS/SFCGAL and DuckDB Spatial only on equivalent
-supported semantics; preserve unsupported cells and regressions in the scorecard.
+[`transit-spatial`](../../packages/zig/transit-spatial/README.md) now owns explicit
+coordinate-reference descriptors and their canonical, definition-bound bytes;
+filtered exact 2D/3D determinant predicates; and bounded scalar planar ring and
+polygon validation, point/segment classification and area. Fuze exposes the
+package through `Spatial`. The old default-filled
+`DecimalArithmetic.SpatialDescriptor` is removed instead of kept as a parallel
+interpretation authority. The [spatial contract](../../contracts/SPATIAL_V1.md)
+records admitted coordinates, 64-component expansion workspace, borrowed
+lifetimes, strict polygon validity and refusal behavior.
 
-Measure first-row and verified-completion p50/p95/p99, sustained rows/features
-per second, candidate and narrow-phase counts, bytes read/written, write
-amplification, checkpoint/recovery time, maximum resident/scratch/spill bytes,
-allocation attempts and denied/incomplete outcomes. Compression reports all
-metadata, residuals, topology and refinement bytes.
+`just test::spatial` runs native Debug/ReleaseFast units and an independent
+rational oracle. This is the first S0/S1 implementation slice. Reference and
+predicate APIs do not add spatial Table/SQL/Arrow values, indexes, topological
+codecs or maintained queries. S0 still needs the full type/consumer cutover;
+S1 still needs exact constructions, additional planar operations, transforms,
+geodesic kernels and executed cross-target qualification. S2–S11 remain planned.
 
-The hot-path gate is zero steady-state heap/OS allocation attempts after the
-declared warmup for admitted scan/filter/join kernels, checked with
-`AllocationProbe` and relevant backing-owner observations. Report setup,
-decoding, refinement, exact arithmetic and spill separately; do not generalize a
-kernel result to the whole service. Select numeric latency/throughput and
-regression budgets from reproduced baselines before optimization.
-
-The earlier 3–6× delta compression, sub-two-bits/triangle connectivity,
-sub-byte point-cloud and >95%/>98% pruning figures are hypotheses to measure,
-not admission guarantees or completed evidence. Spill must be actual bounded
-I/O through M14/M12 owners; increasing resident arrays or a run counter is not
-spill. Preserve control/recovery reserves and typed refusal when a profile
-cannot execute within its allowed resources.
-
-Spatial joins, boolean overlays, point-cloud scans and MVT/3D Tiles aggregation
-must each demonstrate their admitted beyond-RAM path using real Tier 2 spill
-within the configured disk/work quota. A safe refusal tests resource enforcement
-but does not satisfy that successful-execution gate.
-
-## First implementation changes
-
-1. Land S0's descriptors, canonical fixtures, semantics/capability matrix and
-   complete consumer/cutover inventory. Resolve precision/layout and union/
-   covering assumptions before assigning binary tags.
-2. Land S1's bounded exact predicates and scalar planar reference implementation,
-   including degeneracy, overflow and allocation controls.
-3. Deliver S2/S3's installed planar Table journey through stored values, finite
-   SQL, shared results and original-operation recovery; keep other profiles
-   explicitly unavailable.
-4. Add S4/S5 only against M11's qualified lifecycle, while extending topology
-   and 3D kernels with independent finite oracles. Do not expose a private
-   experimental index as an installed catalog capability.
-5. Integrate S9/S10 when retained Stream/Document sources and durable M12
-   arrangements meet their gates, then run S11 at one common revision.
-
-## Later owners
-
-- [M20 multi-model and foreign relations](20-multi-model-and-foreign-relations.md)
-  composes spatial/3D coboundary adjacency with property graphs, routing, WCOJ
-  and lexical/vector/spatial hybrid search. It owns foreign/COPY adapters for
-  GeoParquet 1.1, FlatGeobuf, GeoArrow, Shapefile/GeoPackage, PMTiles/MVT,
-  glTF/GLB, OpenUSD, IFC, STEP, CityGML/CityJSON, 3D Tiles and LAS/LAZ/COPC.
-  M18 supplies typed values, codecs and spatial operators; it does not imply
-  those complete external source lifecycles.
-- [M21 game assets and simulation](21-game-asset-pipelines-and-simulation-streaming.md)
-  extends the mesh, scene, raster/grid, cochain and trajectory owners with
-  `.mesh_cluster_dag`, `.tex_mip_morton`, `.vdb_hierarchy`, `.splat_hilbert`,
-  skeletal rigs/animation, DDC cooking, NavMesh/HLOD and authoritative ECS/AoI
-  streaming. Its continuum work owns staggered MAC grids, AMR ghost/halo
-  stencils, SPH/MPM neighbour sweeps, gradient/divergence/curl/Q-criterion,
-  isosurface/streamline pipelines and lift/drag audits. M18 provides compatible
-  topology, oriented flux, field codecs and retained result contracts without
-  claiming a simulation solver or rendering runtime.
-- [M22 branches](22-branches-merges-and-restore.md) consumes conservative spatial
-  summaries and stable topology/prototype identities for DIFF and three-way
-  merge. Conflicting edits and clashes need explicit merge policy and
-  `IS CONFLICT` evidence; compression alone establishes neither.
-- [M23 service and SDK coverage](23-service-and-sdk-coverage.md) owns additional
-  language/platform exposure. M18 still migrates every existing consumer affected
-  by its type/ABI cutover and proves representative installed spatial callers.
-- [M24 formal correspondence](24-formal-semantics-and-correspondence.md) owns the
-  broader A2/A3/A5 proof program while M18 supplies concrete spatial invariants,
-  counterexamples and implementation hooks.
-- [M29 policy](29-control-and-policy-plane.md) adds spatial RLS and security
-  barriers. M18 preserves current source rights and prevents pruning/errors
-  from bypassing those checks; it does not enable policy helpers as an RLS service.
-- [M32 Board](32-board-reimplementation.md) renders maps, progressive mesh/scene/
-  point-cloud views, cross-sections, trajectories and conflict overlays through
-  public results. No raw segment access or separate map permission authority.
-- [M43 Datalog](43-deductive-rules-datalog-and-equivalence-graphs.md) and
-  [M44 hardware/EDA verification](44-hardware-design-rtl-and-eda-verification.md)
-  compose `.layout_manhattan`, `.topo_arc` and `COCHAIN_FIELD` thermal/IR-drop
-  fields with stratified Datalog reachability, Union-Find net connectivity,
-  incremental `DRC`/`LVS` and RTL-to-silicon tape-out provenance.
-- [M45 standards](45-sql-grammar-and-dialect-ergonomics.md) audits the complete
-  selected spatial grammar and dialect coverage. M18 still owns correct checked
-  grammar and explicit unsupported forms as each implementation lands.
-- [M46 qualification](46-qualification-and-benchmarks.md) combines spatial evidence
-  with the broader workload matrix; local M18 correctness, recovery and resource
-  gates cannot be postponed to that milestone.
+[Planning provenance and earlier records](../history/roadmap.md#m19)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

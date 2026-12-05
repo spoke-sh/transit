@@ -234,7 +234,7 @@ small independent trees and the pinned Nix library; they do not compile a runtim
 and are not part of `just check fast`. The subsequent package builds qualify the
 selected real source trees. Neither check requalifies unrelated SDK languages.
 
-The [migration map](../../docs/roadmap/development-workflow-migration.json)
+The [migration map](development-workflow-migration.json)
 accounts for the original test inventory. Layout checks reject missing or
 duplicate dispositions and changes to retained observation identities.
 `python3 -B tests/runner/layout.py --archive-integrity` verifies the raw archived
@@ -287,3 +287,7 @@ prepare/restart/recover/retained-prefix schedule. The browser variant checks the
 deferred diagram/grid/Inspector, exact revision selection, empty and missing
 results, known-denial clearing and keyboard/accessibility behavior. The recorded
 upstream requests exclude result pages, pins, mutations and SQL submissions.
+
+The [documentation check](docs.py) also validates roadmap directory contents,
+numbering, phase coverage, status agreement and milestone checklist structure.
+These structural controls establish no implementation or runtime qualification.

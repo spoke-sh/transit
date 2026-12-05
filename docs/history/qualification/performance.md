@@ -283,7 +283,7 @@ installations are retained separately and supply no passing qualification.
 ## Managed staging and SDK diagnostic baselines — 2026-11-02
 
 This is the first F0 implementation packet from the approved
-[next performance plan](../../roadmap/08-gateway-architecture-and-protocol-ingress.md#next-performance-implementation-after-milestones--2026-11-02).
+[next performance plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/08-gateway-architecture-and-protocol-ingress.md#next-performance-implementation-after-milestones--2026-11-02).
 It asks which costs and failures remain after the owned-result, predicate,
 document and Board milestones, before changing snapshot or batching semantics.
 The timing source includes main `bfc0251b5` (PR #332). Runtime and measurement source is
@@ -663,7 +663,7 @@ changes to this tested source.
 
 ## SDK validator initialization and captured-read recovery — 2026-11-02
 
-This packet starts the approved [post-merge delivery plan](../../roadmap/08-gateway-architecture-and-protocol-ingress.md#post-merge-performance-delivery-plan--2026-11-01).
+This packet starts the approved [post-merge delivery plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/08-gateway-architecture-and-protocol-ingress.md#post-merge-performance-delivery-plan--2026-11-01).
 The import comparison freezes the runtime/compiler control at `6e61f637e`
 (main `86df3afb5` plus the plan) and candidate at `4789964e6`. Both use
 shared definition `afac2bd84560136ca90c0683afdffb8f71d5f96568b05dd3de773ce3c5339b2a`
@@ -949,7 +949,7 @@ Issue #211 and the 10–100× program remain open.
 
 ## Integrated performance measurement packet — 2026-11-01
 
-This packet implements the [current-main performance plan](../../roadmap/08-gateway-architecture-and-protocol-ingress.md#current-main-performance-implementation--2026-11-01).
+This packet implements the [current-main performance plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/08-gateway-architecture-and-protocol-ingress.md#current-main-performance-implementation--2026-11-01).
 The initial base `f4abc3b18` was superseded during qualification by `origin/main
 242499474` (PRs #320–#323). Integrated measurement and implementation source is
 `a7d659b8587f98b934dc0c27079a00fefe5ea1c4`; matching artifacts use definition
@@ -1169,7 +1169,7 @@ Selected raw/summary artifacts under `.cache/performance/integrated-main/`:
 
 These measurements precede the M6/M10 integration above and use a different shared
 definition. They remain historical observations, not qualification of the
-integrated source. The measurement packet follows the [current-main implementation plan](../../roadmap/08-gateway-architecture-and-protocol-ingress.md#current-main-performance-implementation--2026-11-01)
+integrated source. The measurement packet follows the [current-main implementation plan](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/08-gateway-architecture-and-protocol-ingress.md#current-main-performance-implementation--2026-11-01)
 on base `f4abc3b18d9a621eb9fcb2f2c10ee72a48aa2ae1`, including #313–#319.
 It adds installed UTF-8 SDK reads, managed-computation/foreground observations,
 and PostgreSQL/MySQL connection pressure. The reusable methods live with the
@@ -2093,7 +2093,7 @@ fresh worker-phase reduction alone would overstate the activation optimization.
 The roughly threefold readiness improvement also reduces launch-to-first-verified
 result. It does not establish the roadmap's 5-second/1-second targets, p95/p99,
 aged-history recovery, allocation/CPU/I/O budgets or an SDK throughput improvement.
-The [larger acceptance campaign](../../roadmap/08-gateway-architecture-and-protocol-ingress.md#installed-startup-reduction-plan--2026-10-31)
+The [larger acceptance campaign](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/08-gateway-architecture-and-protocol-ingress.md#installed-startup-reduction-plan--2026-10-31)
 remains open; no startup regression budget is frozen from these samples.
 
 Executed through the shared launcher in pinned `nix develop`, for each frozen

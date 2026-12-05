@@ -15,5 +15,5 @@
     "evidence"
   ],
   "migration_exceptions": [],
-  "migration_map": "docs/roadmap/development-workflow-migration.json"
+  "migration_map": "tests/runner/development-workflow-migration.json"
 }

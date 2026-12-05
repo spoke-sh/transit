@@ -1,14 +1,22 @@
 # 30. Published business resources and consistent investigations
 
-[Roadmap](README.md) · **Status:** In Progress ([implementation plan](#implementation-plan--2026-10-30); [delivered evidence](#delivered-implementation-evidence--2026-10-30))
+[Roadmap](README.md) · **Status:** In Progress
 
-Let an application publish a delivery assessment, report or other enriched
-resource that humans and agents can discover, inspect and discuss using the same
-evidence. Define it independently of any screen or transport. A resource can
-produce a typed result, report, conversation context or visualization without
-separately maintained business semantics.
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
-## Serving ownership handoff — 2026-11-15
+## Outcome and scope
+
+Publish attributable resources and investigations with governed discovery, evidence and lifecycle inspection.
+
+**Next delivery:** Finish public lifecycle and evidence integration over the existing definitions; consume M13 serving without a separate publication authority.
+
+**Planning review target:** 2026-12-11. Set or revise the completion forecast
+after reviewing the next delivery unit, its blockers and the remaining acceptance
+work. No implementation completion date is asserted by this documentation review.
+
+## Design
+
+### Serving ownership handoff
 
 [M13 declarative serving](13-declarative-serving-and-reactive-dataflows.md) owns
 basic API publication, transport bindings and generic subscriptions in Phase I,
@@ -22,7 +30,7 @@ Client presentation remains application code. The optional chart/layout/template
 bindings proposed below are not required deliverables of the revised serving or
 application model; their presence cannot make Transit a UI-definition runtime.
 
-## Prerequisites and scope
+### Prerequisites and scope
 
 Consume [statement results and client consumption](04-statement-results-and-consumption.md),
 [historical interpretation](10-standards-and-catalogs.md),
@@ -40,7 +48,7 @@ qualifies their public operations independently of that frontend; a Board save
 or share control cannot supply missing persistence, disclosure or retention
 semantics.
 
-## Delivery sequence
+### Required capability coverage
 
 1. **Define transport-independent published resources.** Record stable identity,
    immutable definition, owning application, business meaning, units/timezones,
@@ -88,51 +96,6 @@ semantics.
    schemas, descriptions and presentation bindings from shared types. Let
    applications choose exposed resources and permitted actions. Discovery is
    bounded and authorization-aware; catalogs need not fit into a model prompt.
-
-## Completion evidence
-
-One employee and two delegated agents inspect a published assessment. Five
-related queries and a report retain one declared basis while sources change.
-Explicit refresh selects a successor and preserves earlier attribution. Exercise
-schema changes, source deletion, missing capture, unavailable retained history,
-revocation between pages and attempted cross-audience cache reuse. A report-only
-consumer must not obtain raw rows through parameters or drilldown.
-
-Compare console, SDK and presentation output with independent typed results,
-including empty results, interrupted prefixes, truncation, full-width integers,
-decimals and every supported cell state. Verify bounded resident memory and
-explicit cleanup independently of retained investigation/result count. No test
-may infer global atomicity from unrelated source versions.
-
-## Implementation plan — 2026-10-30
-
-### Plan basis and starting point
-
-This plan starts from `origin/main` at commit `54e176fd0` (2026-10-30) and coordinates with recently completed and in-progress milestones across the repository and active worktrees:
-
-- **Completed foundations on `origin/main`:**
-  - **[Milestone 1](01-declarative-data-lifecycle.md) & [Milestone 2](02-storage-and-query-performance.md):** Neutral data/definition identities (`Object`, `DefinitionId`, `Snapshot`, `Provenance`, `Freshness`, `WorkBound` in [`packages/zig/transit-protocol/src/DataLifecycle.zig`](../../packages/zig/transit-protocol/src/DataLifecycle.zig)), local `TransitLog` (`TWAL1`) and `TransitObjectStore` `.tseg` segments, `TableSnapshot` (`TPINOBJ1`), and `DirectStorageGraph`.
-  - **[Milestone 4](04-statement-results-and-consumption.md):** Transport-independent `SQL_RESULTS_V1` (`0x53515231` in [`contracts/SQL_RESULTS_V1.md`](../../contracts/SQL_RESULTS_V1.md)), `ResultSet`, `Batch`, `Window`, `Progress`, and `Observation` (`source`, `table`, `independent_table_snapshots`, `transaction`, `metadata`) with `validateDisclosure` and `holdDisclosure` in [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig).
-  - **[Milestone 5](05-transactions-and-atomic-composition.md):** Multi-Table serializable transactions, retained common cuts (`Transaction.Cut` / `0x54584331`), savepoints, and `TablePartition` snapshot pins (`TPINOBJ1`).
-  - **[Milestone 10](10-standards-and-catalogs.md) (landed on `origin/main` in `54e176fd0`):** Manifest-backed historical catalog cuts (`HistoricalCatalog` / `THCAT001` in [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig)), `ManifestCut` (`catalog_epoch`, `manifest_lsn`, `policy_epoch`, `branch_id`, `parent_manifest_lsn`), `GrantSet` (`metadata_only`, `select_rows`), `ProvenanceEvidence` (`snapshot_pin_id`, `manifest_lsn`, `catalog_epoch`, `policy_epoch`), `CapabilityMatrix` (`TCAP0001`), companion `RangeTypes`, `VectorTypes`, `DecimalArithmetic` (with pinned `TzdbVersion` $\kappa_{\text{tz}}$), and `MultiModelDescriptor`.
-- **In-progress and planned upstream/sibling milestones:**
-  - **[Milestone 3](03-live-storage-and-sql-cutover.md), [Milestone 6](06-streams-queues-and-durable-runtime.md) & [Milestone 7](07-document-storage-and-station-decoupling.md):** Decoupling the database (`DirectCatalog`, `TablePartition`, `StreamPartition`, `QueuePartition`, `DocumentPartition`) from `Station` actor turns (`AccountRuntime`, `Ledger`, `STATE_V1` 256-byte KV records).
-  - **[Milestone 8](08-gateway-architecture-and-protocol-ingress.md) & [Milestone 9](09-client-foundation-and-language-apis.md):** Co-hosted direct-plane ingress, pure sans-I/O protocol codecs, and the extracted `transit-data-client` / `transit-client` shared client foundation.
-  - **[Milestone 14](14-sql-and-dataflows.md) (`feat/managed-computations-and-dataflows`):** `DATAFLOW_V1` (`DFR1`/`DFW1` in `ManagedDataflow.zig`), `RelationalFreshness.zig` (`FreshnessContract`, `VectorWatermark`), 5-state `ValueCell` propagation (`value`, `null`, `missing`, `type_error`, `conflict`), bitemporal `AS OF JOIN`, and `CHANGES(...)` CDC egress replacing the legacy 21-byte `Station` KV `NamedRelational` (`NRC1`) wrapper.
-  - **[Milestone 15](15-data-structures-and-performance.md) & [Milestone 16](16-vectorized-strings-and-search.md) (`feat/vectorized-strings-and-search`):** `transit-memory` (`Workspace` with `scratch`, `operator_state`, `result_batch`, and `AllocationProbe`), per-morsel CPU/memory/IOPS metering (`Budget` / `WorkBound`), and 16-byte collation-prefixed `GermanString` / search contracts.
-  - **[Milestone 18](18-document-profiles-and-gateway-exchange-lifecycle.md), [Milestone 19](19-geospatial-and-spatio-temporal-computing.md), [Milestone 20](20-multi-model-and-foreign-relations.md) & [Milestone 22](22-branches-merges-and-restore.md):** Captured gateway/connector exchange revisions (`STATION_EXCHANGE_V1` in `DocumentPartition`), 2D/3D spatial types and layers ($\kappa_{\text{spatial}}$), foreign source snapshots (`Parquet`/`GeoParquet`, `CSV`, etc. with ETag/SHA-256 manifests), and branch-scoped `BranchId` / `ManifestCut` lineage.
-  - **[Milestone 29](29-control-and-policy-plane.md), [Milestone 31](31-reviewed-data-collaboration.md), [Milestone 32](32-board-reimplementation.md) & [Milestone 33](33-mcp-service-and-apps.md):** Enterprise `AccessContext` (`PrincipalId`, `RoleSet`, `AttributeClaims`, `DelegationChain`, `policy_epoch`), security-barrier RLS and dynamic column masking (M28), reviewed branch proposals (M30), Board durable workbooks and shared evidence views (M31), and MCP resources/tools/Apps projection (M32).
-
-### Pre-implementation source audit
-
-| Delivery step | Current source owners | Delivered baseline at `54e176fd0` | Remaining gap for Milestone 29 |
-| --- | --- | --- | --- |
-| **1. Transport-independent published resources** | [`contracts/APPLICATION_V1.md`](../../contracts/APPLICATION_V1.md), [`contracts/NAMED_RELATIONAL_V1.md`](../../contracts/NAMED_RELATIONAL_V1.md), [`contracts/application/Application.g4`](../../contracts/application/Application.g4), [`packages/zig/transit-station-app/src/Model.zig`](../../packages/zig/transit-station-app/src/Model.zig), [`packages/zig/transit-station-app/src/Sql.zig`](../../packages/zig/transit-station-app/src/Sql.zig), [`packages/zig/transit-station-app/src/NamedResource.zig`](../../packages/zig/transit-station-app/src/NamedResource.zig), [`packages/zig/transit-catalog/src/DirectCatalog.zig`](../../packages/zig/transit-catalog/src/DirectCatalog.zig), [`packages/zig/transit-catalog/src/DirectDependency.zig`](../../packages/zig/transit-catalog/src/DirectDependency.zig) | `Application.Model.Definition` (`0x41505031`) requires `1..2` themes and `1..16` screens (`entry`, `theme`) and persists in `Station` `STATE_V1` 256-byte KV records (`00 41`). `NamedRelational` (`NRC1`) caps names at 21 ASCII bytes in `Station` KV (`00 4e`). `DirectDependency` tracks `(Object, DefinitionId)` edges in `DirectCatalog`. | Extract a headless, screen- and transport-independent `PublishedResource` (`PUBLISHED_RESOURCE_V1`, magic `PBR1` / `0x50425231`) in the Direct Control Plane (`DirectCatalog` + `HistoricalCatalog`) recording stable `(Object, DefinitionId, PublicationRevision)`, owning application identity, business meaning, supported questions, semantic units & pinned `TzdbVersion` ($\kappa_{\text{tz}}$), upstream `(Object, DefinitionId, ColumnId)` dependencies, typed parameters (`SQL_PARAMETERS_V1`), result schema ($\tau \perp \kappa \perp \epsilon$), freshness SLA, `transit-memory` `WorkBound`/`Budget`, and *optional* presentation bindings (charts, report layouts, spatial layers, drilldown actions, MCP `ui://` templates) without requiring `CREATE SCREEN` or `CREATE THEME`. |
-| **2. Separate computation, publication and consumption authority** | [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig) (`GrantSet`, `ViewDescriptor`, `SecurityInvoker`), [`packages/zig/transit-catalog/src/DirectReadDelegation.zig`](../../packages/zig/transit-catalog/src/DirectReadDelegation.zig), [`packages/zig/transit-query/src/ResultDisclosure.zig`](../../packages/zig/transit-query/src/ResultDisclosure.zig), [`packages/zig/transit-query/src/QueryAuthorization.zig`](../../packages/zig/transit-query/src/QueryAuthorization.zig), [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig) (`validateDisclosure`, `holdDisclosure`), [`docs/roadmap/29-control-and-policy-plane.md`](29-control-and-policy-plane.md) | `HistoricalCatalog` enforces `GrantSet` (`metadata_only` vs. `select_rows`) at `current_policy_epoch` and rejects `security_definer` views (`error.SecurityDefinerViewsUnsupported`). `ResultDisclosure.zig` binds query selections to signed/accepted subjects, and `Observation.validateDisclosure` rechecks catalog/source state before batch disclosure. | Introduce `DisclosurePolicy` separating (a) **computation authority**, (b) **publication authority** (`PUBLISH RESOURCE` grant), and (c) **consumption audience** (`caller_source_rights` vs. `derived_publication` with an explicit attested publisher delegation grant from M28's `AccessContext`). Enforce parameter domain bounds, filter restrictions, minimum aggregation group cardinality ($k$-anonymity threshold for summary-only resources), and allowed drilldown targets so a summary-only or report-only consumer cannot extract raw underlying rows via crafted parameters, drilldowns, or 5-state `type_error` side channels. Define revocation/withdrawal/copy semantics and audience-isolated cache keys `(ResourceId, PublicationRevision, InvestigationBasisDigest, AudiencePolicyHash, policy_epoch)` in [`packages/zig/transit-sql/src/ReadCache.zig`](../../packages/zig/transit-sql/src/ReadCache.zig). |
-| **3. Bind published resources to the shared result contract** | [`contracts/SQL_RESULTS_V1.md`](../../contracts/SQL_RESULTS_V1.md), [`packages/zig/transit-sql-results/src/ResultSet.zig`](../../packages/zig/transit-sql-results/src/ResultSet.zig), [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig), [`packages/zig/transit-sql-results/src/Batch.zig`](../../packages/zig/transit-sql-results/src/Batch.zig), [`packages/zig/transit-sql-results/src/Window.zig`](../../packages/zig/transit-sql-results/src/Window.zig), [`packages/zig/transit-sql-client/src/Client.zig`](../../packages/zig/transit-sql-client/src/Client.zig) | `SQL_RESULTS_V1` supports `ResultSet`, `Batch`, `Window`, `Progress`, and `Observation.Data` (`source`, `table`, `independent_table_snapshots`, `transaction`) plus `Observation.Metadata`. | Extend `Observation.zig` and `SQL_RESULTS_V1` with `PublishedResourceObservation` (`resource_object`, `publication_revision`, `definition_digest`, `disclosure_mode`, `audience_policy_hash`, `investigation_id`, `basis_revision`, `freshness_evaluation`, `attribution_receipt`) without introducing a parallel result protocol. Preserve 5-state cells (`value`, `null`, `missing`, `type_error`, `conflict`), lossless `int64`/`uint64`/`decimal128` ($\kappa_{\text{numeric}}$), companion types (`RANGE`, `VECTOR`, 2D/3D spatial), `transit-memory` bounded batch arenas, display windows (`Window.zig`), explicit reader release, per-batch `validateDisclosure` at current `policy_epoch`, and Arrow Flight (`FLIGHT_V1`) ticket binding for large transfers. |
-| **4. Bind an investigation to a retained source basis** | [`packages/zig/transit-protocol/src/DataLifecycle.zig`](../../packages/zig/transit-protocol/src/DataLifecycle.zig) (`Snapshot`, `Provenance`), [`packages/zig/transit-query/src/Basis.zig`](../../packages/zig/transit-query/src/Basis.zig), [`packages/zig/transit-query/src/CapturedTablePin.zig`](../../packages/zig/transit-query/src/CapturedTablePin.zig), [`packages/zig/transit-storage/src/TableSnapshot.zig`](../../packages/zig/transit-storage/src/TableSnapshot.zig) (`TPINOBJ1`), [`packages/zig/transit-catalog/src/DirectStorageGraph.zig`](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig), [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig) (`ManifestCut`) | `Basis.Cut` binds single-source native revisions or 32-byte Table commitments; `TableSnapshot` (`TPINOBJ1`), M5 `Transaction.Cut` (`0x54584331`), and M10 `ManifestCut` pin single-table, multi-table transaction, or catalog cuts. Board (`M30`) currently has only session-local workbooks where separate queries run on independent snapshots. | Define `InvestigationBasis` (`INVESTIGATION_V1`, magic `INV1` / `0x494E5631`) in `transit-catalog` and `transit-query` binding multiple related queries, resource evaluations, reports, and participants (human + delegated agents) to one frozen, durable source basis without keeping an interactive M5 `TableTransaction` open. Support either (a) an `atomic_domain_cut` (`BranchId`, `ManifestCut`, M5 `Transaction.Cut`) or (b) an explicit `multi_source_basis_vector` combining native `SourceCut`s with captured external observations (M17 `DocumentPartition` exchange revisions and M19 foreign format ETag/SHA-256 manifests)—never relabeling an independent vector as a global atomic cut. Account for `TPINOBJ1` snapshot pins, explicit lease/expiry lifetimes, transport-reconnect survival, and deterministic `error.InvestigationBasisExpired` when retained history is reclaimed. |
-| **5. Publish attributable results and explicit refresh** | [`packages/zig/transit-protocol/src/DataLifecycle.zig`](../../packages/zig/transit-protocol/src/DataLifecycle.zig) (`Provenance`, `Freshness`), [`packages/zig/transit-query/src/RelationalFreshness.zig`](../../packages/zig/transit-query/src/RelationalFreshness.zig), [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig) (`ProvenanceEvidence`), [`docs/roadmap/14-sql-and-dataflows.md`](14-sql-and-dataflows.md) (`ManagedDataflow`, `RelationalFreshness`) | `DataLifecycle` defines `Provenance` and `Freshness`; `RelationalFreshness.zig` validates source watermarks; M10 `HistoricalCatalog` records `ProvenanceEvidence`; M12 `ManagedDataflow` tracks completed dataflow revisions and source vectors. | Introduce `AttributionReceipt` and `InvestigationRefreshLineage`. Bind every chart, report section, summary table, narrative block, and result page to the exact completed `(resource_revision, investigation_id, basis_revision, basis_digest)`. Distinguish four timestamps/watermarks on every observation: `source_observation_cut`, `domain_event_valid_time` (bitemporal `valid_time`), `computation_completion_cut`, and `requested_freshness_sla` (evaluating to `fresh`, `stale_within_tolerance`, `stale_exceeded`, `unknown_freshness`, or `source_conflict`). Make `REFRESH INVESTIGATION` / `REFRESH RESOURCE` create an explicit successor (`parent_basis_revision -> successor_basis_revision`) while preserving earlier basis bindings and conclusions immutably; narratives record structured evidence citations and assumption tags without claiming provenance proves upstream facts or model conclusions true. |
-| **6. Project the same definitions through qualified interfaces** | [`packages/zig/transit-station-app/src/Publication.zig`](../../packages/zig/transit-station-app/src/Publication.zig), [`packages/zig/transit-sql/src/DatabaseRuntime.zig`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig), [`packages/zig/transit-sql/src/Statement.zig`](../../packages/zig/transit-sql/src/Statement.zig), [`packages/zig/transit-sql-client/src/Client.zig`](../../packages/zig/transit-sql-client/src/Client.zig), [`apps/transit-board/`](../../apps/transit-board), [`contracts/SERVING_V1.md`](../../contracts/SERVING_V1.md), [`docs/roadmap/33-mcp-service-and-apps.md`](33-mcp-service-and-apps.md) | `transit-station-app` generates UI screen/theme artifacts; `transit-board` inspects tables and runs ad-hoc session queries; MCP (`M31`) is planned downstream. | Generate transport-neutral resource schemas, parameter validators, capability descriptors, and optional presentation bindings (`chart_spec`, `report_layout`, `table_view`, `spatial_layer`, `ui_template`) from the shared Zig model across SQL (`CREATE/ALTER/PUBLISH/WITHDRAW RESOURCE`, `SHOW/DESCRIBE PUBLISHED RESOURCES`, `EVALUATE RESOURCE`, `BEGIN/INSPECT/REFRESH/CLOSE INVESTIGATION`), `transit-data-client` / `transit-sql-client`, SDKs (M9/M22), OpenAPI/Serving (`SERVING_V1`), Board workbooks (M31), and MCP resources/tools/Apps (M32)—with bounded, cursor-paginated, `policy_epoch`-filtered discovery so large catalogs never need to fit into an LLM context window. |
 
 ### Coordination and handoffs across milestones
 
@@ -303,6 +266,8 @@ flowchart TD
     OBS --> MCP
 ```
 
+## Delivery checklist
+
 ### Work package sequence (`P0`–`P8`)
 
 | Package | Scope | Primary files & contracts | Exit gate |
@@ -321,29 +286,29 @@ flowchart TD
 
 #### `P0`: Neutral contracts (`PUBLISHED_RESOURCE_V1`, `INVESTIGATION_V1`) & `DataLifecycle` extensions
 
-- **Goal:** Establish the canonical current-v1 contracts and binary/text schemas for published business resources, disclosure policies, investigation bases, and attribution receipts before adding executable SQL syntax or UI/MCP projections.
-- **Concrete changes:**
+- [ ] **Goal:** Establish the canonical current-v1 contracts and binary/text schemas for published business resources, disclosure policies, investigation bases, and attribution receipts before adding executable SQL syntax or UI/MCP projections.
+- [ ] **Concrete changes:**
   1. Create `contracts/PUBLISHED_RESOURCE_V1.md` defining `PBR1` (`0x50425231`): identity, immutable revisioning, owning application, semantic units, pinned `TzdbVersion` ($\kappa_{\text{tz}}$), `SQL_PARAMETERS_V1` parameter definitions with `ParameterDomainConstraint`, dependency closure, result schema, `FreshnessRequirement`, `WorkBound`, `DisclosurePolicy` (`caller_source_rights`, `derived_publication`, `retained_published_snapshot`), and optional `PresentationBindings`.
   2. Create `contracts/INVESTIGATION_V1.md` defining `INV1` (`0x494E5631`) and `AttributionReceipt` (`ATB1` / `0x41544231`): `InvestigationId`, `basis_revision`, `parent_basis_revision`, `BasisKind` (`atomic_domain_cut` vs. `multi_source_basis_vector`), per-source native/external pins, `TPINOBJ1` lease metadata, 4-clock freshness evaluation, narrative evidence/assumption citations, and deterministic failure codes (`PublishedResourceWithdrawn`, `InvestigationBasisExpired`, `InvestigationSourceDeleted`, `MissingExternalCapture`, `NonAtomicBasisVector`, `DisclosureBoundaryViolation`).
   3. Extend [`packages/zig/transit-protocol/src/DataLifecycle.zig`](../../packages/zig/transit-protocol/src/DataLifecycle.zig) with `PublishedResourceIdentity`, `InvestigationId`, `BasisKind`, `DisclosureMode`, and 4-clock `FreshnessEvaluation` descriptors while preserving existing `DataLifecycle` binary compatibility checks.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-protocol`
 
 #### `P1`: Headless `PublishedResource` catalog model & decoupling from `APPLICATION_V1` screen/theme requirements
 
-- **Goal:** Implement `PublishedResource.zig` in `transit-catalog` (`DirectCatalog` and `HistoricalCatalog`) and decouple resource definitions from `APPLICATION_V1`'s mandatory screen/theme model and `Station` 256-byte KV storage.
-- **Concrete changes:**
+- [ ] **Goal:** Implement `PublishedResource.zig` in `transit-catalog` (`DirectCatalog` and `HistoricalCatalog`) and decouple resource definitions from `APPLICATION_V1`'s mandatory screen/theme model and `Station` 256-byte KV storage.
+- [ ] **Concrete changes:**
   1. Add `packages/zig/transit-catalog/src/PublishedResource.zig` implementing `PublishedResourceDescriptor`, canonical `PBR1` serialization/deserialization, SHA-256 `definition_digest` computation, `ParameterDomainConstraint` validation, `DirectDependency` extraction (`(Object, DefinitionId, ColumnId)`), and optional `PresentationBindings` (`ChartSpec`, `ReportLayoutSpec`, `SpatialLayerSpec`, `DrilldownSpec`, `McpUiTemplateRef`).
   2. Wire `PublishedResourceDescriptor` into [`packages/zig/transit-catalog/src/DirectCatalog.zig`](../../packages/zig/transit-catalog/src/DirectCatalog.zig) and [`packages/zig/transit-catalog/src/HistoricalCatalog.zig`](../../packages/zig/transit-catalog/src/HistoricalCatalog.zig) (`THCAT001`) so every published resource revision is persisted in `TransitLog` (`TWAL1`) and historical catalog manifests (`ManifestCut`), supporting historical `AS OF` resolution by `publication_revision` or `ManifestCut`.
   3. Update [`contracts/APPLICATION_V1.md`](../../contracts/APPLICATION_V1.md), [`contracts/application/Application.g4`](../../contracts/application/Application.g4), [`packages/zig/transit-station-app/src/Model.zig`](../../packages/zig/transit-station-app/src/Model.zig), and [`packages/zig/transit-station-app/src/Sql.zig`](../../packages/zig/transit-station-app/src/Sql.zig) so an application package can declare `0..2` themes and `0..16` screens when it declares one or more `PublishedResource` definitions, and so screen components (`metric`, `table`, `chart`, `report`) can bind directly to a `PublishedResource` by `(Object, DefinitionId)` instead of duplicating inline queries.
   4. Migrate remaining consumers of legacy `NamedRelational` (`NRC1` in [`contracts/NAMED_RELATIONAL_V1.md`](../../contracts/NAMED_RELATIONAL_V1.md)) to `DirectCatalog` views, M12 `ManagedDataflow` (`DFR1`), or `PublishedResource` (`PBR1`), removing the 21-byte `Station` KV name ceiling.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-station-app`
 
 #### `P2`: Computation, publication, and consumption authority separation & `DisclosurePolicy` enforcement
 
-- **Goal:** Enforce explicit separation between computation authority, publication authority, and consumption audience, preventing privilege escalation, raw-row leakage through parameters/drilldowns, and cross-audience cache reuse.
-- **Concrete changes:**
+- [ ] **Goal:** Enforce explicit separation between computation authority, publication authority, and consumption audience, preventing privilege escalation, raw-row leakage through parameters/drilldowns, and cross-audience cache reuse.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/DisclosurePolicy.zig` implementing:
      - `PublicationAttestation` verification for `derived_publication` resources (checking that the publisher held `PUBLISH RESOURCE` + full upstream `select_rows` at publication and **continues** to hold upstream `select_rows` at `current_policy_epoch`; service/gateway credentials cannot substitute for missing publisher or caller source rights).
      - `ParameterBoundaryValidator`: validates caller parameter values against `ParameterDomainConstraint` before query planning and blocks any caller-injected filter pushdown or ad-hoc projection over unexposed upstream columns.
@@ -351,13 +316,13 @@ flowchart TD
      - `PublishedCopyManager`: manages lifecycle and independent ownership for `retained_published_snapshot` `.tseg` artifacts, distinguishing source table retirement (copy remains readable if its publication policy permits) from publication withdrawal or copy grant revocation (access immediately blocked).
   2. Add vectorized $k$-anonymity / minimum-group-cardinality enforcement (`min_group_cardinality`) and 5-state `type_error` side-channel scrubbing to the resource output operator in [`packages/zig/transit-query/src/ResultDisclosure.zig`](../../packages/zig/transit-query/src/ResultDisclosure.zig) and `packages/zig/transit-query/` so groups with $< k$ source rows are redacted to `ValueCell.missing` and expression errors on hidden columns cannot leak scalar values.
   3. Implement `AudienceCacheKey` (`(resource_object, publication_revision, basis_digest, normalized_params_hash, audience_policy_hash, policy_epoch)`) in `DisclosurePolicy.zig` and [`packages/zig/transit-sql/src/ReadCache.zig`](../../packages/zig/transit-sql/src/ReadCache.zig) so cached batches or presentation artifacts are strictly isolated by effective audience policy and invalidated immediately when `policy_epoch` advances on source revocation or `WITHDRAW RESOURCE`.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-query`
 
 #### `P3`: Shared `SQL_RESULTS_V1` binding (`PublishedResourceObservation`) & Flight ticket integration
 
-- **Goal:** Bind published resource evaluations and reports to `SQL_RESULTS_V1` (`transit-sql-results` and `transit-sql-client`) without creating a separate result protocol.
-- **Concrete changes:**
+- [ ] **Goal:** Bind published resource evaluations and reports to `SQL_RESULTS_V1` (`transit-sql-results` and `transit-sql-client`) without creating a separate result protocol.
+- [ ] **Concrete changes:**
   1. Update [`contracts/SQL_RESULTS_V1.md`](../../contracts/SQL_RESULTS_V1.md) and [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig) to add `PublishedResourceObservation` (`resource_object`, `definition_id`, `publication_revision`, `definition_digest`, `disclosure_mode`, `audience_policy_hash`, `verified_policy_epoch`, `investigation_id`, `basis_revision`, `basis_kind`, `basis_digest`, `freshness`, `attribution_receipt_id`).
   2. Extend `Observation.validateDisclosure` and `Observation.holdDisclosure` so every fetched batch of a published resource re-verifies:
      - The resource revision has not been withdrawn (`WITHDRAW RESOURCE`) at `current_policy_epoch`.
@@ -365,13 +330,13 @@ flowchart TD
      - For `caller_source_rights`, the caller's upstream source grants remain active; for `derived_publication`, the attesting publisher's upstream source grants remain active.
   3. Ensure `Batch.zig`, `Window.zig`, and `ResultSet.zig` preserve 5-state `ValueCell` tags (`value`, `null`, `missing`, `type_error`, `conflict`), lossless `int64`/`uint64`/`decimal128` ($\kappa_{\text{numeric}}$), pinned-TZ timestamps ($\kappa_{\text{tz}}$), `RANGE`, `VECTOR`, and 2D/3D spatial cells ($\kappa_{\text{spatial}}$), as well as terminal completeness distinctions (`complete` vs. `window_truncated` vs. `interrupted_prefix`).
   4. Bind Arrow Flight (`FLIGHT_V1`) stream tickets to `(resource_object, publication_revision, investigation_id, basis_digest, audience_policy_hash, policy_epoch)` for large resource transfers, re-running `validateDisclosure` before each Flight `RecordBatch`.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-sql-results test-sql-client`
 
 #### `P4`: Durable `InvestigationBasis` (`INV1`), atomic cuts vs. multi-source basis vectors, and snapshot pin lifecycle
 
-- **Goal:** Let multiple related queries, resource evaluations, and participants (humans and delegated agents) share one frozen, durable source basis across transport sessions without holding open an interactive database transaction.
-- **Concrete changes:**
+- [ ] **Goal:** Let multiple related queries, resource evaluations, and participants (humans and delegated agents) share one frozen, durable source basis across transport sessions without holding open an interactive database transaction.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/InvestigationBasis.zig` implementing `InvestigationBasis` (`INV1`):
      - `investigation_id: InvestigationId`, `basis_revision: u64`, `parent_basis_revision: ?u64`, `state: enum { active, refreshed, closed, expired }`.
      - `BasisKind`:
@@ -383,13 +348,13 @@ flowchart TD
   3. Wire `InvestigationBasis` resolution into [`packages/zig/transit-sql/src/DatabaseRuntime.zig`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig) and [`packages/zig/transit-sql/src/Statement.zig`](../../packages/zig/transit-sql/src/Statement.zig):
      - Statements and `EVALUATE RESOURCE` calls carrying an `InvestigationContext` (`IN INVESTIGATION <id> [REVISION <rev>]`) resolve all table, view, document, dataflow, and schema lookups through the frozen `InvestigationBasis` (`HistoricalCatalog.resolveTableAsOf` + M10 `SchemaProjectionPlan` when historical table schemas differ from the current schema).
      - Verify that reconnecting on a new client session or delegating the `InvestigationId` to an agent resolves the exact same frozen basis while evaluating `AccessContext` exclusively against the current caller's credentials at `current_policy_epoch`.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-storage test-sql`
 
 #### `P5`: Attributable outputs (`AttributionReceipt`), 4-clock freshness evaluation, explicit successor refresh, and narrative evidence links
 
-- **Goal:** Ensure every chart, report, summary, narrative block, and result page is cryptographically and structurally attributable to its exact completed resource revision and investigation basis, with 4-clock freshness truth and immutable history across refreshes.
-- **Concrete changes:**
+- [ ] **Goal:** Ensure every chart, report, summary, narrative block, and result page is cryptographically and structurally attributable to its exact completed resource revision and investigation basis, with 4-clock freshness truth and immutable history across refreshes.
+- [ ] **Concrete changes:**
   1. Create `packages/zig/transit-catalog/src/Attribution.zig` implementing:
      - `AttributionReceipt` (`ATB1`): deterministic digest over `(investigation_id, basis_revision, basis_digest, resource_object, publication_revision, definition_digest, parameter_bindings_digest, schema_epoch, verified_policy_epoch, disclosure_mode, completeness)`.
      - `FourClockFreshness`: computes and records `source_observation_cut`, `domain_event_valid_time`, `computation_completion_cut`, and `requested_freshness_sla`, deriving `FreshnessStatus` (`fresh`, `stale_within_tolerance`, `stale_exceeded`, `unknown_freshness`, `source_conflict`).
@@ -397,13 +362,13 @@ flowchart TD
   2. Implement `REFRESH INVESTIGATION <id>` and `BasisDiffSummary` in `InvestigationBasis.zig` and `Executor.zig`:
      - Advancing an investigation to current (or target) source state creates `basis_revision = parent_basis_revision + 1`, retains `parent_basis_revision` immutably (until its own pin lease is closed or expires), and computes `BasisDiffSummary` (changed source LSNs, schema epoch transitions, added/removed sources, and external capture digest diffs).
      - Any existing report, chart, or saved conclusion bound to `basis_revision = N` continues to display and verify against `basis_revision = N`; attempting to attach a `basis_revision = N + 1` batch to a `basis_revision = N` report is rejected with `error.AttributionBasisMismatch`.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-sql`
 
 #### `P6`: Qualified interface projection (SQL, shared clients, OpenAPI/Serving, Board consumer contract, MCP schema projection) & bounded discovery
 
-- **Goal:** Project the same `PublishedResource` (`PBR1`) and `InvestigationBasis` (`INV1`) definitions across SQL, shared clients/SDKs, OpenAPI/Serving, Board, and MCP without duplicating semantics or overflowing model prompts.
-- **Concrete changes:**
+- [ ] **Goal:** Project the same `PublishedResource` (`PBR1`) and `InvestigationBasis` (`INV1`) definitions across SQL, shared clients/SDKs, OpenAPI/Serving, Board, and MCP without duplicating semantics or overflowing model prompts.
+- [ ] **Concrete changes:**
   1. Add `packages/zig/transit-catalog/src/PublishedProjection.zig` generating:
      - **SQL DDL/DML & inspection surfaces** in `packages/zig/transit-sql/`:
        - `CREATE [OR REPLACE] RESOURCE <name> ...`, `PUBLISH RESOURCE <name> VERSION <rev> WITH DISCLOSURE ...`, `WITHDRAW RESOURCE <name> [VERSION <rev>]`
@@ -416,25 +381,25 @@ flowchart TD
      - **OpenAPI / `SERVING_V1` & MCP (`M31`) descriptors:** JSON Schema / OpenAPI 3.1 route descriptors and MCP resource/tool/`ui://` template manifests generated directly from `PublishedResourceDescriptor` (`business_meaning`, `supported_questions`, `SemanticUnit`, `TzdbVersion`, `ParameterField`, `PresentationBindings`, and permitted drilldown actions).
      - **Board (`M30`) consumer contract:** Read-only workbook and evidence-view descriptors so Board renders published resources, charts, reports, spatial layers, and investigation basis headers directly from `PublishedProjection` and `PublishedResourceObservation`.
   2. Enforce bounded, authorization-aware cursor discovery in `PublishedProjection.discover`: filters candidate resources through `DisclosurePolicy.canDiscover(access_context, current_policy_epoch)` before applying M15 lexical ranking and `limit`/`after_cursor` pagination.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-sql test-sql-client test-station-app`
 
 #### `P7`: Formal correspondence checks (M23) & zero-steady-state-allocation verification (M14)
 
-- **Goal:** Prove the safety invariants of disclosure boundaries, basis immutability, and audience cache isolation in executable correspondence tests and verify zero steady-state heap allocations on hot evaluation/disclosure paths.
-- **Concrete changes:**
+- [ ] **Goal:** Prove the safety invariants of disclosure boundaries, basis immutability, and audience cache isolation in executable correspondence tests and verify zero steady-state heap allocations on hot evaluation/disclosure paths.
+- [ ] **Concrete changes:**
   1. Add executable state-machine and property checks (aligned with [Milestone 24](24-formal-semantics-and-correspondence.md)) in `packages/zig/transit-catalog/src/PublishedResource.zig`:
      - **Property 1 (Disclosure non-amplification):** A principal with only `CONSUME RESOURCE` on a summary-only `derived_publication` ($k$-anonymity threshold $k$) cannot distinguish individual source rows across any sequence of valid/invalid parameter bindings, filter expressions, 5-state `type_error` inputs, or drilldown calls.
      - **Property 2 (Basis freeze & successor immutability):** Executing any sequence of source `INSERT`/`UPDATE`/`DELETE`/`ALTER TABLE` statements and `REFRESH INVESTIGATION` calls never alters the rows, schema projection, or `AttributionReceipt` observed at an earlier pinned `basis_revision`.
      - **Property 3 (Revocation & cache isolation):** Advancing `policy_epoch` via upstream grant revocation or `WITHDRAW RESOURCE` invalidates all in-flight cursor continuations before the next batch is disclosed, and no cached entry is ever returned across distinct `audience_policy_hash` values.
   2. Instrument `PublishedResource` evaluation, $k$-anonymity group filtering, and `PublishedResourceObservation` batch formatting with `transit-memory.AllocationProbe` (from [Milestone 15](15-data-structures-and-performance.md) / [#194](https://github.com/spoke-sh/transit/issues/194)) to assert zero OS/heap allocations after `Workspace` warmup and $O(1)$ resident memory independent of retained investigation count on disk.
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test-catalog test-query test-sql-results`
 
 #### `P8`: End-to-end multi-actor qualification & handbook promotion
 
-- **Goal:** Execute the full Milestone 29 completion evidence suite across SQL console, SDK/shared client, and presentation projections, and promote the established contracts into the public handbook.
-- **Concrete changes:**
+- [ ] **Goal:** Execute the full Milestone 29 completion evidence suite across SQL console, SDK/shared client, and presentation projections, and promote the established contracts into the public handbook.
+- [ ] **Concrete changes:**
   1. Add an end-to-end integration test suite in `packages/zig/transit-sql/` and [`tests/`](../../tests) exercising the complete multi-actor scenario:
      - **Actors:** 1 human employee (`employee_analyst` with summary/report and selected source grants) and 2 delegated agents (`agent_triage` with report-only derived-publication grant; `agent_deep_dive` with delegated source-read grant on non-PII tables).
      - **Workload:** Inspecting a published `delivery_assessment` resource across **5 related queries and a multi-section report** bound to one declared `InvestigationBasis` (`INV1`) while concurrent writers mutate upstream tables, evolve schemas (`ALTER TABLE ADD COLUMN`), delete a staging source, and advance external connector captures.
@@ -442,10 +407,34 @@ flowchart TD
      - **Adversarial & failure controls:** Exercising missing external capture, expired/compacted retained history (`error.InvestigationBasisExpired`), mid-stream revocation between `ResultSet` pages, attempted cross-audience cache reuse between `employee_analyst` and `agent_triage`, and attempted raw-row extraction by report-only `agent_triage` via crafted parameters and drilldowns.
      - **Cross-surface parity & memory bounds:** Comparing console, shared SDK client, and presentation output byte-for-byte against independent typed results across empty sets, interrupted prefixes, display window truncation, full-width `int64`/`uint64`, `decimal128`, and all 5 cell states (`value`, `null`, `missing`, `type_error`, `conflict`), while asserting bounded resident memory and complete `TPINOBJ1` / reader cleanup across 1,000+ retained investigations.
   2. Update public documentation in [`docs/handbook/reference/collaborative-decisions.md`](../handbook/reference/collaborative-decisions.md), [`docs/handbook/reference/applications.md`](../handbook/reference/applications.md), [`docs/handbook/reference/sql/application.md`](../handbook/reference/sql/application.md), and [`docs/handbook/reference/glossary.md`](../handbook/reference/glossary.md).
-- **Verification:**
+- [ ] **Verification:**
   - `nix develop -c zig build test`
   - `python3 -B tests/runner/checks.py fast`
   - `just transit-docs::check`
+
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### Completion evidence
+
+One employee and two delegated agents inspect a published assessment. Five
+related queries and a report retain one declared basis while sources change.
+Explicit refresh selects a successor and preserves earlier attribution. Exercise
+schema changes, source deletion, missing capture, unavailable retained history,
+revocation between pages and attempted cross-audience cache reuse. A report-only
+consumer must not obtain raw rows through parameters or drilldown.
+
+Compare console, SDK and presentation output with independent typed results,
+including empty results, interrupted prefixes, truncation, full-width integers,
+decimals and every supported cell state. Verify bounded resident memory and
+explicit cleanup independently of retained investigation/result count. No test
+may infer global atomicity from unrelated source versions.
 
 ### Acceptance matrix and verification schedule
 
@@ -464,6 +453,8 @@ flowchart TD
 | **11** | Cross-surface parity (Console, SDK, Presentation) across all types and 5 cell states | Compare SQL console, `transit-sql-client` SDK, and presentation projection outputs against independent reference results for empty results, interrupted prefixes, window truncation, `int64::MIN`/`MAX`, `uint64::MAX`, `decimal128`, `RANGE`, `VECTOR`, 2D/3D spatial, and all 5 `ValueCell` states (`value`, `null`, `missing`, `type_error`, `conflict`). | Exact typed value, completeness state, and `AttributionReceipt` parity across all three surfaces; zero silent precision loss or cell-state coercion. |
 | **12** | Bounded resident memory & explicit cleanup independent of retained count | Persist 1,000+ `InvestigationBasis` records and evaluate large multi-batch resources inside `transit-memory.Workspace` with `AllocationProbe` enabled, including early reader close and client cancellation. | Zero steady-state heap allocations after warmup; resident RAM remains bounded within configured `Workspace` quota independent of total retained investigations; all `TPINOBJ1` pins and reader arenas are deterministically released on close/expiry. |
 
+## Delivered scope and evidence
+
 ### Delivered implementation evidence — 2026-10-30
 
 | Work package | Delivered modules and contracts | Executable tests and verification oracles |
@@ -473,3 +464,7 @@ flowchart TD
 | `P3` — Shared `SQL_RESULTS_V1` `PublishedResourceObservation` binding & mid-stream batch revocation/withdrawal verification | [`contracts/SQL_RESULTS_V1.md`](../../contracts/SQL_RESULTS_V1.md), [`packages/zig/transit-sql-results/src/Observation.zig`](../../packages/zig/transit-sql-results/src/Observation.zig) | [`packages/zig/transit-sql-results/src/model_test.zig`](../../packages/zig/transit-sql-results/src/model_test.zig), [`packages/zig/transit-catalog/src/published_resource_test.zig`](../../packages/zig/transit-catalog/src/published_resource_test.zig) |
 | `P4`, `P5` — Durable `InvestigationBasis` (`INV1`), atomic domain cuts vs. non-atomic multi-source vectors, `TPINOBJ1` lease accounting, 4-clock `AttributionReceipt` (`ATB1`), explicit successor refresh & non-oracle narrative claims | [`contracts/INVESTIGATION_V1.md`](../../contracts/INVESTIGATION_V1.md), [`packages/zig/transit-catalog/src/InvestigationBasis.zig`](../../packages/zig/transit-catalog/src/InvestigationBasis.zig), [`packages/zig/transit-catalog/src/Attribution.zig`](../../packages/zig/transit-catalog/src/Attribution.zig) | [`packages/zig/transit-catalog/src/published_resource_test.zig`](../../packages/zig/transit-catalog/src/published_resource_test.zig), [`tests/catalog/tables/published_resources.py`](../../tests/catalog/tables/published_resources.py) |
 | `P6`, `P7`, `P8` — Qualified interface projection (`PublishedProjection`), bounded authorization-aware discovery, zero-steady-state-allocation `AllocationProbe`, and 12-scenario multi-actor qualification (1 employee + 2 delegated agents, 5 queries + report) | [`packages/zig/transit-catalog/src/PublishedProjection.zig`](../../packages/zig/transit-catalog/src/PublishedProjection.zig), [`contracts/catalog/published-resource-fixtures.json`](../../contracts/catalog/published-resource-fixtures.json), [`docs/handbook/reference/collaborative-decisions.md`](../handbook/reference/collaborative-decisions.md) | [`packages/zig/transit-catalog/src/published_resource_test.zig`](../../packages/zig/transit-catalog/src/published_resource_test.zig), [`tests/catalog/tables/published_resources.py`](../../tests/catalog/tables/published_resources.py) |
+
+[Planning provenance and earlier records](../history/roadmap.md#m30)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.

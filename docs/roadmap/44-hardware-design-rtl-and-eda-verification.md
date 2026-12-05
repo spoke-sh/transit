@@ -2,6 +2,19 @@
 
 [Roadmap](README.md) · [Standards & Multi-Model #31](https://github.com/spoke-sh/transit/issues/31) · **Status:** Planned
 
+[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+
+## Outcome and scope
+
+Capture and verify hardware design, RTL and EDA evidence independently of external tool execution.
+
+**Scheduling:** Start after the specific prerequisite outcomes below are available.
+Set a completion forecast when the first implementation unit is scoped.
+
+## Design
+
+### Scope boundaries
+
 Let applications capture elaborated Verilog/SystemVerilog RTL, gate/transistor
 netlists, simulation waveforms and 2.5D physical VLSI layouts as versioned
 relational, graph and spatial datasets; verify structural, timing, physical and
@@ -14,12 +27,12 @@ provenance boundary; it does not bundle a proprietary logic synthesizer, SPICE
 analog solver, commercial foundry PDK or FPGA vendor bitstream generator in the
 kernel.
 
-The supporting [on-demand specialization research workflow](on-demand-specialization-research.md)
+The [optional specialization research method](17-data-centric-compilation-and-specialization.md#optional-specialization-research)
 defines experiments for Nix-packaged RTL tools, captured analysis evidence and
 Platform execution. Physical FPGA specialization is a separate optional profile;
 RTL ingestion, CPU simulation and synthesis do not establish device deployment.
 
-## Prerequisites and ownership
+### Prerequisites and ownership
 
 Consume [managed computations and bitemporal queries](14-sql-and-dataflows.md),
 [Worst-Case Optimal Joins and bounded execution](15-data-structures-and-performance.md),
@@ -48,9 +61,93 @@ PDK rule decks and place-and-route solvers. Transit owns schema/graph/layout
 storage, incremental Datalog/spatial evaluation, IP compartmentalization,
 branch diffing and immutable design-to-artifact provenance.
 
-## Delivery sequence
+### Primary references
 
-1. **Model elaborated RTL, hierarchy and netlists as versioned tables and graphs.**
+- [OpenTitan Hardware Security & DV Methodology](https://opentitan.org/book/doc/security/)
+  and [Google XLS (Accelerated HW Synthesis)](https://google.github.io/xls/) for
+  open-source silicon security verification, taint/information-flow guarantees
+  and declarative IR analysis.
+- [Yosys RTLIL](https://yosyshq.readthedocs.io/projects/yosys/en/latest/yosys_internals/formats/rtlil_rep.html),
+  [LEF/DEF](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.html) and
+  [OASIS (`SEMI P39`)](https://store-us.semi.org/products/p03900-semi-p39-oasis-open-artwork-system-interchange-standard)
+  for structural RTL, placement/routing and hierarchical Manhattan layout
+  representations.
+
+### Nix packaging and Platform integration
+
+Investigate three optional flake outputs: a development shell, an executable
+worker closure and a deployable image. Illustrative names are
+`devShells.<system>.eda`, `packages.<system>.transit-eda-worker` and
+`packages.<system>.transit-eda-worker-image`; these outputs do not exist merely
+because they are listed here. Native Fuze rules remain versioned computation
+definitions and need not become an external worker package.
+
+Pin the toolchain and runtime dependencies. A fixed design can build into a CPU
+simulation executable; a fixed external Datalog program can build into a
+specialized analyzer. Bind runtime stimulus and database inputs separately so
+changing data does not necessarily rebuild the toolchain. Build a Transit adapter
+in Zig against public package/client interfaces; keep upstream EDA tools in their
+upstream languages and outside the kernel's dependency graph.
+
+Nix supplies dependency selection and artifact construction. Record derivation
+identity and actual output digests, and measure reproducibility with independent
+builds. Build caches and runtime result caches have different keys and authority:
+reusing an executable never authorizes reuse of results from another data basis.
+Private RTL and artifacts require tenant-scoped storage/cache access; credentials
+and live dataset access belong to authorized execution, not shared build outputs.
+
+Spoke Platform at reviewed revision
+`2eb7735039ea5fc239a7d6f3ec1a8aad9cef480b` assigns
+[registries and isolated Nix builds](https://github.com/spoke-sh/platform/blob/2eb7735039ea5fc239a7d6f3ec1a8aad9cef480b/docs/roadmap/10-artifact-registries-and-isolated-builds.md),
+[isolated execution and bindings](https://github.com/spoke-sh/platform/blob/2eb7735039ea5fc239a7d6f3ec1a8aad9cef480b/docs/roadmap/11-workload-isolation-bindings-and-endpoints.md)
+and [attributable computation publication](https://github.com/spoke-sh/platform/blob/2eb7735039ea5fc239a7d6f3ec1a8aad9cef480b/docs/roadmap/12-dataset-access-and-published-computation.md)
+to separate planned owners. This research does not change that roadmap or claim
+hosted readiness. A qualified imported image can precede hosted Nix builds;
+a finite execution does not supply a general customer job/schedule service.
+
+Define a neutral handoff before integration: artifact identity, original platform
+operation/execution identity, input bindings, resource profile, grants, output
+manifest, observation basis and outcome. Platform retains builder/runtime
+isolation, promotion, placement and product policy; Transit retains its data,
+computation and publication authority. Use public interfaces, with no dependency
+on Platform source. Nix sandboxing alone does not establish tenant isolation.
+
+```mermaid
+flowchart LR
+  Source["Source revision and lockfile"] --> Build["Isolated build"]
+  Build --> Artifact["Worker artifact digest"]
+  Artifact --> Run["Authorized execution"]
+  Inputs["Exact inputs and parameters"] --> Run
+  Run --> Capture["Captured artifacts and outcomes"]
+  Capture --> Analysis["Qualified Transit analysis"]
+  Rules["Versioned rules"] --> Analysis
+  Analysis --> Evidence["Findings and candidate evidence"]
+  Evidence --> Review["Conditional publication and activation"]
+```
+
+The diagram is the proposed handoff, not a deployed service. External solver or
+device calls use recorded effect boundaries. Declare each executable's actual
+recovery profile: restartable pure computation, supported checkpoint resume or
+unresolved external outcome. Hosting does not manufacture checkpoint support.
+
+### Optional hardware specialization experiments
+
+Use the [common experiment discipline](17-data-centric-compilation-and-specialization.md#optional-specialization-research)
+for optional R2 hardware-artifact and R5 FPGA investigations. R2 starts with a
+pinned elaborator and CPU simulator, synthetic RTL and a known defect/correction;
+retain netlists, source mappings, waveforms, unsupported constructs, X/Z behavior
+and truncated traces. Structural, simulated and formal evidence stay distinct.
+R5 additionally needs an explicit device, toolchain/license, admitted computation
+subset, software-to-RTL semantics, actual transfer/programming costs, isolation
+and fenced recovery. Simulation and synthesis alone do not qualify a device.
+Neither experiment adds a release prerequisite or requires selecting a physical
+device to complete the existing hardware-evidence profile.
+
+## Delivery checklist
+
+### Required capability coverage
+
+- [ ] **Model elaborated RTL, hierarchy and netlists as versioned tables and graphs.**
    Define canonical relational and SQL/PGQ property-graph schemas across design
    stages (`RTL`, `GateNetlist`, `PhysicalNetlist`, `ExtractedParasitics`) with
    stable identities: modules, parameterized hierarchical instances (reusing
@@ -63,7 +160,7 @@ branch diffing and immutable design-to-artifact provenance.
    [Milestone 20](20-multi-model-and-foreign-relations.md) for synthesized
    Verilog/RTLIL JSON, structural Verilog, `LEF`/`DEF` and `SPICE` netlists,
    preserving source file/line/span provenance ([M18](18-document-profiles-and-gateway-exchange-lifecycle.md)).
-2. **Verify RTL and netlist security, CDC and structural invariants via Datalog ([M43](43-deductive-rules-datalog-and-equivalence-graphs.md)).**
+- [ ] **Verify RTL and netlist security, CDC and structural invariants via Datalog ([M43](43-deductive-rules-datalog-and-equivalence-graphs.md)).**
    Express hardware verification suites as stratified, incremental Datalog
    computations over the design graph:
    - *Hardware Information Flow Tracking (IFT) and Taint Analysis:* Propagate
@@ -82,7 +179,7 @@ branch diffing and immutable design-to-artifact provenance.
      depths and conservative arrival/slack bounds across combinational cones using
      [M43's](43-deductive-rules-datalog-and-equivalence-graphs.md) monotonic
      tropical $(\max, +)$ and $(\min, +)$ lattice fixpoints.
-3. **Unify 2.5D physical layout verification (`DRC` / `LVS`), thermal/IR-drop fields and constrained P&R.**
+- [ ] **Unify 2.5D physical layout verification (`DRC` / `LVS`), thermal/IR-drop fields and constrained P&R.**
    Connect [Milestone 19's](19-geospatial-and-spatio-temporal-computing.md)
    `.layout_manhattan` storage (exact integer nanometer grids $\delta_{\text{grid}} = 1\,\text{nm}$,
    layer/purpose tables, $90^\circ/45^\circ$ polygons, $D_4$ dihedral instance
@@ -103,7 +200,7 @@ branch diffing and immutable design-to-artifact provenance.
      [M37](37-scientific-arrays-and-measurements.md)) and floorplanning,
      placement and routing optimization runs ([M42](42-constrained-planning-and-optimization.md))
      to the exact netlist and layout `SnapshotId`.
-4. **Synchronize digital/mixed-signal simulation waveforms with netlist queries.**
+- [ ] **Synchronize digital/mixed-signal simulation waveforms with netlist queries.**
    Project digital simulation traces (`VCD`, `FST`) and analog `SPICE` outputs
    into compressed multi-state signal transition tables (`0`, `1`, `X`, `Z` and
    bus words) and [M21](21-game-asset-pipelines-and-simulation-streaming.md)/[M37](37-scientific-arrays-and-measurements.md)
@@ -112,7 +209,7 @@ branch diffing and immutable design-to-artifact provenance.
    with the structural netlist and Datalog taint/CDC witnesses to pinpoint the
    exact clock cycle and module instance where an X-propagation, bus contention
    or security-assertion failure originated.
-5. **Enforce IP compartmentalization, branch-isolated ECOs and RTL-to-silicon provenance.**
+- [ ] **Enforce IP compartmentalization, branch-isolated ECOs and RTL-to-silicon provenance.**
    - *Branch-Isolated ECOs and Structural `DIFF`:* Evaluate Engineering Change
      Orders (ECOs), late timing fixes and agent-proposed RTL edits
      ([M48](48-declarative-language-context-and-synthesis.md)) on zero-copy
@@ -131,7 +228,16 @@ branch diffing and immutable design-to-artifact provenance.
      catching unattested netlist modifications (hardware Trojans) or stale
      sign-off checks before publication.
 
-## First acceptance journey
+## Acceptance checklist
+
+- [ ] Execute the milestone-specific caller or experiment criteria below; retain
+  failures, incomplete outcomes and the limits of each profile.
+- [ ] Verify the required dependency, authorization, recovery and resource boundaries
+  through their owning checks before declaring the profile complete.
+- [ ] Link executed results, update the public owners, and review every delivery
+  and acceptance item before changing the milestone and index to Completed.
+
+### First acceptance journey
 
 An application ingests an elaborated cryptographic peripheral + bus fabric RTL
 design alongside its placed-and-routed `DEF`/`GDSII` layout and a `FST`/`VCD`
@@ -144,35 +250,32 @@ branch, an engineer applies an RTL/ECO fix gating the debug path and inserting a
 verifies DRC/LVS cleanliness on the updated layout tiles, and binds the passing
 evidence to the reviewed candidate ([M31](31-reviewed-data-collaboration.md)).
 
-## Completion evidence
+### Completion evidence
 
-- Verify RTL/netlist ingestion, hierarchy elaboration, Union-Find net connectivity
+- [ ] Verify RTL/netlist ingestion, hierarchy elaboration, Union-Find net connectivity
   and Datalog IFT/taint, CDC/RDC, combinational-loop and logic-depth queries
   against independent reference EDA/Datalog oracles across parameterized modules,
   bus slices, reconvergent fanout and multi-clock domains.
-- Compare incremental DBSP recomputation after RTL module edits, ECO net rewires
+- [ ] Compare incremental DBSP recomputation after RTL module edits, ECO net rewires
   and shared layout cell edits against full finite re-verification for Datalog
   security rules, Manhattan `DRC` (width/spacing/enclosure) and `LVS` graph
   matching, charging high-fanout global net edits (`clk`, `VDD`/`VSS`) explicitly.
-- Exercise digital/mixed-signal waveform joins (`0`/`1`/`X`/`Z` states, clock
+- [ ] Exercise digital/mixed-signal waveform joins (`0`/`1`/`X`/`Z` states, clock
   edges, glitch windows and X-propagation traces) against independent simulation
   oracles, plus incomplete/truncated trace handling and budget refusals.
-- Challenge forged or stale synthesis/DRC/LVS sign-off attestations, unattested
+- [ ] Challenge forged or stale synthesis/DRC/LVS sign-off attestations, unattested
   gate-level netlist insertions (hardware Trojan negative controls), incomplete
   fixpoint prefixes and unauthorized attempts to read RLS-protected hard-macro
   internals through spatial or Datalog side channels.
-- Record ingestion throughput, `.layout_manhattan` and netlist compression ratios,
+- [ ] Record ingestion throughput, `.layout_manhattan` and netlist compression ratios,
   incremental vs. batch verification latency, WCOJ LVS matching memory, warm
   allocations and Board layout/witness inspection responsiveness.
 
-## Primary references
+## Delivered scope and evidence
 
-- [OpenTitan Hardware Security & DV Methodology](https://opentitan.org/book/doc/security/)
-  and [Google XLS (Accelerated HW Synthesis)](https://google.github.io/xls/) for
-  open-source silicon security verification, taint/information-flow guarantees
-  and declarative IR analysis.
-- [Yosys RTLIL](https://yosyshq.readthedocs.io/projects/yosys/en/latest/yosys_internals/formats/rtlil_rep.html),
-  [LEF/DEF](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.html) and
-  [OASIS (`SEMI P39`)](https://store-us.semi.org/products/p03900-semi-p39-oasis-open-artwork-system-interchange-standard)
-  for structural RTL, placement/routing and hierarchical Manhattan layout
-  representations.
+This milestone claims no additional passing evidence from this consolidation.
+Current behavior belongs to the linked public owners; proposed checks remain open.
+
+[Planning provenance and earlier records](../history/roadmap.md#m44)
+retain the original source, decisions and qualification limits. The checklists
+above own current delivery; earlier plans do not add another execution sequence.
