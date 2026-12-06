@@ -147,7 +147,10 @@ The declared Stream stores one raw chunk per row. A common transaction publishes
 that append and a prepared KV head. Original append/read receipts then supply the
 offset and retained cut for a second transaction publishing descriptor and
 coverage. A rejected batch aborts; its successfully evaluated prefix cannot be
-committed accidentally. Seals atomically publish the original witness and head.
+committed accidentally. Before preparing writes, the transaction verifies the
+complete expected head as well as its row revision, so a fabricated unsealed
+snapshot cannot reopen a sealed capture. Seals atomically publish the original
+witness and head.
 
 The caller reserves 32 consecutive operation IDs per work request. Five final
 publication attempts fit that range; a new attempt follows only a verified abort

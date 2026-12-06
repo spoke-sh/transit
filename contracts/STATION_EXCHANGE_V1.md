@@ -407,8 +407,10 @@ coverage. `Publication.Head` is a storage manifest, separate from the native
 admission, caller-hold and completion reducer. Response attribution is not an
 authorization receipt verified by this storage layer.
 
-The append and prepared head share a common Stream/KV transaction with an
-expected KV row revision. After resolving that original decision, the owner
+The append and prepared head share a common Stream/KV transaction that verifies
+the complete expected head at its accepted cut and fences the KV row revision.
+A caller-supplied revision cannot authenticate fabricated coverage or seals.
+After resolving that original decision, the owner
 acquires a saved retained read and constructs the final `Chunk`. A second guarded
 transaction publishes the descriptor and accumulated coverage together. This
 order avoids including post-commit offsets in a pre-commit request. No reader

@@ -128,6 +128,7 @@ pub fn snapshot(self: *Self, original: r.Original) !?Snapshot {
     const read = (try KV.apply(&self.arena, self.client, .{ .get = .{ .object = original.metadata.object, .key = &try manifestKey(original, .head, .request, 0) } })).value;
     try r.same(read.interpretation.interpretation, original.metadata);
     if (read.value) |value| {
+        if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.InvalidExchangeHead;
         const head = (try p.Json.parseFromSlice(Head, self.arena.allocator(), value.value.atom.bytes)).value;
         try head.validate();
         try r.same(head.original, original);
@@ -362,6 +363,13 @@ fn transaction(self: *Self) !?bool {
         _ = try tx.apply(self.client, .{ .settle = .{ .command = if (summary.rejection == null) .commit else .abort } });
         return null;
     }
+    // A row revision alone cannot authenticate caller-supplied coverage or
+    // seals. Bind the entire expected head to the transaction's accepted cut
+    // before preparing a batch; ordinary CAS still fences later contention.
+    if (!try self.matchesHead(&tx, finalizing)) {
+        _ = try tx.apply(self.client, .{ .settle = .{ .command = .abort } });
+        return null;
+    }
     const mutation = try self.metadataMutation(finalizing);
     var writes: [2]Tx.Write = undefined;
     writes[0] = .{ .kv = mutation };
@@ -369,6 +377,27 @@ fn transaction(self: *Self) !?bool {
     const result = try tx.apply(self.client, .{ .write_batch = writes[0..@as(usize, if (!finalizing and request.work == .append) 2 else 1)] });
     if (result == .checkpoint_failed) return result.checkpoint_failed.cause;
     return null;
+}
+fn matchesHead(self: *Self, tx: *Tx, finalizing: bool) !bool {
+    const request = self.request.?;
+    const actual = (try tx.read(self.client, &self.arena, .{ .kv = .{
+        .object = request.original.metadata.object,
+        .key = &try manifestKey(request.original, .head, .request, 0),
+        .expected = request.original.metadata,
+    } })).kv;
+    if (request.work == .create) return actual.value == null and actual.revision == null;
+    var expected = request.before.?.head;
+    var revision = request.before.?.revision;
+    if (finalizing) {
+        expected = try expected.prepare(request.work.append, try request.bytes.decode(self.arena.allocator(), r.chunk_bytes));
+        revision = try c.storage.TableDmlIntent.insertIdentity(request.operation(3), 0);
+    }
+    if (!std.meta.eql(actual.revision, @as(?c.fuze.TableRow.Identity, revision))) return false;
+    const value = actual.value orelse return false;
+    if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.InvalidExchangeHead;
+    const head = (try p.Json.parseFromSlice(Head, self.arena.allocator(), value.value.atom.bytes)).value;
+    try head.validate();
+    return std.meta.eql(head, expected);
 }
 fn appendWork(self: *Self, request: Request) !@FieldType(Tx.Write, "log") {
     const bytes = try request.bytes.decode(self.arena.allocator(), r.chunk_bytes);
@@ -383,7 +412,9 @@ fn appendWork(self: *Self, request: Request) !@FieldType(Tx.Write, "log") {
 pub fn descriptor(self: *Self, original: r.Original, direction: r.Direction, ordinal: u64, source: ?c.storage.TablePartition.SnapshotHandle) !Descriptor {
     const value = (try KV.apply(&self.arena, self.client, .{ .get = .{ .object = original.metadata.object, .key = &try manifestKey(original, .member, direction, ordinal), .source = source } })).value;
     try r.same(value.interpretation.interpretation, original.metadata);
-    const encoded = (value.value orelse return error.ExchangeMemberMissing).value.atom.bytes;
+    const cell = value.value orelse return error.ExchangeMemberMissing;
+    if (cell != .value or cell.value != .atom or cell.value.atom != .bytes) return error.InvalidExchangeChunk;
+    const encoded = cell.value.atom.bytes;
     const result = (try p.Json.parseFromSlice(Descriptor, self.arena.allocator(), encoded)).value;
     try result.chunk.validate();
     try result.read.validate();

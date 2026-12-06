@@ -487,6 +487,22 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
         try t.expect(result != .complete);
     } else return error.CaptureWorkBudget;
     try t.expectEqualDeep(before.head, (try store.snapshot(saved.value.original)).?.head);
+    // A current row revision cannot authorize a fabricated unsealed head.
+    var forged = stale;
+    forged.base = 754800;
+    forged.key = try Store.key(client.connection, @splat(99), operation(client, forged.base));
+    forged.before = before;
+    forged.before.?.head = try Store.publication.Head.init(saved.value.original);
+    forged.work.append.append = operation(client, forged.base + 4);
+    _ = try store.stage(forged);
+    for (0..128) |_| {
+        const result = try store.step(forged.key);
+        if (result == .aborted) break;
+        try t.expect(result != .complete);
+    } else return error.CaptureWorkBudget;
+    const unchanged = (try store.snapshot(saved.value.original)).?;
+    try t.expectEqualDeep(before.head, unchanged.head);
+    try t.expectEqualDeep(before.revision, unchanged.revision);
     var changed = saved.value.work;
     changed.bytes = try c.DirectTableProtocol.Binary.encode(init.arena.allocator(), "changed");
     changed.work.append.length = 7;

@@ -1557,7 +1557,7 @@ established by the merged model.
 | --- | --- |
 | Original work — Exchange over `SOR1` | Save exact declaration, chunk preparation, terminal witness, original transaction work and read acquisition/release work before dependent I/O. Bind scope, definitions, capture/direction/ordinal, digests and original operations; changed reuse rejects. Guard saved payload reads with their source-object rights. |
 | Bytes — declared Stream | One immutable row per bounded chunk, including explicit empty chunks. Bind capture/member attribution and content digest; read the exact original append, never search for matching bytes and accept a substitute. |
-| Manifest — declared KV | Separate bounded keys for head, prepared member, finalized descriptor and seal. Use expected row revisions; descriptor plus coverage/head updates share one transaction. The head is authoritative for visible capture progress. |
+| Manifest — declared KV | Bounded head, finalized descriptor and seal keys; the head holds the one outstanding preparation. Verify the complete expected head at the transaction cut and fence its row revision; descriptor plus coverage/head updates share one transaction. The head is authoritative for visible capture progress. |
 | Recovery — `CPR1` and existing pending directory | Track original outstanding work, transaction checkpoints and cleanup. Reconcile with the manifest/common decision after uncertainty; a replaceable checkpoint is not a second publication authority or an atomic participant by itself. |
 | Retention — neutral Stream/KV pins and storage graph | Protect saved preparations, live data, fixed metadata views and retained cuts through their existing owners. Opaque content references or KV rows alone do not register a storage dependency. |
 

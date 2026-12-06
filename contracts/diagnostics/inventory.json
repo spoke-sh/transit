@@ -15629,8 +15629,8 @@
         "ExchangePublicationCapacity": 1,
         "ExchangeReadUnresolved": 3,
         "IncompatibleDefinition": 2,
-        "InvalidExchangeChunk": 1,
-        "InvalidExchangeHead": 1,
+        "InvalidExchangeChunk": 2,
+        "InvalidExchangeHead": 3,
         "InvalidExchangePreparation": 7,
         "InvalidExchangeProgress": 8,
         "UnsupportedExchangeStorage": 4
@@ -15671,6 +15671,7 @@
         "key()": "<inferred>",
         "load()": "<inferred>",
         "manifestKey()": "<inferred>",
+        "matchesHead()": "<inferred>",
         "metadataMutation()": "<inferred>",
         "pending()": "<inferred>",
         "requireStorage()": "<inferred>",
@@ -15683,7 +15684,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 134,
+        "try": 143,
         "catch": 0
       },
       "imports": [
