@@ -106,7 +106,7 @@ class Faults:
         transaction = action.get("transaction", {})
         settle = transaction.get("settle")
         if settle and "decided" in result["transaction"]["status"]["observation"]:
-            label = {751034: "append-commit", 751049: "descriptor-commit", 751066: "seal-commit"}.get(settle["operation"]["operation"])
+            label = {751034: "append-commit", 751066: "seal-commit"}.get(settle["operation"]["operation"])
         stream = action.get("stream", {})
         observed = stream.get("operation", {}).get("append")
         if observed and observed["operation"]["operation"] == 751036:
@@ -119,6 +119,9 @@ class Faults:
         if release and release["operation"]["operation"] == 752003:
             label = "reader-release"
         kv = action.get("kv", {})
+        mutation = kv.get("mutate")
+        if mutation and mutation["binding"]["identity"]["operation"] == 751038:
+            label = "descriptor-commit"
         if "pin" in kv and kv["pin"]["owner"]["operation"] == 752002:
             label = "metadata-pin"
         if "release" in kv and kv["release"]["source"]["owner"]["operation"] == 752002:

@@ -75,17 +75,17 @@ pub const Request = struct {
 pub const Descriptor = struct { chunk: r.Chunk, read: p.StreamRead.Receipt };
 pub const Progress = struct {
     definition: p.Growth.Definition,
-    phase: enum { writing, retaining, finalizing, complete, aborted },
-    /// Slots 16..30 allow five publication transactions. Only a verified abort
-    /// can move to the next slot; exhausted capacity keeps the work pending.
-    final_attempt: u8,
+    phase: enum { writing, retaining, finalizing, publishing, complete, aborted },
+    /// Exact atomic KV work is saved before publication, then observed by its
+    /// original binding after any missing reply.
+    publication: ?c.DirectKV.Mutation,
     transaction: ?Tx.State,
     /// Preserve the evaluated batch after the session clears pending work, so
     /// a replacement can distinguish a rejected prefix before settlement.
     batch: ?c.DirectTransactionRequest.StagedBatch,
     appended: ?p.StreamQueue.AppendReceipt,
     retained: ?p.StreamRead.Receipt,
-    pub const initial: @This() = .{ .definition = p.Growth.current_definition, .phase = .writing, .final_attempt = 0, .transaction = null, .batch = null, .appended = null, .retained = null };
+    pub const initial: @This() = .{ .definition = p.Growth.current_definition, .phase = .writing, .publication = null, .transaction = null, .batch = null, .appended = null, .retained = null };
 };
 pub const Result = enum { pending, complete, aborted };
 
@@ -204,10 +204,9 @@ fn load(self: *Self, selected: Token.Key) !void {
         self.progress = (try p.Json.parseFromSlice(Progress, self.arena.allocator(), try self.unguard(value, request.original))).value;
         if (self.progress.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
     }
-    if (self.progress.final_attempt > 4) return error.InvalidExchangeProgress;
     if (self.progress.transaction) |transaction_state| {
         try transaction_state.validate();
-        const slot: u8 = if (self.progress.phase == .finalizing) 16 + self.progress.final_attempt * 3 else 1;
+        const slot: u8 = 1;
         try r.same(transaction_state.begin.operation, request.operation(slot));
         try r.same(transaction_state.settlement, request.operation(slot + 1));
         try r.same(transaction_state.begin.key, try key(self.client.connection, request.key.account, request.operation(slot)));
@@ -227,8 +226,14 @@ fn load(self: *Self, selected: Token.Key) !void {
         const appended = self.progress.appended orelse return error.InvalidExchangeProgress;
         try read.requireRequest(.{ .target = request.original.stream, .operation = request.operation(5), .group = null, .from = appended.first, .until = appended.next, .timestamp = null });
     }
-    if ((self.progress.phase == .retaining or self.progress.phase == .finalizing) and request.work != .append) return error.InvalidExchangeProgress;
-    if (self.progress.phase == .finalizing and self.progress.retained == null) return error.InvalidExchangeProgress;
+    if ((self.progress.phase == .retaining or self.progress.phase == .finalizing or self.progress.phase == .publishing) and request.work != .append) return error.InvalidExchangeProgress;
+    if ((self.progress.phase == .finalizing or self.progress.phase == .publishing) and self.progress.retained == null) return error.InvalidExchangeProgress;
+    if (self.progress.publication) |mutation| {
+        if (request.work != .append or self.progress.retained == null or
+            (self.progress.phase != .publishing and self.progress.phase != .complete)) return error.InvalidExchangeProgress;
+        try mutation.validate(self.arena.allocator());
+        try r.same(mutation.binding, (try self.metadataMutation(true)).binding);
+    } else if (self.progress.phase == .publishing) return error.InvalidExchangeProgress;
 }
 fn checkpoint(self: *Self) !void {
     const guarded = try self.guard(self.request.?.original, try self.encode(self.progress, max_saved_bytes));
@@ -267,19 +272,11 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
     switch (self.progress.phase) {
         .complete => return .complete,
         .aborted => return .aborted,
-        .writing, .finalizing => {
+        .writing => {
             try self.requireStorage(request);
             const settled = try self.transaction();
             if (settled) |committed| {
-                if (!committed and self.progress.phase == .finalizing) {
-                    if (self.progress.final_attempt == 4) return error.ExchangePublicationCapacity;
-                    self.progress.final_attempt += 1;
-                    self.progress.transaction = null;
-                    self.progress.batch = null;
-                    try self.checkpoint();
-                    return .pending;
-                }
-                if (!committed) self.progress.phase = .aborted else if (self.progress.phase == .writing and request.work == .append)
+                if (!committed) self.progress.phase = .aborted else if (request.work == .append)
                     self.progress.phase = .retaining
                 else
                     self.progress.phase = .complete;
@@ -287,6 +284,24 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
                 self.progress.batch = null;
                 try self.checkpoint();
             }
+        },
+        .finalizing => {
+            try self.requireStorage(request);
+            self.progress.publication = try self.metadataMutation(true);
+            self.progress.phase = .publishing;
+            try self.checkpoint();
+        },
+        .publishing => {
+            const mutation = self.progress.publication orelse return error.InvalidExchangeProgress;
+            // Observe before reapplying so an accepted publication survives a
+            // lost reply even if other captures changed this KV meanwhile.
+            const known = (try KV.apply(&self.arena, self.client, .{ .operation = mutation.binding })).operation;
+            const receipt = known orelse (try KV.apply(&self.arena, self.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
+            try r.same(receipt.binding, mutation.binding);
+            try r.same(receipt.resulting.interpretation, request.original.metadata);
+            if (receipt.transaction != null or receipt.outcome.affected != 2) return error.InvalidExchangeProgress;
+            self.progress.phase = .complete;
+            try self.checkpoint();
         },
         .retaining => {
             const append = try self.appendWork(request);
@@ -313,25 +328,24 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
 }
 fn transaction(self: *Self) !?bool {
     const request = self.request.?;
-    const finalizing = self.progress.phase == .finalizing;
-    const slot: u8 = if (finalizing) 16 + self.progress.final_attempt * 3 else 1;
+    const slot: u8 = 1;
     self.targets = .{
         .{ .object = request.original.metadata.object, .kind = .kv, .partition = null },
         .{ .object = request.original.stream.interpretation.object, .kind = .stream, .partition = request.original.stream.partition },
     };
-    if (!finalizing and request.work == .append and self.targets[0].order(self.targets[1]) == .gt)
+    if (request.work == .append and self.targets[0].order(self.targets[1]) == .gt)
         std.mem.swap(p.Transaction.Target, &self.targets[0], &self.targets[1]);
     if (self.progress.transaction == null) {
         const identity = request.operation(slot);
         self.progress.transaction = .{ .begin = .{
             .key = try key(self.client.connection, request.key.account, identity),
             .operation = identity,
-            .fingerprint = try r.hash("transit.exchange.storage.transaction.v1", .{ .original = request.key, .finalizing = finalizing }),
+            .fingerprint = try r.hash("transit.exchange.storage.transaction.v1", request.key),
             .namespace = request.namespace,
             .mode = .serializable,
             .deadline = null,
             .execution = null,
-            .selection = .{ .explicit_objects = self.targets[0..@as(usize, if (!finalizing and request.work == .append) 2 else 1)] },
+            .selection = .{ .explicit_objects = self.targets[0..@as(usize, if (request.work == .append) 2 else 1)] },
             .limits = c.DirectTransaction.default_limits,
             .budget = .{},
         }, .settlement = request.operation(slot + 1) };
@@ -366,19 +380,19 @@ fn transaction(self: *Self) !?bool {
     // A row revision alone cannot authenticate caller-supplied coverage or
     // seals. Bind the entire expected head to the transaction's accepted cut
     // before preparing a batch; ordinary CAS still fences later contention.
-    if (!try self.matchesHead(&tx, finalizing)) {
+    if (!try self.matchesHead(&tx)) {
         _ = try tx.apply(self.client, .{ .settle = .{ .command = .abort } });
         return null;
     }
-    const mutation = try self.metadataMutation(finalizing);
+    const mutation = try self.metadataMutation(false);
     var writes: [2]Tx.Write = undefined;
     writes[0] = .{ .kv = mutation };
-    if (!finalizing and request.work == .append) writes[1] = .{ .log = try self.appendWork(request) };
-    const result = try tx.apply(self.client, .{ .write_batch = writes[0..@as(usize, if (!finalizing and request.work == .append) 2 else 1)] });
+    if (request.work == .append) writes[1] = .{ .log = try self.appendWork(request) };
+    const result = try tx.apply(self.client, .{ .write_batch = writes[0..@as(usize, if (request.work == .append) 2 else 1)] });
     if (result == .checkpoint_failed) return result.checkpoint_failed.cause;
     return null;
 }
-fn matchesHead(self: *Self, tx: *Tx, finalizing: bool) !bool {
+fn matchesHead(self: *Self, tx: *Tx) !bool {
     const request = self.request.?;
     const actual = (try tx.read(self.client, &self.arena, .{ .kv = .{
         .object = request.original.metadata.object,
@@ -386,12 +400,8 @@ fn matchesHead(self: *Self, tx: *Tx, finalizing: bool) !bool {
         .expected = request.original.metadata,
     } })).kv;
     if (request.work == .create) return actual.value == null and actual.revision == null;
-    var expected = request.before.?.head;
-    var revision = request.before.?.revision;
-    if (finalizing) {
-        expected = try expected.prepare(request.work.append, try request.bytes.decode(self.arena.allocator(), r.chunk_bytes));
-        revision = try c.storage.TableDmlIntent.insertIdentity(request.operation(3), 0);
-    }
+    const expected = request.before.?.head;
+    const revision = request.before.?.revision;
     if (!std.meta.eql(actual.revision, @as(?c.fuze.TableRow.Identity, revision))) return false;
     const value = actual.value orelse return false;
     if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.InvalidExchangeHead;
@@ -467,7 +477,7 @@ fn metadataMutation(self: *Self, finalizing: bool) !c.DirectKV.Mutation {
         changes[1] = .{ .put = .{ .key = witness_key, .value = .{ .value = .{ .atom = .{ .bytes = bytes } } }, .expect = .absent } };
         count = 2;
     }
-    return KV.prepareMutation(&self.arena, .{ .definition = p.Growth.current_definition, .identity = request.operation(if (finalizing) 18 + self.progress.final_attempt * 3 else 3), .target = request.original.metadata.object, .action = .insert, .expected_definition = request.original.metadata, .expected_data = null, .intent = undefined }, spec, changes[0..count]);
+    return KV.prepareMutation(&self.arena, .{ .definition = p.Growth.current_definition, .identity = request.operation(if (finalizing) 6 else 3), .target = request.original.metadata.object, .action = .insert, .expected_definition = request.original.metadata, .expected_data = null, .intent = undefined }, spec, changes[0..count]);
 }
 
 /// A bounded view over the catalog's pending directory. Entries retain their

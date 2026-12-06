@@ -1462,10 +1462,11 @@ enforce current rights through their existing owners.
    submission. Resolve a lost reply with the original identity. Persist the
    recoverable admitted-effect binding before scheduling ACK; payload-read
    release is a separate recoverable operation.
-3. Require native attempt authorization before transport work. Publish each
-   captured chunk with descriptor/progress in one common transaction; explicitly
-   model saved preparation and original-result resolution around that decision.
-   Seal only contiguous verified coverage and the adapter's terminal witness.
+3. Require native attempt authorization before transport work. Commit each
+   captured chunk with its prepared head in one common transaction. Recover the
+   original receipt and retained cut, then publish descriptor and coverage with
+   one saved atomic KV mutation. Seal only contiguous verified coverage and the
+   adapter's terminal witness.
 4. Resolve native observation or closure before application completion. Release
    dependencies and retire availability through their own recorded operations;
    neither completion nor ACK authorizes expiry or collection.
@@ -1557,7 +1558,7 @@ established by the merged model.
 | --- | --- |
 | Original work — Exchange over `SOR1` | Save exact declaration, chunk preparation, terminal witness, original transaction work and read acquisition/release work before dependent I/O. Bind scope, definitions, capture/direction/ordinal, digests and original operations; changed reuse rejects. Guard saved payload reads with their source-object rights. |
 | Bytes — declared Stream | One immutable row per bounded chunk, including explicit empty chunks. Bind capture/member attribution and content digest; read the exact original append, never search for matching bytes and accept a substitute. |
-| Manifest — declared KV | Bounded head, finalized descriptor and seal keys; the head holds the one outstanding preparation. Verify the complete expected head at the transaction cut and fence its row revision; descriptor plus coverage/head updates share one transaction. The head is authoritative for visible capture progress. |
+| Manifest — declared KV | Bounded head, finalized descriptor and seal keys; the head holds the one outstanding preparation. Verify the complete expected head at the append transaction's cut and fence its row revision. Descriptor plus coverage/head updates use one saved atomic KV mutation. The head is authoritative for visible capture progress. |
 | Recovery — `CPR1` and existing pending directory | Track original outstanding work, transaction checkpoints and cleanup. Reconcile with the manifest/common decision after uncertainty; a replaceable checkpoint is not a second publication authority or an atomic participant by itself. |
 | Retention — neutral Stream/KV pins and storage graph | Protect saved preparations, live data, fixed metadata views and retained cuts through their existing owners. Opaque content references or KV rows alone do not register a storage dependency. |
 
@@ -1576,8 +1577,10 @@ existing HTTP-only, already-sealed `SourceCapture.Evidence` profile.
 2. Resolve that original transaction and append receipt. Acquire and durably bind
    the original retained read before constructing the final descriptor; protect
    bytes throughout the append-to-pin interval. Publish descriptor and coverage
-   with another guarded transaction. Recover either decision with its saved
-   identity; an absent reply never causes a fresh append.
+   with one guarded atomic KV mutation, saving its exact request before dispatch.
+   Both keys share that owner's atomic boundary; no second multi-object
+   transaction or new attempt is needed for unrelated KV writes. Recover either
+   decision with its saved identity; an absent reply never causes a fresh append.
 3. Seal only finalized contiguous coverage with the exact terminal witness and
    no unresolved member. Atomically publish the immutable seal and terminal
    manifest state; later appends and a different repeated seal reject. Response

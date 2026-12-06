@@ -413,7 +413,7 @@ pub fn retention(init: std.process.Init, client: c.DirectTableClient, role: u64,
                 1 => if (store.progress.phase == .writing and store.progress.transaction != null and store.progress.transaction.?.last_statement != 0) break,
                 2 => if (store.progress.phase == .retaining) break,
                 3 => if (store.progress.phase == .finalizing and store.progress.transaction == null) break,
-                4 => if (store.progress.phase == .finalizing and store.progress.transaction != null and store.progress.transaction.?.last_statement != 0) break,
+                4 => if (store.progress.phase == .publishing) break,
                 else => {},
             };
             if (result == .complete) break;
@@ -550,8 +550,8 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
     try t.expectError(error.OutOfMemory, refused.step(saved.value.work.key));
     try t.expectEqual(.complete, try store.step(saved.value.work.key));
     try verify(init, client, path);
-    // A different capture changes the same KV after finalization's snapshot.
-    // The accepted append must survive the verified transaction abort.
+    // Another capture changes the same KV after publication work is saved.
+    // The original atomic mutation fences only this capture's prepared head.
     var scratch: std.heap.ArenaAllocator = .init(init.gpa);
     defer scratch.deinit();
     var fresh = saved.value.work;
@@ -572,7 +572,7 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
     _ = try store.stage(fresh);
     for (0..128) |_| {
         try t.expectEqual(.pending, try store.step(fresh.key));
-        if (store.progress.phase == .finalizing and store.progress.transaction != null and store.progress.transaction.?.last_statement != 0) break;
+        if (store.progress.phase == .publishing) break;
     } else return error.CaptureWorkBudget;
     const noise = try c.DirectKVClient.prepareMutation(&scratch, .{ .definition = p.Growth.current_definition, .identity = operation(client, 754700), .target = fresh.original.metadata.object, .action = .insert, .expected_definition = fresh.original.metadata, .expected_data = null, .intent = undefined }, Store.spec, &.{.{ .put = .{ .key = "independent-key", .value = .{ .value = .{ .atom = .{ .bytes = "concurrent" } } }, .expect = .absent } }});
     _ = try c.DirectKVClient.apply(&scratch, client, .{ .mutate = noise });
@@ -581,7 +581,6 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
         try t.expect(result != .aborted);
         if (result == .complete) break;
     } else return error.CaptureWorkBudget;
-    try t.expectEqual(@as(u8, 1), store.progress.final_attempt);
     try t.expectEqual(@as(u64, 1), (try store.snapshot(fresh.original)).?.head.request.chunks);
 }
 

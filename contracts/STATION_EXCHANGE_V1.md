@@ -411,8 +411,8 @@ The append and prepared head share a common Stream/KV transaction that verifies
 the complete expected head at its accepted cut and fences the KV row revision.
 A caller-supplied revision cannot authenticate fabricated coverage or seals.
 After resolving that original decision, the owner
-acquires a saved retained read and constructs the final `Chunk`. A second guarded
-transaction publishes the descriptor and accumulated coverage together. This
+acquires a saved retained read and constructs the final `Chunk`. One guarded
+atomic KV mutation publishes the descriptor and accumulated coverage together. This
 order avoids including post-commit offsets in a pre-commit request. No reader
 may treat preparation, a stale recovery checkpoint or an absent reply as final
 coverage. A seal requires contiguous finalized members and the original terminal
@@ -435,11 +435,11 @@ release use distinct original operations and preserve separate outcomes. Reader
 closure releases its own pins, never the capture's storage lifetime.
 
 Slots 0..5 bind original staging, the append/preparation transaction and retained
-capture read. Slots 16..30 reserve five descriptor-publication transactions.
-Only a verified abort with completed cleanup permits the next transaction;
-missing replies always resolve the same identity. Exhaustion reports
-`ExchangePublicationCapacity` and keeps the accepted preparation pending. A
-rejected batch never commits its successful prefix. After a lost completion
+capture read. Slot 6 binds the atomic descriptor/head mutation. Save its exact
+binding and changes before dispatch; fence the prepared head's row revision,
+then observe that original receipt after uncertainty. An unrelated KV mutation
+does not invalidate the capture's prepared row or select another identity. A
+rejected shared batch never commits its successful prefix. After a lost completion
 checkpoint, the saved batch is observed again before choosing commit or abort.
 
 Reader work reserves its own operation range for staging, Stream acquisition,

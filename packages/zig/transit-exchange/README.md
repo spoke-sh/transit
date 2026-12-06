@@ -112,8 +112,8 @@ retirement and cleanup checks.
 
 The private [transactional root](src/transactional/root.zig) implements bounded
 capture records and a pure recovery model against `transit-protocol` alone.
-It does not import Station or Publication and is not exported as another public
-capture API. Current HTTP/RPC workers continue using the layout above.
+It does not import Station or the deployed publication owner and is not exported
+as another public capture API. Current HTTP/RPC workers continue using the layout above.
 
 Original declarations freeze identities, definitions and limits. Incremental
 coverage verifies bytes and retained Stream attribution; seals require exact
@@ -145,17 +145,17 @@ effect dispatch. Existing HTTP/RPC workers still use the deployed API above.
 `Store.step` with the same key; an absent reply never selects a new append.
 The declared Stream stores one raw chunk per row. A common transaction publishes
 that append and a prepared KV head. Original append/read receipts then supply the
-offset and retained cut for a second transaction publishing descriptor and
-coverage. A rejected batch aborts; its successfully evaluated prefix cannot be
-committed accidentally. Before preparing writes, the transaction verifies the
+offset and retained cut for one atomic KV mutation publishing descriptor and
+coverage. Save that exact mutation before dispatch and resolve its original
+receipt after uncertainty. A rejected shared batch aborts; its successfully
+evaluated prefix cannot be committed accidentally. Before preparing writes, the transaction verifies the
 complete expected head as well as its row revision, so a fabricated unsealed
 snapshot cannot reopen a sealed capture. Seals atomically publish the original
 witness and head.
 
-The caller reserves 32 consecutive operation IDs per work request. Five final
-publication attempts fit that range; a new attempt follows only a verified abort
-and completed transaction cleanup. Exhaustion returns
-`ExchangePublicationCapacity` with the accepted preparation still pending.
+The caller reserves 32 consecutive operation IDs per work request. Publication
+uses one original operation and fences the prepared head's row revision. Changes
+to other captures in the same KV do not require another publication identity.
 `Store.pending` traverses the existing account directory in eight-entry pages;
 callers must distinguish its guarded work formats from other account work.
 

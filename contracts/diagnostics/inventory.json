@@ -15626,13 +15626,13 @@
         "ExchangeMemberMissing": 1,
         "ExchangeOriginalMissing": 1,
         "ExchangeOriginalUnresolved": 1,
-        "ExchangePublicationCapacity": 1,
+        "ExchangePublicationUnresolved": 1,
         "ExchangeReadUnresolved": 3,
         "IncompatibleDefinition": 2,
         "InvalidExchangeChunk": 2,
         "InvalidExchangeHead": 3,
         "InvalidExchangePreparation": 7,
-        "InvalidExchangeProgress": 8,
+        "InvalidExchangeProgress": 11,
         "UnsupportedExchangeStorage": 4
       },
       "outcomes": {
@@ -15645,6 +15645,7 @@
           "writing",
           "retaining",
           "finalizing",
+          "publishing",
           "complete",
           "aborted"
         ],
@@ -15684,7 +15685,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 143,
+        "try": 150,
         "catch": 0
       },
       "imports": [
