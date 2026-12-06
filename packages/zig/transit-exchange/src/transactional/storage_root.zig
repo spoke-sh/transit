@@ -3,6 +3,7 @@ pub const data = @import("transit_data_client");
 pub const records = @import("Records.zig");
 pub const Publication = @import("Publication.zig");
 pub const Store = @import("Store.zig");
+pub const Reader = @import("Reader.zig");
 
 test {
     _ = Store;
