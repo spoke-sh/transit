@@ -43,13 +43,14 @@ pub const Saved = struct {
     }
 };
 pub const Progress = struct {
-    definition: p.Growth.Definition = p.Growth.current_definition,
-    phase: enum { opening, open, closing, closed } = .opening,
-    read: ?p.StreamRead.Receipt = null,
-    metadata: ?c.storage.TablePartition.SnapshotHandle = null,
-    release: ?p.StreamRead.ReleaseReceipt = null,
-    read_closed: bool = false,
-    metadata_closed: bool = false,
+    definition: p.Growth.Definition,
+    phase: enum { opening, open, closing, closed },
+    read: ?p.StreamRead.Receipt,
+    metadata: ?c.storage.TablePartition.SnapshotHandle,
+    release: ?p.StreamRead.ReleaseReceipt,
+    read_closed: bool,
+    metadata_closed: bool,
+    pub const initial: @This() = .{ .definition = p.Growth.current_definition, .phase = .opening, .read = null, .metadata = null, .release = null, .read_closed = false, .metadata_closed = false };
 };
 pub const Page = struct {
     /// Null is an empty bounded traversal page, never an empty captured member.
@@ -60,7 +61,7 @@ pub const Page = struct {
 store: Store,
 saved: Saved,
 token: ?Token.Progress = null,
-progress: Progress = .{},
+progress: Progress = Progress.initial,
 cursor: ?p.StreamRead.Cursor = null,
 coverage: r.Coverage,
 failed: bool = false,
@@ -108,7 +109,7 @@ fn load(self: *Self) !void {
     try original.validate();
     try r.same(original, self.saved);
     self.token = try Store.retainOriginal(self.store.client, self.token.?);
-    self.progress = .{};
+    self.progress = Progress.initial;
     if (self.token.?.record) |record| {
         const envelope = (try p.Json.parseFromSlice(c.DirectProgressRecord.Envelope, self.store.arena.allocator(), try c.DirectRecord.read(self.store.arena.allocator(), self.store.client, record))).value;
         try envelope.validate(record);

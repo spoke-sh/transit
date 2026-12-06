@@ -38,3 +38,19 @@ test "reader rejects a zero-member seal before descriptor lookup" {
     const snapshot: Store.Snapshot = .{ .head = head, .position = .{ .partition = 1, .next_lsn = 1 }, .revision = try data.catalog.storage.TableDmlIntent.insertIdentity(head.original.capture, 0) };
     try std.testing.expectError(error.InvalidExchangeCoverage, Reader.prepare(&store, snapshot, .request, 1, @splat(1), 100));
 }
+
+test "persisted writer and reader progress require explicit compatibility" {
+    const std = @import("std");
+    const p = data.catalog.protocol;
+    inline for (.{ Store.Progress, Reader.Progress }) |Progress| {
+        const encoded = try p.Json.valueAlloc(std.testing.allocator, Progress.initial);
+        defer std.testing.allocator.free(encoded);
+        const first = std.mem.indexOfScalar(u8, encoded, ',').?;
+        const missing = try std.mem.concat(std.testing.allocator, u8, &.{ "{", encoded[first + 1 ..] });
+        defer std.testing.allocator.free(missing);
+        try std.testing.expectError(error.MissingField, p.Json.parseFromSliceOwned(Progress, std.testing.allocator, missing));
+        const foreign = try std.mem.replaceOwned(u8, std.testing.allocator, encoded, @tagName(p.Growth.current_definition), "foreign");
+        defer std.testing.allocator.free(foreign);
+        try std.testing.expectError(error.InvalidJsonShape, p.Json.parseFromSliceOwned(Progress, std.testing.allocator, foreign));
+    }
+}

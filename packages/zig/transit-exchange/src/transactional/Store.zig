@@ -74,17 +74,18 @@ pub const Request = struct {
 };
 pub const Descriptor = struct { chunk: r.Chunk, read: p.StreamRead.Receipt };
 pub const Progress = struct {
-    definition: p.Growth.Definition = p.Growth.current_definition,
-    phase: enum { writing, retaining, finalizing, complete, aborted } = .writing,
+    definition: p.Growth.Definition,
+    phase: enum { writing, retaining, finalizing, complete, aborted },
     /// Slots 16..30 allow five publication transactions. Only a verified abort
     /// can move to the next slot; exhausted capacity keeps the work pending.
-    final_attempt: u8 = 0,
-    transaction: ?Tx.State = null,
+    final_attempt: u8,
+    transaction: ?Tx.State,
     /// Preserve the evaluated batch after the session clears pending work, so
     /// a replacement can distinguish a rejected prefix before settlement.
-    batch: ?c.DirectTransactionRequest.StagedBatch = null,
-    appended: ?p.StreamQueue.AppendReceipt = null,
-    retained: ?p.StreamRead.Receipt = null,
+    batch: ?c.DirectTransactionRequest.StagedBatch,
+    appended: ?p.StreamQueue.AppendReceipt,
+    retained: ?p.StreamRead.Receipt,
+    pub const initial: @This() = .{ .definition = p.Growth.current_definition, .phase = .writing, .final_attempt = 0, .transaction = null, .batch = null, .appended = null, .retained = null };
 };
 pub const Result = enum { pending, complete, aborted };
 
@@ -94,7 +95,7 @@ arena: std.heap.ArenaAllocator,
 /// All pointed-to values below belong to arena for one explicit step.
 request: ?Request = null,
 token: ?Token.Progress = null,
-progress: Progress = .{},
+progress: Progress = Progress.initial,
 targets: [2]p.Transaction.Target = undefined,
 
 pub fn init(allocator: std.mem.Allocator, client: c.DirectTableClient) Self {
@@ -107,7 +108,7 @@ pub fn deinit(self: *Self) void {
 pub fn reset(self: *Self) void {
     self.request = null;
     self.token = null;
-    self.progress = .{};
+    self.progress = Progress.initial;
     _ = self.arena.reset(.retain_capacity);
 }
 pub fn encode(self: *Self, value: anytype, limit: usize) ![]const u8 {
