@@ -5917,6 +5917,17 @@ test "transaction log statements share sequences and restore private actions thr
     }
     try t.expect(graph_reads[2] < graph_reads[1]);
     try t.expect(graph_reads[1] <= graph_reads[0]);
+    // Verified evidence is local to one attempt. A later attempt must still
+    // read the provider and refuse loss, even after earlier cache hits.
+    const evidence_content = try s.LogEvidence.decodeReference(batch_page.entries[0].?.value);
+    const evidence_bytes = try t.allocator.alloc(u8, @intCast(evidence_content.bytes));
+    defer t.allocator.free(evidence_bytes);
+    var evidence_key: [96]u8 = undefined;
+    const evidence_path = try s.LogEvidence.key(evidence_content, &evidence_key);
+    _ = try catalog.data_objects.getRange(evidence_path, 0, @intCast(evidence_bytes.len), evidence_bytes);
+    try catalog.data_objects.delete(evidence_path);
+    try t.expectError(error.LogEvidenceMissing, c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, 8));
+    _ = try catalog.data_objects.putImmutable(evidence_path, evidence_bytes, evidence_content.sha256);
     const saved_bytes = try t.allocator.alloc(u8, @intCast(segment.bytes));
     defer t.allocator.free(saved_bytes);
     var segment_key: [96]u8 = undefined;

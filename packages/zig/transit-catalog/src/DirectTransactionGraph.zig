@@ -55,6 +55,74 @@ test "transaction verification cache evicts without false hits" {
     try std.testing.expect(!cache.contains(keys[4]));
 }
 
+// Values here are owned inline records, not pointers into decode scratch.
+// Every miss uses the evidence owner's hash/definition/semantic validation.
+fn ContentCache(comptime Value: type) type {
+    return struct {
+        const Entry = struct { content: c.protocol.DataLifecycle.Content, value: Value };
+        slots: []?Entry,
+        replace: usize = 0,
+        fn start(self: *const @This(), content: c.protocol.DataLifecycle.Content) usize {
+            return @intCast(std.mem.readInt(u64, content.sha256[0..8], .little) % self.slots.len);
+        }
+        fn get(self: *const @This(), content: c.protocol.DataLifecycle.Content) ?Value {
+            if (self.slots.len == 0) return null;
+            const first = self.start(content);
+            for (0..self.slots.len) |offset| {
+                const entry = if (self.slots[(first + offset) % self.slots.len]) |*found| found else return null;
+                if (std.meta.eql(entry.content, content)) return entry.value;
+            }
+            return null;
+        }
+        fn put(self: *@This(), content: c.protocol.DataLifecycle.Content, value: Value) void {
+            if (self.slots.len == 0) return;
+            const first = self.start(content);
+            for (0..self.slots.len) |offset| {
+                const slot = &self.slots[(first + offset) % self.slots.len];
+                if (slot.* == null or std.meta.eql(slot.*.?.content, content)) {
+                    slot.* = .{ .content = content, .value = value };
+                    return;
+                }
+            }
+            self.slots[self.replace] = .{ .content = content, .value = value };
+            self.replace = (self.replace + 1) % self.slots.len;
+        }
+    };
+}
+
+test "transaction evidence cache binds full content and evicts to a miss" {
+    const Cache = ContentCache(u64);
+    var disabled: Cache = .{ .slots = &.{} };
+    const no_cache: c.protocol.DataLifecycle.Content = .{ .bytes = 100, .sha256 = @splat(1) };
+    disabled.put(no_cache, 1);
+    try std.testing.expectEqual(@as(?u64, null), disabled.get(no_cache));
+    var slots: [3]?Cache.Entry = @splat(null);
+    var cache: Cache = .{ .slots = &slots };
+    var contents: [5]c.protocol.DataLifecycle.Content = @splat(.{ .bytes = 100, .sha256 = @splat(0) });
+    // Force the same probe start, with distinct complete hashes and sizes.
+    for (&contents, 0..) |*content, index| content.sha256[31] = @intCast(index + 1);
+    contents[4] = contents[0];
+    contents[4].bytes += 1;
+    for (contents[0..3], 0..) |content, index| cache.put(content, index + 10);
+    try std.testing.expectEqual(@as(?u64, 10), cache.get(contents[0]));
+    try std.testing.expectEqual(@as(?u64, null), cache.get(contents[4]));
+    cache.put(contents[3], 13);
+    try std.testing.expectEqual(@as(?u64, null), cache.get(contents[0]));
+    for (contents[1..4], 1..) |content, index| try std.testing.expectEqual(@as(?u64, index + 10), cache.get(content));
+    cache.put(contents[4], 14);
+    try std.testing.expectEqual(@as(?u64, 14), cache.get(contents[4]));
+    try std.testing.expectEqual(@as(?u64, null), cache.get(contents[0]));
+}
+
+const AppendEvidence = struct {
+    declared: @FieldType(s.LogEvidence.Record, "declared"),
+    execution: @FieldType(s.LogEvidence.Record, "execution"),
+    receipt: c.protocol.StreamQueue.AppendReceipt,
+    fn record(self: @This()) s.LogEvidence.Record {
+        return .{ .declared = self.declared, .execution = self.execution, .outcome = .{ .append = self.receipt } };
+    }
+};
+
 const Verifier = struct {
     allocator: std.mem.Allocator,
     objects: s.TransitObjectStore.ObjectStore,
@@ -66,7 +134,15 @@ const Verifier = struct {
     buffer: []u8,
     contents: VerificationCache,
     marks: VerificationCache,
+    evidence: ContentCache(AppendEvidence) = .{ .slots = &.{} },
 
+    pub fn loadLogEvidence(self: *@This(), value: s.TreeStore.pages.Value) !s.LogEvidence.Record {
+        const content = try s.LogEvidence.decodeReference(value);
+        if (self.evidence.get(content)) |retained| return retained.record();
+        const record = try s.LogEvidence.load(self.allocator, self.objects, value);
+        if (record.outcome == .append) self.evidence.put(content, .{ .declared = record.declared, .execution = record.execution, .receipt = record.outcome.append });
+        return record;
+    }
     pub fn enqueue(self: *@This(), work: Graph.Work) !void {
         if (self.child_count == self.children.len) return error.InvalidTransactionGraph;
         self.children[self.child_count] = work;
@@ -122,7 +198,13 @@ pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.Obj
     const slots = try allocator.alloc(?[32]u8, 1024);
     defer allocator.free(slots);
     @memset(slots, null);
-    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .contents = .{ .slots = slots[0..512] }, .marks = .{ .slots = slots[512..] } };
+    // Keep cache residency a fraction of the original declared budget. Small
+    // budgets can disable it; misses still perform the complete owning load.
+    const evidence_count: usize = @intCast(@min(512, preparation.binding.begin.limits.resident_bytes / 8 / @sizeOf(?ContentCache(AppendEvidence).Entry)));
+    const evidence = try allocator.alloc(?ContentCache(AppendEvidence).Entry, evidence_count);
+    defer allocator.free(evidence);
+    @memset(evidence, null);
+    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .contents = .{ .slots = slots[0..512] }, .marks = .{ .slots = slots[512..] }, .evidence = .{ .slots = evidence } };
     defer allocator.free(verifier.buffer);
     defer verifier.frames.deinit(allocator);
     var index = try s.TreeStore.init(allocator, objects, resident_pages);

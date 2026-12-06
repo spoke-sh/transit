@@ -274,7 +274,13 @@ fn logEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: anytyp
             try workspace.enqueue(.{ .queue_sidecar = .{ .context = context, .manifest = manifest } });
         },
         .batches, .receipts, .producer_receipts => {
-            const evidence = try s.LogEvidence.load(allocator, index.store, entry.value);
+            // A synchronous verifier can reuse fully decoded immutable evidence
+            // within its one decision attempt. Durable collectors keep their
+            // ordinary loads; context/entry checks below always execute.
+            const evidence = if (@hasDecl(@TypeOf(workspace.*), "loadLogEvidence"))
+                try workspace.loadLogEvidence(entry.value)
+            else
+                try s.LogEvidence.load(allocator, index.store, entry.value);
             try context.requireTarget(evidence.target());
             if (evidence.accepted().partition != context.partition or evidence.accepted().next_lsn > context.next_lsn) return error.InvalidLogStorageGraph;
             switch (kind) {

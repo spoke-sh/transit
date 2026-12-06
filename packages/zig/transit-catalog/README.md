@@ -532,7 +532,11 @@ checks its object, partition and accepted bounds. A 512-entry cache, charged to
 the existing transaction memory budget, keys the exact descriptor, evidence and
 visibility bitmap and also reuses completed declaration checks. A separate
 512-entry cache avoids hashing the same immutable object key, size and digest
-again after successful byte validation. Both caches evict to repeat verification;
+again after successful byte validation. An append-evidence cache retains owned,
+fully validated records by exact content size and digest, avoiding repeated
+decoding across retained cuts. It holds at most 512 entries within one-eighth
+of the declared transaction memory budget; smaller budgets can disable it. Every cut still validates its target,
+accepted frontier and entry binding. All caches evict to repeat verification;
 neither bounds durable cardinality. No entry survives the call
 or replaces current authorization, and missing or corrupt bytes fail validation.
 Graph index reads use the catalog's configured resident page budget within the
