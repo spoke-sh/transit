@@ -279,3 +279,113 @@ replace this contract's Publication-backed capture layout, finite HTTP/RPC
 workers, caller holds or native-turn `commitIntent` API. Those existing consumers
 continue to use the same-turn contract above until their capture and completion
 owners migrate together. Admission alone does not qualify connector migration.
+
+## Offline transactional capture records
+
+The private `transit-exchange/src/transactional` module defines an **offline**
+capture/recovery model. It has no installed writer, transport, authorization
+endpoint or public SDK surface. It does not change the deployed layout above,
+the current native definition, or the HTTP-only `SourceCapture.Evidence` type.
+Activation and incompatible stored-format replacement require a coordinated
+current-v1 cutover. Model acceptance establishes attribution and transition
+consistency, never receipt authenticity, durable acceptance or permission to send.
+
+### Records, encoding and coverage
+
+Records are canonical UTF-8 JSON, in their Zig declaration order, without
+whitespace; fixed byte arrays are JSON integer arrays, enums are strings and
+tagged unions are single-key objects. Integers retain their full declared width.
+The envelope has required `definition` and `body` fields. Missing/foreign
+definitions, unknown/duplicate fields, alternate encodings and trailing bytes
+reject. The independent Python fixture generator fixes bytes and SHA-256 values.
+Hashes concatenate the literal domain string (without a terminating NUL) and
+canonical JSON, following the existing protocol hash convention.
+
+| Body | Immutable meaning |
+| --- | --- |
+| `original` | Scoped capture operation, caller/input, protocol, exact metadata/Stream/outbox/destination/policy definitions, deadline, parent and finite chunk/byte/followup limits. Credentials remain references outside this record. |
+| `chunk` | Original capture, request/response direction, ordinal, kind, byte offset/length/digest, original Stream record, logical offset and exact retained cut. Empty chunks require the SHA-256 of empty bytes. |
+| `seal` | Original capture/direction, total chunks/bytes, ordered coverage hash and nonempty adapter terminal-witness content reference. Empty bodies still require an explicit chunk. |
+| `pending` | Original capture and sealed request, committed Queue source and its E1 commitment, and content reference to the exact saved admission bytes. Source verification remains with the installed Queue owner. |
+| `hold` | Capture, permanent token, holder/purpose, retained Stream cut, original acquisition, optional original release, phase and authoritative receipt reference. |
+| `progress` | Original declaration, request/response accumulators, seals, pending/admitted/attempt/outcome evidence, scheduling/completion state, dependency counts, consumed followup budget and revision. |
+| `step` | Expected progress revision and one transition; the previous accepted step hash detects an immediate exact duplicate. Older revisions require original-result lookup, not reapplication. |
+
+The original commitment uses `transit.exchange.transactional.original.v1`.
+Each direction begins with `transit.exchange.transactional.start.v1` over
+`{original: original_commitment, direction}`. Each chunk advances
+`transit.exchange.transactional.chunk.v1` over `{previous, chunk}` after verifying
+the supplied raw bytes, contiguous ordinal/byte offset, fixed Stream definition
+and retained offset. Thus coverage binds storage attribution as well as bytes.
+The pending commitment uses `transit.exchange.transactional.pending.v1`; step
+deduplication uses `transit.exchange.transactional.step.v1`. Complete references
+require an exact accumulator/seal match and the adapter's terminal witness.
+That witness alone does not prove the protocol actually completed.
+
+Raw chunks and encoded control records are each at most 64 KiB. Decoding uses at
+most 1 MiB caller-provided scratch, returns pointer-free owned values and never
+retains that scratch or the input. Encoding uses caller-owned bounded output;
+the per-step output allowance is 1 MiB. Processing visits one chunk or transition
+at a time. Counters use checked arithmetic, and total byte/chunk/followup budgets
+are frozen in the original. Resident state contains no transcript or token array.
+Runtime active-owner and pending-page limits remain activation prerequisites.
+
+### Publication, recovery and authority obligations
+
+| Boundary | Required order and lost-reply recovery | Authority owner |
+| --- | --- | --- |
+| Request publication | Save preparation and retain dependencies; atomically publish state, inbox ACK, journal, sealed request commitment and outbox intent. Never publish a prefix as complete. | Shared transaction owner and current data/actor rights |
+| Admission | Save exact original admission work and pending discovery before submission. Bind the E1 source to the sealed request; inspect the original mapping after uncertainty. | Installed Queue source verification, native PID/generation and effect admission |
+| Scheduling ACK | Persist the admitted effect and recovery route first. ACK neither dispatches nor releases the original payload read. | Queue settlement and separate retained-read owner |
+| Attempt | Record native authorization evidence before recording response chunks. Redelivery, an old authorization receipt and model state never authorize another send. | Native effect authority and current connector policy |
+| Chunk/seal | Prepare using original operation identities; commit each Stream append with descriptor/progress through one transaction. Resolve that transaction before publishing coverage. | Direct transaction, Stream and current metadata rights |
+| Completion | Record authenticated native observation/cancellation/closure separately. Observed results require the exact response seal; a late seal cannot change `closed_unknown`. | Native observation/closure, then application completion transaction |
+| Holds | Register a pending dependency before exposure; acquire and release by original operations. Only an authoritative release receipt discharges the count. Retain permanent token identity. | Current holder/resource rights and storage graph owner |
+| Retirement | Require terminal capture and native work, completed caller disposition and no dependencies. Retirement changes availability, not retention policy or physical reachability. | Current control rights; separate policy/collector gates |
+
+The pure reducer accepts trusted observations from adapters. It cannot verify
+an installed receipt signature or prove that supplied per-token prior state was
+read from the authoritative directory. Those reads and progress/token updates
+must share a fenced transaction in the storage implementation. A stale revision
+or changed duplicate rejects without changing state. Revision, byte/chunk and
+followup counters never wrap or refund. No transition returns a dispatch action.
+
+Holds move `pending -> held -> releasing -> released`. Matching duplicates are
+inert; release identity freezes on entry to `releasing`, and `released` is
+permanent. Pending acquisition already blocks retirement. Request publication
+requires a held caller dependency. This offline profile conservatively retains
+the caller hold through application completion. Additional consumer/descendant
+dependencies remain individually represented outside the bounded progress record.
+
+Capture closure and native closure are independent. Response capture requires an
+observed authorized attempt. A partial capture may close unknown; a sealed capture
+may remain after native closure wins. Native outcomes are immutable. Observation
+requires a complete response and the same effect/attempt; cancellation requires
+no authorized attempt. Closed-unknown evidence may restore the original attempt
+after a lost binding reply, but cannot create a response or fresh authority.
+An explicit followup consumes a frozen slot after settlement; its external
+policy and child publication remain adapter obligations, with no automatic retry.
+
+### Storage integration handoff and proof limits
+
+E2.2/E2.3 must implement these bindings before the module can become a runtime:
+
+- Store original declaration/admission bytes using `DirectOwnedRecord` (`SOR1`)
+  and replace progress through `DirectProgressRecord` (`CPR1`) with original
+  tokens and expected revisions. Use the catalog's paged pending directory;
+  serialization alone is not persistence or discovery.
+- Supply a shared transaction for Stream append plus metadata/coverage updates,
+  and for hold-token plus aggregate-count changes. The current generic progress
+  replacement does not itself establish that cross-owner atomic composition.
+- Acquire and retain exact Stream reads, validate original record/cut bindings,
+  and recheck current rights after buffering, including empty and terminal reads.
+  Existing HTTP SOURCE capture storage is a precedent, not this implementation.
+- Register pending, sealed and held dependencies with `DirectStorageGraph`
+  before publication; preserve unknown release and original-admission payload
+  dependencies through collection. No graph registration is implemented here.
+- Persist the admitted binding before scheduling ACK, recover original native
+  attempts/outcomes after replacement, and independently release claim payloads.
+
+Independent byte fixtures, reducer traces and bounded-memory tests establish only
+this offline profile. Disk restart, process death, current authorization, GC,
+concurrent CAS, installed HTTP/RPC and SDK cutover require separate executed proof.

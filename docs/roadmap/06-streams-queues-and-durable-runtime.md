@@ -8,11 +8,28 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** E1 effect admission is implemented for review. Finish E2 capture storage and the installed E3 HTTP journey; then E4–E6, F with M7, independent G, and H.
+**Next delivery:** review and implement [E2.1's capture record and recovery
+model](#e21-next-slice-capture-records-and-recovery-model), reconciling E1's existing
+admission evidence first. Follow with E2's durable capture/pending-work owner and
+E3's installed HTTP journey. The first
+checkpoint ends when one transactional caller survives worker/server replacement
+with exact captured bytes and an original terminal or explicitly unknown outcome.
+The [execution checkpoints](#execution-checkpoints) and
+[E1–E6 units](#e1e6-connector-and-query-units) define the review boundaries.
 
-**Remaining effort:** 12–14 review units, excluding M7 implementation: E has
-six, F three to four, G two to three, and H one. Re-estimate after E1 acceptance;
-review units are not elapsed-time estimates.
+**Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
+baseline, excluding M7 implementation, not a validated completion estimate.
+E1 is implemented but its acceptance remains open; E2–E6, F, G and H remain.
+Re-estimate from the E2 contract/storage work and E3 installed checkpoint, with
+actual review capacity and the M7 handoff. Subtasks below do not imply equal-sized
+PRs or elapsed-time estimates.
+
+**Completion blockers:** F requires M7's direct Document lifecycle, common-decision
+participant and consumer replacement. H also requires G's account-wide token
+correctness and inherited synchronous-durability latency targets. E2/E3 can
+proceed before those dependencies complete. Generic serving, richer Document
+profiles, continuous SQL and distributed authority retain their existing later
+owners; no existing M6 acceptance gate is deferred by this plan.
 
 **Planning review target:** 2026-12-11. Set or revise the completion forecast
 after reviewing the next delivery unit, its blockers and the remaining acceptance
@@ -1149,6 +1166,32 @@ remains the service host; add no controller or courier executable.
 
 ## Delivery checklist
 
+### Execution checkpoints
+
+Planning basis: source inspection at `fc55876b0` (2026-12-05), including the
+merged roadmap cleanup. This inspection adds no executed runtime evidence.
+A/B and internal C/D remain delivered at their recorded sources. E1's
+[`Effect.Saved`](../../packages/zig/transit-station/src/transactional/Effect.zig)
+and installed admission contract exist; persistence, scheduling ACK, capture and
+network dispatch remain consumer obligations. Current Exchange still imports
+Station Publication, and retained Query activation still uses `GenServer`.
+
+| Checkpoint | Ordered delivery | Observable stop condition |
+| --- | --- | --- |
+| 1. One recoverable HTTP effect | E1 evidence review → E2.1 contract → E2.2 storage/read → E2.3 recovery/holds → E3 | Real transactional caller, installed worker and independent HTTP peer establish exact state/intent/capture and original recovery, including unknown outcomes. Review this before widening connector scope. |
+| 2. Complete internal consumer migration | E4 and E5 after their shared E2/E3 prerequisites → E6 | HTTP, finite RPC/Flight, SOURCE import and non-Document captured Query compositions run without native courier delivery; remaining public/Document users have explicit F/M7 handoffs. |
+| 3. One public replacement | F preparation may overlap checkpoint 2; activation waits for E6 and the joint M7 C4/C5/C7 handoff | Matching runtime/SDK builds, examples and Board reads use the replacement; no supported dual writable engine or unexplained legacy dependency remains. |
+| 4. Milestone closure | G contract/implementation/measurement can proceed independently; F + G → H | One frozen runtime revision and pinned SDK revision satisfy every acceptance gate, including unchanged latency and deployment obligations. |
+
+Start G.1's account-wide identity/routing review and the M7 handoff inventory
+early when capacity permits; neither should first be discovered during H. With
+one implementation stream, finish checkpoint 1 before expanding E4/E5, then
+schedule G explicitly rather than leaving it as unassigned background work.
+At the existing December 11 planning review, record completed exits, remaining
+review sizes, available capacity and the M7 dependency forecast. If those inputs
+are insufficient, name the specific blocker and next review date instead of
+asserting a completion date. Review the forecast again at each checkpoint.
+
 ### E Migrate connectors, retained Query consumers and courier polling
 
 The [E1–E6 delivery units](#e1e6-connector-and-query-units)
@@ -1213,12 +1256,18 @@ framework, language bindings, examples and read-only inspection:
    the public `transit-station` interface above `transit-data-client` (keeping
    the private fault-injection harness test-only). Update
    `transit-station-bindings` (`station_abi` and port protocol),
-   `transit-station-host`, all 11 SDKs in
-   `sdks/{zig,beam,c,cpp,dotnet,go,java,python,ruby,rust,ts}`, local application
+   `transit-station-host`, all 11 SDKs in the sibling `spoke-sh/transit-sdks`
+   repository (`zig`, `beam`, `c`, `cpp`, `dotnet`, `go`, `java`, `python`,
+   `ruby`, `rust`, `ts`), local application
    installation/bootstrap and runnable examples (`station-ledger`, `station-sdk`,
    `station-http`, `station-grpc`, `station-document`, `work-items`, `exchange`,
    `flight`, `state-query`, `counter`) across `local`, `compose` and
    Kubernetes/Substrate `reference` launchers.
+   Prepare runtime and SDK changes against the same contract definition, then
+   update the exact revision in [`build/sdk-source.json`](../../build/sdk-source.json)
+   with installed-consumer evidence. Runtime apps/packages must not import the
+   SDK repository. Staged migration is preparation; public activation still
+   requires the complete compatible consumer set.
 - [ ] **Read-only Board inspection and legacy code deletion:**
    Update `transit-board-api` and `transit-board` to project declared actor
    definitions, activation generations, Queue counts/leases/retries/DLQ, Stream
@@ -1231,6 +1280,13 @@ framework, language bindings, examples and read-only inspection:
    `Growth.current_definition`, regenerate all schemas/ABIs/signing fixtures via
    `just check contracts`, and verify fail-closed rejection of pre-cutover
    artifacts.
+
+Before activation, attach a symbol/package/contract/fixture inventory to the F
+review. Each surviving legacy dependency needs either removal in F, a precise
+M7/M13 handoff, or an explicit scope decision; an unexplained survivor blocks
+closure. Existing accepted work must remain recoverable with its matching build.
+No automatic data reset, reinterpretation or fallback decoder accompanies the
+incompatible cutover.
 
 **Exit:** every installed SDK family, runnable example, launcher profile
 (`local`, `compose`, `reference` on Substrate) and read-only Board inspection
@@ -1257,6 +1313,12 @@ Run **Track 2** in parallel with `A`–`F` across `DirectCatalog`,
    `TWAL1` decision**, reconstructing secondary Catalog pending/token indexes
    only from sufficient accepted evidence while keeping non-joining DDL and
    configuration on their explicit Catalog boundaries.
+   First review a finite routing/identity model and concrete recovery traces for
+   the same token submitted concurrently to different Tables and object kinds.
+   A partition-local uniqueness check alone cannot meet the account-wide
+   contract. Freeze the eligible fast-path profile and how its receipt is found
+   after restart before changing the WAL layout; if the common authority cannot
+   fit the one-WAL target, resolve that design conflict explicitly.
 - [ ] **Executable `TRUNCATE TABLE` (`G.2`):**
    Implement the [modeled `TRUNCATE` contract](#proposed-truncate-contract-for-implementation)
    across grammar, `transit-sql`, `DirectCatalog`, `TablePartition`,
@@ -1291,24 +1353,270 @@ useful checkpoint; E4 and E5 can develop independently after their shared owners
 land. Incompatible changes require a fresh definition at each independently
 landed cutover; never reuse a fingerprint after changing stored semantics.
 
-- [ ] **E1 Original effect admission** — Protocol/core effect authority, installed native dispatch, shared client and transactional Station outbox adapter; update effect/Exchange contracts and neutral fixtures first
-  Exit: Real disk-backed admission of a committed intent returns one original effect through lost replies, competing workers and restart. Aborted/uncommitted, forged and revoked submissions cannot dispatch. Admission and inspection perform zero network effects.
-- [ ] **E2 Transactional Exchange storage** — `transit-exchange`, catalog/data-client capture reads, Stream/KV metadata, storage graph/maintenance and retained consumer interfaces
-  Exit: Request seal, capture chunks, complete/unknown records and holds survive partial writes, restart and GC. Exact bytes, empty bodies, redaction and terminal coverage match an independent oracle; resident work stays within declared budgets.
-- [ ] **E3 One installed HTTP path** — `transit-station-http`, actual HTTP worker, internal transactional caller, server application/service composition; reuse `transit-http` transport
-  Exit: A real caller commits more than four state mutations with a value above 256 bytes plus input ACK/journal/intent; one HTTP attempt returns an authenticated outcome. Kill before/after authorization, peer receipt, capture seal and reply; recover the original outcome without blind resend.
-- [ ] **E4 Remaining effect consumers** — `transit-station-grpc`, actual RPC worker, `transit-station-flight`, `transit-source-import`; shared diagnostics/read adapters
-  Exit: All four finite RPC shapes retain frozen outgoing batches and exact status/capture semantics; Flight replay succeeds with peer and credentials unavailable; SOURCE import preserves original publication and hold release without network dispatch.
-- [ ] **E5 Captured query consumers** — `transit-query` retained jobs and source adapters, `transit-query-direct`, `transit-query-host`; shared result readers
-  Exit: Direct Table/KV capture, upload recovery, cancellation, result reopen and source closure pass independent-caller disk/fault tests with no native turn in the migrated path. Revocation after buffering withholds metadata, rows and completion. Document cases remain explicit M7 obligations.
-- [ ] **E6 Server activation and cutover handoff** — Server-owned roles, provisioning, waiter/pool ownership, installed test fixtures and removal inventory
-  Exit: Migrated HTTP/RPC/query compositions work with native courier disabled; idle/load/shutdown and control-reserve tests pass. Every surviving native delivery/Turn dependency has an owner and an F/M7 removal gate. Public consumers remain supported until their coordinated cutover.
+#### E1 Accept the existing original effect-admission foundation
 
-**First implementation PR or review series:** E1, then E2 and E3. Its reviewable
-outcome is the installed HTTP journey above, including failure/unknown cases and
-read-only inspection. A contract-only E1 change does not count as connector
-migration. E4–E6 complete the internal migration basis for F; they do not by
-themselves close M6.
+Owners: protocol/core, installed Queue service, catalog client and private Station
+adapter. Implementation landed in `ff62ed8fa`; start with evidence reconciliation,
+not another admission design. The current definition comes from
+[`Growth.zig`](../../packages/zig/transit-protocol/src/Growth.zig), not an earlier
+definition fingerprint quoted in this milestone's historical records.
+
+- [ ] Map the committed-row verification, permanent source mapping, replacement,
+  revoked/forged source and collected-effect cases to the existing core tests,
+  [`direct-table-service`](../../tests/storage/tables/direct_table_service.py)
+  fault driver and [`station-transaction`](../../tests/runtime/station/transactional.py)
+  installed journey. Record executed source/definition evidence and any uncovered
+  case in the E1 review; rerun affected checks when changing this boundary.
+- [ ] Specify E2's consumer obligations: preserve `Effect.Saved` before submission,
+  resolve the original effect after lost replies/key rotation and keep its source
+  dependency until recovery no longer requires the row. E2 owns their storage
+  implementation and integrated proof. Admission and inspection perform zero
+  network effects; neither ACK nor release is implicit.
+
+**Exit:** one committed intent retains one original effect through uncertainty,
+competing workers and replacement; aborted, forged or denied work cannot acquire
+fresh dispatch authority. E1 acceptance is distinct from E3 connector acceptance.
+
+#### E2 Implement transactional capture, pending work and retained holds
+
+Owners: `transit-exchange`, neutral catalog/data-client capture operations and
+storage graph/maintenance. Extend the existing shared transaction, protected
+original (`SOR1`) and replaceable progress (`CPR1`) owners. The
+[`CaptureOwner`](../../packages/zig/transit-data-client/src/CaptureOwner.zig),
+[`CaptureReader`](../../packages/zig/transit-data-client/src/CaptureReader.zig)
+and [`DirectSourceCapture`](../../packages/zig/transit-catalog/src/DirectSourceCapture.zig)
+provide reusable storage/read mechanisms, but their trusted, already-sealed
+SOURCE profile is not installed Exchange capture. Specify the needed extension
+without importing Station or connector policy into the database.
+
+- [ ] **E2.1 Contract and independent fixtures:** implement the bounded records,
+  transition model and independent fixtures in the [next-slice plan below](#e21-next-slice-capture-records-and-recovery-model).
+  Specify atomic publication, saved recovery and required authorization before
+  wiring storage or workers; include the current-v1 cutover if existing stored
+  semantics change.
+- [ ] **E2.2 Storage and owned reads:** store bounded immutable request/response
+  chunks through declared Stream storage with KV/Table metadata and one complete
+  coverage seal. Publish each chunk with its descriptor/progress, or recover its
+  original preparation before publication. Reuse neutral retained-read and graph
+  owners; remove Publication/SIX1 dependence from the internal replacement path.
+  Return owned bounded pages with current authorization after buffering,
+  explicit empty members, ordered digests and verified terminal coverage.
+- [ ] **E2.3 Recovery, holds and collection:** persist original admission work and
+  paged pending discovery before requesting E1 admission. Record the recoverable
+  effect binding before scheduling ACK; retain or release original claim payload
+  reads separately. Add durable caller, SOURCE and descendant holds with saved
+  acquisition/release identities. Register every pending/sealed/held root with
+  `DirectStorageGraph` before it can become collectible. Keep capture completion,
+  native observation, closure, retirement and policy-authorized expiry distinct.
+- [ ] Prove E2 with independent exact-byte/coverage oracles, disk restart and
+  interrupted append/seal/hold/release/collection schedules. Include missing and
+  corrupt chunks, empty bodies, secret redaction, denied terminal reads,
+  larger-than-cache history and control progress under capacity refusal.
+  Partial capture and a late result after `closed_unknown` remain incomplete or
+  closed evidence; they cannot manufacture a successful response.
+
+**Exit:** a transport-free capture/recovery composition can preserve exact request,
+response and unknown evidence across restart and GC within frozen budgets.
+No HTTP worker migration or public SDK activation is claimed by this checkpoint.
+
+##### E2.1 Next slice: capture records and recovery model
+
+**Review proposal, 2026-12-05.** Deliver one implementation PR containing a
+transport-free Zig record/transition module and independently derived fixtures.
+Its observable result is deterministic acceptance or rejection of capture and
+recovery histories, with exact original identities and coverage commitments.
+This closes E2.1; durable storage, installed authorization and restart/GC proof
+remain E2.2/E2.3, followed by HTTP dispatch in E3. Reconcile E1's existing evidence
+before finalizing its consumer bindings; do not redesign admission here.
+
+**Selected design.** Keep connector record semantics in a private transactional
+module within `transit-exchange`, compiled independently against
+`transit-protocol`. Add that direct dependency and a separate test root; importing
+the existing Exchange root would pull in Station/Publication. Reuse neutral
+`DataLifecycle`, `StreamQueue`, `Transaction` and `EffectAdmission` identities.
+The database stores and protects records through its existing generic owners;
+it must not import this module or interpret connector policy. Preserve the
+HTTP-specific, already-complete `SourceCapture.Evidence` profile.
+
+| Record | Binding and invariant to implement |
+| --- | --- |
+| Original capture/request | Scoped capture operation, caller/input, exact object definitions, protocol, destination/policy references, deadline, lineage and frozen limits. Request coverage is immutable before the actor commits its intent. |
+| Member/chunk and seal | Capture identity, direction/member kind, ordinal, byte offset/length, content digest and exact Stream definition/read cut. The seal commits ordered coverage, total counts/bytes and protocol terminal evidence; an explicit empty member differs from an absent member. |
+| Pending admission/attempt | Original committed Queue source and its E1 commitment, reference to exact saved admission bytes, admitted effect and observed attempt identities. Join these to the original request after the outbox row exists; never derive a new capture identity from a replacement worker. |
+| Progress/outcome | Expected revision, monotone work counters, immutable receipts and separate capture, native-outcome and availability states. A sealed capture cannot manufacture native observation or reopen `closed_unknown`. |
+| Hold/release | Capture and retained-cut dependency, holder, permanent token, original acquire/release operations and their observed outcomes. A lost release reply cannot establish that a hold was released; a released token cannot be reused. |
+
+Persist references to credentials and policy, never secret material. Separate
+record validation from verification of authoritative receipts: this module
+checks bindings and transitions; the installed adapters must obtain evidence and
+enforce current rights through their existing owners.
+
+**Publication and recovery order to freeze in the contract:**
+
+1. Save original request preparation and retain its dependencies. Publish a
+   complete request commitment with application state, inbox ACK, journal and
+   outbox intent in one actor transaction; staging bytes may precede that decision.
+2. Save exact admission work and discoverable pending progress before E1
+   submission. Resolve a lost reply with the original identity. Persist the
+   recoverable admitted-effect binding before scheduling ACK; payload-read
+   release is a separate recoverable operation.
+3. Require native attempt authorization before transport work. Publish each
+   captured chunk with descriptor/progress in one common transaction; explicitly
+   model saved preparation and original-result resolution around that decision.
+   Seal only contiguous verified coverage and the adapter's terminal witness.
+4. Resolve native observation or closure before application completion. Release
+   dependencies and retire availability through their own recorded operations;
+   neither completion nor ACK authorizes expiry or collection.
+
+**Implementation order and review artifacts:**
+
+- [ ] **Commit 1 — contract and fixtures:** extend the transactional foundation
+  in [`STATION_EXCHANGE_V1`](../../contracts/STATION_EXCHANGE_V1.md) with the record
+  table, transition/crash table, authorization-owner matrix and atomic boundaries.
+  Mark this profile as offline until activation. Define canonical bytes and
+  domain-separated coverage commitments with an independent fixture generator;
+  retain its inputs and expected decisions, not only round-trip examples.
+- [ ] **Commit 2 — executable records and model:** implement bounded canonical
+  codecs, identity/conflict checks, incremental coverage and a pure transition
+  validator in `transit-exchange`. It performs no clock, storage or network I/O
+  and cannot grant dispatch permission. Validate immutable originals separately
+  from replaceable progress; repeat matching operations without changing state
+  and reject changed content under the same identity.
+- [ ] **Commit 3 — adversarial proof and integration handoff:** execute the
+  independent byte/state fixtures, replay interrupted/duplicated observations,
+  and compile the module with only its declared neutral dependency. Record the
+  exact SOR1/CPR1, Stream transaction, retained-read and storage-graph operations
+  E2.2/E2.3 must supply, including any missing primitive and its owner. Update
+  the package README, test inventory and milestone with the actual proof scope.
+
+For this slice's qualification profile, propose **64 KiB maximum raw chunk,
+64 KiB maximum encoded control record, 1 MiB scratch and 1 MiB owned output per
+step**. Process one chunk/transition at a time; keep coverage state independent
+of total bytes/members and reject arithmetic overflow. Freeze total byte/member
+and followup budgets in each original declaration, without imposing a fixed
+durable collection cardinality. Specify active-owner and recovery-page limits
+as required runtime configuration; E2.2/E2.3 must select and qualify those values
+before activating concurrent owners. These are proposed bounds, not current
+Exchange limits or measured runtime capacity.
+
+**Acceptance for this slice:**
+
+- [ ] Independent fixtures agree on canonical encodings, domain hashes, explicit
+  empty capture, multi-chunk coverage and terminal outcomes. Reject foreign or
+  missing definitions, scope/cut substitution, gaps, reorderings, corrupt/truncated
+  bytes, changed originals and counter overflow.
+- [ ] Interruption traces preserve the original admission/effect/attempt across
+  lost replies and replacement. Queue redelivery cannot authorize another send;
+  complete capture racing with native closure remains closed evidence. Duplicate
+  observations are inert; progress cannot regress or refund followup budgets.
+- [ ] Hold traces reject publication without its required dependency, unresolved
+  release treated as success, token reuse and retirement with active dependents.
+  These are model obligations; storage graph enforcement remains unproved here.
+- [ ] Long incremental traces and limit-boundary fixtures stay within the fixed
+  scratch/output budgets, reject oversized inputs before unbounded allocation,
+  and keep returned data valid after scratch reuse. Coverage validation does not
+  retain the complete transcript.
+- [ ] Run the Exchange package tests and register the new suite in its owning
+  test task/lane. Run the repository PR baseline and affected committed-HEAD
+  clean lane before pushing implementation. Add contract/generated-consumer
+  checks if public definitions change. Record all results and their limits.
+
+**Compatibility and stop condition.** Keep this unused internal module separate
+from the current deployed profile. Any change to existing wire, stored or ABI
+semantics requires the current-v1 definition replacement and all affected
+consumers together; do not add a parallel public compatibility profile. E2.1 is
+complete when the contract, independent fixtures and executable model agree and
+the storage handoff is explicit. Do not widen this PR into HTTP/RPC workers,
+SOURCE migration, Query, SDK cutover, Document work or latency tuning. The next
+review is E2.2's durable append/seal/read implementation against these records.
+
+#### E3 Qualify one installed transactional HTTP journey
+
+Owners: `transit-station-http`, its actual worker, the private transactional caller
+and `transit server` application/service composition. Prerequisite: E1 acceptance
+and E2's storage, pending-directory and hold proofs.
+
+- [ ] Add an internal caller that atomically commits more than four state
+  mutations, a value above 256 bytes, inbox ACK, journal and an immutable HTTP
+  intent. Bind its sealed request, destination/policy references, deadline and
+  correlation before commitment. Reuse the existing Station runner and ordinary
+  transaction API.
+- [ ] Adapt the actual worker to recover E2 pending work, use E1 admission,
+  obtain native attempt authorization and dispatch through `transit-http`.
+  Persist capture, resolve native observation/closure and publish one correlated
+  transactional completion. The database commit, native admission, remote
+  attempt and application completion remain separate observed boundaries.
+- [ ] Execute the installed caller/server/worker against an independent HTTP
+  peer. Inject loss before/after admission, authorization, peer receipt, capture
+  seal, observation and reply; rotate the worker key and replace the server.
+  Assert original identities and exact state/capture through public reads, use
+  peer counters to detect duplicate sends, and prove replay dispatches nothing.
+  An authorized attempt whose outcome is unknown is never blindly resent.
+
+**Exit:** one real HTTP success path plus its rejection, cancellation and unknown
+paths survives replacement with native courier disabled for this composition.
+This is the first end-to-end checkpoint and the basis for re-estimating E4–F.
+
+#### E4 Migrate finite RPC, Flight and SOURCE consumers
+
+Owners: `transit-station-grpc`, the RPC worker, `transit-station-flight` and
+`transit-source-import`. Enter after E3 qualifies the shared lifecycle.
+
+- [ ] Port all four finite RPC shapes and outbound Flight to E2's shared
+  capture/diagnostic/hold interfaces while preserving frozen outgoing batches,
+  exact status/half-close evidence, explicit followup policy and no reconnect or
+  prefix resend. Run the actual workers against independent peers; Flight replay
+  must work with peer and credentials unavailable.
+- [ ] Move SOURCE import's retained Exchange input and hold operations to the
+  replacement. Preserve original publication, cancellation, release and bounded
+  two-pass verification across faults. The importer still dispatches no network
+  work; this unit does not add automatic SOURCE polling or activation.
+
+**Exit:** each existing finite consumer preserves its supported behavior and
+unknown-outcome rules on the shared transactional capture owner.
+
+#### E5 Migrate retained Query jobs through direct data owners
+
+Owners: `transit-query`, `transit-query-direct` and `transit-query-host`. Work can
+proceed alongside E4 after E2's reusable retained storage/read boundary is accepted.
+
+- [ ] Replace native-turn job/upload/progress and source-pin records with declared
+  data and saved original operations. Preserve upload identity, cancellation,
+  complete result coverage and closing-before-release order; acquire no newer
+  source cut to finish an interrupted job.
+- [ ] Execute and reopen Table/KV results through direct/Fuze owners, using
+  independent-caller disk/fault tests for lost acquisition/release replies,
+  rename/DROP/name reuse, cancellation and revocation after buffering. Metadata,
+  empty and terminal pages have the same current-authority checks as rows.
+  Keep Document adapters explicitly in the M7/F joint migration inventory.
+
+**Exit:** migrated non-Document captured jobs survive replacement without native
+turns, handler replay or fabricated complete coverage; source cleanup is separately
+observable and recoverable.
+
+#### E6 Integrate server activation and hand off public removal
+
+Owners: server roles/provisioning, bounded workers/waiters and installed fixtures.
+Enter after E3–E5's required consumer profiles pass.
+
+- [ ] Host the migrated roles under `transit server`, with bounded Queue WAITs,
+  active slots and paged recovery discovery. Prove check/register/recheck wakeups,
+  delayed visibility, slot exhaustion, disconnect/cancellation and joined shutdown;
+  retain independent control/recovery capacity under data saturation.
+- [ ] Run installed HTTP/RPC/query compositions with native courier disabled,
+  measure idle requests/CPU and first-work latency, and attach the remaining
+  producer/consumer/symbol inventory to F. A bounded WAIT renewal is not zero
+  idle traffic; the current native courier already uses pending-index waits.
+
+**Exit:** migrated compositions need no native delivery loop. Public consumers
+remain supported until F/M7 replaces their complete compatible set; E6 alone
+does not remove the global legacy courier or complete M6.
+
+**First implementation review series:** accept E1's existing evidence, then E2.1,
+E2.2/E2.3 and E3. Keep each change independently reviewable, with its own contract,
+failure proofs and public-owner updates. Split E2 storage from lifetime integration
+if needed, but do not start dispatch or claim connector completion before both
+pass. E4–E6 establish the internal basis for F.
 
 ```mermaid
 flowchart LR
@@ -1378,8 +1686,8 @@ Require executable proof through real SQL and typed callers in the
 
 ### Batch 9 — qualify one revision and promote supported behavior
 
-Freeze one committed revision and matching definitions/binaries. Execute the
-[R10 obligations](#delivery-checklist) and the matrix
+Freeze one committed runtime revision, its pinned SDK source and matching
+definitions/binaries. Execute the [completion criteria](#completion-evidence) and the matrix
 below, retaining explicit component, installed, formal and deployment scopes.
 A failure remains open; neither unioning historical passes nor testing an easier
 replacement workload establishes this revision's completion.
@@ -1451,7 +1759,10 @@ actual executable scope, while preserving dated historical evidence.
 **Final review artifacts:** capability and removal inventory; shared-definition
 and generated-consumer inventory; source-attributed raw proof records; resource
 budgets and comparative reports; public behavior/limits and explicit refusals;
-and a checklist mapping every R0–R10 exit to executed evidence. Mark the milestone
+and a checklist mapping every delivery exit and acceptance-matrix row to executed
+evidence. Reconcile the earlier R0–R10 identifiers through
+[planning provenance](../history/roadmap.md#m06), so no inherited obligation is
+lost behind the changed numbering. Mark the milestone
 and index `Completed` together only when no required behavior, consumer migration,
 fault/provider schedule or performance gate remains open. This plan's link and
 whitespace checks establish no runtime guarantee.
@@ -1468,9 +1779,11 @@ whitespace checks establish no runtime guarantee.
 
 ### H Qualify one final revision and close Milestone 6
 
-Freeze **one committed `HEAD` revision** with matching `Growth.current_definition`
-and ReleaseSafe/Debug artifacts; unioning passes from earlier commits cannot
-close the milestone:
+Freeze **one committed runtime `HEAD` revision** and the exact SDK revision in
+[`build/sdk-source.json`](../../build/sdk-source.json), with matching
+`Growth.current_definition` and ReleaseSafe/Debug artifacts. Runtime-local lanes
+and the pinned SDK delegation must agree on that source set; unioning passes
+from earlier commits cannot close the milestone:
 
 - [ ] **Execute the complete clean-lane and external deployment matrix:**
    Pass all 13 clean lanes in [`suite.json`](../../tests/runner/suite.json)
@@ -1479,7 +1792,7 @@ close the milestone:
    `browser`, `interfaces-sql`, `interfaces-relational`,
    `interfaces-connectors`), plus the external Compose, Kubernetes/Substrate
    reference placement and pinned MinIO object-tier collection/recovery suites
-   and the complete [Batch 9 `R0`–`R10` checklist](#batch-9--qualify-one-revision-and-promote-supported-behavior).
+   and every row in the [Batch 9 acceptance matrix](#batch-9--qualify-one-revision-and-promote-supported-behavior).
 - [ ] **Run isolated final performance campaigns:**
    Execute `test::log-runtime-baseline` (all six core profiles + cold/group/delay/wait/expiry/offered-load extensions),
    the replacement `test::station-turn-baseline` comparison (both `128 B` and
@@ -1494,9 +1807,11 @@ close the milestone:
    [the roadmap index](README.md) and linked issues (`#125`, `#127`, `#76`,
    `#211`) to `Completed` together.
 
-**Exit:** every `R0`–`R10` requirement maps to executed, source-attributed
-evidence at that single revision with zero unexplained legacy Station survivors
-or open required gates.
+**Exit:** every delivery exit, completion criterion and acceptance-matrix row
+maps to executed, source-attributed evidence for that frozen source set, including
+the reconciled inherited R0–R10 obligations, with zero unexplained legacy Station
+survivors or open required gates. A failed latency target or unavailable M7/provider
+proof keeps M6 open; changing scope requires an explicit roadmap decision.
 
 ### Validation required for review and implementation
 
@@ -1712,7 +2027,7 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 6 | [Detailed next slice](06-streams-queues-and-durable-runtime.md); A–D foundation available |
+| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 6 | [E1 acceptance and E2–E6 implementation](#e1e6-connector-and-query-units); A–D foundation available |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
