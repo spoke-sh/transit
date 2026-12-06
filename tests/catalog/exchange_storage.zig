@@ -80,11 +80,12 @@ fn runRecovering(store: *Store, request: Store.Request) !void {
     // The fault schedule uses run() so its driver can replace the process at
     // each selected boundary. Neither path chooses a fresh write on timeout.
     var staged = false;
+    var delay_ms: u32 = 100;
     for (0..128) |_| {
         if (!staged) {
             _ = store.stage(request) catch |err| switch (err) {
                 error.AuthorityTimeout, error.AuthorityUnavailable => {
-                    std.debug.print("Capture original recovery after {s}\n", .{@errorName(err)});
+                    try recoveryPause(store, &delay_ms, err);
                     continue;
                 },
                 else => return err,
@@ -93,11 +94,12 @@ fn runRecovering(store: *Store, request: Store.Request) !void {
         }
         const result = store.step(request.key) catch |err| switch (err) {
             error.AuthorityTimeout, error.AuthorityUnavailable => {
-                std.debug.print("Capture original recovery after {s}\n", .{@errorName(err)});
+                try recoveryPause(store, &delay_ms, err);
                 continue;
             },
             else => return err,
         };
+        delay_ms = 100;
         switch (result) {
             .pending => {},
             .complete => return,
@@ -105,6 +107,13 @@ fn runRecovering(store: *Store, request: Store.Request) !void {
         }
     }
     return error.CaptureWorkBudget;
+}
+fn recoveryPause(store: *Store, delay_ms: *u32, cause: anyerror) !void {
+    // A timed-out attempt may still hold the service lane. Preserve the same
+    // original and fixed attempt/phase budgets without flooding its recovery.
+    std.debug.print("Capture original recovery after {s}\n", .{@errorName(cause)});
+    try std.Io.sleep(store.client.service.http.io, .fromMilliseconds(delay_ms.*), .awake);
+    delay_ms.* = @min(1000, delay_ms.* * 2);
 }
 fn declare(init: std.process.Init, client: c.DirectTableClient, role: u64, base: u64) !struct { original: x.records.Original, stream: c.DirectLog.Definition } {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
