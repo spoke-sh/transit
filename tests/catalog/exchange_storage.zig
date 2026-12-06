@@ -569,11 +569,31 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
     fresh.work.append.capture = fresh.original.capture;
     fresh.work.append.append = operation(client, fresh.base + 4);
     fresh.bytes = saved.value.work.bytes;
-    _ = try store.stage(fresh);
+    var rival = fresh;
+    rival.base += 32;
+    rival.key = try Store.key(client.connection, rival.key.account, operation(client, rival.base));
+    rival.work.append.append = operation(client, rival.base + 4);
+    const cut = (try c.DirectStreamClient.apply(&scratch, client, .{ .observe = fresh.original.stream })).cut;
+    // Both writers evaluate against the same accepted head before either
+    // settles. Exactly one common decision may append the next member.
+    for ([_]Store.Request{ fresh, rival }) |candidate| {
+        _ = try store.stage(candidate);
+        for (0..128) |_| {
+            try t.expectEqual(.pending, try store.step(candidate.key));
+            if (store.progress.transaction != null and store.progress.transaction.?.last_statement != 0) break;
+        } else return error.CaptureWorkBudget;
+    }
     for (0..128) |_| {
         try t.expectEqual(.pending, try store.step(fresh.key));
         if (store.progress.phase == .publishing) break;
     } else return error.CaptureWorkBudget;
+    for (0..128) |_| {
+        const result = try store.step(rival.key);
+        try t.expect(result != .complete);
+        if (result == .aborted) break;
+    } else return error.CaptureWorkBudget;
+    const after_race = (try c.DirectStreamClient.apply(&scratch, client, .{ .observe = fresh.original.stream })).cut;
+    try t.expectEqual(cut.next + 1, after_race.next);
     const noise = try c.DirectKVClient.prepareMutation(&scratch, .{ .definition = p.Growth.current_definition, .identity = operation(client, 754700), .target = fresh.original.metadata.object, .action = .insert, .expected_definition = fresh.original.metadata, .expected_data = null, .intent = undefined }, Store.spec, &.{.{ .put = .{ .key = "independent-key", .value = .{ .value = .{ .atom = .{ .bytes = "concurrent" } } }, .expect = .absent } }});
     _ = try c.DirectKVClient.apply(&scratch, client, .{ .mutate = noise });
     for (0..128) |_| {
