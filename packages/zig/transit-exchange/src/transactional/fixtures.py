@@ -59,7 +59,7 @@ def vectors():
 
     def initial(direction):
         return dict(chunks=0, bytes=0, chain=hashed("transit.exchange.transactional.start.v1",
-                    dict(original=original_hash, direction=direction)))
+                    dict(original=original_hash, direction=direction)), last=None)
 
     def chunk(direction, ordinal, offset, raw, log_offset):
         return dict(capture=capture, direction=direction, ordinal=ordinal, kind=1,
@@ -69,7 +69,8 @@ def vectors():
 
     def advance(previous, member):
         return dict(chunks=previous["chunks"] + 1, bytes=previous["bytes"] + member["length"],
-                    chain=hashed("transit.exchange.transactional.chunk.v1", dict(previous=previous["chain"], chunk=member)))
+                    chain=hashed("transit.exchange.transactional.chunk.v1", dict(previous=previous["chain"], chunk=member)),
+                    last=dict(offset=member["log_offset"], accepted=member["cut"]["accepted"]))
 
     request = chunk("request", 0, 0, b"", 0)
     response1 = chunk("response", 0, 0, b"abc\x00", 1)

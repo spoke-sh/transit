@@ -316,7 +316,10 @@ Each direction begins with `transit.exchange.transactional.start.v1` over
 `{original: original_commitment, direction}`. Each chunk advances
 `transit.exchange.transactional.chunk.v1` over `{previous, chunk}` after verifying
 the supplied raw bytes, contiguous ordinal/byte offset, fixed Stream definition
-and retained offset. Thus coverage binds storage attribution as well as bytes.
+and retained offset. Coverage retains the last logical offset and accepted WAL
+position: offsets strictly advance and accepted positions cannot regress or
+change physical partition within one direction. Thus coverage binds storage
+attribution as well as bytes.
 The pending commitment uses `transit.exchange.transactional.pending.v1`; step
 deduplication uses `transit.exchange.transactional.step.v1`. Complete references
 require an exact accumulator/seal match and the adapter's terminal witness.
@@ -363,6 +366,9 @@ may remain after native closure wins. Native outcomes are immutable. Observation
 requires a complete response and the same effect/attempt; cancellation requires
 no authorized attempt. Closed-unknown evidence may restore the original attempt
 after a lost binding reply, but cannot create a response or fresh authority.
+Capture failure retains its first evidence reference. Failure before pending
+admission may complete as not-dispatched without inventing a native effect;
+it cannot subsequently publish pending admission or create a followup.
 An explicit followup consumes a frozen slot after settlement; its external
 policy and child publication remain adapter obligations, with no automatic retry.
 

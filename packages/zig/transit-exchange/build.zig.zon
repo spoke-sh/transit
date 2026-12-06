@@ -3,6 +3,9 @@
     .fingerprint = 0x30ec58ab775eae64,
     .version = "0.0.1",
     .minimum_zig_version = "0.17.0-dev.2267+48abf1a34",
-    .dependencies = .{ .transit_station = .{ .path = "../transit-station" } },
+    .dependencies = .{
+        .transit_station = .{ .path = "../transit-station" },
+        .transit_protocol = .{ .path = "../transit-protocol" },
+    },
     .paths = .{ "build.zig", "build.zig.zon", "src" },
 }
