@@ -526,6 +526,13 @@ reuse its neutral helpers with their existing service-owned persistence. The
 [shared data client](../transit-data-client/README.md#shared-transactions) exposes
 owned contexts and optional local journals; Station is a consumer above this API.
 
+Prepared log verification shares completed segment byte and visibility checks
+across overlapping retained views within one verification call. Each view still
+checks its object, partition and accepted bounds. A 512-entry cache, charged to
+the existing transaction memory budget, keys the exact descriptor, evidence and
+visibility bitmap; eviction repeats verification. No entry survives the call
+or replaces current authorization, and missing or corrupt bytes fail validation.
+
 `DirectTransaction.Reference` binds a begin descriptor and mandatory purpose
 through that token owner. Ordinary callers use `interactive`; protected purposes
 can be admitted and changed only by their catalog composition owner.

@@ -4,7 +4,57 @@ const std = @import("std");
 const c = @import("root.zig");
 const s = c.storage;
 const Graph = c.DirectStorageGraph;
-const Frame = struct { work: Graph.Work, scope: ?[32]u8 = null, complete: bool = false };
+const Frame = struct { work: Graph.Work, scope: ?[32]u8 = null, verified_segment: ?[32]u8 = null, complete: bool = false };
+/// Per-verification memoization; eviction repeats validation, never limits
+/// durable graph size. No entry survives a decision attempt or storage change.
+const SegmentCache = struct {
+    slots: []?[32]u8,
+    replace: usize = 0,
+    fn start(self: *const @This(), key: [32]u8) usize {
+        return @intCast(std.mem.readInt(u64, key[0..8], .little) % self.slots.len);
+    }
+    fn contains(self: *const @This(), key: [32]u8) bool {
+        const first = self.start(key);
+        for (0..self.slots.len) |offset| {
+            const found = self.slots[(first + offset) % self.slots.len] orelse return false;
+            if (std.mem.eql(u8, &found, &key)) return true;
+        }
+        return false;
+    }
+    fn remember(self: *@This(), key: [32]u8) void {
+        const first = self.start(key);
+        for (0..self.slots.len) |offset| {
+            const slot = &self.slots[(first + offset) % self.slots.len];
+            if (slot.* == null or std.mem.eql(u8, &slot.*.?, &key)) {
+                slot.* = key;
+                return;
+            }
+        }
+        self.slots[self.replace] = key;
+        self.replace = (self.replace + 1) % self.slots.len;
+    }
+};
+
+test "transaction segment verification cache evicts without false hits" {
+    var slots: [3]?[32]u8 = @splat(null);
+    var cache: SegmentCache = .{ .slots = &slots };
+    // Colliding hashes still compare the complete content identity. Filling
+    // the cache neither rejects larger graphs nor treats evicted work as done.
+    var keys: [5][32]u8 = @splat(@splat(0));
+    for (&keys, 0..) |*key, index| key[31] = @intCast(index);
+    for (keys[0..3]) |key| {
+        try std.testing.expect(!cache.contains(key));
+        cache.remember(key);
+        try std.testing.expect(cache.contains(key));
+    }
+    cache.remember(keys[2]);
+    try std.testing.expect(cache.contains(keys[0]));
+    cache.remember(keys[3]);
+    try std.testing.expect(!cache.contains(keys[0]));
+    try std.testing.expect(cache.contains(keys[1]) and cache.contains(keys[2]) and cache.contains(keys[3]));
+    try std.testing.expect(!cache.contains(keys[4]));
+}
+
 const Verifier = struct {
     allocator: std.mem.Allocator,
     objects: s.TransitObjectStore.ObjectStore,
@@ -14,6 +64,7 @@ const Verifier = struct {
     children: [3]Graph.Work = undefined,
     child_count: usize = 0,
     buffer: []u8,
+    segments: SegmentCache,
 
     pub fn enqueue(self: *@This(), work: Graph.Work) !void {
         if (self.child_count == self.children.len) return error.InvalidTransactionGraph;
@@ -22,6 +73,11 @@ const Verifier = struct {
     }
     pub fn visited(self: *@This(), scope: [32]u8) !bool {
         const current = self.frames.items.len - 1;
+        if (self.frames.items[current].work == .log_segment) {
+            const identity = try Graph.logSegmentVerificationScope(self.frames.items[current].work.log_segment);
+            if (self.segments.contains(identity)) return true;
+            self.frames.items[current].verified_segment = identity;
+        }
         for (self.frames.items[0..current]) |frame| if (frame.scope) |ancestor| {
             if (std.mem.eql(u8, &scope, &ancestor)) return true;
         };
@@ -47,7 +103,10 @@ const Verifier = struct {
 /// allocator belongs to the transaction's resident budget. Exhaustion leaves
 /// preparation and original accepted work intact; the caller can still abort.
 pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, preparation: s.LogTransaction.Preparation) !void {
-    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024) };
+    const slots = try allocator.alloc(?[32]u8, 512);
+    defer allocator.free(slots);
+    @memset(slots, null);
+    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .segments = .{ .slots = slots } };
     defer allocator.free(verifier.buffer);
     defer verifier.frames.deinit(allocator);
     var index = try s.TreeStore.init(allocator, objects, 1);
@@ -56,6 +115,7 @@ pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.Obj
     while (verifier.frames.items.len != 0) {
         const at = verifier.frames.items.len - 1;
         if (verifier.frames.items[at].complete) {
+            if (verifier.frames.items[at].verified_segment) |identity| verifier.segments.remember(identity);
             _ = verifier.frames.pop();
             continue;
         }

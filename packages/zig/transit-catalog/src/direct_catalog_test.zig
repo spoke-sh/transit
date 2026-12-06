@@ -5878,6 +5878,35 @@ test "transaction log statements share sequences and restore private actions thr
     const segment_page = try tree.scan(preparation.successor.segments, null);
     const descriptor = try s.LogSegment.Descriptor.decode(segment_page.entries[0].?.value);
     const segment = descriptor.segment.?;
+    const batch_page = try tree.scan(preparation.successor.batches, null);
+    const evidence = try s.LogEvidence.load(t.allocator, catalog.data_objects, batch_page.entries[0].?.value);
+    const successor = preparation.successor;
+    var verification: @FieldType(c.DirectStorageGraph.Work, "log_segment") = .{ .descriptor = descriptor, .evidence = evidence, .context = .{
+        .interpretation = successor.declared.declaration.interpretation,
+        .partition = successor.initialization.partition,
+        .ordinal = successor.initialization.ordinal,
+        .next_lsn = successor.next_lsn,
+        .next_offset = successor.next_offset,
+        .segments = successor.segments,
+        .hidden = successor.hidden,
+        .queue_read_releases = null,
+        .archive = preparation.predecessor.archive,
+    } };
+    const verified_scope = try c.DirectStorageGraph.logSegmentVerificationScope(verification);
+    verification.context.next_lsn += 1;
+    verification.context.next_offset += 1;
+    try t.expectEqualDeep(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.hidden = .{ .containers = successor.batches, .cardinality = 1 };
+    try t.expect(!std.mem.eql(u8, &verified_scope, &try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.context.hidden = successor.hidden;
+    verification.context.next_offset = 0;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.next_offset = successor.next_offset;
+    verification.context.next_lsn = evidence.accepted().next_lsn - 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.next_lsn = successor.next_lsn;
+    verification.context.interpretation.object.object += 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
     const saved_bytes = try t.allocator.alloc(u8, @intCast(segment.bytes));
     defer t.allocator.free(saved_bytes);
     var segment_key: [96]u8 = undefined;

@@ -412,6 +412,21 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
     }
 }
 
+fn requireLogSegmentContext(value: @FieldType(Work, "log_segment")) !void {
+    const evidence = value.evidence;
+    try evidence.validate();
+    try value.context.requireTarget(evidence.target());
+    if (evidence.outcome != .append or evidence.accepted().partition != value.context.partition or evidence.accepted().next_lsn > value.context.next_lsn or evidence.outcome.append.next > value.context.next_offset or evidence.outcome.append.append.payload.bytes > s.LogPartitionRecord.max_batch_bytes) return error.InvalidLogStorageGraph;
+}
+
+/// Same-invocation verification identity, never a persisted collection mark.
+/// Check each enclosing cut before sharing immutable byte/visibility validation.
+/// Larger accepted frontiers do not change the descriptor, evidence or bitmap.
+pub fn logSegmentVerificationScope(value: @FieldType(Work, "log_segment")) ![32]u8 {
+    try requireLogSegmentContext(value);
+    return scope(.{ .verified_log_segment = .{ .descriptor = value.descriptor, .evidence = value.evidence, .hidden = value.context.hidden } });
+}
+
 /// Advance one cursor, directory slot, or bounded object. At most three child
 /// jobs are added. Caller publishes work, marks and this active cursor together;
 /// any error discards all private cursor/root changes from this step.
@@ -1437,9 +1452,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         },
         .log_segment => |value| {
             const evidence = value.evidence;
-            try evidence.validate();
-            try value.context.requireTarget(evidence.target());
-            if (evidence.outcome != .append or evidence.accepted().partition != value.context.partition or evidence.accepted().next_lsn > value.context.next_lsn or evidence.outcome.append.next > value.context.next_offset or evidence.outcome.append.append.payload.bytes > s.LogPartitionRecord.max_batch_bytes) return error.InvalidLogStorageGraph;
+            try requireLogSegmentContext(value);
             var declaration = try s.LogDeclaration.load(allocator, index.store, evidence.declared);
             defer declaration.deinit();
             const output = try allocator.alloc(u8, @intCast(evidence.outcome.append.append.payload.bytes));
