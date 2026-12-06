@@ -438,7 +438,16 @@ pub fn logSegmentVerificationScope(value: @FieldType(Work, "log_segment")) ![32]
 /// any error discards all private cursor/root changes from this step.
 pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
     switch (work.*) {
-        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_segment, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
+        .log_segment => |value| {
+            // The synchronous verifier validates each enclosing cut and uses
+            // a normalized immutable-content scope. Avoid first serializing
+            // the unused full context. Durable collectors retain their exact
+            // existing scope and persisted-work representation.
+            if (@hasDecl(@TypeOf(workspace.*), "verifiedLogSegment")) {
+                if (try workspace.verifiedLogSegment(value)) return true;
+            } else if (try workspace.visited(try scope(work.*))) return true;
+        },
+        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
         else => {},
     }
     var key_buffer: [96]u8 = undefined;

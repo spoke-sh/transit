@@ -150,11 +150,6 @@ const Verifier = struct {
     }
     pub fn visited(self: *@This(), scope: [32]u8) !bool {
         const current = self.frames.items.len - 1;
-        if (self.frames.items[current].work == .log_segment) {
-            const identity = try Graph.logSegmentVerificationScope(self.frames.items[current].work.log_segment);
-            if (self.contents.contains(identity)) return true;
-            self.frames.items[current].verified_content = identity;
-        }
         // A declaration's complete scope includes its immutable descriptor and
         // definition. Cache only after all dependencies have been checked.
         if (self.frames.items[current].work == .log_declaration) {
@@ -165,6 +160,14 @@ const Verifier = struct {
             if (std.mem.eql(u8, &scope, &ancestor)) return true;
         };
         self.frames.items[current].scope = scope;
+        return false;
+    }
+    pub fn verifiedLogSegment(self: *@This(), value: @FieldType(Graph.Work, "log_segment")) !bool {
+        // Validation precedes every cache lookup, including broader/narrower
+        // retained cuts. A segment is a leaf, so it needs no ancestor scope.
+        const identity = try Graph.logSegmentVerificationScope(value);
+        if (self.contents.contains(identity)) return true;
+        self.frames.items[self.frames.items.len - 1].verified_content = identity;
         return false;
     }
     pub fn mark(self: *@This(), key: []const u8, expected: s.TransitObjectStore.ObjectMeta) !void {
