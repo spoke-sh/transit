@@ -3,6 +3,7 @@
 const std = @import("std");
 pub const records = @import("Records.zig");
 pub const Model = @import("Model.zig");
+pub const Publication = @import("Publication.zig");
 const p = records.p;
 
 pub const Record = struct {
@@ -15,6 +16,8 @@ pub const Record = struct {
         hold: records.Hold,
         progress: Model,
         step: Model.Step,
+        preparation: Publication.Preparation,
+        head: Publication.Head,
     },
 
     pub fn validate(self: Record) !void {

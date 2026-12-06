@@ -512,6 +512,9 @@ Subsequent reads reuse that exact revision and recheck current authorization,
 including metadata and terminal reads. Local disposal releases no transaction
 pins; the original transaction decision and cleanup remain authoritative.
 
+Opening a private read preserves the validated public Table recovery prefix.
+Private workspace roots never enter that hint or the ordinary owner cache;
+subsequent public work verifies the original public prefix and its successors.
 
 `DirectTransactionSession` owns reusable caller sequencing, exact-request
 checkpointing, savepoint preparation and bounded settlement above the signed
@@ -522,6 +525,32 @@ acceptance, decisions and cleanup. SQL commands and managed program continuation
 reuse its neutral helpers with their existing service-owned persistence. The
 [shared data client](../transit-data-client/README.md#shared-transactions) exposes
 owned contexts and optional local journals; Station is a consumer above this API.
+
+Prepared log verification shares completed segment byte and visibility checks
+across overlapping retained views within one verification call. Each view still
+checks its object, partition and accepted bounds. A 512-entry cache, charged to
+the existing transaction memory budget, keys the exact descriptor, evidence and
+visibility bitmap and also reuses completed declaration checks. A separate
+512-entry cache avoids hashing the same immutable object key, size and digest
+again after successful byte validation. An append-evidence cache retains owned,
+fully validated records by exact content size and digest, avoiding repeated
+decoding across retained cuts. It holds at most 512 entries within one-eighth
+of the declared transaction memory budget; smaller budgets can disable it. Every cut still validates its target,
+accepted frontier and entry binding. All caches evict to repeat verification;
+none bounds durable cardinality. Temporary verification keys hash all owned
+fields, including optional presence and union tags, without repeated JSON
+serialization. Verified leaves need no additional traversal frames; misses
+still complete the owning graph checks before entering the cache. Persisted
+collection keys and work records retain their existing representation.
+The same verification cache reuses fully checked retained-read subgraphs across
+current and frozen transaction roots. Each enclosing cut is validated first;
+the key includes the read owner, complete basis and effective child context,
+including inherited archive and release-directory references. Only completed
+subgraphs enter the cache, and a missing basis still rejects before a cache hit.
+No entry survives the call
+or replaces current authorization, and missing or corrupt bytes fail validation.
+Graph index reads use the catalog's configured resident page budget within the
+transaction allocator; zero/one-page eviction remains valid and repeats reads.
 
 `DirectTransaction.Reference` binds a begin descriptor and mandatory purpose
 through that token owner. Ordinary callers use `interactive`; protected purposes

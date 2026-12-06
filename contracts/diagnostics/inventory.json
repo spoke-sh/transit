@@ -8803,9 +8803,13 @@
         "documentEntry()": "<inferred>",
         "fromFrame()": "<inferred>",
         "logEntry()": "<inferred>",
+        "logReadContext()": "<inferred>",
+        "logReadVerificationScope()": "<inferred>",
+        "logSegmentVerificationScope()": "<inferred>",
         "markContent()": "<inferred>",
         "markDocumentBlob()": "<inferred>",
         "markPage()": "<inferred>",
+        "requireLogSegmentContext()": "<inferred>",
         "requireOwner()": "<inferred>",
         "scope()": "<inferred>",
         "step()": "<inferred>",
@@ -8813,7 +8817,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 673,
+        "try": 685,
         "catch": 1
       },
       "imports": [
@@ -10039,13 +10043,17 @@
       "error_sets": {},
       "error_returns": {
         "Verifier.enqueue()": "<inferred>",
+        "Verifier.loadLogEvidence()": "<inferred>",
         "Verifier.mark()": "<inferred>",
+        "Verifier.verifiedLogDeclaration()": "<inferred>",
+        "Verifier.verifiedLogRead()": "<inferred>",
+        "Verifier.verifiedLogSegment()": "<inferred>",
         "Verifier.visited()": "<inferred>",
         "verifyLog()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 7,
+        "try": 14,
         "catch": 0
       },
       "imports": [
@@ -15469,6 +15477,86 @@
         "std"
       ]
     },
+    "packages/zig/transit-exchange/src/transactional/Publication.zig": {
+      "errors": {
+        "ExchangeBudget": 1,
+        "ExchangeOverflow": 1,
+        "ExchangePreparationMissing": 1,
+        "ExchangePreparationPending": 2,
+        "IncompatibleDefinition": 1,
+        "InvalidExchangeChunk": 2,
+        "InvalidExchangeCoverage": 2,
+        "InvalidExchangePreparation": 5,
+        "InvalidExchangeWitness": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Head.finalize()": "<inferred>",
+        "Head.init()": "<inferred>",
+        "Head.prepare()": "<inferred>",
+        "Head.seal()": "<inferred>",
+        "Head.validate()": "<inferred>",
+        "Preparation.requireChunk()": "<inferred>",
+        "Preparation.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 46,
+        "catch": 1
+      },
+      "imports": [
+        "Records.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-exchange/src/transactional/Reader.zig": {
+      "errors": {
+        "ExchangeMemberMissing": 1,
+        "ExchangeNotSealed": 1,
+        "ExchangeOriginalMissing": 1,
+        "ExchangeReadClosed": 3,
+        "ExchangeReadFailed": 2,
+        "ExchangeReadUnresolved": 7,
+        "IncompatibleDefinition": 2,
+        "InvalidExchangeChunk": 2,
+        "InvalidExchangeCoverage": 1,
+        "InvalidExchangeRead": 19,
+        "InvalidExchangeWitness": 2
+      },
+      "outcomes": {
+        "Progress.phase": [
+          "opening",
+          "open",
+          "closing",
+          "closed"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Saved.validate()": "<inferred>",
+        "checkpoint()": "<inferred>",
+        "close()": "<inferred>",
+        "fencedClient()": "<inferred>",
+        "init()": "<inferred>",
+        "load()": "<inferred>",
+        "next()": "<inferred>",
+        "open()": "<inferred>",
+        "prepare()": "<inferred>",
+        "stage()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 112,
+        "catch": 0
+      },
+      "imports": [
+        "Publication.zig",
+        "Records.zig",
+        "Store.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-exchange/src/transactional/Records.zig": {
       "errors": {
         "ExchangeBudget": 1,
@@ -15538,6 +15626,83 @@
         "transit_protocol"
       ]
     },
+    "packages/zig/transit-exchange/src/transactional/Store.zig": {
+      "errors": {
+        "CatalogDefinitionChanged": 1,
+        "ExchangeAppendUnresolved": 2,
+        "ExchangeConflict": 2,
+        "ExchangeMemberMissing": 1,
+        "ExchangeOriginalMissing": 1,
+        "ExchangeOriginalUnresolved": 1,
+        "ExchangePublicationUnresolved": 1,
+        "ExchangeReadUnresolved": 3,
+        "IncompatibleDefinition": 2,
+        "InvalidExchangeChunk": 2,
+        "InvalidExchangeHead": 3,
+        "InvalidExchangePreparation": 7,
+        "InvalidExchangeProgress": 13,
+        "UnsupportedExchangeStorage": 4
+      },
+      "outcomes": {
+        "KeyKind": [
+          "head",
+          "member",
+          "witness"
+        ],
+        "Progress.phase": [
+          "writing",
+          "retaining",
+          "finalizing",
+          "publishing",
+          "complete",
+          "aborted"
+        ],
+        "Request.work": [
+          "create",
+          "append",
+          "seal"
+        ],
+        "Result": [
+          "pending",
+          "complete",
+          "aborted"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Request.validate()": "<inferred>",
+        "appendWork()": "<inferred>",
+        "checkpoint()": "<inferred>",
+        "descriptor()": "<inferred>",
+        "encode()": "<inferred>",
+        "guard()": "<inferred>",
+        "journal()": "<inferred>",
+        "key()": "<inferred>",
+        "load()": "<inferred>",
+        "manifestKey()": "<inferred>",
+        "matchesHead()": "<inferred>",
+        "metadataMutation()": "<inferred>",
+        "pending()": "<inferred>",
+        "requireStorage()": "<inferred>",
+        "retainOriginal()": "<inferred>",
+        "snapshot()": "<inferred>",
+        "stage()": "<inferred>",
+        "step()": "<inferred>",
+        "transaction()": "<inferred>",
+        "unguard()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 150,
+        "catch": 0
+      },
+      "imports": [
+        "Publication.zig",
+        "Records.zig",
+        "std",
+        "transit_data_client"
+      ]
+    },
     "packages/zig/transit-exchange/src/transactional/root.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
@@ -15551,7 +15716,9 @@
           "pending",
           "hold",
           "progress",
-          "step"
+          "step",
+          "preparation",
+          "head"
         ]
       },
       "error_sets": {},
@@ -15567,8 +15734,27 @@
       },
       "imports": [
         "Model.zig",
+        "Publication.zig",
         "Records.zig",
         "std"
+      ]
+    },
+    "packages/zig/transit-exchange/src/transactional/storage_root.zig": {
+      "errors": {},
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {},
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 0,
+        "catch": 0
+      },
+      "imports": [
+        "Publication.zig",
+        "Reader.zig",
+        "Records.zig",
+        "Store.zig",
+        "transit_data_client"
       ]
     },
     "packages/zig/transit-flight/src/Diagnostic.zig": {
@@ -48148,7 +48334,7 @@
         "TableOperationTerminal": 1,
         "TableOperationsPending": 1,
         "TableReadBudgetTooSmall": 4,
-        "TableRecoveryRequired": 3,
+        "TableRecoveryRequired": 4,
         "TableRetired": 9,
         "TableRowIdentityChanged": 2,
         "TableRowMissing": 2,
@@ -48159,7 +48345,7 @@
         "TableStatementScanLimit": 3,
         "TransactionNotFrozen": 2,
         "TransactionObjectNotSelected": 1,
-        "TransactionPrepared": 8,
+        "TransactionPrepared": 9,
         "UnknownColumn": 5,
         "UnsupportedTableAction": 2,
         "UnsupportedTransactionStatement": 1,
@@ -48347,7 +48533,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 760,
+        "try": 759,
         "catch": 19
       },
       "imports": [

@@ -5102,9 +5102,9 @@ fn overlayTransactionRead(self: *Self, view: *View, context: c.DirectTransaction
     table.recovery_required = false;
     const properties = try Properties.decode(self.allocator, declaration.definition.properties);
     try check(current);
-    // Private roots and their temporary allocator must never enter an ordinary
-    // Table owner cache or a public recovery hint.
-    view.table.deinit();
+    // Preserve the validated public prefix before replacing its owner. The
+    // private view has no cache/hint destination, so its roots never escape.
+    view.deinit();
     view.* = .{ .table = table, .properties = properties, .document = properties.document };
 }
 
@@ -5647,7 +5647,7 @@ const TransactionVerification = struct {
             const checked = try view.verifyPrepared(value, guard_value);
             const preparation = try s.LogTransaction.loadPreparation(self.catalog.data_objects, checked.reference);
             try self.binding.requireSame(preparation.binding);
-            try c.DirectTransactionGraph.verifyLog(self.catalog.allocator, self.catalog.data_objects, self.catalog.data_log, preparation);
+            try c.DirectTransactionGraph.verifyLog(self.catalog.allocator, self.catalog.data_objects, self.catalog.data_log, preparation, self.catalog.options.resident_pages);
             if (checked.floor_ms) |floor| self.floor_ms = @max(self.floor_ms orelse 0, floor);
             if (checked.lease_expires_ms) |expires| self.lease_expires_ms = @min(self.lease_expires_ms orelse std.math.maxInt(u64), expires);
             if (checked.append_expires_ms) |expires| self.append_expires_ms = @min(self.append_expires_ms orelse std.math.maxInt(u64), expires);

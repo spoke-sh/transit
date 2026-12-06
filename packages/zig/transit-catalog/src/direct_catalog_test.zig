@@ -5167,11 +5167,15 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     defer objects.deinit();
     var catalog = try owner(&wal, &objects);
     defer catalog.deinit();
+    var hint: ?P.RecoveryState = null;
+    catalog.options.table_recovery = &hint;
     var access: Access = .{};
     try catalog.initialize(access.policy());
     const binding = try selectedTransaction(&catalog, &access, 1);
     const acquired = try catalog.acquireTransaction(binding.key, access.policy());
     _ = try catalog.executeTransactionStatement(binding.key, try workspaceRequest(&catalog, &access, binding.key, 10, 1, 500), access.policy());
+    const public_hint = hint orelse return error.MissingPublicRecoveryHint;
+    try t.expectEqual(@as(u64, 0), public_hint.root.live_rows);
     const context: c.DirectTransactionRead.Context = .{ .key = binding.key, .revision = (try catalog.inspectTransaction(binding.key, access.policy())).revision };
     catalog.transaction_read = context;
     var private = (try resolve(&catalog, &access, "selected_0")).?;
@@ -5182,6 +5186,9 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     try t.expect(private.table.root.next_lsn > observed.source.source.accepted.next_lsn);
     const handle: P.SnapshotHandle = .{ .owner = binding.intent.transaction.begin.identity.begin, .content = observed.private };
     private.deinit();
+    // Opening and disposing a private overlay preserves only the validated
+    // public prefix. The uncommitted row must never become a recovery hint.
+    try t.expectEqualDeep(@as(?P.RecoveryState, public_hint), hint);
     {
         var read = try catalog.snapshotRead(t.allocator, object, handle, access.policy());
         defer read.deinit();
@@ -5196,6 +5203,8 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     // A public rename does not change the original catalog/definition cut.
     catalog.transaction_read = null;
     var public = (try resolve(&catalog, &access, "selected_0")).?;
+    try t.expectEqual(@as(u64, 0), public.table.root.live_rows);
+    try t.expectEqual(@as(u64, 0), public.table.recovery_work.replayed_frames);
     const rename = try edit(&public, 800, .{ .rename = try a.Name.init("renamed") });
     public.deinit();
     _ = try catalog.admit(rename, access.policy());
@@ -5869,12 +5878,140 @@ test "transaction log statements share sequences and restore private actions thr
     const segment_page = try tree.scan(preparation.successor.segments, null);
     const descriptor = try s.LogSegment.Descriptor.decode(segment_page.entries[0].?.value);
     const segment = descriptor.segment.?;
+    const batch_page = try tree.scan(preparation.successor.batches, null);
+    const evidence = try s.LogEvidence.load(t.allocator, catalog.data_objects, batch_page.entries[0].?.value);
+    const successor = preparation.successor;
+    var verification: @FieldType(c.DirectStorageGraph.Work, "log_segment") = .{ .descriptor = descriptor, .evidence = evidence, .context = .{
+        .interpretation = successor.declared.declaration.interpretation,
+        .partition = successor.initialization.partition,
+        .ordinal = successor.initialization.ordinal,
+        .next_lsn = successor.next_lsn,
+        .next_offset = successor.next_offset,
+        .segments = successor.segments,
+        .hidden = successor.hidden,
+        .queue_read_releases = null,
+        .archive = preparation.predecessor.archive,
+    } };
+    const verified_scope = try c.DirectStorageGraph.logSegmentVerificationScope(verification);
+    // A staged basis supplies cache-key controls; staging alone creates no live
+    // pin. The disk schedule exercises published pins through both graph roots.
+    const staged_read = try s.LogRead.stage(catalog.data_objects, .{
+        .request = .{ .target = target, .operation = .{ .scope = scope, .principal = 1, .operation = 99001 }, .group = null, .from = 0, .until = null, .timestamp = null },
+        .declared = successor.declared,
+        .cut = try successor.cut(successor.declared),
+        .until = successor.next_offset,
+        .batches = successor.batches,
+        .segments = successor.segments,
+        .hidden = successor.hidden,
+    });
+    const basis = try s.LogRead.load(t.allocator, catalog.data_objects, staged_read.handle());
+    var read_verification: @FieldType(c.DirectStorageGraph.Work, "log_read") = .{ .context = verification.context, .handle = staged_read.handle() };
+    read_verification.context.next_lsn += 1;
+    const read_scope = try c.DirectStorageGraph.logReadVerificationScope(read_verification, basis);
+    var broader = read_verification;
+    broader.context.next_lsn += 1;
+    broader.context.next_offset += 1;
+    try t.expectEqualDeep(read_scope, try c.DirectStorageGraph.logReadVerificationScope(broader, basis));
+    var different_archive = read_verification;
+    different_archive.context.archive = .{ .from = 1, .through = 1, .directory = null };
+    try t.expect(!std.meta.eql(read_scope, try c.DirectStorageGraph.logReadVerificationScope(different_archive, basis)));
+    var different_releases = read_verification;
+    different_releases.context.queue_read_releases = successor.batches;
+    try t.expect(!std.meta.eql(read_scope, try c.DirectStorageGraph.logReadVerificationScope(different_releases, basis)));
+    var different_basis = basis;
+    different_basis.request.from += 1;
+    try different_basis.validate();
+    try t.expect(!std.meta.eql(read_scope, try c.DirectStorageGraph.logReadVerificationScope(read_verification, different_basis)));
+    var narrower = read_verification;
+    narrower.context.next_offset = basis.cut.next - 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logReadVerificationScope(narrower, basis));
+    const CachedRead = struct {
+        called: bool = false,
+        pub fn verifiedLogRead(self: *@This(), _: @FieldType(c.DirectStorageGraph.Work, "log_read"), _: s.LogRead.Basis) !bool {
+            self.called = true;
+            return true;
+        }
+        pub fn visited(_: *@This(), _: [32]u8) !bool {
+            return false;
+        }
+        pub fn mark(_: *@This(), _: []const u8, _: s.TransitObjectStore.ObjectMeta) !void {}
+        pub fn enqueue(_: *@This(), _: c.DirectStorageGraph.Work) !void {}
+    };
+    var memo: CachedRead = .{};
+    var read_work: c.DirectStorageGraph.Work = .{ .log_read = read_verification };
+    try t.expect(try c.DirectStorageGraph.step(t.allocator, &index, wal.log(), &read_work, &memo));
+    try t.expect(memo.called);
+    memo.called = false;
+    read_work.log_read.context.next_lsn = basis.cut.accepted.next_lsn;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.step(t.allocator, &index, wal.log(), &read_work, &memo));
+    try t.expect(!memo.called);
+    read_work = .{ .log_read = read_verification };
+    read_work.log_read.context.interpretation.object.object += 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.step(t.allocator, &index, wal.log(), &read_work, &memo));
+    try t.expect(!memo.called);
+    read_work = .{ .log_read = read_verification };
+    read_work.log_read.handle.owner.operation += 1;
+    try t.expectError(error.StreamReadConflict, c.DirectStorageGraph.step(t.allocator, &index, wal.log(), &read_work, &memo));
+    try t.expect(!memo.called);
+    var read_name: [96]u8 = undefined;
+    try objects.deleteObject(try s.LogRead.key(staged_read.source, &read_name));
+    read_work = .{ .log_read = read_verification };
+    try t.expectError(error.StreamReadMissing, c.DirectStorageGraph.step(t.allocator, &index, wal.log(), &read_work, &memo));
+    try t.expect(!memo.called);
+    verification.evidence.outcome.append.append.operation.operation += 1;
+    try t.expect(!std.meta.eql(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.evidence = evidence;
+    verification.descriptor.rows += 1;
+    try t.expect(!std.meta.eql(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.descriptor = descriptor;
+    const declared_scope = c.DirectStorageGraph.logDeclarationVerificationScope(evidence.declared);
+    var other_declaration = evidence.declared;
+    other_declaration.declaration.limits.read_rows += 1;
+    try t.expect(!std.meta.eql(declared_scope, c.DirectStorageGraph.logDeclarationVerificationScope(other_declaration)));
+    verification.context.next_lsn += 1;
+    verification.context.next_offset += 1;
+    try t.expectEqualDeep(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.hidden = .{ .containers = successor.batches, .cardinality = 1 };
+    try t.expect(!std.mem.eql(u8, &verified_scope, &try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.context.hidden = successor.hidden;
+    verification.context.next_offset = 0;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.next_offset = successor.next_offset;
+    verification.context.next_lsn = evidence.accepted().next_lsn - 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    verification.context.next_lsn = successor.next_lsn;
+    verification.context.interpretation.object.object += 1;
+    try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    // The catalog's existing resident page budget applies to graph reads too.
+    // Zero/one-page eviction changes I/O work, never the verified decision.
+    var graph_reads: [3]u64 = undefined;
+    for ([_]usize{ 0, 1, 8 }, &graph_reads) |resident_pages, *reads| {
+        const before = objects.range_reads;
+        try c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, resident_pages);
+        reads.* = objects.range_reads - before;
+    }
+    try t.expect(graph_reads[2] < graph_reads[1]);
+    try t.expect(graph_reads[1] <= graph_reads[0]);
+    // Verified evidence is local to one attempt. A later attempt must still
+    // read the provider and refuse loss, even after earlier cache hits.
+    const evidence_content = try s.LogEvidence.decodeReference(batch_page.entries[0].?.value);
+    const evidence_bytes = try t.allocator.alloc(u8, @intCast(evidence_content.bytes));
+    defer t.allocator.free(evidence_bytes);
+    var evidence_key: [96]u8 = undefined;
+    const evidence_path = try s.LogEvidence.key(evidence_content, &evidence_key);
+    _ = try catalog.data_objects.getRange(evidence_path, 0, @intCast(evidence_bytes.len), evidence_bytes);
+    try catalog.data_objects.delete(evidence_path);
+    try t.expectError(error.LogEvidenceMissing, c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, 8));
+    _ = try catalog.data_objects.putImmutable(evidence_path, evidence_bytes, evidence_content.sha256);
     const saved_bytes = try t.allocator.alloc(u8, @intCast(segment.bytes));
     defer t.allocator.free(saved_bytes);
     var segment_key: [96]u8 = undefined;
     const path = try s.LogSegment.segmentKey(segment, &segment_key);
     _ = try catalog.data_objects.getRange(path, 0, @intCast(saved_bytes.len), saved_bytes);
     try catalog.data_objects.delete(path);
+    for ([_]usize{ 0, 1, 8 }) |resident_pages| {
+        try t.expectError(error.LogSegmentMissing, c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, resident_pages));
+    }
     try t.expectError(error.LogSegmentMissing, catalog.settleTransaction(key, commit, .commit, 16, access.policy()));
     try t.expect((try catalog.inspectTransaction(key, access.policy())).observation == .preparing);
     _ = try catalog.data_objects.putImmutable(path, saved_bytes, segment.sha256);

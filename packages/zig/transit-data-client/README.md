@@ -237,3 +237,10 @@ and live pin. Explicit Stream expiry rejects new reads below the retained
 boundary; existing pins retain body storage until release. Permanent publication
 receipts remain inspectable after collection. These reader operations do not
 install capture mutation or SOURCE activation.
+
+The private [Exchange storage adapter](../transit-exchange/README.md#private-transactional-storage)
+also composes this package's common transaction session with signed Stream/KV,
+owned-original and progress operations. Its manifest, capture policy and reader
+lifecycle belong to Exchange; the database and this package do not interpret
+them. This composition adds no SOURCE evidence variant or installed effect
+dispatcher.

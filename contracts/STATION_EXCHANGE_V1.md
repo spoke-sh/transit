@@ -282,9 +282,10 @@ owners migrate together. Admission alone does not qualify connector migration.
 
 ## Offline transactional capture records
 
-The private `transit-exchange/src/transactional` module defines an **offline**
-capture/recovery model. It has no installed writer, transport, authorization
-endpoint or public SDK surface. It does not change the deployed layout above,
+The private `transit-exchange/src/transactional` pure root defines an **offline**
+capture/recovery model. Its separate storage root composes signed database
+operations as described below. Neither root installs a writer service, transport,
+authorization endpoint or public SDK surface. They do not change the deployed layout above,
 the current native definition, or the HTTP-only `SourceCapture.Evidence` type.
 Activation and incompatible stored-format replacement require a coordinated
 current-v1 cutover. Model acceptance establishes attribution and transition
@@ -341,7 +342,7 @@ Runtime active-owner and pending-page limits remain activation prerequisites.
 | Admission | Save exact original admission work and pending discovery before submission. Bind the E1 source to the sealed request; inspect the original mapping after uncertainty. | Installed Queue source verification, native PID/generation and effect admission |
 | Scheduling ACK | Persist the admitted effect and recovery route first. ACK neither dispatches nor releases the original payload read. | Queue settlement and separate retained-read owner |
 | Attempt | Record native authorization evidence before recording response chunks. Redelivery, an old authorization receipt and model state never authorize another send. | Native effect authority and current connector policy |
-| Chunk/seal | Prepare using original operation identities; commit each Stream append with descriptor/progress through one transaction. Resolve that transaction before publishing coverage. | Direct transaction, Stream and current metadata rights |
+| Chunk/seal | Commit each Stream append with prepared metadata through one transaction. Recover its original receipt and retained read, then atomically publish the receipt-derived descriptor and coverage. Seal only finalized coverage. | Direct transaction, Stream and current metadata rights |
 | Completion | Record authenticated native observation/cancellation/closure separately. Observed results require the exact response seal; a late seal cannot change `closed_unknown`. | Native observation/closure, then application completion transaction |
 | Holds | Register a pending dependency before exposure; acquire and release by original operations. Only an authoritative release receipt discharges the count. Retain permanent token identity. | Current holder/resource rights and storage graph owner |
 | Retirement | Require terminal capture and native work, completed caller disposition and no dependencies. Retirement changes availability, not retention policy or physical reachability. | Current control rights; separate policy/collector gates |
@@ -377,24 +378,85 @@ policy and child publication remain adapter obligations, with no automatic retry
 
 ### Storage integration handoff and proof limits
 
-E2.2/E2.3 must implement these bindings before the module can become a runtime:
+The private storage root implements original staging, common append/preparation,
+descriptor/coverage publication and finite owned reads. It uses existing generic
+roots: permanently retained `SOR1` originals, current/staged `CPR1` records,
+transaction-owned inputs, unlimited-retention Stream data, and native Stream/KV
+pins. Opaque references inside a KV value do not create graph edges. Reader
+cleanup releases only that reader's pins; capture pins and originals remain live.
 
-- Store original declaration/admission bytes using `DirectOwnedRecord` (`SOR1`)
-  and replace progress through `DirectProgressRecord` (`CPR1`) with original
-  tokens and expected revisions. Use the catalog's paged pending directory;
-  serialization alone is not persistence or discovery.
-- Supply a shared transaction for Stream append plus metadata/coverage updates,
-  and for hold-token plus aggregate-count changes. The current generic progress
-  replacement does not itself establish that cross-owner atomic composition.
-- Acquire and retain exact Stream reads, validate original record/cut bindings,
-  and recheck current rights after buffering, including empty and terminal reads.
-  Existing HTTP SOURCE capture storage is a precedent, not this implementation.
-- Register pending, sealed and held dependencies with `DirectStorageGraph`
-  before publication; preserve unknown release and original-admission payload
-  dependencies through collection. No graph registration is implemented here.
-- Persist the admitted binding before scheduling ACK, recover original native
-  attempts/outcomes after replacement, and independently release claim payloads.
+Native admission, scheduling ACK, caller/SOURCE/descendant holds, atomic hold
+counts and retirement remain E2.3 obligations. They must preserve accepted
+admission bytes and original attempts/outcomes before releasing claim payloads.
+Generic progress replacement does not establish these atomic boundaries.
 
-Independent byte fixtures, reducer traces and bounded-memory tests establish only
-this offline profile. Disk restart, process death, current authorization, GC,
-concurrent CAS, installed HTTP/RPC and SDK cutover require separate executed proof.
+Independent byte fixtures and reducer traces qualify only the offline model.
+The separate signed storage schedule exercises local disk, process replacement,
+current authorization, collection, stale writers and bounded capture growth.
+It uses synthetic response-attempt attribution and injects unavailable/quota
+responses separately from physical collection. It does not qualify native effect
+authorization, installed HTTP/RPC, SDK cutover or remote object storage.
+
+### Transactional capture publication
+
+`Publication.Preparation` binds the original capture and append operations,
+direction, ordinal, kind, byte offset/length/digest and optional response attempt.
+It contains no predicted Stream offset, receipt or read cut. A prepared head
+reserves the next member and its byte/member budget without advancing readable
+coverage. `Publication.Head` is a storage manifest, separate from the native
+admission, caller-hold and completion reducer. Response attribution is not an
+authorization receipt verified by this storage layer.
+
+The append and prepared head share a common Stream/KV transaction that verifies
+the complete expected head at its accepted cut and fences the KV row revision.
+A caller-supplied revision cannot authenticate fabricated coverage or seals.
+After resolving that original decision, the owner
+acquires a saved retained read and constructs the final `Chunk`. One guarded
+atomic KV mutation publishes the descriptor and accumulated coverage together. This
+order avoids including post-commit offsets in a pre-commit request. No reader
+may treat preparation, a stale recovery checkpoint or an absent reply as final
+coverage. A seal requires contiguous finalized members and the original terminal
+witness; it is immutable. Duplicate exact work resolves its original operation.
+
+The private storage profile uses a declared binary KV for manifest keys and a
+declared Stream with binary `member` and `payload` columns. Object definitions
+and capture identities determine keys, not names or worker identities. Both
+objects must occupy the same namespace. The profile requires
+unlimited Stream retention without key compaction while capture retirement is
+unimplemented. The live Stream root protects the append-to-pin interval; retained
+Stream pins protect descriptor cuts. Current metadata/Stream rights still apply
+to saved-original payloads, metadata, repeat reads and terminal results.
+
+Each saved work request owns a caller-reserved range of 32 consecutive operation
+identities. It also saves its account/token, source definitions and original
+expected head. Protected `SOR1` originals and guarded `CPR1` checkpoints retain
+recovery work; manifest rows remain the publication authority. Acquisition and
+release use distinct original operations and preserve separate outcomes. Reader
+closure releases its own pins, never the capture's storage lifetime.
+
+Slots 0..5 bind original staging, the append/preparation transaction and retained
+capture read. Slot 6 binds the atomic descriptor/head mutation. Save its exact
+binding and changes before dispatch; fence the prepared head's row revision,
+then observe that original receipt after uncertainty. An unrelated KV mutation
+does not invalidate the capture's prepared row or select another identity. A
+rejected shared batch never commits its successful prefix. After a lost completion
+checkpoint, the saved batch is observed again before choosing commit or abort.
+
+Reader work reserves its own operation range for staging, Stream acquisition,
+metadata pin and Stream release. A closing progress revision fences stale
+acquisition. Unknown acquisition is observed/cancelled through its original
+identity; cleanup records each verified release independently. A failed traversal
+cannot resume a previously returned prefix. New traversal starts at the beginning
+of the saved finite cut, with current rights checked after buffering even on
+empty or repeated terminal pages.
+
+Saved cleanup payloads remain guarded by both source read grants. Revocation
+leaves cleanup pending until those grants are restored; neither the saved
+original nor a retained pin bypasses current disclosure authority.
+
+Raw chunks and pure control records remain bounded to 64 KiB. Saved adapter
+bodies have a separate 512 KiB bound before guarded/base64 wrappers. Pending
+directory pages contain at most eight entries; reads return at most one owned
+chunk and scan at most 32 rows with a 256 KiB encoded-page budget. Callers supply
+bounded allocators and free returned bytes. Shared KV codecs and signed transport
+buffers are accounted separately from the pure model's 1 MiB scratch budget.

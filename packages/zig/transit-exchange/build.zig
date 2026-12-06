@@ -22,4 +22,15 @@ pub fn build(b: *std.Build) void {
     b.step("test-transactional", "Verify offline transactional capture records and recovery").dependOn(&run_transactional.step);
     test_step.dependOn(&run_transactional.step);
     check_step.dependOn(&transactional.step);
+    const data = b.dependency("transit_data_client", .{ .target = target, .optimize = optimize });
+    const storage = b.addModule("transit_exchange_storage", .{
+        .root_source_file = b.path("src/transactional/storage_root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "transit_protocol", .module = protocol.module("transit_protocol") }, .{ .name = "transit_data_client", .module = data.module("transit_data_client") } },
+    });
+    const storage_tests = b.addTest(.{ .root_module = storage });
+    b.step("test-storage", "Check private direct capture storage").dependOn(&b.addRunArtifact(storage_tests).step);
+    test_step.dependOn(&b.addRunArtifact(storage_tests).step);
+    check_step.dependOn(&storage_tests.step);
 }

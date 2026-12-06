@@ -12,6 +12,7 @@ pub const Id = enum {
     direct_named_resources,
     direct_kv,
     direct_state_transaction,
+    exchange_storage,
     direct_transaction_reads,
     managed_table,
     direct_queue_transfer,
@@ -76,6 +77,7 @@ const Spec = struct {
 };
 
 const specs = [_]Spec{
+    .{ .id = .exchange_storage, .path = "tests/catalog/exchange_storage.zig", .fixtures = &.{.direct_client_admin}, .packages = &.{ "transit_exchange_storage", "transit_backend_local" } },
     .{ .id = .direct_transaction_reads, .path = "tests/catalog/tables/direct_transaction_reads.zig", .fixtures = &.{.direct_state_transaction}, .packages = &.{ "transit_catalog", "transit_data_client" } },
     .{ .id = .direct_client_admin, .path = "tests/catalog/authorization/direct_client_admin.zig", .packages = &.{"transit_catalog"} },
     .{ .id = .catalog_query_support, .path = "tests/query/tables/catalog_query_support.zig", .fixtures = &.{ .growing_support, .table_authorization_support }, .packages = &.{ "transit_query", "transit_station" } },

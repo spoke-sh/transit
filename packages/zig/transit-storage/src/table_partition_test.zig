@@ -3754,6 +3754,16 @@ test "transaction preparation barrier and original decision survive disk reopen 
                 expected = try (try s.TableTransaction.load(t.allocator, objects.objectStore(), reference)).prepared(reference);
             } else if (restart == 1) {
                 try t.expectEqualDeep(expected, try table.prepareTransaction(frozen, 18, basis, state, access.guard()));
+                // Transaction control can reuse a validated prepared prefix;
+                // the hint retains the barrier and grants no ordinary reads.
+                const prepared_hint = try table.recoveryState();
+                try t.expect(prepared_hint.root.transaction != null);
+                try table.recoverSince(prepared_hint);
+                try t.expectEqualDeep(prepared_hint, try table.recoveryState());
+                try t.expectEqual(@as(u64, 0), table.recovery_work.replayed_frames);
+                table.options.transaction_control = false;
+                try t.expectError(error.TransactionPrepared, table.recoveryState());
+                table.options.transaction_control = true;
                 var bytes: [4096]u8 = undefined;
                 try t.expectError(error.TransactionPrepared, table.get(t.allocator, try key(1, &bytes), access.guard()));
                 try t.expectError(error.TransactionPrepared, table.apply(binding(&table, 9), &.{change(&second, 9)}, .point, access.guard()));

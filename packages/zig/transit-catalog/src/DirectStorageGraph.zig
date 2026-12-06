@@ -197,6 +197,62 @@ fn scope(value: anytype) ![32]u8 {
     std.json.Stringify.value(value, .{}, &writer) catch return error.StorageMaintenanceBudget;
     return r.hash(writer.buffered());
 }
+
+// Private, same-invocation identities do not need the collector's persisted
+// JSON representation. Hash owned fields without padding, pointers or a large
+// serialization buffer. Optional presence and union tags are part of the key.
+fn verificationFields(hash: *std.crypto.hash.sha2.Sha256, value: anytype) void {
+    const T = @TypeOf(value);
+    switch (@typeInfo(T)) {
+        .int => {
+            var bytes: [@divCeil(@bitSizeOf(T), 8)]u8 = undefined;
+            const Unsigned = @Int(.unsigned, @bitSizeOf(T));
+            std.mem.writeInt(@Int(.unsigned, bytes.len * 8), &bytes, @as(Unsigned, @bitCast(value)), .little);
+            hash.update(&bytes);
+        },
+        .bool => hash.update(&.{@intFromBool(value)}),
+        .@"enum" => verificationFields(hash, @as(u64, @backingInt(value))),
+        .optional => {
+            hash.update(&.{@intFromBool(value != null)});
+            if (value) |present| verificationFields(hash, present);
+        },
+        .array => |info| {
+            if (info.child == u8) hash.update(&value) else for (value) |element| verificationFields(hash, element);
+        },
+        .@"struct" => |info| inline for (info.field_names) |name| verificationFields(hash, @field(value, name)),
+        .@"union" => {
+            verificationFields(hash, std.meta.activeTag(value));
+            switch (value) {
+                inline else => |selected| verificationFields(hash, selected),
+            }
+        },
+        .void => {},
+        else => @compileError("Verification identities require owned, fixed-shape fields: " ++ @typeName(T)),
+    }
+}
+fn verificationScope(value: anytype) [32]u8 {
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
+    hash.update("transit.transaction.verification\x00" ++ @typeName(@TypeOf(value)) ++ "\x00");
+    verificationFields(&hash, value);
+    return hash.finalResult();
+}
+
+test "temporary verification identities distinguish optional placement and union tags without padding" {
+    const Pair = struct { first: ?u64, second: ?u64 };
+    try std.testing.expect(!std.meta.eql(verificationScope(Pair{ .first = 1, .second = null }), verificationScope(Pair{ .first = null, .second = 1 })));
+    const Choice = union(enum) { first: u64, second: u64 };
+    try std.testing.expect(!std.meta.eql(verificationScope(Choice{ .first = 1 }), verificationScope(Choice{ .second = 1 })));
+    const Padded = struct { short: u8, long: u64 };
+    var a: Padded = undefined;
+    var b: Padded = undefined;
+    @memset(std.mem.asBytes(&a), 0xaa);
+    @memset(std.mem.asBytes(&b), 0xbb);
+    a.short = 1;
+    a.long = 2;
+    b.short = 1;
+    b.long = 2;
+    try std.testing.expectEqualDeep(verificationScope(a), verificationScope(b));
+}
 fn markContent(workspace: anytype, key: []const u8, content: d.Content) !void {
     try workspace.mark(key, .{ .size = content.bytes, .sha256 = content.sha256 });
 }
@@ -274,7 +330,13 @@ fn logEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: anytyp
             try workspace.enqueue(.{ .queue_sidecar = .{ .context = context, .manifest = manifest } });
         },
         .batches, .receipts, .producer_receipts => {
-            const evidence = try s.LogEvidence.load(allocator, index.store, entry.value);
+            // A synchronous verifier can reuse fully decoded immutable evidence
+            // within its one decision attempt. Durable collectors keep their
+            // ordinary loads; context/entry checks below always execute.
+            const evidence = if (@hasDecl(@TypeOf(workspace.*), "loadLogEvidence"))
+                try workspace.loadLogEvidence(entry.value)
+            else
+                try s.LogEvidence.load(allocator, index.store, entry.value);
             try context.requireTarget(evidence.target());
             if (evidence.accepted().partition != context.partition or evidence.accepted().next_lsn > context.next_lsn) return error.InvalidLogStorageGraph;
             switch (kind) {
@@ -412,12 +474,64 @@ fn documentEntry(allocator: std.mem.Allocator, index: *s.TreeStore, workspace: a
     }
 }
 
+fn requireLogSegmentContext(value: @FieldType(Work, "log_segment")) !void {
+    const evidence = value.evidence;
+    try evidence.validate();
+    try value.context.requireTarget(evidence.target());
+    if (evidence.outcome != .append or evidence.accepted().partition != value.context.partition or evidence.accepted().next_lsn > value.context.next_lsn or evidence.outcome.append.next > value.context.next_offset or evidence.outcome.append.append.payload.bytes > s.LogPartitionRecord.max_batch_bytes) return error.InvalidLogStorageGraph;
+}
+
+/// Same-invocation verification identity, never a persisted collection mark.
+/// Check each enclosing cut before sharing immutable byte/visibility validation.
+/// Larger accepted frontiers do not change the descriptor, evidence or bitmap.
+pub fn logSegmentVerificationScope(value: @FieldType(Work, "log_segment")) ![32]u8 {
+    try requireLogSegmentContext(value);
+    return verificationScope(.{ .verified_log_segment = .{ .descriptor = value.descriptor, .evidence = value.evidence, .hidden = value.context.hidden } });
+}
+pub fn logDeclarationVerificationScope(value: s.LogDeclaration.Stored) [32]u8 {
+    return verificationScope(.{ .verified_log_declaration = value });
+}
+
+// A retained basis is reached through both the current root and frozen
+// transaction roots. Check each enclosing cut before sharing its complete
+// immutable subtree; keep every inherited dependency in the effective context.
+fn logReadContext(value: @FieldType(Work, "log_read"), basis: s.LogRead.Basis) !LogContext {
+    try value.context.requireTarget(basis.cut.target);
+    if (basis.cut.accepted.partition != value.context.partition or basis.cut.accepted.next_lsn >= value.context.next_lsn or basis.cut.next > value.context.next_offset) return error.InvalidLogStorageGraph;
+    var context = value.context;
+    context.interpretation = basis.cut.target.interpretation;
+    context.next_lsn = basis.cut.accepted.next_lsn;
+    context.next_offset = basis.cut.next;
+    context.segments = basis.segments;
+    context.hidden = basis.hidden;
+    return context;
+}
+
+/// Temporary verification only; the collector retains its original work scope.
+pub fn logReadVerificationScope(value: @FieldType(Work, "log_read"), basis: s.LogRead.Basis) ![32]u8 {
+    return verificationScope(.{ .verified_log_read = .{ .handle = value.handle, .basis = basis, .context = try logReadContext(value, basis) } });
+}
+
 /// Advance one cursor, directory slot, or bounded object. At most three child
 /// jobs are added. Caller publishes work, marks and this active cursor together;
 /// any error discards all private cursor/root changes from this step.
 pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog.Log, work: *Work, workspace: anytype) !bool {
     switch (work.*) {
-        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_segment, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
+        .log_segment => |value| {
+            // The synchronous verifier validates each enclosing cut and uses
+            // a normalized immutable-content scope. Avoid first serializing
+            // the unused full context. Durable collectors retain their exact
+            // existing scope and persisted-work representation.
+            if (@hasDecl(@TypeOf(workspace.*), "verifiedLogSegment")) {
+                if (try workspace.verifiedLogSegment(value)) return true;
+            } else if (try workspace.visited(try scope(work.*))) return true;
+        },
+        .log_declaration => |stored| {
+            if (@hasDecl(@TypeOf(workspace.*), "verifiedLogDeclaration")) {
+                if (try workspace.verifiedLogDeclaration(stored)) return true;
+            } else if (try workspace.visited(try scope(work.*))) return true;
+        },
+        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .queue_destination, .log_initialization, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
         else => {},
     }
     var key_buffer: [96]u8 = undefined;
@@ -1401,25 +1515,20 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         },
         .log_read => |*value| {
             const basis = try s.LogRead.load(allocator, index.store, value.handle);
-            try value.context.requireTarget(basis.cut.target);
-            if (basis.cut.accepted.partition != value.context.partition or basis.cut.accepted.next_lsn >= value.context.next_lsn or basis.cut.next > value.context.next_offset) return error.InvalidLogStorageGraph;
+            const context = try logReadContext(value.*, basis);
             const directories = [_]?s.TreeStore.pages.Reference{ basis.batches, basis.segments, basis.hidden.containers };
             const kinds = [_]LogIndexKind{ .batches, .pages_only, .bitmap };
             if (value.slot > directories.len + 1) return error.InvalidLogStorageGraph;
             if (value.slot == directories.len + 1) return true;
             if (value.slot == 0) {
-                if (try workspace.visited(try scope(work.*))) return true;
+                if (@hasDecl(@TypeOf(workspace.*), "verifiedLogRead")) {
+                    if (try workspace.verifiedLogRead(value.*, basis)) return true;
+                } else if (try workspace.visited(try scope(work.*))) return true;
                 try markContent(workspace, try s.LogRead.key(value.handle.source, &key_buffer), value.handle.source);
                 try workspace.enqueue(.{ .log_declaration = basis.declared });
                 value.slot += 1;
                 return false;
             }
-            var context = value.context;
-            context.interpretation = basis.cut.target.interpretation;
-            context.next_lsn = basis.cut.accepted.next_lsn;
-            context.next_offset = basis.cut.next;
-            context.segments = basis.segments;
-            context.hidden = basis.hidden;
             // Looking up a descriptor through this directory does not mark its
             // pages. Pins must retain both locator pages and pointed-to objects.
             if (directories[value.slot - 1]) |reference| {
@@ -1437,9 +1546,7 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         },
         .log_segment => |value| {
             const evidence = value.evidence;
-            try evidence.validate();
-            try value.context.requireTarget(evidence.target());
-            if (evidence.outcome != .append or evidence.accepted().partition != value.context.partition or evidence.accepted().next_lsn > value.context.next_lsn or evidence.outcome.append.next > value.context.next_offset or evidence.outcome.append.append.payload.bytes > s.LogPartitionRecord.max_batch_bytes) return error.InvalidLogStorageGraph;
+            try requireLogSegmentContext(value);
             var declaration = try s.LogDeclaration.load(allocator, index.store, evidence.declared);
             defer declaration.deinit();
             const output = try allocator.alloc(u8, @intCast(evidence.outcome.append.append.payload.bytes));

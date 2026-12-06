@@ -6,6 +6,7 @@
     .dependencies = .{
         .transit_station = .{ .path = "../transit-station" },
         .transit_protocol = .{ .path = "../transit-protocol" },
+        .transit_data_client = .{ .path = "../transit-data-client" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src" },
 }
