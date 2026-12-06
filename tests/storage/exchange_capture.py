@@ -146,6 +146,11 @@ def phase_runner(caller, endpoint, profile, root):
         measurements = [json.loads(line) for line in diagnostic.splitlines() if line.startswith("{")]
         memory = measurements[-1]
         assert 0 < memory["allocator_peak_bytes"] <= 32 * 1024 * 1024 and memory["allocator_live_bytes"] == 0, memory
+        # The runner retains stdout after the private successful installation
+        # is removed. Publish only phase names and numeric memory evidence.
+        print(json.dumps({"capture_phase": phase,
+                          "allocator_peak_bytes": memory["allocator_peak_bytes"],
+                          "allocator_live_bytes": memory["allocator_live_bytes"]}, sort_keys=True), flush=True)
         return measurements
 
     return run
@@ -171,8 +176,10 @@ def retention(caller, endpoint, profile, root, restart):
             state = json.loads(encoded[:-32])
             if state["phase"] == "complete" and not state["aborted"] and state["cuts"]["complete"]:
                 assert state["reclaimed_objects"] > 0, state
-                (root / "collection.json").write_text(json.dumps({key: state[key] for key in
-                    ("phase", "aborted", "inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}))
+                summary = {key: state[key] for key in
+                    ("phase", "aborted", "inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}
+                (root / "collection.json").write_text(json.dumps(summary))
+                print(json.dumps({"capture_collection": summary}, sort_keys=True), flush=True)
                 print(f"Exchange collection: {state['reclaimed_objects']} objects reclaimed with nine live publication/read boundaries.", flush=True)
                 break
         assert time.monotonic() < deadline, "Capture collection did not complete"
