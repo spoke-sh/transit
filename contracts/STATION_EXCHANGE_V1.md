@@ -450,6 +450,10 @@ cannot resume a previously returned prefix. New traversal starts at the beginnin
 of the saved finite cut, with current rights checked after buffering even on
 empty or repeated terminal pages.
 
+Saved cleanup payloads remain guarded by both source read grants. Revocation
+leaves cleanup pending until those grants are restored; neither the saved
+original nor a retained pin bypasses current disclosure authority.
+
 Raw chunks and pure control records remain bounded to 64 KiB. Saved adapter
 bodies have a separate 512 KiB bound before guarded/base64 wrappers. Pending
 directory pages contain at most eight entries; reads return at most one owned

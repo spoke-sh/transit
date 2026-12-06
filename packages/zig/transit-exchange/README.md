@@ -173,6 +173,9 @@ uncertain acquisitions. `deinit` only frees local memory. Preserve `Saved` and
 pending work while cleanup is unresolved. A metadata pin needs the exact saved
 position; concurrent metadata changes can require a newly prepared read after
 closing the old acquisition. Pins and snapshots never grant read permission.
+Saved cleanup records require both source read grants. Revocation leaves cleanup
+pending until those grants are restored; a retained pin cannot authorize its
+recovery payload's disclosure.
 
 This profile requires a binary KV and the exact two-column Stream schema in the
 same namespace, unlimited Stream retention and no key compaction. Ordinary live
