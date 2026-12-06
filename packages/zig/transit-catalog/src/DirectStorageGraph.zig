@@ -492,6 +492,26 @@ pub fn logDeclarationVerificationScope(value: s.LogDeclaration.Stored) [32]u8 {
     return verificationScope(.{ .verified_log_declaration = value });
 }
 
+// A retained basis is reached through both the current root and frozen
+// transaction roots. Check each enclosing cut before sharing its complete
+// immutable subtree; keep every inherited dependency in the effective context.
+fn logReadContext(value: @FieldType(Work, "log_read"), basis: s.LogRead.Basis) !LogContext {
+    try value.context.requireTarget(basis.cut.target);
+    if (basis.cut.accepted.partition != value.context.partition or basis.cut.accepted.next_lsn >= value.context.next_lsn or basis.cut.next > value.context.next_offset) return error.InvalidLogStorageGraph;
+    var context = value.context;
+    context.interpretation = basis.cut.target.interpretation;
+    context.next_lsn = basis.cut.accepted.next_lsn;
+    context.next_offset = basis.cut.next;
+    context.segments = basis.segments;
+    context.hidden = basis.hidden;
+    return context;
+}
+
+/// Temporary verification only; the collector retains its original work scope.
+pub fn logReadVerificationScope(value: @FieldType(Work, "log_read"), basis: s.LogRead.Basis) ![32]u8 {
+    return verificationScope(.{ .verified_log_read = .{ .handle = value.handle, .basis = basis, .context = try logReadContext(value, basis) } });
+}
+
 /// Advance one cursor, directory slot, or bounded object. At most three child
 /// jobs are added. Caller publishes work, marks and this active cursor together;
 /// any error discards all private cursor/root changes from this step.
@@ -1495,25 +1515,20 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
         },
         .log_read => |*value| {
             const basis = try s.LogRead.load(allocator, index.store, value.handle);
-            try value.context.requireTarget(basis.cut.target);
-            if (basis.cut.accepted.partition != value.context.partition or basis.cut.accepted.next_lsn >= value.context.next_lsn or basis.cut.next > value.context.next_offset) return error.InvalidLogStorageGraph;
+            const context = try logReadContext(value.*, basis);
             const directories = [_]?s.TreeStore.pages.Reference{ basis.batches, basis.segments, basis.hidden.containers };
             const kinds = [_]LogIndexKind{ .batches, .pages_only, .bitmap };
             if (value.slot > directories.len + 1) return error.InvalidLogStorageGraph;
             if (value.slot == directories.len + 1) return true;
             if (value.slot == 0) {
-                if (try workspace.visited(try scope(work.*))) return true;
+                if (@hasDecl(@TypeOf(workspace.*), "verifiedLogRead")) {
+                    if (try workspace.verifiedLogRead(value.*, basis)) return true;
+                } else if (try workspace.visited(try scope(work.*))) return true;
                 try markContent(workspace, try s.LogRead.key(value.handle.source, &key_buffer), value.handle.source);
                 try workspace.enqueue(.{ .log_declaration = basis.declared });
                 value.slot += 1;
                 return false;
             }
-            var context = value.context;
-            context.interpretation = basis.cut.target.interpretation;
-            context.next_lsn = basis.cut.accepted.next_lsn;
-            context.next_offset = basis.cut.next;
-            context.segments = basis.segments;
-            context.hidden = basis.hidden;
             // Looking up a descriptor through this directory does not mark its
             // pages. Pins must retain both locator pages and pointed-to objects.
             if (directories[value.slot - 1]) |reference| {

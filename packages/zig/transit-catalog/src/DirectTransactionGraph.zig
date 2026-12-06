@@ -181,6 +181,12 @@ const Verifier = struct {
     pub fn verifiedLogDeclaration(self: *@This(), value: s.LogDeclaration.Stored) !bool {
         return self.visited(Graph.logDeclarationVerificationScope(value));
     }
+    pub fn verifiedLogRead(self: *@This(), value: @FieldType(Graph.Work, "log_read"), basis: s.LogRead.Basis) !bool {
+        const identity = try Graph.logReadVerificationScope(value, basis);
+        if (self.contents.contains(identity)) return true;
+        self.frames.items[self.frames.items.len - 1].verified_content = identity;
+        return self.visited(identity);
+    }
     pub fn mark(self: *@This(), key: []const u8, expected: s.TransitObjectStore.ObjectMeta) !void {
         var identity_hash = std.crypto.hash.sha2.Sha256.init(.{});
         identity_hash.update(key);

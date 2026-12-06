@@ -542,6 +542,11 @@ fields, including optional presence and union tags, without repeated JSON
 serialization. Verified leaves need no additional traversal frames; misses
 still complete the owning graph checks before entering the cache. Persisted
 collection keys and work records retain their existing representation.
+The same verification cache reuses fully checked retained-read subgraphs across
+current and frozen transaction roots. Each enclosing cut is validated first;
+the key includes the read owner, complete basis and effective child context,
+including inherited archive and release-directory references. Only completed
+subgraphs enter the cache, and a missing basis still rejects before a cache hit.
 No entry survives the call
 or replaces current authorization, and missing or corrupt bytes fail validation.
 Graph index reads use the catalog's configured resident page budget within the

@@ -8803,6 +8803,8 @@
         "documentEntry()": "<inferred>",
         "fromFrame()": "<inferred>",
         "logEntry()": "<inferred>",
+        "logReadContext()": "<inferred>",
+        "logReadVerificationScope()": "<inferred>",
         "logSegmentVerificationScope()": "<inferred>",
         "markContent()": "<inferred>",
         "markDocumentBlob()": "<inferred>",
@@ -8815,7 +8817,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 682,
+        "try": 685,
         "catch": 1
       },
       "imports": [
@@ -10044,13 +10046,14 @@
         "Verifier.loadLogEvidence()": "<inferred>",
         "Verifier.mark()": "<inferred>",
         "Verifier.verifiedLogDeclaration()": "<inferred>",
+        "Verifier.verifiedLogRead()": "<inferred>",
         "Verifier.verifiedLogSegment()": "<inferred>",
         "Verifier.visited()": "<inferred>",
         "verifyLog()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 13,
+        "try": 14,
         "catch": 0
       },
       "imports": [
