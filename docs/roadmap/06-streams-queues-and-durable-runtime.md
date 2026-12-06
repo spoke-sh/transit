@@ -1536,23 +1536,23 @@ review is E2.2's durable append/seal/read implementation against these records.
 
 ##### E2.2 Next slice: durable capture storage and owned reads
 
-**Proposed implementation slice, 2026-12-05.** Deliver a private Exchange storage
-adapter that saves request/response chunks, publishes one verified seal per
-direction and reads exact owned bytes after replacement. Qualify it over the real
-local disk and signed direct-data owners, with transport dispatch absent. E2.1
-supplies the record/model basis; E1's installed acceptance remains open. This
-slice establishes storage behavior, not an installed connector runtime.
+**Private storage implementation, 2026-12-06.** The Exchange adapter saves
+request/response chunks, publishes one verified seal per direction and owns finite
+reads through signed direct-data operations. Its qualification target exercises
+local disk and replacement with transport dispatch absent. E2.1 supplies the
+record/model basis; E1's installed acceptance remains open. The acceptance items
+below require the complete executed storage schedule, not just adapter tests.
 
-**Contract correction to make first.** E2.1's `Chunk` commitment includes the
+**Publication contract.** E2.1's `Chunk` commitment includes the
 accepted Stream offset and retained cut. The shared transaction's
 [`log work summary`](../../packages/zig/transit-catalog/src/DirectTransactionLogWork.zig)
 deliberately supplies no public append receipt before commitment. Therefore the
 final chunk descriptor cannot be an input to that same append transaction.
-Refine the offline Exchange contract to distinguish **atomic append/preparation**
-from **atomic descriptor/coverage publication after original-result recovery**.
-Keep the E2.1 final descriptor/hash intact; add explicit preparation states and
-crash fixtures. This is a proposed contract refinement, not behavior already
-established by the merged model.
+The Exchange contract now distinguishes **atomic append/preparation** from
+**atomic descriptor/coverage publication after original-result recovery**. The
+E2.1 final descriptor/hash stays intact; explicit preparation states and crash
+fixtures cover the publication boundary. Existing native Exchange consumers and
+the shared current-v1 definition are unchanged.
 
 | Data and owner | Selected layout and authority |
 | --- | --- |
@@ -1593,7 +1593,9 @@ existing HTTP-only, already-sealed `SourceCapture.Evidence` profile.
    An incomplete prefix or failed read cannot resume against a different cut.
 5. Save and resolve original reader-release work on exhaustion, early close or
    failure. Acquisition and release have distinct saved identities and receipts;
-   keep unresolved cleanup discoverable. Capture storage roots remain
+   keep unresolved cleanup discoverable. Saved cleanup payloads require both
+   source read grants; after revocation cleanup remains pending until those
+   grants are restored. Capture storage roots remain
    live independently of reader closure; business holds, retirement and expiry
    policy are E2.3 work. Use unlimited retention for this initial profile and
    reject incompatible retention configuration; quotas cannot delete accepted
@@ -1613,17 +1615,17 @@ Concurrent service pools remain an activation decision after E2.3.
 
 **Logical commits and review artifacts:**
 
-- [ ] **Commit 1 — publication contract and storage mapping:** amend the offline
+- [x] **Commit 1 — publication contract and storage mapping:** amend the offline
   contract and independent fixtures for prepared/committed/finalized states,
   define KV keys and saved identities, and specify every root and authorization
   requirement. Map these to shared transaction, original/progress and pin APIs.
   Add any required neutral primitive before its adapter; incompatible existing
   wire/stored semantics require the repository's full current-v1 cutover.
-- [ ] **Commit 2 — durable writer and recovery:** implement original staging,
+- [x] **Commit 2 — durable writer and recovery:** implement original staging,
   common append/preparation, receipt recovery, fenced descriptor publication and
   sealing. Use paged pending recovery and preserve uncertain outcomes through
   restart. Keep stale `CPR1` checkpoints from regressing the authoritative head.
-- [ ] **Commit 3 — retained reader and storage lifetime:** implement owned pages,
+- [x] **Commit 3 — retained reader and storage lifetime:** implement owned pages,
   fixed seal/cut verification, current authorization and saved cleanup. Verify or
   extend generic graph traversal for all live preparation/read roots before
   claiming the writer collectible; do not defer this safety boundary to E2.3.
