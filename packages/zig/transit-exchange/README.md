@@ -108,6 +108,33 @@ See the [versioned contract](../../../contracts/STATION_EXCHANGE_V1.md). Run
 for publication composition, coverage, duplicate/conflict, quota/rollback,
 retirement and cleanup checks.
 
+## Offline transactional records
+
+The private [transactional root](src/transactional/root.zig) implements bounded
+capture records and a pure recovery model against `transit-protocol` alone.
+It does not import Station or Publication and is not exported as another public
+capture API. Current HTTP/RPC workers continue using the layout above.
+
+Original declarations freeze identities, definitions and limits. Incremental
+coverage verifies bytes and retained Stream attribution; seals require exact
+coverage and an adapter terminal witness. Pending records bind sealed requests
+to the existing Queue admission identity. The model separates native outcomes
+from capture completion, preserves original attempts across replacement, and
+keeps unresolved holds and releases visible. No transition authorizes dispatch.
+
+Each encoded control record and raw chunk is bounded to 64 KiB. Decode uses at
+most 1 MiB supplied scratch and returns values independent of that scratch/input;
+encoding uses supplied output. Coverage and progress contain no transcript or
+token array. The [offline contract](../../../contracts/STATION_EXCHANGE_V1.md#offline-transactional-capture-records)
+defines the atomicity, authorization and storage handoffs still required before
+activation. Model tests establish neither persisted recovery nor installed rights.
+
+The package's `test-transactional` target executes independent Python-generated
+canonical/hash vectors and replacement traces; `test` includes it alongside
+deployed Exchange tests, and `check` compiles both roots. The fixture generator
+in `src/transactional/fixtures.py` checks reproducibility by default and regenerates
+with `--write`. Repository orchestration belongs to the [test tasks](../../../tasks/README.md).
+
 
 Capture diagnostics identify the retained exchange when no effect intent exists,
 and the exact native effect once it exists. Their evidence is the saved owner

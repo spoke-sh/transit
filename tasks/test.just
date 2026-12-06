@@ -325,6 +325,11 @@ source-capture:
     cd packages/zig/transit-source-import && zig build process-fixture
     python3 -B tests/runner/launch.py tests/catalog/source_capture_process.py packages/zig/transit-source-import/zig-out/bin/transit-source-capture-fixture
 
+# Offline records/recovery only; no installed worker or storage qualification.
+exchange-transactional:
+    python3 -B packages/zig/transit-exchange/src/transactional/fixtures.py
+    cd packages/zig/transit-exchange && zig build test-transactional
+
 # Actual finite worker with disk capture, lost receipts and killed executor.
 http-worker:
     zig build test-http-worker

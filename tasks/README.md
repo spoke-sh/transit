@@ -257,6 +257,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::storage` | Launches isolated the native disk owner, tests conditional writes and bounded reads, then kills/restarts it and verifies recovery |
 | `just test::storage-segments` | Verifies segment range/selection budgets, all-codec cell ownership and direct Table cold/warm reads against a complete same-cut disk scan |
 | `just test::service` | Proves signed HTTP ingress, scoped/revoked reads, worker replacement and authority/storage restart on loopback |
+| `just test::exchange-transactional` | Checks independent capture bytes/hashes, offline recovery histories and fixed memory bounds; core lane, without installed storage/worker qualification |
 | `just test::callers` | Runs the actual counter and byte-log example binaries through the public client against the same node, including dropped commit responses, stale owners and restart recovery |
 | `just contract::generate`, `just check contracts` | Regenerates or checks the language-neutral JSON Schema derived from public Zig types and the definition-bound work-item command fixture |
 | `just test::capacity` | Linux/Docker proof of real disk pressure, reserved control progress, checkpoint/trim and restart on an owned ext4 image |

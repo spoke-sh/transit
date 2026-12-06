@@ -15423,6 +15423,154 @@
         "transit_station"
       ]
     },
+    "packages/zig/transit-exchange/src/transactional/Model.zig": {
+      "errors": {
+        "ExchangeBudget": 3,
+        "ExchangeClosed": 7,
+        "ExchangeDependency": 5,
+        "ExchangeOverflow": 6,
+        "ExchangeRetired": 1,
+        "ExchangeStaleRevision": 1,
+        "InvalidExchangeChunk": 1,
+        "InvalidExchangeCoverage": 2,
+        "InvalidExchangeOutcome": 3,
+        "InvalidExchangeProgress": 12
+      },
+      "outcomes": {
+        "Event": [
+          "chunk",
+          "seal",
+          "pending",
+          "admitted",
+          "attempt",
+          "outcome",
+          "hold",
+          "acknowledge",
+          "close_capture",
+          "complete",
+          "followup",
+          "retire"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Step.validate()": "<inferred>",
+        "apply()": "<inferred>",
+        "init()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 55,
+        "catch": 6
+      },
+      "imports": [
+        "Records.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-exchange/src/transactional/Records.zig": {
+      "errors": {
+        "ExchangeBudget": 1,
+        "ExchangeConflict": 4,
+        "ExchangeOverflow": 3,
+        "InvalidExchangeChunk": 2,
+        "InvalidExchangeCoverage": 4,
+        "InvalidExchangeHold": 3,
+        "InvalidExchangeIdentity": 2,
+        "InvalidExchangeLimits": 1,
+        "InvalidExchangeOutcome": 1,
+        "UnsupportedTransactionDomain": 1
+      },
+      "outcomes": {
+        "Direction": [
+          "request",
+          "response"
+        ],
+        "Hold.phase": [
+          "pending",
+          "held",
+          "releasing",
+          "released"
+        ],
+        "Hold.purpose": [
+          "caller",
+          "consumer",
+          "descendant"
+        ],
+        "Outcome.disposition": [
+          "observed",
+          "cancelled",
+          "closed_unknown"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Admitted.validate()": "<inferred>",
+        "Attempt.validate()": "<inferred>",
+        "Chunk.validate()": "<inferred>",
+        "Chunk.verify()": "<inferred>",
+        "Coverage.append()": "<inferred>",
+        "Coverage.initial()": "<inferred>",
+        "Hold.transition()": "<inferred>",
+        "Hold.validate()": "<inferred>",
+        "Limits.validate()": "<inferred>",
+        "Original.commitment()": "<inferred>",
+        "Original.validate()": "<inferred>",
+        "Outcome.validate()": "<inferred>",
+        "Pending.hash()": "<inferred>",
+        "Pending.require()": "<inferred>",
+        "Pending.validate()": "<inferred>",
+        "Seal.require()": "<inferred>",
+        "Seal.validate()": "<inferred>",
+        "hash()": "<inferred>",
+        "native()": "<inferred>",
+        "same()": "<inferred>",
+        "scoped()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 77,
+        "catch": 3
+      },
+      "imports": [
+        "std",
+        "transit_protocol"
+      ]
+    },
+    "packages/zig/transit-exchange/src/transactional/root.zig": {
+      "errors": {
+        "IncompatibleDefinition": 1,
+        "InvalidExchangeRecord": 2
+      },
+      "outcomes": {
+        "Record.body": [
+          "original",
+          "chunk",
+          "seal",
+          "pending",
+          "hold",
+          "progress",
+          "step"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Record.decode()": "<inferred>",
+        "Record.encode()": "<inferred>",
+        "Record.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 5,
+        "catch": 0
+      },
+      "imports": [
+        "Model.zig",
+        "Records.zig",
+        "std"
+      ]
+    },
     "packages/zig/transit-flight/src/Diagnostic.zig": {
       "errors": {
         "InvalidQueryDiagnostic": 2
