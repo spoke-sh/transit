@@ -3,6 +3,15 @@
   "profiles": {
     "fast": [
       {
+        "id": "transactional-exchange-fixtures",
+        "phase": "static",
+        "command": [
+          "python3",
+          "-B",
+          "packages/zig/transit-exchange/src/transactional/fixtures.py"
+        ]
+      },
+      {
         "id": "zig-dependency-controls",
         "phase": "tooling",
         "command": [

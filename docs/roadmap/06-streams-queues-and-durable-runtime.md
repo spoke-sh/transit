@@ -8,10 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** review and implement [E2.1's capture record and recovery
-model](#e21-next-slice-capture-records-and-recovery-model), reconciling E1's existing
-admission evidence first. Follow with E2's durable capture/pending-work owner and
-E3's installed HTTP journey. The first
+**Next delivery:** implement E2.2's durable append/seal/read owner against the
+[implemented E2.1 records and recovery model](#e21-next-slice-capture-records-and-recovery-model),
+then E2.3's pending-work/hold integration and E3's installed HTTP journey. E1's
+installed acceptance remains a separate prerequisite. The first
 checkpoint ends when one transactional caller survives worker/server replacement
 with exact captured bytes and an original terminal or explicitly unknown outcome.
 The [execution checkpoints](#execution-checkpoints) and
@@ -19,7 +19,7 @@ The [execution checkpoints](#execution-checkpoints) and
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1 is implemented but its acceptance remains open; E2–E6, F, G and H remain.
+E1 and offline E2.1 are implemented; E1 acceptance, E2.2/E2.3, E3–E6, F, G and H remain.
 Re-estimate from the E2 contract/storage work and E3 installed checkpoint, with
 actual review capacity and the M7 handoff. Subtasks below do not imply equal-sized
 PRs or elapsed-time estimates.
@@ -1389,7 +1389,7 @@ provide reusable storage/read mechanisms, but their trusted, already-sealed
 SOURCE profile is not installed Exchange capture. Specify the needed extension
 without importing Station or connector policy into the database.
 
-- [ ] **E2.1 Contract and independent fixtures:** implement the bounded records,
+- [x] **E2.1 Contract and independent fixtures:** implement the bounded records,
   transition model and independent fixtures in the [next-slice plan below](#e21-next-slice-capture-records-and-recovery-model).
   Specify atomic publication, saved recovery and required authorization before
   wiring storage or workers; include the current-v1 cutover if existing stored
@@ -1421,7 +1421,7 @@ No HTTP worker migration or public SDK activation is claimed by this checkpoint.
 
 ##### E2.1 Next slice: capture records and recovery model
 
-**Review proposal, 2026-12-05.** Deliver one implementation PR containing a
+**Implemented offline profile, 2026-12-05.** This slice delivers a
 transport-free Zig record/transition module and independently derived fixtures.
 Its observable result is deterministic acceptance or rejection of capture and
 recovery histories, with exact original identities and coverage commitments.
@@ -1470,56 +1470,57 @@ enforce current rights through their existing owners.
 
 **Implementation order and review artifacts:**
 
-- [ ] **Commit 1 — contract and fixtures:** extend the transactional foundation
+- [x] **Commit 1 — contract and fixtures:** extend the transactional foundation
   in [`STATION_EXCHANGE_V1`](../../contracts/STATION_EXCHANGE_V1.md) with the record
   table, transition/crash table, authorization-owner matrix and atomic boundaries.
   Mark this profile as offline until activation. Define canonical bytes and
   domain-separated coverage commitments with an independent fixture generator;
   retain its inputs and expected decisions, not only round-trip examples.
-- [ ] **Commit 2 — executable records and model:** implement bounded canonical
+- [x] **Commit 2 — executable records and model:** implement bounded canonical
   codecs, identity/conflict checks, incremental coverage and a pure transition
   validator in `transit-exchange`. It performs no clock, storage or network I/O
   and cannot grant dispatch permission. Validate immutable originals separately
   from replaceable progress; repeat matching operations without changing state
   and reject changed content under the same identity.
-- [ ] **Commit 3 — adversarial proof and integration handoff:** execute the
+- [x] **Commit 3 — adversarial proof and integration handoff:** execute the
   independent byte/state fixtures, replay interrupted/duplicated observations,
   and compile the module with only its declared neutral dependency. Record the
   exact SOR1/CPR1, Stream transaction, retained-read and storage-graph operations
   E2.2/E2.3 must supply, including any missing primitive and its owner. Update
   the package README, test inventory and milestone with the actual proof scope.
 
-For this slice's qualification profile, propose **64 KiB maximum raw chunk,
+This slice's executed qualification profile uses **64 KiB maximum raw chunk,
 64 KiB maximum encoded control record, 1 MiB scratch and 1 MiB owned output per
 step**. Process one chunk/transition at a time; keep coverage state independent
 of total bytes/members and reject arithmetic overflow. Freeze total byte/member
 and followup budgets in each original declaration, without imposing a fixed
 durable collection cardinality. Specify active-owner and recovery-page limits
 as required runtime configuration; E2.2/E2.3 must select and qualify those values
-before activating concurrent owners. These are proposed bounds, not current
-Exchange limits or measured runtime capacity.
+before activating concurrent owners. These are offline record/model bounds, distinct from deployed
+Exchange limits and measured runtime capacity.
 
 **Acceptance for this slice:**
 
-- [ ] Independent fixtures agree on canonical encodings, domain hashes, explicit
+- [x] Independent fixtures agree on canonical encodings, domain hashes, explicit
   empty capture, multi-chunk coverage and terminal outcomes. Reject foreign or
   missing definitions, scope/cut substitution, gaps, reorderings, corrupt/truncated
   bytes, changed originals and counter overflow.
-- [ ] Interruption traces preserve the original admission/effect/attempt across
+- [x] Interruption traces preserve the original admission/effect/attempt across
   lost replies and replacement. Queue redelivery cannot authorize another send;
   complete capture racing with native closure remains closed evidence. Duplicate
   observations are inert; progress cannot regress or refund followup budgets.
-- [ ] Hold traces reject publication without its required dependency, unresolved
+- [x] Hold traces reject publication without its required dependency, unresolved
   release treated as success, token reuse and retirement with active dependents.
   These are model obligations; storage graph enforcement remains unproved here.
-- [ ] Long incremental traces and limit-boundary fixtures stay within the fixed
+- [x] Long incremental traces and limit-boundary fixtures stay within the fixed
   scratch/output budgets, reject oversized inputs before unbounded allocation,
   and keep returned data valid after scratch reuse. Coverage validation does not
   retain the complete transcript.
-- [ ] Run the Exchange package tests and register the new suite in its owning
-  test task/lane. Run the repository PR baseline and affected committed-HEAD
-  clean lane before pushing implementation. Add contract/generated-consumer
-  checks if public definitions change. Record all results and their limits.
+- [x] Run the Exchange package tests and register `test::exchange-transactional`
+  in the core lane, with the independent generator in fast checks.
+
+The implementation PR records the repository baseline and committed-HEAD core
+qualification separately. Those gates do not establish installed capture proof.
 
 **Compatibility and stop condition.** Keep this unused internal module separate
 from the current deployed profile. Any change to existing wire, stored or ABI
@@ -2065,6 +2066,37 @@ does not save originals, ACK scheduling inputs or dispatch network effects.
 E3's installed transactional HTTP journey, E4–E6, public activation (F), Table
 work (G) and final qualification (H) remain pending. Existing native-turn
 Exchange consumers remain supported. E1 does not complete connector migration.
+
+### E2.1 offline records and recovery model
+
+The [private transactional Exchange module](../../packages/zig/transit-exchange/src/transactional/root.zig)
+implements bounded canonical records, incremental byte/cut coverage and a pure
+transition model using only `transit-protocol`. The
+[contract](../../contracts/STATION_EXCHANGE_V1.md#offline-transactional-capture-records)
+owns exact encoding, atomicity/authority obligations and the E2.2/E2.3 handoff.
+The public profile and shared native definition are unchanged.
+
+Executed component checks include the full Exchange package tests and
+`test::exchange-transactional`: independent Python canonical/hash fixtures,
+four explicit success/failure/replacement traces, changed-identity/corrupt-cut
+controls, checked overflow and 16 MiB incremental capture using bounded scratch
+and output. The fixture generator, task-ownership regressions and CI runner
+controls pass. The implementation PR records final baseline/clean-lane results;
+these component checks do not establish disk, installed authorization or GC proof.
+
+E1 source reconciliation identifies the original-attempt/replacement/collection
+case in [core tests](../../packages/zig/transit-core/src/growing_test.zig), physical
+admission/completion faults in the [installed direct service driver](../../tests/storage/tables/direct_table_service.py),
+and the private behavior replacement schedules in
+[`station-transaction`](../../tests/runtime/station/transactional.py). E2.1 reuses
+E1's exact neutral commitment and source types; its byte fixtures do not substitute
+for those installed schedules or close E1 acceptance.
+
+The remaining seam is concrete: generic SOR1/CPR1 storage and pending discovery
+exist, but atomic Stream append/metadata publication, per-token hold/count
+updates, exact retained reads and graph registration still need their Exchange
+composition. Model restoration is an in-memory serialization test; no worker,
+public SDK or installed capture path is activated by this slice.
 
 ### Delivered foundation and remaining gaps
 

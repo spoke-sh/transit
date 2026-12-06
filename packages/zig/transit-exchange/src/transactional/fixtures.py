@@ -47,7 +47,8 @@ def vectors():
         return dict(definition=DEFINITION, interpretation=definition(number), partition=0)
 
     capture = operation(2**63 + 11)
-    original = dict(capture=capture, caller=9, input=8, protocol=1,
+    original = dict(capture=capture, caller=9,
+                    input=dict(target=partition(6), operation=operation(50), ordinal=0), protocol=1,
                     metadata=definition(1), stream=partition(2), outbox=partition(3),
                     destination=definition(4), policy=definition(5), deadline_ms=10000,
                     parent=None, limits=dict(chunk_bytes=65536, bytes=1048576, chunks=100000, followups=1))

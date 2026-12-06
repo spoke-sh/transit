@@ -303,7 +303,7 @@ canonical JSON, following the existing protocol hash convention.
 
 | Body | Immutable meaning |
 | --- | --- |
-| `original` | Scoped capture operation, caller/input, protocol, exact metadata/Stream/outbox/destination/policy definitions, deadline, parent and finite chunk/byte/followup limits. Credentials remain references outside this record. |
+| `original` | Scoped capture operation, caller PID and original Queue input record (exact partition/definition, append operation and ordinal), protocol, exact metadata/Stream/outbox/destination/policy definitions, deadline, parent and finite chunk/byte/followup limits. Credentials remain references outside this record. |
 | `chunk` | Original capture, request/response direction, ordinal, kind, byte offset/length/digest, original Stream record, logical offset and exact retained cut. Empty chunks require the SHA-256 of empty bytes. |
 | `seal` | Original capture/direction, total chunks/bytes, ordered coverage hash and nonempty adapter terminal-witness content reference. Empty bodies still require an explicit chunk. |
 | `pending` | Original capture and sealed request, committed Queue source and its E1 commitment, and content reference to the exact saved admission bytes. Source verification remains with the installed Queue owner. |

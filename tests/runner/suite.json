@@ -37,6 +37,7 @@
       "test::compute",
       "test::client-abi",
       "test::station",
+      "test::exchange-transactional",
       "test::storage",
       "test::service",
       "test::authorization",

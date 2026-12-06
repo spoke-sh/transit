@@ -42,7 +42,7 @@ pub const Limits = struct {
 pub const Original = struct {
     capture: d.Operation,
     caller: u64,
-    input: u64,
+    input: q.RecordIdentity,
     protocol: u32,
     metadata: d.Definition,
     stream: q.Partition,
@@ -56,11 +56,12 @@ pub const Original = struct {
     pub fn validate(self: Original) !void {
         try self.capture.validate();
         try native(self.caller);
-        try native(self.input);
+        try self.input.validate();
+        try same(self.input.operation.scope, self.capture.scope);
         try self.limits.validate();
         try self.stream.validate();
         try self.outbox.validate();
-        const definitions = [_]d.Definition{ self.metadata, self.stream.interpretation, self.outbox.interpretation, self.destination, self.policy };
+        const definitions = [_]d.Definition{ self.metadata, self.stream.interpretation, self.outbox.interpretation, self.destination, self.policy, self.input.target.interpretation };
         for (definitions, 0..) |definition, i| {
             try definition.validate();
             try same(definition.object.scope, self.capture.scope);
