@@ -132,6 +132,52 @@ class Faults:
         return label
 
 
+def phase_runner(caller, endpoint, profile, root):
+    def run(phase, timeout):
+        print(f"Exchange phase: {phase}", flush=True)
+        log = root / (phase + ".stderr")
+        with log.open("wb") as output:
+            result = subprocess.run([caller, endpoint, phase, str(profile)], stdout=subprocess.PIPE, stderr=output, timeout=timeout)
+        diagnostic = log.read_text()
+        assert result.returncode == 0, (phase, diagnostic)
+        measurements = [json.loads(line) for line in diagnostic.splitlines() if line.startswith("{")]
+        memory = measurements[-1]
+        assert 0 < memory["allocator_peak_bytes"] <= 32 * 1024 * 1024 and memory["allocator_live_bytes"] == 0, memory
+        return measurements
+
+    return run
+
+
+def retention(caller, endpoint, profile, root, restart):
+    run = phase_runner(caller, endpoint, profile, root)
+    run("retention-prepare", 600)
+    restart(maintenance=True)
+    deadline = time.monotonic() + 1800
+    checkpoint = root / "native" / ".data-collection"
+    while not checkpoint.exists():
+        assert time.monotonic() < deadline, "Capture collection did not start"
+        time.sleep(.1)
+    # The service creates the authorized cut. Drain its ordinary bounded mark
+    # steps with the exclusive disk owner, then let the service establish the
+    # real-time fence and perform the sweep. Preserve the same overall deadline.
+    restart(maintenance=True, mark_seconds=max(1, deadline - time.monotonic()))
+    while True:
+        if checkpoint.exists():
+            encoded = checkpoint.read_bytes()
+            assert hashlib.sha256(encoded[:-32]).digest() == encoded[-32:]
+            state = json.loads(encoded[:-32])
+            if state["phase"] == "complete" and not state["aborted"] and state["cuts"]["complete"]:
+                assert state["reclaimed_objects"] > 0, state
+                (root / "collection.json").write_text(json.dumps({key: state[key] for key in
+                    ("phase", "aborted", "inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}))
+                print(f"Exchange collection: {state['reclaimed_objects']} objects reclaimed with nine live publication/read boundaries.", flush=True)
+                break
+        assert time.monotonic() < deadline, "Capture collection did not complete"
+        time.sleep(.1)
+    restart(inspect=True)
+    run("retention-recover", 600)
+
+
 def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
     for phase in ("prepare", "recover", "verify", "reader-open", "reader-read", "reader-close"):
         for attempt in range(24):
@@ -162,44 +208,7 @@ def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
     assert faults.refused == ["StorageQuota", "AuthorityUnavailable"]
     assert faults.killed == 2
     print(f"Exchange capture: {len(expected)} lost verified replies, process replacements, exact sealed bytes and saved cleanup passed.", flush=True)
-    def run(phase, timeout):
-        print(f"Exchange phase: {phase}", flush=True)
-        log = root / (phase + ".stderr")
-        with log.open("wb") as output:
-            result = subprocess.run([caller, endpoint, phase, str(profile)], stdout=subprocess.PIPE, stderr=output, timeout=timeout)
-        diagnostic = log.read_text()
-        assert result.returncode == 0, (phase, diagnostic)
-        measurements = [json.loads(line) for line in diagnostic.splitlines() if line.startswith("{")]
-        memory = measurements[-1]
-        assert 0 < memory["allocator_peak_bytes"] <= 32 * 1024 * 1024 and memory["allocator_live_bytes"] == 0, memory
-        return measurements
-
-    run("retention-prepare", 600)
-    restart(maintenance=True)
-    deadline = time.monotonic() + 1800
-    checkpoint = root / "native" / ".data-collection"
-    while not checkpoint.exists():
-        assert time.monotonic() < deadline, "Capture collection did not start"
-        time.sleep(.1)
-    # The service creates the authorized cut. Drain its ordinary bounded mark
-    # steps with the exclusive disk owner, then let the service establish the
-    # real-time fence and perform the sweep. Preserve the same overall deadline.
-    restart(maintenance=True, mark_seconds=max(1, deadline - time.monotonic()))
-    while True:
-        if checkpoint.exists():
-            encoded = checkpoint.read_bytes()
-            assert hashlib.sha256(encoded[:-32]).digest() == encoded[-32:]
-            state = json.loads(encoded[:-32])
-            if state["phase"] == "complete" and not state["aborted"] and state["cuts"]["complete"]:
-                assert state["reclaimed_objects"] > 0, state
-                (root / "collection.json").write_text(json.dumps({key: state[key] for key in
-                    ("phase", "aborted", "inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}))
-                print(f"Exchange collection: {state['reclaimed_objects']} objects reclaimed with nine live publication/read boundaries.", flush=True)
-                break
-        assert time.monotonic() < deadline, "Capture collection did not complete"
-        time.sleep(.1)
-    restart(inspect=True)
-    run("retention-recover", 600)
+    run = phase_runner(caller, endpoint, profile, root)
     run("conflicts", 180)
     run("growth", 3600)
     restart()
@@ -210,7 +219,7 @@ def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
             digest.update(bytes((i * 73 + ordinal * 29 + 19) % 256 for i in range(length)))
         actual = next(value for value in observations if value.get("capture_direction") == direction)
         assert actual == dict(capture_direction=direction, chunks=len(lengths), bytes=sum(lengths), sha256=digest.hexdigest()), actual
-    print(f"Exchange capture: local collection, 16 MiB request, explicit-empty/multi-chunk response and bounded allocator passed: {observations[-1]}", flush=True)
+    print(f"Exchange capture: 16 MiB request, explicit-empty/multi-chunk response and bounded allocator passed: {observations[-1]}", flush=True)
     run("access-prepare", 180)
     for kind in ("first", "terminal", "empty"):
         for source in ("metadata", "stream"):

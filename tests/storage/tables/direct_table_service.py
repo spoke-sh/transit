@@ -218,9 +218,9 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("exchange-storage", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("exchange-storage", "exchange-retention", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage"):
+    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention"):
         assert len(artifacts) in (0, 1)
     else:
         assert len(artifacts) == (2 if mode in ("abi", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("log-baseline", "managed-board", "managed-board-browser") else 0)
@@ -246,9 +246,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("exchange-storage", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("exchange-storage", "exchange-retention", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
-        if mode in ("resource-growth", "exchange-storage"):
+        if mode in ("resource-growth", "exchange-storage", "exchange-retention"):
             # Match the installed native cache. The 139 live resources still
             # exceed this cache; Exchange holds nine captures across publication
             # boundaries and separately reads 16 MiB through bounded pages.
@@ -842,7 +842,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
-            if mode == "exchange-storage":
+            if mode in ("exchange-storage", "exchange-retention"):
                 assert len(artifacts) == 1
                 def exchange_restart(maintenance=False, inspect=False, mark_seconds=None):
                     nonlocal authority
@@ -861,7 +861,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                         settings.pop("storage", None)
                     config.write_text(json.dumps(settings))
                     authority = start()
-                exchange_capture.exercise(artifacts[0], endpoint, profile, root, exchange_faults, exchange_restart, url)
+                if mode == "exchange-retention":
+                    exchange_capture.retention(artifacts[0], endpoint, profile, root, exchange_restart)
+                else:
+                    exchange_capture.exercise(artifacts[0], endpoint, profile, root, exchange_faults, exchange_restart, url)
                 return
             if mode == "automatic-queue-transfer":
                 subprocess.run([caller, endpoint, mode + "-prepare", str(profile)], check=True, timeout=180)
@@ -1619,6 +1622,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
 
 
 def main_with_callers(peers=None):
+    # Hold the same nine live boundaries in a fresh installation; completed
+    # fault-schedule journals are unrelated to this reachability proof.
+    if len(sys.argv) > 3 and sys.argv[3] == "exchange-storage":
+        run(sys.argv[1], sys.argv[2], "exchange-retention", *sys.argv[4:])
     run(*sys.argv[1:], peers=peers)
     # The ordinary direct-service gate includes the Queue schedule with a
     # separate physical directory and clock policy. Focused modes stay focused.
