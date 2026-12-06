@@ -135,6 +135,59 @@ deployed Exchange tests, and `check` compiles both roots. The fixture generator
 in `src/transactional/fixtures.py` checks reproducibility by default and regenerates
 with `--write`. Repository orchestration belongs to the [test tasks](../../../tasks/README.md).
 
+## Private transactional storage
+
+The separate `transit_exchange_storage` module composes the signed database
+owners through `transit-data-client`. It has no Station dependency, scheduler or
+effect dispatch. Existing HTTP/RPC workers still use the deployed API above.
+
+`Store.stage` saves exact original work before mutation. Replacements call
+`Store.step` with the same key; an absent reply never selects a new append.
+The declared Stream stores one raw chunk per row. A common transaction publishes
+that append and a prepared KV head. Original append/read receipts then supply the
+offset and retained cut for a second transaction publishing descriptor and
+coverage. A rejected batch aborts; its successfully evaluated prefix cannot be
+committed accidentally. Seals atomically publish the original witness and head.
+
+The caller reserves 32 consecutive operation IDs per work request. Five final
+publication attempts fit that range; a new attempt follows only a verified abort
+and completed transaction cleanup. Exhaustion returns
+`ExchangePublicationCapacity` with the accepted preparation still pending.
+`Store.pending` traverses the existing account directory in eight-entry pages;
+callers must distinguish its guarded work formats from other account work.
+
+`Reader.prepare` describes a finite sealed view. Persist `Saved`, call `stage`
+before acquisition, and repeat `open` until ready. `next` returns at most one
+64 KiB chunk with bytes owned by the supplied output allocator. Free those bytes
+after use. Empty traversal pages have no member; an explicitly captured empty
+chunk has a member and zero bytes. Completion requires exact ordered coverage,
+the stored terminal witness and finite Stream exhaustion. Each page rechecks
+both objects' current read rights after buffering. A failed reader cannot resume
+its earlier prefix. Reopening starts a new traversal of the same saved view.
+
+`close` separately saves and resolves Stream and KV pin cleanup, including
+uncertain acquisitions. `deinit` only frees local memory. Preserve `Saved` and
+pending work while cleanup is unresolved. A metadata pin needs the exact saved
+position; concurrent metadata changes can require a newly prepared read after
+closing the old acquisition. Pins and snapshots never grant read permission.
+
+This profile requires a binary KV and the exact two-column Stream schema in the
+same namespace, unlimited Stream retention and no key compaction. Ordinary live
+Stream roots protect append preparation; registered Stream/KV pins protect
+published descriptors and finite reads. Guarded `SOR1` originals are retained
+permanently, and `CPR1` tracks bounded recovery checkpoints. Completion does not
+release capture pins or retire originals. Caller/SOURCE/descendant holds,
+retirement and native admission composition remain separate work.
+
+Saved bodies are bounded to 512 KiB before the generic guarded wrappers. Adapter
+scratch is reused; shared encoded rows, KV codecs and transport buffers have
+their own bounds. The pure model's 1 MiB limit is not a whole-client memory claim.
+The storage schedule applies a 32 MiB allocator budget to the adapter and signed
+client and checks a 16 MiB request plus explicit-empty/multi-chunk response.
+See the [storage schedule](../../../tests/storage/exchange_capture.py) for exact
+fault, collection, authorization and ownership assertions. Its qualification is
+local disk only; it does not install a connector or qualify a remote object tier.
+
 
 Capture diagnostics identify the retained exchange when no effect intent exists,
 and the exact native effect once it exists. Their evidence is the saved owner

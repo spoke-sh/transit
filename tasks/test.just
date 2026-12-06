@@ -330,6 +330,11 @@ exchange-transactional:
     python3 -B packages/zig/transit-exchange/src/transactional/fixtures.py
     cd packages/zig/transit-exchange && zig build test-transactional
 
+# Private direct-data capture, current rights, local disk and recovery roots.
+exchange-storage:
+    cd packages/zig/transit-exchange && zig build test-storage
+    zig build test-exchange-storage -Doptimize=ReleaseSafe
+
 # Actual finite worker with disk capture, lost receipts and killed executor.
 http-worker:
     zig build test-http-worker

@@ -66,6 +66,7 @@
       "test::local-catalog",
       "test::direct-table-service",
       "test::direct-kv",
+      "test::exchange-storage",
       "test::direct-state-transaction",
       "test::direct-mixed-transaction",
       "test::station-transaction",

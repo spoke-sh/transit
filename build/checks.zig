@@ -1600,6 +1600,23 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_table_client.root_module.addImport("fixture_direct_queue", test_modules.get(.direct_queue));
     direct_table_client.root_module.addImport("fixture_direct_kv", test_modules.get(.direct_kv));
     direct_table_client.root_module.addImport("fixture_direct_state_transaction", test_modules.get(.direct_state_transaction));
+    const exchange_storage_caller = b.addExecutable(.{ .name = "transit-exchange-storage-proof", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/catalog/exchange_storage_main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") }, .{ .name = "fixture_exchange_storage", .module = test_modules.get(.exchange_storage) } },
+    }) });
+    const exchange_storage = b.addSystemCommand(&.{ "python3", "-B" });
+    exchange_storage.addFileArg(b.path("tests/runner/launch.py"));
+    exchange_storage.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
+    exchange_storage.addArtifactArg(authority_fixture);
+    exchange_storage.addArtifactArg(direct_table_client);
+    exchange_storage.addArg("exchange-storage");
+    exchange_storage.addArtifactArg(exchange_storage_caller);
+    exchange_storage.has_side_effects = true;
+    exchange_storage.stdio = .inherit;
+    b.step("test-exchange-storage", "Prove signed transactional capture storage and retained reads on disk").dependOn(&exchange_storage.step);
+    b.step("test-exchange-storage-build", "Compile the independent capture proof caller").dependOn(&exchange_storage_caller.step);
     direct_table_client.root_module.addImport("fixture_direct_queue_transfer", test_modules.get(.direct_queue_transfer));
     direct_table_client.root_module.addImport("fixture_direct_log_token", test_modules.get(.direct_log_token));
     direct_table_client.root_module.addImport("fixture_log_runtime", test_modules.get(.log_runtime));
@@ -2245,6 +2262,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("growing-capacity-proof", "Install the growing physical pressure proof driver").dependOn(&b.addInstallArtifact(growing_capacity, .{}).step);
     build_test_step.dependOn(&growing_capacity.step);
     test_modules.wire(&.{
+        .{ .name = "transit_exchange_storage", .module = b.dependency("transit_exchange", .{ .target = target, .optimize = optimize }).module("transit_exchange_storage") },
         .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
         .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
         .{ .name = "transit_memory", .module = b.dependency("transit_memory", .{ .target = target, .optimize = optimize }).module("transit_memory") },

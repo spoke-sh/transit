@@ -218,9 +218,9 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("exchange-storage", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode in ("state-transaction", "mixed-transaction", "station-transaction"):
+    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage"):
         assert len(artifacts) in (0, 1)
     else:
         assert len(artifacts) == (2 if mode in ("abi", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("log-baseline", "managed-board", "managed-board-browser") else 0)
@@ -246,11 +246,12 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("exchange-storage", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
-        if mode == "resource-growth":
+        if mode in ("resource-growth", "exchange-storage"):
             # Match the installed native cache. The 139 live resources still
-            # exceed both this cache and the direct catalog's 16 eight-entry pages.
+            # exceed this cache; Exchange holds nine captures across publication
+            # boundaries and separately reads 16 MiB through bounded pages.
             settings["resident_pages"] = 8
         config.write_text(json.dumps(settings))
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -325,6 +326,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         board_fault = {"next": None, "accepted": []}
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
+        from storage import exchange_capture
+        exchange_faults = exchange_capture.Faults(root) if mode == "exchange-storage" else None
         managed_pages = set()
         computation_reads = []
         computation_inspecting = False
@@ -345,6 +348,16 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 nonlocal growth_sequence, authority
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 envelope = json.loads(body)
+                if exchange_faults is not None:
+                    refusal = exchange_faults.refuse(envelope)
+                    if refusal:
+                        data = json.dumps({"err": refusal}).encode()
+                        self.send_response(503)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
                 if computation_inspecting and self.path == "/table/v1":
                     assert len(computation_reads) < 1024
                     computation_reads.extend(envelope["action"])
@@ -426,6 +439,19 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     connection.request("POST", self.path, body, headers)
                     response = connection.getresponse()
                     data = response.read()
+                    if exchange_faults is not None and response.status == 200:
+                        data = exchange_faults.transform(envelope, data)
+                    exchange_phase = exchange_faults.select(envelope, data) if exchange_faults is not None and response.status == 200 else None
+                    if exchange_phase:
+                        authority.kill()
+                        assert authority.wait(timeout=15) == -signal.SIGKILL
+                        authority = start()
+                        if exchange_phase in ("append-commit", "metadata-pin"):
+                            exchange_faults.kill_caller()
+                            return
+                        parsed = json.loads(data)
+                        parsed["context"][0] ^= 1
+                        data = json.dumps(parsed).encode()
                     if application_faults is not None and response.status == 200:
                         application_phase = application_faults.select(envelope, data)
                         if application_phase:
@@ -816,6 +842,25 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
+            if mode == "exchange-storage":
+                assert len(artifacts) == 1
+                def exchange_restart(maintenance=False, inspect=False):
+                    nonlocal authority
+                    authority.kill()
+                    assert authority.wait(timeout=15) == -signal.SIGKILL
+                    if inspect:
+                        subprocess.run([artifacts[0], str(root / "native"), "physical", str(profile)], check=True, timeout=180)
+                    if maintenance:
+                        settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 5, "operation_timeout_ms": 10000}
+                        settings["storage"] = {"maintenance": {"collection_every_records": 1,
+                                                "flush": {"enabled": True, "rows": 1}, "archive": {"enabled": True}, "compact": True}}
+                    else:
+                        settings.pop("maintenance", None)
+                        settings.pop("storage", None)
+                    config.write_text(json.dumps(settings))
+                    authority = start()
+                exchange_capture.exercise(artifacts[0], endpoint, profile, root, exchange_faults, exchange_restart, url)
+                return
             if mode == "automatic-queue-transfer":
                 subprocess.run([caller, endpoint, mode + "-prepare", str(profile)], check=True, timeout=180)
                 saved_path = Path(str(profile) + "." + mode)
