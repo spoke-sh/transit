@@ -144,6 +144,14 @@ const Verifier = struct {
         return record;
     }
     pub fn enqueue(self: *@This(), work: Graph.Work) !void {
+        // Repeated immutable leaves need no traversal frame after complete
+        // verification. Validate each segment's enclosing cut before a hit;
+        // a miss still follows Graph.step and remembers only completed work.
+        switch (work) {
+            .log_segment => |value| if (self.contents.contains(try Graph.logSegmentVerificationScope(value))) return,
+            .log_declaration => |value| if (self.contents.contains(Graph.logDeclarationVerificationScope(value))) return,
+            else => {},
+        }
         if (self.child_count == self.children.len) return error.InvalidTransactionGraph;
         self.children[self.child_count] = work;
         self.child_count += 1;
@@ -169,6 +177,9 @@ const Verifier = struct {
         if (self.contents.contains(identity)) return true;
         self.frames.items[self.frames.items.len - 1].verified_content = identity;
         return false;
+    }
+    pub fn verifiedLogDeclaration(self: *@This(), value: s.LogDeclaration.Stored) !bool {
+        return self.visited(Graph.logDeclarationVerificationScope(value));
     }
     pub fn mark(self: *@This(), key: []const u8, expected: s.TransitObjectStore.ObjectMeta) !void {
         var identity_hash = std.crypto.hash.sha2.Sha256.init(.{});

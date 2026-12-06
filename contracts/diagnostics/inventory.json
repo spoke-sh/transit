@@ -8815,7 +8815,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 679,
+        "try": 682,
         "catch": 1
       },
       "imports": [
@@ -10043,13 +10043,14 @@
         "Verifier.enqueue()": "<inferred>",
         "Verifier.loadLogEvidence()": "<inferred>",
         "Verifier.mark()": "<inferred>",
+        "Verifier.verifiedLogDeclaration()": "<inferred>",
         "Verifier.verifiedLogSegment()": "<inferred>",
         "Verifier.visited()": "<inferred>",
         "verifyLog()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 12,
+        "try": 13,
         "catch": 0
       },
       "imports": [

@@ -5893,6 +5893,16 @@ test "transaction log statements share sequences and restore private actions thr
         .archive = preparation.predecessor.archive,
     } };
     const verified_scope = try c.DirectStorageGraph.logSegmentVerificationScope(verification);
+    verification.evidence.outcome.append.append.operation.operation += 1;
+    try t.expect(!std.meta.eql(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.evidence = evidence;
+    verification.descriptor.rows += 1;
+    try t.expect(!std.meta.eql(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification)));
+    verification.descriptor = descriptor;
+    const declared_scope = c.DirectStorageGraph.logDeclarationVerificationScope(evidence.declared);
+    var other_declaration = evidence.declared;
+    other_declaration.declaration.limits.read_rows += 1;
+    try t.expect(!std.meta.eql(declared_scope, c.DirectStorageGraph.logDeclarationVerificationScope(other_declaration)));
     verification.context.next_lsn += 1;
     verification.context.next_offset += 1;
     try t.expectEqualDeep(verified_scope, try c.DirectStorageGraph.logSegmentVerificationScope(verification));

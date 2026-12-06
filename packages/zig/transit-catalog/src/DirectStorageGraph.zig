@@ -197,6 +197,62 @@ fn scope(value: anytype) ![32]u8 {
     std.json.Stringify.value(value, .{}, &writer) catch return error.StorageMaintenanceBudget;
     return r.hash(writer.buffered());
 }
+
+// Private, same-invocation identities do not need the collector's persisted
+// JSON representation. Hash owned fields without padding, pointers or a large
+// serialization buffer. Optional presence and union tags are part of the key.
+fn verificationFields(hash: *std.crypto.hash.sha2.Sha256, value: anytype) void {
+    const T = @TypeOf(value);
+    switch (@typeInfo(T)) {
+        .int => {
+            var bytes: [@divCeil(@bitSizeOf(T), 8)]u8 = undefined;
+            const Unsigned = @Int(.unsigned, @bitSizeOf(T));
+            std.mem.writeInt(@Int(.unsigned, bytes.len * 8), &bytes, @as(Unsigned, @bitCast(value)), .little);
+            hash.update(&bytes);
+        },
+        .bool => hash.update(&.{@intFromBool(value)}),
+        .@"enum" => verificationFields(hash, @as(u64, @backingInt(value))),
+        .optional => {
+            hash.update(&.{@intFromBool(value != null)});
+            if (value) |present| verificationFields(hash, present);
+        },
+        .array => |info| {
+            if (info.child == u8) hash.update(&value) else for (value) |element| verificationFields(hash, element);
+        },
+        .@"struct" => |info| inline for (info.field_names) |name| verificationFields(hash, @field(value, name)),
+        .@"union" => {
+            verificationFields(hash, std.meta.activeTag(value));
+            switch (value) {
+                inline else => |selected| verificationFields(hash, selected),
+            }
+        },
+        .void => {},
+        else => @compileError("Verification identities require owned, fixed-shape fields: " ++ @typeName(T)),
+    }
+}
+fn verificationScope(value: anytype) [32]u8 {
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
+    hash.update("transit.transaction.verification\x00" ++ @typeName(@TypeOf(value)) ++ "\x00");
+    verificationFields(&hash, value);
+    return hash.finalResult();
+}
+
+test "temporary verification identities distinguish optional placement and union tags without padding" {
+    const Pair = struct { first: ?u64, second: ?u64 };
+    try std.testing.expect(!std.meta.eql(verificationScope(Pair{ .first = 1, .second = null }), verificationScope(Pair{ .first = null, .second = 1 })));
+    const Choice = union(enum) { first: u64, second: u64 };
+    try std.testing.expect(!std.meta.eql(verificationScope(Choice{ .first = 1 }), verificationScope(Choice{ .second = 1 })));
+    const Padded = struct { short: u8, long: u64 };
+    var a: Padded = undefined;
+    var b: Padded = undefined;
+    @memset(std.mem.asBytes(&a), 0xaa);
+    @memset(std.mem.asBytes(&b), 0xbb);
+    a.short = 1;
+    a.long = 2;
+    b.short = 1;
+    b.long = 2;
+    try std.testing.expectEqualDeep(verificationScope(a), verificationScope(b));
+}
 fn markContent(workspace: anytype, key: []const u8, content: d.Content) !void {
     try workspace.mark(key, .{ .size = content.bytes, .sha256 = content.sha256 });
 }
@@ -430,7 +486,10 @@ fn requireLogSegmentContext(value: @FieldType(Work, "log_segment")) !void {
 /// Larger accepted frontiers do not change the descriptor, evidence or bitmap.
 pub fn logSegmentVerificationScope(value: @FieldType(Work, "log_segment")) ![32]u8 {
     try requireLogSegmentContext(value);
-    return scope(.{ .verified_log_segment = .{ .descriptor = value.descriptor, .evidence = value.evidence, .hidden = value.context.hidden } });
+    return verificationScope(.{ .verified_log_segment = .{ .descriptor = value.descriptor, .evidence = value.evidence, .hidden = value.context.hidden } });
+}
+pub fn logDeclarationVerificationScope(value: s.LogDeclaration.Stored) [32]u8 {
+    return verificationScope(.{ .verified_log_declaration = value });
 }
 
 /// Advance one cursor, directory slot, or bounded object. At most three child
@@ -447,7 +506,12 @@ pub fn step(allocator: std.mem.Allocator, index: *s.TreeStore, log: s.TransitLog
                 if (try workspace.verifiedLogSegment(value)) return true;
             } else if (try workspace.visited(try scope(work.*))) return true;
         },
-        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .log_declaration, .queue_destination, .log_initialization, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
+        .log_declaration => |stored| {
+            if (@hasDecl(@TypeOf(workspace.*), "verifiedLogDeclaration")) {
+                if (try workspace.verifiedLogDeclaration(stored)) return true;
+            } else if (try workspace.visited(try scope(work.*))) return true;
+        },
+        .declaration, .evidence, .intent, .snapshot, .wal, .segment, .catalog_intent, .workload_intent, .connector_operation, .connector, .descriptor_operation, .descriptor, .foreign_input, .log_operation, .queue_destination, .log_initialization, .log_wal, .document_declaration, .document_initialization, .document_read, .document_collection, .document_wal => if (try workspace.visited(try scope(work.*))) return true,
         else => {},
     }
     var key_buffer: [96]u8 = undefined;

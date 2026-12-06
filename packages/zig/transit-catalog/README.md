@@ -537,7 +537,12 @@ fully validated records by exact content size and digest, avoiding repeated
 decoding across retained cuts. It holds at most 512 entries within one-eighth
 of the declared transaction memory budget; smaller budgets can disable it. Every cut still validates its target,
 accepted frontier and entry binding. All caches evict to repeat verification;
-neither bounds durable cardinality. No entry survives the call
+none bounds durable cardinality. Temporary verification keys hash all owned
+fields, including optional presence and union tags, without repeated JSON
+serialization. Verified leaves need no additional traversal frames; misses
+still complete the owning graph checks before entering the cache. Persisted
+collection keys and work records retain their existing representation.
+No entry survives the call
 or replaces current authorization, and missing or corrupt bytes fail validation.
 Graph index reads use the catalog's configured resident page budget within the
 transaction allocator; zero/one-page eviction remains valid and repeats reads.
