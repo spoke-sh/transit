@@ -8,7 +8,7 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement E2.2's durable append/seal/read owner against the
+**Next delivery:** implement [E2.2's durable append/seal/read owner](#e22-next-slice-durable-capture-storage-and-owned-reads) against the
 [implemented E2.1 records and recovery model](#e21-next-slice-capture-records-and-recovery-model),
 then E2.3's pending-work/hold integration and E3's installed HTTP journey. E1's
 installed acceptance remains a separate prerequisite. The first
@@ -1401,12 +1401,14 @@ without importing Station or connector policy into the database.
   owners; remove Publication/SIX1 dependence from the internal replacement path.
   Return owned bounded pages with current authorization after buffering,
   explicit empty members, ordered digests and verified terminal coverage.
+  Follow the [storage slice below](#e22-next-slice-durable-capture-storage-and-owned-reads),
+  including its distinction between committed preparation and verified coverage.
 - [ ] **E2.3 Recovery, holds and collection:** persist original admission work and
   paged pending discovery before requesting E1 admission. Record the recoverable
   effect binding before scheduling ACK; retain or release original claim payload
   reads separately. Add durable caller, SOURCE and descendant holds with saved
-  acquisition/release identities. Register every pending/sealed/held root with
-  `DirectStorageGraph` before it can become collectible. Keep capture completion,
+  acquisition/release identities. Extend E2.2's storage roots to every
+  pending/held dependency before it can become collectible. Keep capture completion,
   native observation, closure, retirement and policy-authorized expiry distinct.
 - [ ] Prove E2 with independent exact-byte/coverage oracles, disk restart and
   interrupted append/seal/hold/release/collection schedules. Include missing and
@@ -1530,6 +1532,138 @@ complete when the contract, independent fixtures and executable model agree and
 the storage handoff is explicit. Do not widen this PR into HTTP/RPC workers,
 SOURCE migration, Query, SDK cutover, Document work or latency tuning. The next
 review is E2.2's durable append/seal/read implementation against these records.
+
+##### E2.2 Next slice: durable capture storage and owned reads
+
+**Proposed implementation slice, 2026-12-05.** Deliver a private Exchange storage
+adapter that saves request/response chunks, publishes one verified seal per
+direction and reads exact owned bytes after replacement. Qualify it over the real
+local disk and signed direct-data owners, with transport dispatch absent. E2.1
+supplies the record/model basis; E1's installed acceptance remains open. This
+slice establishes storage behavior, not an installed connector runtime.
+
+**Contract correction to make first.** E2.1's `Chunk` commitment includes the
+accepted Stream offset and retained cut. The shared transaction's
+[`log work summary`](../../packages/zig/transit-catalog/src/DirectTransactionLogWork.zig)
+deliberately supplies no public append receipt before commitment. Therefore the
+final chunk descriptor cannot be an input to that same append transaction.
+Refine the offline Exchange contract to distinguish **atomic append/preparation**
+from **atomic descriptor/coverage publication after original-result recovery**.
+Keep the E2.1 final descriptor/hash intact; add explicit preparation states and
+crash fixtures. This is a proposed contract refinement, not behavior already
+established by the merged model.
+
+| Data and owner | Selected layout and authority |
+| --- | --- |
+| Original work — Exchange over `SOR1` | Save exact declaration, chunk preparation, terminal witness, original transaction work and read acquisition/release work before dependent I/O. Bind scope, definitions, capture/direction/ordinal, digests and original operations; changed reuse rejects. Guard saved payload reads with their source-object rights. |
+| Bytes — declared Stream | One immutable row per bounded chunk, including explicit empty chunks. Bind capture/member attribution and content digest; read the exact original append, never search for matching bytes and accept a substitute. |
+| Manifest — declared KV | Separate bounded keys for head, prepared member, finalized descriptor and seal. Use expected row revisions; descriptor plus coverage/head updates share one transaction. The head is authoritative for visible capture progress. |
+| Recovery — `CPR1` and existing pending directory | Track original outstanding work, transaction checkpoints and cleanup. Reconcile with the manifest/common decision after uncertainty; a replaceable checkpoint is not a second publication authority or an atomic participant by itself. |
+| Retention — neutral Stream/KV pins and storage graph | Protect saved preparations, live data, fixed metadata views and retained cuts through their existing owners. Opaque content references or KV rows alone do not register a storage dependency. |
+
+Keep the pure transactional test root protocol-only. Put the storage adapter in
+a separate private build root using `transit-data-client`; any missing database
+operation belongs to the neutral catalog/data-client owner. Neither catalog nor
+storage imports Exchange/Station or interprets connector policy. Preserve the
+existing HTTP-only, already-sealed `SourceCapture.Evidence` profile.
+
+**Write and read sequence:**
+
+1. Save original preparation and recovery discovery before submission. Commit
+   the Stream row and a prepared manifest/head transition in one shared
+   transaction, fencing the expected head so competing writers cannot both
+   append the same next member. Prepared bytes do not count as readable coverage.
+2. Resolve that original transaction and append receipt. Acquire and durably bind
+   the original retained read before constructing the final descriptor; protect
+   bytes throughout the append-to-pin interval. Publish descriptor and coverage
+   with another guarded transaction. Recover either decision with its saved
+   identity; an absent reply never causes a fresh append.
+3. Seal only finalized contiguous coverage with the exact terminal witness and
+   no unresolved member. Atomically publish the immutable seal and terminal
+   manifest state; later appends and a different repeated seal reject. Response
+   storage preserves supplied native evidence bindings without granting attempt
+   authority or converting capture completion into native success.
+4. Open against one saved seal and retained metadata view. Read bounded member
+   pages through authenticated Stream reads; verify attribution, offsets,
+   digests, ordered totals and terminal coverage. Recheck current metadata and
+   Stream rights after buffering, including repeat, empty and terminal results.
+   An incomplete prefix or failed read cannot resume against a different cut.
+5. Save and resolve original reader-release work on exhaustion, early close or
+   failure. Acquisition and release have distinct saved identities and receipts;
+   keep unresolved cleanup discoverable. Capture storage roots remain
+   live independently of reader closure; business holds, retirement and expiry
+   policy are E2.3 work. Use unlimited retention for this initial profile and
+   reject incompatible retention configuration; quotas cannot delete accepted
+   bytes. Prove physical maintenance preserves every live root, including the
+   interval before final coverage publication.
+
+**Bounds.** Process one chunk and one outstanding mutation per capture; enforce
+the latter durably, not only with a process-local lock. Keep E2.1's 64 KiB raw
+chunk/control-record and 1 MiB model scratch/output limits. Bound recovery and
+descriptor pages to 32 entries and 256 KiB, whichever is reached first; return
+at most one raw chunk per data page. Reuse adapter scratch and release each
+owned page explicitly. Account for encoded rows, journals and shared transport
+buffers separately under their existing limits; the model's 1 MiB is not a
+whole-client memory claim. Exercise one active capture plus a competing writer;
+durable history may grow beyond cache without growing the resident directory.
+Concurrent service pools remain an activation decision after E2.3.
+
+**Logical commits and review artifacts:**
+
+- [ ] **Commit 1 — publication contract and storage mapping:** amend the offline
+  contract and independent fixtures for prepared/committed/finalized states,
+  define KV keys and saved identities, and specify every root and authorization
+  requirement. Map these to shared transaction, original/progress and pin APIs.
+  Add any required neutral primitive before its adapter; incompatible existing
+  wire/stored semantics require the repository's full current-v1 cutover.
+- [ ] **Commit 2 — durable writer and recovery:** implement original staging,
+  common append/preparation, receipt recovery, fenced descriptor publication and
+  sealing. Use paged pending recovery and preserve uncertain outcomes through
+  restart. Keep stale `CPR1` checkpoints from regressing the authoritative head.
+- [ ] **Commit 3 — retained reader and storage lifetime:** implement owned pages,
+  fixed seal/cut verification, current authorization and saved cleanup. Verify or
+  extend generic graph traversal for all live preparation/read roots before
+  claiming the writer collectible; do not defer this safety boundary to E2.3.
+- [ ] **Commit 4 — disk/fault qualification and public owners:** add an executable
+  storage integration target alongside the offline test, register it in the
+  appropriate runner lane, and update the Exchange/data-client guides and
+  contract with the implemented profile. Record executed results and remaining
+  E2.3 obligations without checking off the whole E2 unit.
+
+**Acceptance for this slice:**
+
+- [ ] Compare real stored/read bytes and ordered coverage with an independent
+  oracle for explicit empty, single and multi-chunk request/response captures.
+  Inject missing, corrupt, reordered and substituted rows; no prefix reports a
+  complete seal. Native-attempt fixtures establish storage attribution only.
+- [ ] Kill/restart across preparation, common commit, append observation, pin
+  acquisition, descriptor publication, seal and release; also lose their replies.
+  Recover one original append/seal/acquire/release, with no duplicate rows or
+  false completion. Include checkpoint failure after a verified common decision.
+- [ ] Race two writers and repeat saved work; stale revisions, changed bytes,
+  foreign definitions/scopes and altered seals reject without advancing coverage.
+- [ ] Revoke rights after buffering and before repeated/empty/terminal reads;
+  both metadata and saved-original reads remain protected. Returned pages survive
+  scratch reuse, and failure/early close retains recoverable cleanup evidence.
+- [ ] Run actual local compaction/collection between each publication boundary
+  and through restart. Live captures and uncertain acquisitions/releases remain
+  readable/protected; physical cleanup never infers retirement from completion.
+- [ ] Process at least 16 MiB and multiple captures beyond the configured cache
+  with bounded pages and measured allocator high-water marks. Inject allocation,
+  storage and quota refusal; preserve accepted work and independent control/
+  cleanup progress. Do not claim remote object-tier or installed HTTP coverage.
+
+**Implementation validation and exit.** Run the offline fixtures, affected
+Exchange/data-client/catalog/storage checks and the new disk integration target.
+Before an implementation PR, run all three repository baseline gates and the
+affected committed-HEAD `core` and `storage-query` clean lanes. Include contract
+generation/dependent checks if neutral protocol changes are needed, and required
+server gates if its execution/build paths change. The slice ends when exact
+sealed bytes and incomplete/unknown evidence survive restart and maintenance,
+reads enforce current rights, and unresolved cleanup remains recoverable.
+E2.3 then owns native admission/pending scheduling, caller/SOURCE/descendant
+holds and retirement; E3 owns actual HTTP dispatch and application completion.
+Review scope and remaining effort at the existing 2026-12-11 planning checkpoint.
 
 #### E3 Qualify one installed transactional HTTP journey
 

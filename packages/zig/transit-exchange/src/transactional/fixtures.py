@@ -170,6 +170,19 @@ def vectors():
 
     records = [("original", original), ("chunk", request), ("chunk", response1), ("chunk", response2),
                ("seal", request_seal), ("seal", response_seal), ("pending", pending), ("hold", hold_held)]
+    prepared = dict(capture=capture, append=request["record"]["operation"], direction="request",
+                    ordinal=0, kind=1, offset=0, length=0, digest=digest(b""), attempt=None)
+    head = dict(definition=DEFINITION, original=original, revision=0,
+                request=initial("request"), response=initial("response"),
+                request_seal=None, response_seal=None, prepared=None, attempt=None)
+    preparing = copy.deepcopy(head)
+    preparing.update(revision=1, prepared=prepared)
+    finalized = copy.deepcopy(head)
+    finalized.update(revision=2, request=request_seal["coverage"])
+    sealed = copy.deepcopy(finalized)
+    sealed.update(revision=3, request_seal=request_seal)
+    records += [("preparation", prepared), ("head", head), ("head", preparing),
+                ("head", finalized), ("head", sealed)]
     invalid = []
     envelope = json.loads(record("original", original))
     foreign = copy.deepcopy(envelope)

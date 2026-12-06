@@ -19,6 +19,31 @@ fn fixture() !std.json.Parsed(Fixture) {
     return p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures.json"));
 }
 
+test "publication prepares without coverage and finalizes only its original receipt" {
+    const corpus = try fixture();
+    defer corpus.deinit();
+    const scratch = try t.allocator.alloc(u8, r.scratch_bytes);
+    defer t.allocator.free(scratch);
+    const preparation = (try root.Record.decode(corpus.value.records[8].encoded, scratch)).body.preparation;
+    const chunk = (try root.Record.decode(corpus.value.records[1].encoded, scratch)).body.chunk;
+    var head = try root.Publication.Head.init(corpus.value.original);
+    try t.expectError(error.ExchangePreparationMissing, head.finalize(chunk, ""));
+    head = try head.prepare(preparation, "");
+    try t.expectEqual(@as(u64, 0), head.request.chunks);
+    try t.expectError(error.ExchangePreparationPending, head.seal(.request, "frozen-request"));
+    try t.expectError(error.ExchangePreparationPending, head.prepare(preparation, ""));
+    var changed = chunk;
+    changed.record.operation.operation += 1;
+    try t.expectError(error.ExchangeConflict, head.finalize(changed, ""));
+    head = try head.finalize(chunk, "");
+    head = try head.seal(.request, "frozen-request");
+    try t.expectEqualDeep(head, try head.seal(.request, "frozen-request"));
+    try t.expectError(error.ExchangeConflict, head.seal(.request, "changed"));
+    const expected = (try root.Record.decode(corpus.value.records[12].encoded, scratch)).body.head;
+    try t.expectEqualDeep(expected, head);
+    try t.expectError(error.InvalidExchangePreparation, head.prepare(preparation, ""));
+}
+
 test "independent canonical records, commitments and malformed encodings" {
     const corpus = try fixture();
     defer corpus.deinit();
