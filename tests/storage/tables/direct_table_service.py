@@ -844,12 +844,14 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
             if mode == "exchange-storage":
                 assert len(artifacts) == 1
-                def exchange_restart(maintenance=False, inspect=False):
+                def exchange_restart(maintenance=False, inspect=False, mark_seconds=None):
                     nonlocal authority
                     authority.kill()
                     assert authority.wait(timeout=15) == -signal.SIGKILL
                     if inspect:
                         subprocess.run([artifacts[0], str(root / "native"), "physical", str(profile)], check=True, timeout=180)
+                    if mark_seconds is not None:
+                        subprocess.run([artifacts[0], str(root / "native"), "collection-mark", str(profile)], check=True, timeout=mark_seconds)
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 5, "operation_timeout_ms": 10000}
                         settings["storage"] = {"maintenance": {"collection_every_records": 1,

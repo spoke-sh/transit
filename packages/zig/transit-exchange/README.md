@@ -186,7 +186,11 @@ The storage schedule applies a 32 MiB allocator budget to the adapter and signed
 client and checks a 16 MiB request plus explicit-empty/multi-chunk response.
 See the [storage schedule](../../../tests/storage/exchange_capture.py) for exact
 fault, collection, authorization and ownership assertions. Its qualification is
-local disk only; it does not install a connector or qualify a remote object tier.
+local disk only. The service establishes the collection cut and real-time fence
+and performs physical sweep; the fixture drains ordinary bounded mark steps with
+the exclusive disk owner between service replacements. This is a reachability
+proof, not a service-availability or maintenance-throughput qualification. It
+does not install a connector or qualify a remote object tier.
 
 
 Capture diagnostics identify the retained exchange when no effect intent exists,

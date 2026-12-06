@@ -178,6 +178,13 @@ def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
     restart(maintenance=True)
     deadline = time.monotonic() + 1800
     checkpoint = root / "native" / ".data-collection"
+    while not checkpoint.exists():
+        assert time.monotonic() < deadline, "Capture collection did not start"
+        time.sleep(.1)
+    # The service creates the authorized cut. Drain its ordinary bounded mark
+    # steps with the exclusive disk owner, then let the service establish the
+    # real-time fence and perform the sweep. Preserve the same overall deadline.
+    restart(maintenance=True, mark_seconds=max(1, deadline - time.monotonic()))
     while True:
         if checkpoint.exists():
             encoded = checkpoint.read_bytes()

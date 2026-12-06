@@ -5,6 +5,7 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len != 4) return error.InvalidArgument;
     if (std.mem.eql(u8, args[2], "physical")) return fixture.physical(init, args[1], args[3]);
+    if (std.mem.eql(u8, args[2], "collection-mark")) return fixture.collectionMark(init, args[1]);
     const Profile = struct { definition: c.protocol.Growth.Definition, catalog: c.DirectCatalog.Configuration, role: u64 };
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[3], init.arena.allocator(), .limited(1024 * 1024));
     // The shared fixture profile contains unrelated scenario state. Its current
