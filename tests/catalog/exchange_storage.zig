@@ -75,6 +75,37 @@ fn run(store: *Store, request: Store.Request) !void {
     };
     return error.CaptureWorkBudget;
 }
+fn runRecovering(store: *Store, request: Store.Request) !void {
+    // Growth retains this exact original across bounded transport uncertainty.
+    // The fault schedule uses run() so its driver can replace the process at
+    // each selected boundary. Neither path chooses a fresh write on timeout.
+    var staged = false;
+    for (0..128) |_| {
+        if (!staged) {
+            _ = store.stage(request) catch |err| switch (err) {
+                error.AuthorityTimeout, error.AuthorityUnavailable => {
+                    std.debug.print("Capture original recovery after {s}\n", .{@errorName(err)});
+                    continue;
+                },
+                else => return err,
+            };
+            staged = true;
+        }
+        const result = store.step(request.key) catch |err| switch (err) {
+            error.AuthorityTimeout, error.AuthorityUnavailable => {
+                std.debug.print("Capture original recovery after {s}\n", .{@errorName(err)});
+                continue;
+            },
+            else => return err,
+        };
+        switch (result) {
+            .pending => {},
+            .complete => return,
+            .aborted => return error.UnexpectedAbortedCapture,
+        }
+    }
+    return error.CaptureWorkBudget;
+}
 fn declare(init: std.process.Init, client: c.DirectTableClient, role: u64, base: u64) !struct { original: x.records.Original, stream: c.DirectLog.Definition } {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
@@ -223,7 +254,7 @@ fn append(store: *Store, scratch: *std.heap.ArenaAllocator, work: *Store.Request
     const coverage = work.before.?.head.coverage(direction);
     work.work = .{ .append = .{ .capture = work.original.capture, .append = operation(store.client, work.base + 4), .direction = direction, .ordinal = coverage.chunks, .kind = 1, .offset = coverage.bytes, .length = @intCast(bytes.len), .digest = x.records.digest(bytes), .attempt = if (direction == .request) null else .{ .effect = 1, .attempt = 1, .executor = 1, .generation = 1, .receipt = .{ .bytes = 1, .sha256 = @splat(11) } } } };
     work.bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), bytes);
-    try run(store, work.*);
+    try runRecovering(store, work.*);
 }
 fn sealDirection(store: *Store, scratch: *std.heap.ArenaAllocator, work: *Store.Request, direction: x.records.Direction) !void {
     work.base += 32;
@@ -231,7 +262,7 @@ fn sealDirection(store: *Store, scratch: *std.heap.ArenaAllocator, work: *Store.
     work.before = (try store.snapshot(work.original)).?;
     work.work = .{ .seal = direction };
     work.bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "finite-witness");
-    try run(store, work.*);
+    try runRecovering(store, work.*);
 }
 pub fn growth(init: std.process.Init, client: c.DirectTableClient, path: []const u8) !void {
     const saved = try load(init, path);
@@ -247,7 +278,7 @@ pub fn growth(init: std.process.Init, client: c.DirectTableClient, path: []const
     work.before = null;
     work.work = .create;
     work.bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "");
-    try run(&store, work);
+    try runRecovering(&store, work);
     var bytes: [65536]u8 = undefined;
     for (0..256) |ordinal| {
         _ = scratch.reset(.retain_capacity);
@@ -263,7 +294,7 @@ pub fn growth(init: std.process.Init, client: c.DirectTableClient, path: []const
             other.before = null;
             other.work = .create;
             other.bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "");
-            try run(&store, other);
+            try runRecovering(&store, other);
             try append(&store, &scratch, &other, .request, "");
             try sealDirection(&store, &scratch, &other, .request);
             try append(&store, &scratch, &other, .response, "single-response");
