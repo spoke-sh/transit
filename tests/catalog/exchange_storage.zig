@@ -357,7 +357,13 @@ pub fn retention(init: std.process.Init, client: c.DirectTableClient, role: u64,
         if (!recovering) {
             const declared = try declare(init, client, role, base);
             var work: Store.Request = .{ .definition = p.Growth.current_definition, .original = declared.original, .stream = declared.stream, .key = try Store.key(client.connection, @splat(101), operation(client, base + 100)), .namespace = 1, .base = base + 100, .before = null, .work = .create, .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "") };
-            try run(&store, work);
+            // The fault and growth schedules exercise Store.create. Seed these
+            // completed initial heads through ordinary signed KV operations so
+            // collection concentrates on the nine held append/read boundaries,
+            // without nine unrelated completed creation journals in its cut.
+            const head = try p.Json.valueAllocBounded(scratch.allocator(), try x.Publication.Head.init(work.original), x.records.record_bytes);
+            const seed = try c.DirectKVClient.prepareMutation(&scratch, .{ .definition = p.Growth.current_definition, .identity = operation(client, base + 100), .target = work.original.metadata.object, .action = .insert, .expected_definition = work.original.metadata, .expected_data = null, .intent = undefined }, Store.spec, &.{.{ .put = .{ .key = &try Store.manifestKey(work.original, .head, .request, 0), .value = .{ .value = .{ .atom = .{ .bytes = head } } }, .expect = .absent } }});
+            _ = try c.DirectKVClient.apply(&scratch, client, .{ .mutate = seed });
             work.base += 32;
             work.key = try Store.key(client.connection, work.key.account, operation(client, work.base));
             work.before = (try store.snapshot(work.original)).?;
@@ -489,7 +495,7 @@ pub fn conflicts(init: std.process.Init, client: c.DirectTableClient, path: []co
     const encoded = try p.Json.valueAlloc(init.arena.allocator(), changed);
     const foreign = try std.mem.replaceOwned(u8, init.gpa, encoded, @tagName(p.Growth.current_definition), "foreign");
     defer init.gpa.free(foreign);
-    try t.expectError(error.InvalidEnumTag, p.Json.parseFromSliceOwned(Store.Request, init.gpa, foreign));
+    try t.expectError(error.InvalidJsonShape, p.Json.parseFromSliceOwned(Store.Request, init.gpa, foreign));
     var memory: [0]u8 = .{};
     var fixed: std.heap.FixedBufferAllocator = .init(&memory);
     var refused = Store.init(fixed.allocator(), client);
