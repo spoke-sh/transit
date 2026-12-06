@@ -7,6 +7,8 @@ const Model = root.Model;
 const Fixture = struct {
     original: r.Original,
     original_hash: [32]u8,
+    storage_keys: []const struct { kind: []const u8, direction: r.Direction, ordinal: u64, key: [32]u8 },
+    storage_token: [16]u8,
     records: []const struct { encoded: []const u8, sha256: [32]u8 },
     invalid: []const []const u8,
     scenarios: []const struct {

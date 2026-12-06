@@ -192,7 +192,13 @@ def vectors():
     invalid.append(record("original", original) + " ")
     invalid.append(record("original", original)[:-1])
     invalid.append('{"definition":"' + DEFINITION + '",' + record("original", original)[1:])
-    return dict(original=original, original_hash=original_hash,
+    storage_keys = [dict(kind=kind, direction=direction, ordinal=ordinal,
+                        key=hashed("transit.exchange.storage.key.v1", dict(capture=capture, kind=kind,
+                                   direction=direction, ordinal=ordinal)))
+                    for kind, direction, ordinal in (("head", "request", 0), ("member", "request", 0),
+                        ("member", "response", 0), ("member", "request", 2**63 + 1), ("witness", "request", 0))]
+    return dict(original=original, original_hash=original_hash, storage_keys=storage_keys,
+                storage_token=hashed("transit.exchange.storage.token.v1", capture)[:16],
                 records=[dict(encoded=record(kind, value), sha256=digest(record(kind, value).encode())) for kind, value in records],
                 invalid=invalid, scenarios=[scenario("observed"), scenario("late-seal", late=True),
                                            scenario("lost-attempt-binding", recover=True), scenario("preparation", preparation=True)])
