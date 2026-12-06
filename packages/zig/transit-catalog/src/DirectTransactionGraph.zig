@@ -118,14 +118,14 @@ const Verifier = struct {
 
 /// allocator belongs to the transaction's resident budget. Exhaustion leaves
 /// preparation and original accepted work intact; the caller can still abort.
-pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, preparation: s.LogTransaction.Preparation) !void {
+pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, preparation: s.LogTransaction.Preparation, resident_pages: usize) !void {
     const slots = try allocator.alloc(?[32]u8, 1024);
     defer allocator.free(slots);
     @memset(slots, null);
     var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .contents = .{ .slots = slots[0..512] }, .marks = .{ .slots = slots[512..] } };
     defer allocator.free(verifier.buffer);
     defer verifier.frames.deinit(allocator);
-    var index = try s.TreeStore.init(allocator, objects, 1);
+    var index = try s.TreeStore.init(allocator, objects, resident_pages);
     defer index.deinit();
     try verifier.frames.append(allocator, .{ .work = .{ .log_root = .{ .root = preparation.successor, .archive = preparation.predecessor.archive } } });
     while (verifier.frames.items.len != 0) {

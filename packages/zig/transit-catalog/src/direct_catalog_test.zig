@@ -5907,12 +5907,25 @@ test "transaction log statements share sequences and restore private actions thr
     verification.context.next_lsn = successor.next_lsn;
     verification.context.interpretation.object.object += 1;
     try t.expectError(error.InvalidLogStorageGraph, c.DirectStorageGraph.logSegmentVerificationScope(verification));
+    // The catalog's existing resident page budget applies to graph reads too.
+    // Zero/one-page eviction changes I/O work, never the verified decision.
+    var graph_reads: [3]u64 = undefined;
+    for ([_]usize{ 0, 1, 8 }, &graph_reads) |resident_pages, *reads| {
+        const before = objects.range_reads;
+        try c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, resident_pages);
+        reads.* = objects.range_reads - before;
+    }
+    try t.expect(graph_reads[2] < graph_reads[1]);
+    try t.expect(graph_reads[1] <= graph_reads[0]);
     const saved_bytes = try t.allocator.alloc(u8, @intCast(segment.bytes));
     defer t.allocator.free(saved_bytes);
     var segment_key: [96]u8 = undefined;
     const path = try s.LogSegment.segmentKey(segment, &segment_key);
     _ = try catalog.data_objects.getRange(path, 0, @intCast(saved_bytes.len), saved_bytes);
     try catalog.data_objects.delete(path);
+    for ([_]usize{ 0, 1, 8 }) |resident_pages| {
+        try t.expectError(error.LogSegmentMissing, c.DirectTransactionGraph.verifyLog(t.allocator, catalog.data_objects, catalog.data_log, preparation, resident_pages));
+    }
     try t.expectError(error.LogSegmentMissing, catalog.settleTransaction(key, commit, .commit, 16, access.policy()));
     try t.expect((try catalog.inspectTransaction(key, access.policy())).observation == .preparing);
     _ = try catalog.data_objects.putImmutable(path, saved_bytes, segment.sha256);

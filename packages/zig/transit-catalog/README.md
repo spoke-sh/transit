@@ -535,6 +535,8 @@ visibility bitmap and also reuses completed declaration checks. A separate
 again after successful byte validation. Both caches evict to repeat verification;
 neither bounds durable cardinality. No entry survives the call
 or replaces current authorization, and missing or corrupt bytes fail validation.
+Graph index reads use the catalog's configured resident page budget within the
+transaction allocator; zero/one-page eviction remains valid and repeats reads.
 
 `DirectTransaction.Reference` binds a begin descriptor and mandatory purpose
 through that token owner. Ordinary callers use `interactive`; protected purposes
