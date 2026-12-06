@@ -22,10 +22,13 @@ pub const Saved = struct {
     read: p.StreamRead.Request,
 
     pub fn operation(self: Saved, slot: u8) d.Operation {
+        std.debug.assert(slot < 32);
         return .{ .scope = self.key.connection.scope, .principal = self.key.connection.principal, .operation = self.base + slot };
     }
     pub fn validate(self: Saved) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
+        try self.key.validate();
+        try c.Model.nativeId(self.namespace);
         _ = try std.math.add(u64, self.base, 31);
         if (self.base == 0) return error.InvalidExchangeRead;
         try self.snapshot.head.validate();
@@ -156,6 +159,19 @@ pub fn open(self: *Self) !bool {
         try self.checkpoint();
         return false;
     }
+    const original = self.saved.snapshot.head.original;
+    const pinned = (try KV.apply(&self.store.arena, try self.fencedClient(), .{ .get = .{
+        .object = original.metadata.object,
+        .key = &try Store.manifestKey(original, .head, .request, 0),
+        .source = self.progress.metadata,
+    } })).value;
+    try r.same(pinned.interpretation.interpretation, original.metadata);
+    try r.same(pinned.revision orelse return error.InvalidExchangeRead, self.saved.snapshot.revision);
+    const value = pinned.value orelse return error.InvalidExchangeRead;
+    if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.InvalidExchangeRead;
+    const head = (try p.Json.parseFromSlice(Store.publication.Head, self.store.arena.allocator(), value.value.atom.bytes)).value;
+    try head.validate();
+    try r.same(head, self.saved.snapshot.head);
     if (self.progress.phase != .open) {
         self.progress.phase = .open;
         try self.checkpoint();

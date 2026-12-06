@@ -47,7 +47,7 @@ pub const Request = struct {
         try self.key.validate();
         try self.key.connection.owner(self.original.capture);
         _ = try std.math.add(u64, self.base, 31);
-        if (self.base == 0 or (self.original.capture.operation >= self.base and self.original.capture.operation < self.base + 32)) return error.ExchangeConflict;
+        if (self.base == 0 or (self.original.capture.operation >= self.base and self.original.capture.operation - self.base < 32)) return error.ExchangeConflict;
         try self.stream.validate();
         try r.same(self.stream.stored.declaration.interpretation, self.original.stream.interpretation);
         const config = self.stream.stored.declaration.configuration;
@@ -76,6 +76,9 @@ pub const Descriptor = struct { chunk: r.Chunk, read: p.StreamRead.Receipt };
 pub const Progress = struct {
     definition: p.Growth.Definition = p.Growth.current_definition,
     phase: enum { writing, retaining, finalizing, complete, aborted } = .writing,
+    /// Slots 16..30 allow five publication transactions. Only a verified abort
+    /// can move to the next slot; exhausted capacity keeps the work pending.
+    final_attempt: u8 = 0,
     transaction: ?Tx.State = null,
     /// Preserve the evaluated batch after the session clears pending work, so
     /// a replacement can distinguish a rejected prefix before settlement.
@@ -153,11 +156,11 @@ fn requireStorage(self: *Self, request: Request) !void {
     try r.same(actual.declaration, request.stream);
     const bytes = try actual.schema.decode(self.arena.allocator(), c.fuze.TableSchema.max_bytes);
     const declared = (try c.fuze.TableSchema.decode(self.arena.allocator(), bytes)).schema;
-    if (!std.meta.eql(declared.columns.len, columns.len)) return error.UnsupportedExchangeStorage;
+    if (declared.columns.len != columns.len or declared.primary_key.len != 0 or declared.next_column != 3) return error.UnsupportedExchangeStorage;
     for (declared.columns, columns) |a, b| if (a.id != b.id or a.type != .binary or a.nullable or !std.mem.eql(u8, a.name, b.name)) return error.UnsupportedExchangeStorage;
     const metadata = (try KV.apply(&self.arena, self.client, .{ .observe = request.original.metadata.object })).definition;
     try r.same(metadata.interpretation.interpretation, request.original.metadata);
-    if (metadata.spec.value_type != .binary or metadata.spec.nullable) return error.UnsupportedExchangeStorage;
+    if (metadata.namespace != request.namespace or metadata.spec.value_type != .binary or metadata.spec.nullable) return error.UnsupportedExchangeStorage;
 }
 pub fn guard(self: *Self, original: r.Original, bytes: []const u8) ![]const u8 {
     return c.DirectRecord.encodeGuarded(self.arena.allocator(), self.client.connection, &.{ original.metadata.object, original.stream.interpretation.object }, bytes);
@@ -199,9 +202,10 @@ fn load(self: *Self, selected: Token.Key) !void {
         self.progress = (try p.Json.parseFromSlice(Progress, self.arena.allocator(), try self.unguard(value, request.original))).value;
         if (self.progress.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
     }
+    if (self.progress.final_attempt > 4) return error.InvalidExchangeProgress;
     if (self.progress.transaction) |transaction_state| {
         try transaction_state.validate();
-        const slot: u8 = if (self.progress.phase == .finalizing) 16 else 1;
+        const slot: u8 = if (self.progress.phase == .finalizing) 16 + self.progress.final_attempt * 3 else 1;
         try r.same(transaction_state.begin.operation, request.operation(slot));
         try r.same(transaction_state.settlement, request.operation(slot + 1));
         try r.same(transaction_state.begin.key, try key(self.client.connection, request.key.account, request.operation(slot)));
@@ -243,6 +247,13 @@ fn journal(raw: *anyopaque, previous: Tx.State, next: Tx.State, event: Tx.Event)
     const self: *Self = @ptrCast(@alignCast(raw));
     const expected = try p.Json.hashBounded("transit.exchange.storage.tx.v1", self.progress.transaction.?, max_saved_bytes);
     try r.same(expected, try p.Json.hashBounded("transit.exchange.storage.tx.v1", previous, max_saved_bytes));
+    if (event == .original) {
+        // transaction() durably saves the initial state; load() recovers it.
+        // Repeating begin observes that same original, without accumulating
+        // identical recovery records on every bounded transaction step.
+        try r.same(expected, try p.Json.hashBounded("transit.exchange.storage.tx.v1", next, max_saved_bytes));
+        return;
+    }
     self.progress.transaction = next;
     if (event == .batch) self.progress.batch = next.batch;
     try self.checkpoint();
@@ -258,6 +269,14 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
             try self.requireStorage(request);
             const settled = try self.transaction();
             if (settled) |committed| {
+                if (!committed and self.progress.phase == .finalizing) {
+                    if (self.progress.final_attempt == 4) return error.ExchangePublicationCapacity;
+                    self.progress.final_attempt += 1;
+                    self.progress.transaction = null;
+                    self.progress.batch = null;
+                    try self.checkpoint();
+                    return .pending;
+                }
                 if (!committed) self.progress.phase = .aborted else if (self.progress.phase == .writing and request.work == .append)
                     self.progress.phase = .retaining
                 else
@@ -293,7 +312,7 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
 fn transaction(self: *Self) !?bool {
     const request = self.request.?;
     const finalizing = self.progress.phase == .finalizing;
-    const slot: u8 = if (finalizing) 16 else 1;
+    const slot: u8 = if (finalizing) 16 + self.progress.final_attempt * 3 else 1;
     self.targets = .{
         .{ .object = request.original.metadata.object, .kind = .kv, .partition = null },
         .{ .object = request.original.stream.interpretation.object, .kind = .stream, .partition = request.original.stream.partition },
@@ -370,6 +389,7 @@ pub fn descriptor(self: *Self, original: r.Original, direction: r.Direction, ord
     try r.same(result.chunk.capture, original.capture);
     try r.same(result.chunk.direction, direction);
     try r.same(result.chunk.ordinal, ordinal);
+    try result.chunk.record.target.requireSame(original.stream);
     try r.same(result.chunk.cut, result.read.cut);
     if (result.read.request.from != result.chunk.log_offset or result.read.until != result.chunk.log_offset + 1) return error.InvalidExchangeChunk;
     return result;
@@ -415,7 +435,7 @@ fn metadataMutation(self: *Self, finalizing: bool) !c.DirectKV.Mutation {
         changes[1] = .{ .put = .{ .key = witness_key, .value = .{ .value = .{ .atom = .{ .bytes = bytes } } }, .expect = .absent } };
         count = 2;
     }
-    return KV.prepareMutation(&self.arena, .{ .definition = p.Growth.current_definition, .identity = request.operation(if (finalizing) 18 else 3), .target = request.original.metadata.object, .action = .insert, .expected_definition = request.original.metadata, .expected_data = null, .intent = undefined }, spec, changes[0..count]);
+    return KV.prepareMutation(&self.arena, .{ .definition = p.Growth.current_definition, .identity = request.operation(if (finalizing) 18 + self.progress.final_attempt * 3 else 3), .target = request.original.metadata.object, .action = .insert, .expected_definition = request.original.metadata, .expected_data = null, .intent = undefined }, spec, changes[0..count]);
 }
 
 /// A bounded view over the catalog's pending directory. Entries retain their
