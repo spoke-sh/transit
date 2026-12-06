@@ -125,9 +125,11 @@ their existing native-turn Exchange capture contract. See the exact
 for the source commitments, trust boundary and crash outcomes.
 
 A private [transactional capture storage adapter](../../../packages/zig/transit-exchange/README.md#private-transactional-storage)
-stores bounded bytes in a declared Stream and publishes verified coverage in a
-declared KV through common transactions. It saves original work, retains finite
-reads and checks current rights after buffering. It requires unlimited retention;
+stores bounded bytes in a declared Stream alongside a prepared KV head in one
+common transaction. It recovers the original append and retained read before
+publishing the descriptor and coverage in one atomic KV mutation. It saves
+original work, retains finite reads and checks current rights after buffering.
+It requires unlimited retention;
 capture retirement and native admission composition are not installed. This
 library does not activate a connector or replace the finite HTTP/RPC workers.
 
