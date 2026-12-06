@@ -25,3 +25,16 @@ test "private storage keys agree with independent full-width identity fixtures" 
     const selected = try Store.key(.{ .scope = capture.scope, .branch = 1, .audience = 1, .principal = capture.principal, .role = null }, @splat(1), capture);
     try std.testing.expectEqualDeep(corpus.value.storage_token, selected.token);
 }
+
+test "reader rejects a zero-member seal before descriptor lookup" {
+    const std = @import("std");
+    const corpus = try std.json.parseFromSlice(struct { original: records.Original }, std.testing.allocator, @embedFile("fixtures.json"), .{ .ignore_unknown_fields = true });
+    defer corpus.deinit();
+    var head = try Publication.Head.init(corpus.value.original);
+    head.request_seal = .{ .capture = head.original.capture, .direction = .request, .coverage = head.request, .witness = .{ .bytes = 1, .sha256 = @splat(1) } };
+    // No connection exists: invalid saved input must reject before any I/O.
+    var store = Store.init(std.testing.allocator, undefined);
+    defer store.deinit();
+    const snapshot: Store.Snapshot = .{ .head = head, .position = .{ .partition = 1, .next_lsn = 1 }, .revision = try data.catalog.storage.TableDmlIntent.insertIdentity(head.original.capture, 0) };
+    try std.testing.expectError(error.InvalidExchangeCoverage, Reader.prepare(&store, snapshot, .request, 1, @splat(1), 100));
+}

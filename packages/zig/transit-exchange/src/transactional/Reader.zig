@@ -66,6 +66,9 @@ coverage: r.Coverage,
 failed: bool = false,
 
 pub fn prepare(store: *Store, snapshot: Store.Snapshot, direction: r.Direction, namespace: u64, account: [32]u8, base: u64) !Saved {
+    try snapshot.head.validate();
+    try snapshot.position.validate();
+    try snapshot.revision.validate();
     const seal = snapshot.head.sealed(direction) orelse return error.ExchangeNotSealed;
     store.reset();
     const first = try store.descriptor(snapshot.head.original, direction, 0, null);
@@ -224,7 +227,10 @@ pub fn next(self: *Self, output: std.mem.Allocator) !Page {
             .key = &try Store.manifestKey(self.saved.snapshot.head.original, .witness, self.saved.direction, 0),
             .source = self.progress.metadata,
         } })).value;
-        const bytes = (witness.value orelse return error.InvalidExchangeWitness).value.atom.bytes;
+        try r.same(witness.interpretation.interpretation, self.saved.snapshot.head.original.metadata);
+        const value = witness.value orelse return error.InvalidExchangeWitness;
+        if (value != .value or value.value != .atom or value.value.atom != .bytes) return error.InvalidExchangeWitness;
+        const bytes = value.value.atom.bytes;
         try r.same(seal.witness, .{ .bytes = bytes.len, .sha256 = r.digest(bytes) });
         result.complete = true;
     }

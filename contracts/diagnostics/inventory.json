@@ -15514,7 +15514,7 @@
         "InvalidExchangeChunk": 2,
         "InvalidExchangeCoverage": 1,
         "InvalidExchangeRead": 13,
-        "InvalidExchangeWitness": 1
+        "InvalidExchangeWitness": 2
       },
       "outcomes": {
         "Progress.phase": [
@@ -15539,7 +15539,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 108,
+        "try": 112,
         "catch": 0
       },
       "imports": [
