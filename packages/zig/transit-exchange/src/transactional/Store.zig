@@ -305,14 +305,20 @@ pub fn step(self: *Self, selected: Token.Key) !Result {
         },
         .retaining => {
             const append = try self.appendWork(request);
-            const receipt = (try Stream.apply(&self.arena, self.client, .{ .operation = .{ .append = append.work.append } })).operation orelse return error.ExchangeAppendUnresolved;
+            const observed = try Stream.apply(&self.arena, self.client, .{ .operation = .{ .append = append.work.append } });
+            if (observed == .recovering) return .pending;
+            if (observed != .operation) return error.InvalidExchangeProgress;
+            const receipt = observed.operation orelse return error.ExchangeAppendUnresolved;
             if (receipt != .append) return error.ExchangeAppendUnresolved;
             try r.same(receipt.append.append, append.work.append);
             self.progress.appended = receipt.append;
             const read: p.StreamRead.Request = .{ .target = request.original.stream, .operation = request.operation(5), .group = null, .from = receipt.append.first, .until = receipt.append.next, .timestamp = null };
             // The immutable original and verified append determine every byte
             // of this acquisition before dispatch, including after lost replies.
-            const acquired = (try Stream.apply(&self.arena, self.client, .{ .mutate = .{ .work = .{ .consume = read } } })).operation orelse return error.ExchangeReadUnresolved;
+            const retained = try Stream.apply(&self.arena, self.client, .{ .mutate = .{ .work = .{ .consume = read } } });
+            if (retained == .recovering) return .pending;
+            if (retained != .operation) return error.InvalidExchangeProgress;
+            const acquired = retained.operation orelse return error.ExchangeReadUnresolved;
             if (acquired != .consume) return error.ExchangeReadUnresolved;
             try acquired.consume.requireRequest(read);
             self.progress.retained = acquired.consume;

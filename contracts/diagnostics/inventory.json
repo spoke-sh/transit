@@ -8815,7 +8815,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 676,
+        "try": 679,
         "catch": 1
       },
       "imports": [
@@ -10043,6 +10043,7 @@
         "Verifier.enqueue()": "<inferred>",
         "Verifier.loadLogEvidence()": "<inferred>",
         "Verifier.mark()": "<inferred>",
+        "Verifier.verifiedLogSegment()": "<inferred>",
         "Verifier.visited()": "<inferred>",
         "verifyLog()": "<inferred>"
       },
@@ -15512,11 +15513,11 @@
         "ExchangeOriginalMissing": 1,
         "ExchangeReadClosed": 3,
         "ExchangeReadFailed": 2,
-        "ExchangeReadUnresolved": 6,
+        "ExchangeReadUnresolved": 7,
         "IncompatibleDefinition": 2,
         "InvalidExchangeChunk": 2,
         "InvalidExchangeCoverage": 1,
-        "InvalidExchangeRead": 13,
+        "InvalidExchangeRead": 19,
         "InvalidExchangeWitness": 2
       },
       "outcomes": {
@@ -15635,7 +15636,7 @@
         "InvalidExchangeChunk": 2,
         "InvalidExchangeHead": 3,
         "InvalidExchangePreparation": 7,
-        "InvalidExchangeProgress": 11,
+        "InvalidExchangeProgress": 13,
         "UnsupportedExchangeStorage": 4
       },
       "outcomes": {

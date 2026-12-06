@@ -159,6 +159,11 @@ to other captures in the same KV do not require another publication identity.
 `Store.pending` traverses the existing account directory in eight-entry pages;
 callers must distinguish its guarded work formats from other account work.
 
+A cold Stream can return bounded recovery progress before accepting an operation.
+Writer steps and reader acquisition/cleanup remain pending under their original
+identities. During an active traversal, incomplete recovery fails the read and
+preserves cleanup; it cannot establish a page or terminal coverage.
+
 `Reader.prepare` describes a finite sealed view. Persist `Saved`, call `stage`
 before acquisition, and repeat `open` until ready. `next` returns at most one
 64 KiB chunk with bytes owned by the supplied output allocator. Free those bytes

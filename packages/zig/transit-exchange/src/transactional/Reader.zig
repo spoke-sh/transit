@@ -145,7 +145,10 @@ pub fn open(self: *Self) !bool {
     try self.load();
     if (self.progress.phase == .closing or self.progress.phase == .closed) return error.ExchangeReadClosed;
     if (self.progress.read == null) {
-        const result = (try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .mutate = .{ .work = .{ .consume = self.saved.read } } })).operation orelse return error.ExchangeReadUnresolved;
+        const acquired = try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .mutate = .{ .work = .{ .consume = self.saved.read } } });
+        if (acquired == .recovering) return false;
+        if (acquired != .operation) return error.InvalidExchangeRead;
+        const result = acquired.operation orelse return error.ExchangeReadUnresolved;
         if (result != .consume) return error.ExchangeReadUnresolved;
         try result.consume.requireRequest(self.saved.read);
         self.progress.read = result.consume;
@@ -180,10 +183,15 @@ pub fn open(self: *Self) !bool {
         self.progress.phase = .open;
         try self.checkpoint();
     }
-    if (self.cursor == null) self.cursor = (try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .cursor = .{
-        .target = self.saved.read.target,
-        .read = self.progress.read.?.handle(),
-    } })).cursor;
+    if (self.cursor == null) {
+        const opened = try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .cursor = .{
+            .target = self.saved.read.target,
+            .read = self.progress.read.?.handle(),
+        } });
+        if (opened == .recovering) return false;
+        if (opened != .cursor) return error.InvalidExchangeRead;
+        self.cursor = opened.cursor;
+    }
     try self.cursor.?.requireReceipt(self.progress.read.?);
     return true;
 }
@@ -197,7 +205,10 @@ pub fn next(self: *Self, output: std.mem.Allocator) !Page {
     const seal = self.saved.snapshot.head.sealed(self.saved.direction).?;
     var next_coverage = self.coverage;
     var result: Page = .{ .member = null, .bytes = &.{}, .complete = false };
-    const page = (try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .page = .{ .cursor = self.cursor.?, .limits = .{ .rows = 1, .encoded_bytes = 256 * 1024, .scanned_rows = 32 } } })).page;
+    const observed = try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .page = .{ .cursor = self.cursor.?, .limits = .{ .rows = 1, .encoded_bytes = 256 * 1024, .scanned_rows = 32 } } });
+    if (observed == .recovering) return error.ExchangeReadUnresolved;
+    if (observed != .page) return error.InvalidExchangeRead;
+    const page = observed.page;
     try page.cursor.requireReceipt(self.progress.read.?);
     if (page.rows.len > 1) return error.InvalidExchangeRead;
     if (page.rows.len == 1) {
@@ -259,6 +270,9 @@ pub fn close(self: *Self) !bool {
         if (self.progress.read == null) {
             const response = try (try self.fencedClient()).call(.{ .stream = .{ .cancel = .{ .consume = self.saved.read } } });
             defer response.deinit();
+            if (response.value.result != .stream) return error.InvalidExchangeRead;
+            if (response.value.result.stream == .recovering) return false;
+            if (response.value.result.stream != .operation) return error.InvalidExchangeRead;
             const result = response.value.result.stream.operation orelse return error.ExchangeReadUnresolved;
             switch (result) {
                 .closed => |closed| {
@@ -272,7 +286,10 @@ pub fn close(self: *Self) !bool {
                 else => return error.ExchangeReadUnresolved,
             }
         } else {
-            const released = (try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .mutate = .{ .work = .{ .release = self.releaseWork() } } })).operation orelse return error.ExchangeReadUnresolved;
+            const observed = try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .mutate = .{ .work = .{ .release = self.releaseWork() } } });
+            if (observed == .recovering) return false;
+            if (observed != .operation) return error.InvalidExchangeRead;
+            const released = observed.operation orelse return error.ExchangeReadUnresolved;
             if (released != .release) return error.ExchangeReadUnresolved;
             try released.release.requireRelease(self.releaseWork());
             self.progress.release = released.release;
