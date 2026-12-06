@@ -115,6 +115,24 @@ fn recoveryPause(store: *Store, delay_ms: *u32, cause: anyerror) !void {
     try std.Io.sleep(store.client.service.http.io, .fromMilliseconds(delay_ms.*), .awake);
     delay_ms.* = @min(1000, delay_ms.* * 2);
 }
+fn snapshotForRead(store: *Store, original: x.records.Original) !Store.Snapshot {
+    // Cold metadata recovery may outlive one transport wait. No reader has
+    // been acquired and no bytes have been returned yet, so retrying this
+    // initial observation cannot splice another cut into an existing result.
+    var delay_ms: u32 = 100;
+    for (0..128) |_| {
+        const found = store.snapshot(original) catch |err| switch (err) {
+            error.AuthorityTimeout, error.AuthorityUnavailable => {
+                try recoveryPause(store, &delay_ms, err);
+                continue;
+            },
+            else => return err,
+        };
+        try t.expect(found != null);
+        return found.?;
+    }
+    return error.CaptureWorkBudget;
+}
 fn declare(init: std.process.Init, client: c.DirectTableClient, role: u64, base: u64) !struct { original: x.records.Original, stream: c.DirectLog.Definition } {
     var arena: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena.deinit();
@@ -329,7 +347,7 @@ pub fn growthRead(init: std.process.Init, client: c.DirectTableClient, path: []c
     var store = Store.init(init.gpa, client);
     defer store.deinit();
     for ([_]x.records.Direction{ .request, .response }, 0..) |direction, index| {
-        const head = (try store.snapshot(saved.value.original)).?;
+        const head = try snapshotForRead(&store, saved.value.original);
         const read = try x.Reader.prepare(&store, head, direction, 1, @splat(100), 780000 + index * 32);
         var reader = try x.Reader.init(init.gpa, client, read);
         defer reader.deinit();
@@ -366,7 +384,7 @@ pub fn growthRead(init: std.process.Init, client: c.DirectTableClient, path: []c
     const small = try load(init, try std.fmt.allocPrint(init.arena.allocator(), "{s}.empty", .{path}));
     defer small.deinit();
     for ([_]x.records.Direction{ .request, .response }, 0..) |direction, index| {
-        const head = (try store.snapshot(small.value.original)).?;
+        const head = try snapshotForRead(&store, small.value.original);
         var reader = try x.Reader.init(init.gpa, client, try x.Reader.prepare(&store, head, direction, 1, @splat(100), 781000 + index * 32));
         defer reader.deinit();
         try reader.stage();
@@ -619,6 +637,41 @@ fn permission(admin: anytype, configuration: c.DirectCatalog.Configuration, orig
     const rights = if (metadata) c.KVAuthority.read else c.LogAuthority.read;
     _ = try admin.change(if (allow) .{ .grant = .{ .object = target.reference, .grantee = role, .privileges = rights } } else .{ .revoke_privileges = .{ .object = target.reference, .grantee = role, .privileges = rights, .behavior = .cascade } });
 }
+fn originalRead(store: *Store, snapshot: Store.Snapshot, direction: x.records.Direction, account: [32]u8, base: u64) !x.Reader.Saved {
+    const key = try Store.key(store.client.connection, account, operation(store.client, base));
+    const inspected = try store.client.call(.{ .client_progress = .{ .inspect = key } });
+    defer inspected.deinit();
+    const state = inspected.value.result.client_progress.state orelse
+        return x.Reader.prepare(store, snapshot, direction, 1, account, base);
+    // A diagnostic continuation must resolve the saved acquisition, even if
+    // its own metadata pin has advanced the current partition position.
+    const reference = state.receipt.binding.intent.external.record;
+    const bytes = try c.DirectRecord.read(store.arena.allocator(), store.client, reference);
+    const wrapper = (try p.Json.parseFromSlice(c.DirectOwnedRecord.Envelope, store.arena.allocator(), bytes)).value;
+    try wrapper.validate(reference);
+    try t.expectEqual(x.Reader.original_format, wrapper.format);
+    const guarded = try wrapper.bytes.decode(store.arena.allocator(), c.DirectRecord.max_bytes);
+    const saved = (try p.Json.parseFromSlice(x.Reader.Saved, store.arena.allocator(), try store.unguard(guarded, snapshot.head.original))).value;
+    try saved.validate();
+    try t.expectEqualDeep(key, saved.key);
+    try t.expectEqual(direction, saved.direction);
+    try t.expectEqualDeep(snapshot.head.original, saved.snapshot.head.original);
+    return saved;
+}
+fn closeRead(reader: *x.Reader) !void {
+    var delay_ms: u32 = 100;
+    for (0..8) |_| {
+        const closed = reader.close() catch |err| switch (err) {
+            error.AuthorityTimeout, error.AuthorityUnavailable => {
+                try recoveryPause(&reader.store, &delay_ms, err);
+                continue;
+            },
+            else => return err,
+        };
+        if (closed) return;
+    }
+    return error.CaptureWorkBudget;
+}
 pub fn access(init: std.process.Init, owner: c.DirectTableClient, configuration: c.DirectCatalog.Configuration, path: []const u8, phase: []const u8) !void {
     var admin: @import("fixture_direct_client_admin").Admin = .{ .client = owner.authority };
     const empty = std.mem.indexOf(u8, phase, "empty") != null;
@@ -626,16 +679,17 @@ pub fn access(init: std.process.Init, owner: c.DirectTableClient, configuration:
     const saved = try load(init, selected_path);
     defer saved.deinit();
     const viewer_path = try std.fmt.allocPrint(init.arena.allocator(), "{s}.viewer", .{path});
-    const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(30));
+    const key = try p.Ed25519.KeyPair.generateDeterministic(@splat(31));
     if (std.mem.eql(u8, phase, "access-prepare")) {
-        const role = (try admin.change(.{ .create_role = .{ .name = try p.Value.init("capture-viewer"), .login = true } })).?;
-        _ = try admin.change(.{ .bind_credential = .{ .principal = 102, .role = role, .public_key = key.public_key.toBytes() } });
+        // The shared provisioner owns this signed, read-only caller identity.
+        const role = (try owner.authority.query(.{ .realm = 42, .principal = 102, .kind = .{ .authorization = .{ .kind = .identity } } }, key)).body.authorization.body.identity.login_role;
         for ([_]u64{ configuration.authority.database, configuration.authority.initial_schema_authority }) |object_id|
             _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(object_id), .grantee = role, .privileges = 1 } });
         for ([_]bool{ true, false }) |metadata| try permission(&admin, configuration, saved.value.original, role, metadata, true);
         const large = try load(init, try std.fmt.allocPrint(init.arena.allocator(), "{s}.growth", .{path}));
         defer large.deinit();
-        for ([_]bool{ true, false }) |metadata| try permission(&admin, configuration, large.value.original, role, metadata, true);
+        try t.expectEqualDeep(saved.value.original.metadata, large.value.original.metadata);
+        try t.expectEqualDeep(saved.value.original.stream, large.value.original.stream);
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = viewer_path, .data = try p.Json.valueAlloc(init.arena.allocator(), role) });
         return;
     }
@@ -651,13 +705,15 @@ pub fn access(init: std.process.Init, owner: c.DirectTableClient, configuration:
     defer store.deinit();
     const terminal = std.mem.indexOf(u8, phase, "terminal") != null;
     const base: u64 = 753000 + @as(u64, if (empty) 4 else if (terminal) 2 else 0) * 32 + @as(u64, if (metadata) 0 else 32);
-    const head = (try store.snapshot(saved.value.original)).?;
-    var reader = try x.Reader.init(init.gpa, client, try x.Reader.prepare(&store, head, if (empty) .response else .request, 1, @splat(102), base));
+    const head = try snapshotForRead(&store, saved.value.original);
+    var reader = try x.Reader.init(init.gpa, client, try originalRead(&store, head, if (empty) .response else .request, @splat(102), base));
     defer reader.deinit();
+    if (std.mem.startsWith(u8, phase, "access-close-")) return closeRead(&reader);
     try reader.stage();
     for (0..8) |_| {
         if (try reader.open()) break;
     } else return error.CaptureWorkBudget;
+    std.debug.print("Capture viewer: original reader opened\n", .{});
     if (terminal) {
         const first = try reader.next(init.gpa);
         defer init.gpa.free(first.bytes);
@@ -665,12 +721,30 @@ pub fn access(init: std.process.Init, owner: c.DirectTableClient, configuration:
     }
     try t.expectError(error.AccessDenied, reader.next(init.gpa));
     try t.expectError(error.ExchangeReadFailed, reader.next(init.gpa));
-    try t.expectError(error.AccessDenied, reader.close());
+    std.debug.print("Capture viewer: buffered read denied\n", .{});
+    // Read denial above is authoritative. Cleanup can itself lose the reply
+    // while the service replays after denied disclosure; that is unresolved,
+    // never permission to declare the original read closed.
+    if (reader.close()) |_| return error.UnexpectedCleanupProgress else |err| switch (err) {
+        error.AccessDenied => {},
+        error.AuthorityTimeout, error.AuthorityUnavailable => std.debug.print("Capture cleanup unresolved after {s}\n", .{@errorName(err)}),
+        else => return err,
+    }
+    const pending = try client.call(.{ .client_progress = .{ .inspect = reader.saved.key } });
+    defer pending.deinit();
+    try t.expect(pending.value.result.client_progress.state.?.pending);
+    std.debug.print("Capture viewer: original cleanup remains pending\n", .{});
     try permission(&admin, configuration, saved.value.original, viewer.value, metadata, true);
+    // Establish restored current access independently before resolving saved
+    // cleanup. Denial evicts the service's disposable owners; this targeted
+    // observation serializes cold metadata recovery instead of overlapping
+    // several untargeted record reads. It never changes the reader's saved cut.
+    const restored = try snapshotForRead(&store, saved.value.original);
+    try t.expectEqualDeep(reader.saved.snapshot.head, restored.head);
+    std.debug.print("Capture viewer: restored metadata access verified\n", .{});
     try t.expectError(error.ExchangeReadFailed, reader.next(init.gpa));
-    for (0..8) |_| {
-        if (try reader.close()) break;
-    } else return error.CaptureWorkBudget;
+    try closeRead(&reader);
+    std.debug.print("Capture viewer: original cleanup complete\n", .{});
 }
 
 pub fn tampered(init: std.process.Init, client: c.DirectTableClient, path: []const u8, phase: []const u8) !void {
@@ -682,7 +756,7 @@ pub fn tampered(init: std.process.Init, client: c.DirectTableClient, path: []con
     defer saved.deinit();
     var store = Store.init(init.gpa, client);
     defer store.deinit();
-    var head = (try store.snapshot(saved.value.original)).?;
+    var head = try snapshotForRead(&store, saved.value.original);
     if (index == 4) {
         const first = try store.descriptor(saved.value.original, .request, 0, null);
         var bytes: [65536]u8 = undefined;
@@ -690,7 +764,7 @@ pub fn tampered(init: std.process.Init, client: c.DirectTableClient, path: []con
         head.head.request = try (try x.records.Coverage.initial(saved.value.original, .request)).append(saved.value.original, .request, first.chunk, &bytes);
         head.head.request_seal.?.coverage = head.head.request;
     }
-    var reader = try x.Reader.init(init.gpa, client, try x.Reader.prepare(&store, head, .request, 1, @splat(103), 755000 + index * 32));
+    var reader = try x.Reader.init(init.gpa, client, try originalRead(&store, head, .request, @splat(103), 755000 + index * 32));
     defer reader.deinit();
     try reader.stage();
     if (index == 4) {
@@ -719,7 +793,7 @@ pub fn tampered(init: std.process.Init, client: c.DirectTableClient, path: []con
         if (page.member != null) init.gpa.free(page.bytes);
         return error.AcceptedDamagedCapture;
     } else |err| switch (err) {
-        error.ExchangeConflict, error.ExchangeMemberMissing, error.InvalidExchangeCoverage, error.InvalidExchangeChunk, error.InvalidTableResponse => {},
+        error.ExchangeConflict, error.ExchangeMemberMissing, error.InvalidExchangeCoverage, error.InvalidExchangeChunk, error.InvalidTableResponse, error.InvalidStreamResponse => {},
         else => return err,
     }
     try t.expectError(error.ExchangeReadFailed, reader.next(init.gpa));

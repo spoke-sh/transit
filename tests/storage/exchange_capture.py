@@ -222,6 +222,12 @@ def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
     run("conflicts", 180)
     run("growth", 3600)
     restart()
+    readback(caller, endpoint, profile, root, faults, direct_endpoint)
+
+
+def readback(caller, endpoint, profile, root, faults, direct_endpoint):
+    """Exercise the saved capture after restart without repeating its writes."""
+    run = phase_runner(caller, endpoint, profile, root)
     observations = run("growth-read", 600)
     for direction, lengths in (("request", [65536] * 256), ("response", [0, 1, 65536])):
         digest = hashlib.sha256()
@@ -230,6 +236,12 @@ def exercise(caller, endpoint, profile, root, faults, restart, direct_endpoint):
         actual = next(value for value in observations if value.get("capture_direction") == direction)
         assert actual == dict(capture_direction=direction, chunks=len(lengths), bytes=sum(lengths), sha256=digest.hexdigest()), actual
     print(f"Exchange capture: 16 MiB request, explicit-empty/multi-chunk response and bounded allocator passed: {observations[-1]}", flush=True)
+    access_and_tamper(caller, endpoint, profile, root, faults, direct_endpoint)
+
+
+def access_and_tamper(caller, endpoint, profile, root, faults, direct_endpoint):
+    """Exercise independent viewer reads and corruption against saved captures."""
+    run = phase_runner(caller, endpoint, profile, root)
     run("access-prepare", 180)
     for kind in ("first", "terminal", "empty"):
         for source in ("metadata", "stream"):
