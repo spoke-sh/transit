@@ -355,7 +355,10 @@ followup counters never wrap or refund. No transition returns a dispatch action.
 
 Holds move `pending -> held -> releasing -> released`. Matching duplicates are
 inert; release identity freezes on entry to `releasing`, and `released` is
-permanent. Pending acquisition already blocks retirement. Request publication
+permanent. Separate `acquired` and `released` receipt references retain the
+original acquisition through uncertain release and final settlement; neither
+receipt can change after it is recorded. Pending acquisition already blocks
+retirement. Request publication
 requires a held caller dependency. This offline profile conservatively retains
 the caller hold through application completion. Additional consumer/descendant
 dependencies remain individually represented outside the bounded progress record.

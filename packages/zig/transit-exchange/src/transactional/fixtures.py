@@ -95,10 +95,10 @@ def vectors():
     observed = dict(effect=10, attempt=attempt, disposition="observed", receipt=content(b"native-observation"), seal=response_seal)
     closed = dict(effect=10, attempt=attempt, disposition="closed_unknown", receipt=content(b"native-closure"), seal=None)
     hold_pending = dict(capture=capture, token=operation(300), holder=9, purpose="caller", cut=cut(1),
-                        acquire=operation(301), release=None, phase="pending", receipt=None)
-    hold_held = dict(hold_pending, phase="held", receipt=content(b"hold-acquired"))
-    hold_releasing = dict(hold_held, release=operation(302), phase="releasing", receipt=None)
-    hold_released = dict(hold_releasing, phase="released", receipt=content(b"hold-released"))
+                        acquire=operation(301), release=None, phase="pending", acquired=None, released=None)
+    hold_held = dict(hold_pending, phase="held", acquired=content(b"hold-acquired"))
+    hold_releasing = dict(hold_held, release=operation(302), phase="releasing")
+    hold_released = dict(hold_releasing, phase="released", released=content(b"hold-released"))
 
     def record(kind, value):
         return canonical(dict(definition=DEFINITION, body={kind: value}))

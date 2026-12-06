@@ -241,7 +241,8 @@ pub const Hold = struct {
     acquire: d.Operation,
     release: ?d.Operation,
     phase: enum { pending, held, releasing, released },
-    receipt: ?d.Content,
+    acquired: ?d.Content,
+    released: ?d.Content,
 
     pub fn validate(self: Hold) !void {
         try self.capture.validate();
@@ -254,9 +255,11 @@ pub const Hold = struct {
             try scoped(release, self.capture.scope);
             if (std.meta.eql(release, self.acquire)) return error.ExchangeConflict;
         }
-        if (self.receipt) |receipt| try receipt.validate();
+        if (self.acquired) |receipt| try receipt.validate();
+        if (self.released) |receipt| try receipt.validate();
         if ((self.phase == .releasing or self.phase == .released) != (self.release != null) or
-            (self.phase == .held or self.phase == .released) != (self.receipt != null)) return error.InvalidExchangeHold;
+            (self.phase != .pending) != (self.acquired != null) or
+            (self.phase == .released) != (self.released != null)) return error.InvalidExchangeHold;
     }
     pub fn transition(before: ?Hold, after: Hold) !void {
         try after.validate();
@@ -269,8 +272,11 @@ pub const Hold = struct {
         var frozen = after;
         frozen.phase = previous.phase;
         frozen.release = previous.release;
-        frozen.receipt = previous.receipt;
+        frozen.acquired = previous.acquired;
+        frozen.released = previous.released;
         try same(frozen, previous);
+        if (previous.acquired) |receipt| try same(@as(?d.Content, receipt), after.acquired);
+        if (previous.released) |receipt| try same(@as(?d.Content, receipt), after.released);
         const next = switch (previous.phase) {
             .pending => after.phase == .held,
             .held => after.phase == .releasing,

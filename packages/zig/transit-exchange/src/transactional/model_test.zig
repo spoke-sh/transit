@@ -168,7 +168,6 @@ test "pending bindings and hold originals reject identity changes" {
     hold.phase = .releasing;
     hold.release = held.acquire;
     hold.release.?.operation += 1;
-    hold.receipt = null;
     try r.Hold.transition(held, hold);
     var replaced = hold;
     replaced.holder += 1;
@@ -179,9 +178,24 @@ test "pending bindings and hold originals reject identity changes" {
     replaced = hold;
     replaced.phase = .released;
     try t.expectError(error.InvalidExchangeHold, r.Hold.transition(hold, replaced));
-    replaced.receipt = .{ .bytes = 1, .sha256 = r.digest("receipt") };
+    replaced.released = .{ .bytes = 1, .sha256 = r.digest("receipt") };
     replaced.release.?.operation += 1;
     try t.expectError(error.InvalidExchangeHold, r.Hold.transition(hold, replaced));
+    replaced = hold;
+    replaced.acquired = null;
+    try t.expectError(error.InvalidExchangeHold, r.Hold.transition(held, replaced));
+    replaced.acquired = held.acquired;
+    replaced.acquired.?.sha256[0] ^= 1;
+    try t.expectError(error.ExchangeConflict, r.Hold.transition(held, replaced));
+    replaced = hold;
+    replaced.phase = .released;
+    replaced.released = .{ .bytes = 1, .sha256 = r.digest("receipt") };
+    try r.Hold.transition(hold, replaced);
+    const released: root.Record = .{ .definition = p.Growth.current_definition, .body = .{ .hold = replaced } };
+    var output: [r.record_bytes]u8 = undefined;
+    const restored = (try root.Record.decode(try released.encode(&output), scratch)).body.hold;
+    try t.expectEqualDeep(held.acquired, restored.acquired);
+    try t.expectEqualDeep(replaced.released, restored.released);
 }
 
 test "fixed decode/output buffers, boundary sizes and owned values" {
