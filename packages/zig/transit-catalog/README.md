@@ -530,7 +530,10 @@ Prepared log verification shares completed segment byte and visibility checks
 across overlapping retained views within one verification call. Each view still
 checks its object, partition and accepted bounds. A 512-entry cache, charged to
 the existing transaction memory budget, keys the exact descriptor, evidence and
-visibility bitmap; eviction repeats verification. No entry survives the call
+visibility bitmap and also reuses completed declaration checks. A separate
+512-entry cache avoids hashing the same immutable object key, size and digest
+again after successful byte validation. Both caches evict to repeat verification;
+neither bounds durable cardinality. No entry survives the call
 or replaces current authorization, and missing or corrupt bytes fail validation.
 
 `DirectTransaction.Reference` binds a begin descriptor and mandatory purpose

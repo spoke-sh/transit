@@ -4,10 +4,10 @@ const std = @import("std");
 const c = @import("root.zig");
 const s = c.storage;
 const Graph = c.DirectStorageGraph;
-const Frame = struct { work: Graph.Work, scope: ?[32]u8 = null, verified_segment: ?[32]u8 = null, complete: bool = false };
+const Frame = struct { work: Graph.Work, scope: ?[32]u8 = null, verified_content: ?[32]u8 = null, complete: bool = false };
 /// Per-verification memoization; eviction repeats validation, never limits
 /// durable graph size. No entry survives a decision attempt or storage change.
-const SegmentCache = struct {
+const VerificationCache = struct {
     slots: []?[32]u8,
     replace: usize = 0,
     fn start(self: *const @This(), key: [32]u8) usize {
@@ -35,9 +35,9 @@ const SegmentCache = struct {
     }
 };
 
-test "transaction segment verification cache evicts without false hits" {
+test "transaction verification cache evicts without false hits" {
     var slots: [3]?[32]u8 = @splat(null);
-    var cache: SegmentCache = .{ .slots = &slots };
+    var cache: VerificationCache = .{ .slots = &slots };
     // Colliding hashes still compare the complete content identity. Filling
     // the cache neither rejects larger graphs nor treats evicted work as done.
     var keys: [5][32]u8 = @splat(@splat(0));
@@ -64,7 +64,8 @@ const Verifier = struct {
     children: [3]Graph.Work = undefined,
     child_count: usize = 0,
     buffer: []u8,
-    segments: SegmentCache,
+    contents: VerificationCache,
+    marks: VerificationCache,
 
     pub fn enqueue(self: *@This(), work: Graph.Work) !void {
         if (self.child_count == self.children.len) return error.InvalidTransactionGraph;
@@ -75,8 +76,14 @@ const Verifier = struct {
         const current = self.frames.items.len - 1;
         if (self.frames.items[current].work == .log_segment) {
             const identity = try Graph.logSegmentVerificationScope(self.frames.items[current].work.log_segment);
-            if (self.segments.contains(identity)) return true;
-            self.frames.items[current].verified_segment = identity;
+            if (self.contents.contains(identity)) return true;
+            self.frames.items[current].verified_content = identity;
+        }
+        // A declaration's complete scope includes its immutable descriptor and
+        // definition. Cache only after all dependencies have been checked.
+        if (self.frames.items[current].work == .log_declaration) {
+            if (self.contents.contains(scope)) return true;
+            self.frames.items[current].verified_content = scope;
         }
         for (self.frames.items[0..current]) |frame| if (frame.scope) |ancestor| {
             if (std.mem.eql(u8, &scope, &ancestor)) return true;
@@ -85,6 +92,14 @@ const Verifier = struct {
         return false;
     }
     pub fn mark(self: *@This(), key: []const u8, expected: s.TransitObjectStore.ObjectMeta) !void {
+        var identity_hash = std.crypto.hash.sha2.Sha256.init(.{});
+        identity_hash.update(key);
+        var size: [8]u8 = undefined;
+        std.mem.writeInt(u64, &size, expected.size, .little);
+        identity_hash.update(&size);
+        identity_hash.update(&expected.sha256);
+        const identity = identity_hash.finalResult();
+        if (self.marks.contains(identity)) return;
         const found = try self.objects.head(key) orelse return error.TransactionObjectMissing;
         if (found.size != expected.size or !std.mem.eql(u8, &found.sha256, &expected.sha256)) return error.InvalidTransactionGraph;
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
@@ -97,16 +112,17 @@ const Verifier = struct {
             offset += length;
         }
         if (!std.mem.eql(u8, &hash.finalResult(), &expected.sha256)) return error.InvalidTransactionGraph;
+        self.marks.remember(identity);
     }
 };
 
 /// allocator belongs to the transaction's resident budget. Exhaustion leaves
 /// preparation and original accepted work intact; the caller can still abort.
 pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, log: s.TransitLog.Log, preparation: s.LogTransaction.Preparation) !void {
-    const slots = try allocator.alloc(?[32]u8, 512);
+    const slots = try allocator.alloc(?[32]u8, 1024);
     defer allocator.free(slots);
     @memset(slots, null);
-    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .segments = .{ .slots = slots } };
+    var verifier: Verifier = .{ .allocator = allocator, .objects = objects, .buffer = try allocator.alloc(u8, 64 * 1024), .contents = .{ .slots = slots[0..512] }, .marks = .{ .slots = slots[512..] } };
     defer allocator.free(verifier.buffer);
     defer verifier.frames.deinit(allocator);
     var index = try s.TreeStore.init(allocator, objects, 1);
@@ -115,7 +131,7 @@ pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.Obj
     while (verifier.frames.items.len != 0) {
         const at = verifier.frames.items.len - 1;
         if (verifier.frames.items[at].complete) {
-            if (verifier.frames.items[at].verified_segment) |identity| verifier.segments.remember(identity);
+            if (verifier.frames.items[at].verified_content) |identity| verifier.contents.remember(identity);
             _ = verifier.frames.pop();
             continue;
         }
@@ -129,4 +145,46 @@ pub fn verifyLog(allocator: std.mem.Allocator, objects: s.TransitObjectStore.Obj
             try verifier.frames.append(allocator, .{ .work = verifier.children[next] });
         }
     }
+}
+
+test "transaction graph byte checks reuse only verified immutable identities" {
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(std.testing.allocator);
+    defer objects.deinit();
+    const bytes = "retained original";
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    const meta = try objects.putImmutableObject("test/original", bytes, digest);
+    var slots: [8]?[32]u8 = @splat(null);
+    var buffer: [4]u8 = undefined;
+    var verifier: Verifier = .{
+        .allocator = std.testing.allocator,
+        .objects = objects.objectStore(),
+        .buffer = &buffer,
+        .contents = .{ .slots = slots[0..4] },
+        .marks = .{ .slots = slots[4..] },
+    };
+    try verifier.mark("test/original", meta);
+    const reads = objects.range_reads;
+    try std.testing.expect(reads > 1);
+    try verifier.mark("test/original", meta);
+    try std.testing.expectEqual(reads, objects.range_reads);
+    // Neither the object name nor expected size/digest can be substituted.
+    try std.testing.expectError(error.TransactionObjectMissing, verifier.mark("test/missing", meta));
+    var wrong = meta;
+    wrong.size += 1;
+    try std.testing.expectError(error.InvalidTransactionGraph, verifier.mark("test/original", wrong));
+    wrong = meta;
+    wrong.sha256[0] ^= 1;
+    try std.testing.expectError(error.InvalidTransactionGraph, verifier.mark("test/original", wrong));
+    // A later decision attempt starts with empty caches and detects loss.
+    @memset(&slots, null);
+    try objects.deleteObject("test/original");
+    try std.testing.expectError(error.TransactionObjectMissing, verifier.mark("test/original", meta));
+    // Failed verification cannot poison the cache for the original content.
+    _ = try objects.putImmutableObject("test/original", bytes, digest);
+    objects.objects.items[0].bytes[0] ^= 1;
+    try std.testing.expectError(error.InvalidTransactionGraph, verifier.mark("test/original", meta));
+    objects.objects.items[0].bytes[0] ^= 1;
+    try verifier.mark("test/original", meta);
+    try std.testing.expect(objects.range_reads > reads);
 }
