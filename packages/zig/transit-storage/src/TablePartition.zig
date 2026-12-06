@@ -442,7 +442,10 @@ pub fn recover(self: *Self) !void {
 
 pub fn recoveryState(self: *Self) !RecoveryState {
     if (self.workspace) return error.PrivateTableWorkspace;
-    try self.ready();
+    if (self.recovery_required) return error.TableRecoveryRequired;
+    // The control owner may reuse a verified prefix containing a preparation.
+    // Recovery preserves that barrier; ordinary ready() checks still reject it.
+    if (!self.options.transaction_control and self.root.transaction != null) return error.TransactionPrepared;
     return .{ .root = self.root, .chain = self.chain };
 }
 

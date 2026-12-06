@@ -48326,7 +48326,7 @@
         "TableOperationTerminal": 1,
         "TableOperationsPending": 1,
         "TableReadBudgetTooSmall": 4,
-        "TableRecoveryRequired": 3,
+        "TableRecoveryRequired": 4,
         "TableRetired": 9,
         "TableRowIdentityChanged": 2,
         "TableRowMissing": 2,
@@ -48337,7 +48337,7 @@
         "TableStatementScanLimit": 3,
         "TransactionNotFrozen": 2,
         "TransactionObjectNotSelected": 1,
-        "TransactionPrepared": 8,
+        "TransactionPrepared": 9,
         "UnknownColumn": 5,
         "UnsupportedTableAction": 2,
         "UnsupportedTransactionStatement": 1,
@@ -48525,7 +48525,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 760,
+        "try": 759,
         "catch": 19
       },
       "imports": [

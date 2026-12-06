@@ -512,6 +512,9 @@ Subsequent reads reuse that exact revision and recheck current authorization,
 including metadata and terminal reads. Local disposal releases no transaction
 pins; the original transaction decision and cleanup remain authoritative.
 
+Opening a private read preserves the validated public Table recovery prefix.
+Private workspace roots never enter that hint or the ordinary owner cache;
+subsequent public work verifies the original public prefix and its successors.
 
 `DirectTransactionSession` owns reusable caller sequencing, exact-request
 checkpointing, savepoint preparation and bounded settlement above the signed

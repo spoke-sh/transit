@@ -5167,11 +5167,15 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     defer objects.deinit();
     var catalog = try owner(&wal, &objects);
     defer catalog.deinit();
+    var hint: ?P.RecoveryState = null;
+    catalog.options.table_recovery = &hint;
     var access: Access = .{};
     try catalog.initialize(access.policy());
     const binding = try selectedTransaction(&catalog, &access, 1);
     const acquired = try catalog.acquireTransaction(binding.key, access.policy());
     _ = try catalog.executeTransactionStatement(binding.key, try workspaceRequest(&catalog, &access, binding.key, 10, 1, 500), access.policy());
+    const public_hint = hint orelse return error.MissingPublicRecoveryHint;
+    try t.expectEqual(@as(u64, 0), public_hint.root.live_rows);
     const context: c.DirectTransactionRead.Context = .{ .key = binding.key, .revision = (try catalog.inspectTransaction(binding.key, access.policy())).revision };
     catalog.transaction_read = context;
     var private = (try resolve(&catalog, &access, "selected_0")).?;
@@ -5182,6 +5186,9 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     try t.expect(private.table.root.next_lsn > observed.source.source.accepted.next_lsn);
     const handle: P.SnapshotHandle = .{ .owner = binding.intent.transaction.begin.identity.begin, .content = observed.private };
     private.deinit();
+    // Opening and disposing a private overlay preserves only the validated
+    // public prefix. The uncommitted row must never become a recovery hint.
+    try t.expectEqualDeep(@as(?P.RecoveryState, public_hint), hint);
     {
         var read = try catalog.snapshotRead(t.allocator, object, handle, access.policy());
         defer read.deinit();
@@ -5196,6 +5203,8 @@ test "transaction private reads retain the common cut and invalidate earlier wor
     // A public rename does not change the original catalog/definition cut.
     catalog.transaction_read = null;
     var public = (try resolve(&catalog, &access, "selected_0")).?;
+    try t.expectEqual(@as(u64, 0), public.table.root.live_rows);
+    try t.expectEqual(@as(u64, 0), public.table.recovery_work.replayed_frames);
     const rename = try edit(&public, 800, .{ .rename = try a.Name.init("renamed") });
     public.deinit();
     _ = try catalog.admit(rename, access.policy());

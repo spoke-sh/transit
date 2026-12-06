@@ -5102,9 +5102,9 @@ fn overlayTransactionRead(self: *Self, view: *View, context: c.DirectTransaction
     table.recovery_required = false;
     const properties = try Properties.decode(self.allocator, declaration.definition.properties);
     try check(current);
-    // Private roots and their temporary allocator must never enter an ordinary
-    // Table owner cache or a public recovery hint.
-    view.table.deinit();
+    // Preserve the validated public prefix before replacing its owner. The
+    // private view has no cache/hint destination, so its roots never escape.
+    view.deinit();
     view.* = .{ .table = table, .properties = properties, .document = properties.document };
 }
 

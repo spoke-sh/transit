@@ -43,6 +43,12 @@ compose Table and KV through one decision; the catalog owns selection and curren
 kind-specific rights. Stream/Queue preparation and decision components exist; public mixed state/log
 transaction admission remains pending.
 
+`TablePartition` transaction-control owners can retain a verified recovery
+prefix while its preparation barrier is present. `recoverSince` verifies that
+prefix with the barrier intact; ordinary reads and writes still require the
+original decision to resolve it. Private workspaces and uncertain publication
+cannot produce recovery hints.
+
 `DocumentSource` stores immutable source chunks of at most 64 KiB under
 `document-sources/`, with offset/length/hash entries in a paged `TreeStore`
 inventory. Chunk names bind the current definition and original token identity;
