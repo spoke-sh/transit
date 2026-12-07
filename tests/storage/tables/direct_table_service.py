@@ -7,6 +7,7 @@ import json
 import os
 import signal
 from pathlib import Path
+import shutil
 import subprocess
 import struct
 import sys
@@ -796,10 +797,23 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             authority = start()
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
-                def actor_restart(maintenance=False):
+                def actor_restart(maintenance=False, fresh=False):
                     nonlocal authority
                     authority.kill()
-                    authority.wait(timeout=15)
+                    assert authority.wait(timeout=15) == -signal.SIGKILL
+                    authority = None
+                    if fresh:
+                        shutil.rmtree(root / "native")
+                        settings.pop("table", None)
+                        settings.pop("maintenance", None)
+                        settings.pop("storage", None)
+                        config.write_text(json.dumps(settings))
+                        authority = start()
+                        subprocess.run([caller, url, "provision", str(profile)], check=True, timeout=180)
+                        stop(authority)
+                        authority = None
+                        settings["table"] = {"catalog": json.loads(profile.read_text())["catalog"],
+                                             "registrar": {"principal": 0, "seed_file": str(seed)}}
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 25, "operation_timeout_ms": 10000}
                         settings["storage"] = {"maintenance": {"collection_every_records": 1_000_000_000,

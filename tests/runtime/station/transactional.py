@@ -107,10 +107,10 @@ def wait_status(status_path, proc, predicate, timeout=20.0):
     raise TimeoutError(f"Station role status timeout at {status_path}; last={last}")
 
 
-def exercise_server_services(caller, transit_bin, root, profile, url, restart):
+def exercise_server_services(caller, transit_bin, root, profile, url, restart, fresh=False):
     assert transit_bin is not None, "server_services requires the transit CLI binary"
     transit_path = str(Path(transit_bin).resolve())
-    restart(maintenance=False)
+    restart(maintenance=False, fresh=fresh)
     subprocess.run([caller, url, "station-transaction-server_services_setup", str(profile)], check=True, timeout=180)
     restart(maintenance=True)
     saved = json.loads(Path(f"{profile}.server-services").read_text())
@@ -144,106 +144,108 @@ def exercise_server_services(caller, transit_bin, root, profile, url, restart):
 
     try:
         with CapacityProxy(url) as proxy:
-            def write_obs_config(boot):
-                obs_cfg_path.write_text(json.dumps(dict(
-                    url=proxy.url,
+            try:
+                def write_obs_config(boot):
+                    obs_cfg_path.write_text(json.dumps(dict(
+                        url=proxy.url,
+                        realm=42,
+                        principal=saved["obs_principal"],
+                        seed_file=str(obs_seed),
+                        mode="observe",
+                        watches=[],
+                        transactional=[saved["obs_watch"]],
+                        lease_ms=30000,
+                        interval_ms=50,
+                        request_timeout_ms=10000,
+                        status_file=str(obs_status),
+                        boot=boot,
+                    )))
+
+                write_obs_config(boot1)
+                life_cfg_path.write_text(json.dumps(dict(
+                    url=url,
                     realm=42,
-                    principal=saved["obs_principal"],
-                    seed_file=str(obs_seed),
-                    mode="observe",
+                    principal=saved["local_life_principal"],
+                    seed_file=str(life_seed),
+                    mode="lifecycle",
                     watches=[],
-                    transactional=[saved["obs_watch"]],
+                    transactional=[saved["local_life_watch"]],
                     lease_ms=30000,
                     interval_ms=50,
-                    request_timeout_ms=2000,
-                    status_file=str(obs_status),
-                    boot=boot,
+                    request_timeout_ms=10000,
+                    status_file=str(life_status),
+                    boot=life_boot,
+                    local_stop=str(life_dir),
                 )))
 
-            write_obs_config(boot1)
-            life_cfg_path.write_text(json.dumps(dict(
-                url=url,
-                realm=42,
-                principal=saved["local_life_principal"],
-                seed_file=str(life_seed),
-                mode="lifecycle",
-                watches=[],
-                transactional=[saved["local_life_watch"]],
-                lease_ms=30000,
-                interval_ms=50,
-                request_timeout_ms=2000,
-                status_file=str(life_status),
-                boot=life_boot,
-                local_stop=str(life_dir),
-            )))
+                obs_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(obs_cfg_path)],
+                                            stdout=obs_log, stderr=subprocess.STDOUT)
+                life_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(life_cfg_path)],
+                                             stdout=life_log, stderr=subprocess.STDOUT)
 
-            obs_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(obs_cfg_path)],
-                                        stdout=obs_log, stderr=subprocess.STDOUT)
-            life_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(life_cfg_path)],
-                                         stdout=life_log, stderr=subprocess.STDOUT)
+                wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot1 and s["completed_passes"] >= 1)
+                wait_status(life_status, life_proc, lambda s: s["ready"] and s["boot"] == life_boot and s["completed_passes"] >= 1)
 
-            wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot1 and s["completed_passes"] >= 1)
-            wait_status(life_status, life_proc, lambda s: s["ready"] and s["boot"] == life_boot and s["completed_passes"] >= 1)
+                # 1. Explicit HttpCapacity refusal withdraws readiness without killing the sequencer or changing boot.
+                proxy.refusals = 0
+                proxy.refuse = True
+                wait_status(obs_status, obs_proc, lambda s: not s["ready"] and s["error_name"] == "AuthorityUnavailable")
+                deadline = time.monotonic() + 10.0
+                while proxy.refusals < 4:
+                    assert obs_proc.poll() is None, "Observer exited under HttpCapacity pressure"
+                    assert time.monotonic() < deadline, "Insufficient HttpCapacity refusals observed"
+                    time.sleep(0.025)
+                proxy.refuse = False
+                wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot1)
 
-            # 1. Explicit HttpCapacity refusal withdraws readiness without killing the sequencer or changing boot.
-            proxy.refusals = 0
-            proxy.refuse = True
-            wait_status(obs_status, obs_proc, lambda s: not s["ready"] and s["error_name"] == "AuthorityUnavailable")
-            deadline = time.monotonic() + 10.0
-            while proxy.refusals < 4:
-                assert obs_proc.poll() is None, "Observer exited under HttpCapacity pressure"
-                assert time.monotonic() < deadline, "Insufficient HttpCapacity refusals observed"
-                time.sleep(0.025)
-            proxy.refuse = False
-            wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot1)
+                # 2. SIGKILL observer OS child and restart with a fresh boot nonce.
+                obs_proc.kill()
+                assert obs_proc.wait(timeout=15) == -signal.SIGKILL
+                obs_proc = None
+                write_obs_config(boot2)
+                obs_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(obs_cfg_path)],
+                                            stdout=obs_log, stderr=subprocess.STDOUT)
+                wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot2 and s["completed_passes"] >= 1)
 
-            # 2. SIGKILL observer OS child and restart with a fresh boot nonce.
-            obs_proc.kill()
-            assert obs_proc.wait(timeout=15) == -signal.SIGKILL
-            obs_proc = None
-            write_obs_config(boot2)
-            obs_proc = subprocess.Popen([transit_path, "__transit_role_v1", "station", str(obs_cfg_path)],
-                                        stdout=obs_log, stderr=subprocess.STDOUT)
-            wait_status(obs_status, obs_proc, lambda s: s["ready"] and s["boot"] == boot2 and s["completed_passes"] >= 1)
+                # 3. Pump Supervisor through retry_wait -> TimerTicket -> retry_requested via OS observer!
+                subprocess.run([caller, url, "station-transaction-server_services_pump", str(profile)], check=True, timeout=180)
 
-            # 3. Pump Supervisor through retry_wait -> TimerTicket -> retry_requested via OS observer!
-            subprocess.run([caller, url, "station-transaction-server_services_pump", str(profile)], check=True, timeout=180)
+                # 4. Lifecycle OS child must write stop.json and hold local_child at generation 1 until stopped.json appears!
+                stop_file = life_dir / "stop.json"
+                deadline = time.monotonic() + 15.0
+                while not stop_file.exists():
+                    assert life_proc.poll() is None
+                    assert time.monotonic() < deadline, "Lifecycle role did not write stop.json"
+                    time.sleep(0.025)
+                stop_req = json.loads(stop_file.read_text())
+                assert stop_req == dict(boot=life_boot, pid=saved["local_child_pid"], generation=1, failure=1), stop_req
+                base_passes = json.loads(life_status.read_text())["completed_passes"]
+                wait_status(life_status, life_proc, lambda s: s["ready"] and s["completed_passes"] >= base_passes + 2)
+                subprocess.run([caller, url, "station-transaction-server_services_check_gated", str(profile)], check=True, timeout=60)
 
-            # 4. Lifecycle OS child must write stop.json and hold local_child at generation 1 until stopped.json appears!
-            stop_file = life_dir / "stop.json"
-            deadline = time.monotonic() + 15.0
-            while not stop_file.exists():
-                assert life_proc.poll() is None
-                assert time.monotonic() < deadline, "Lifecycle role did not write stop.json"
-                time.sleep(0.025)
-            stop_req = json.loads(stop_file.read_text())
-            assert stop_req == dict(boot=life_boot, pid=saved["local_child_pid"], generation=1, failure=1), stop_req
-            base_passes = json.loads(life_status.read_text())["completed_passes"]
-            wait_status(life_status, life_proc, lambda s: s["ready"] and s["completed_passes"] >= base_passes + 2)
-            subprocess.run([caller, url, "station-transaction-server_services_check_gated", str(profile)], check=True, timeout=60)
+                # Publish joined stop acknowledgement -> lifecycle executes native own + Actor.Head unblock!
+                (life_dir / "stopped.json.tmp").write_text(json.dumps(stop_req))
+                (life_dir / "stopped.json.tmp").replace(life_dir / "stopped.json")
 
-            # Publish joined stop acknowledgement -> lifecycle executes native own + Actor.Head unblock!
-            (life_dir / "stopped.json.tmp").write_text(json.dumps(stop_req))
-            (life_dir / "stopped.json.tmp").replace(life_dir / "stopped.json")
+                # 5. Verify TMO1 delivery, replacement worker commit at generation 2, and rotate lifecycle key!
+                subprocess.run([caller, url, "station-transaction-server_services_verify", str(profile)], check=True, timeout=180)
 
-            # 5. Verify TMO1 delivery, replacement worker commit at generation 2, and rotate lifecycle key!
-            subprocess.run([caller, url, "station-transaction-server_services_verify", str(profile)], check=True, timeout=180)
-
-            # 6. Idle key rotation causes the running lifecycle OS process to withdraw readiness and exit non-zero!
-            exit_code = life_proc.wait(timeout=15)
-            life_proc = None
-            assert exit_code != 0
-            final_life_status = json.loads(life_status.read_text())
-            assert not final_life_status["ready"]
+                # 6. Idle key rotation causes the running lifecycle OS process to withdraw readiness and exit non-zero!
+                exit_code = life_proc.wait(timeout=15)
+                life_proc = None
+                assert exit_code != 0
+                final_life_status = json.loads(life_status.read_text())
+                assert not final_life_status["ready"]
+            finally:
+                for proc in (obs_proc, life_proc):
+                    if proc is not None and proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait(timeout=10)
     finally:
-        for proc in (obs_proc, life_proc):
-            if proc is not None and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
         obs_log.close()
         life_log.close()
 
@@ -253,19 +255,23 @@ def exercise(node, caller, root, profile, url, restart, transit_bin=None):
     cases = tuple(selected.split(",")) if selected else ALL_CASES
     assert cases and all(case in ALL_CASES for case in cases)
     outcomes = []
+    prior_cases = False
     for case in cases:
         if case == "server_services":
-            exercise_server_services(caller, transit_bin, root, profile, url, restart)
+            exercise_server_services(caller, transit_bin, root, profile, url, restart, fresh=prior_cases)
+            prior_cases = True
             outcomes.append(dict(case=case, worker_sigkill=True, owner_sigkill_restarts=1,
                                  replacement_principal=1214, original_binding_unchanged=True, passed=True))
             continue
         if case in ("calls", "timers_pool", "services"):
-            restart(maintenance=(case in ("timers_pool", "services")))
+            restart(maintenance=(case in ("timers_pool", "services")), fresh=prior_cases)
+            prior_cases = True
             subprocess.run([caller, url, f"station-transaction-{case}", str(profile)], check=True, timeout=180)
             outcomes.append(dict(case=case, worker_sigkill=False, owner_sigkill_restarts=1,
                                  replacement_principal=1202 if case == "calls" else 1209 if case == "timers_pool" else 1210,
                                  original_binding_unchanged=True, passed=True))
             continue
+        prior_cases = True
         def command(phase):
             return [caller, url, f"station-transaction-{phase}-{case}", str(profile)]
         subprocess.run(command("setup"), check=True, timeout=180)
