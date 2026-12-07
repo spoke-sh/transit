@@ -72,6 +72,9 @@ pub fn prepare(store: *Store, snapshot: Store.Snapshot, direction: r.Direction, 
     try snapshot.revision.validate();
     const seal = snapshot.head.sealed(direction) orelse return error.ExchangeNotSealed;
     store.reset();
+    if (try Store.readState(&store.arena, store.client, snapshot.head.original, null)) |st| {
+        if (st.state.model.retired) return error.ExchangeRetired;
+    }
     const first = try store.descriptor(snapshot.head.original, direction, 0, null);
     const last = try store.descriptor(snapshot.head.original, direction, seal.coverage.chunks - 1, null);
     const value: Saved = .{ .definition = p.Growth.current_definition, .key = try Store.key(store.client.connection, account, .{ .scope = store.client.connection.scope, .principal = store.client.connection.principal, .operation = base }), .namespace = namespace, .base = base, .snapshot = snapshot, .direction = direction, .read = .{ .target = snapshot.head.original.stream, .operation = .{ .scope = store.client.connection.scope, .principal = store.client.connection.principal, .operation = try std.math.add(u64, base, 1) }, .group = null, .from = first.chunk.log_offset, .until = try std.math.add(u64, last.chunk.log_offset, 1), .timestamp = null } };
@@ -145,6 +148,9 @@ pub fn open(self: *Self) !bool {
     try self.load();
     if (self.progress.phase == .closing or self.progress.phase == .closed) return error.ExchangeReadClosed;
     if (self.progress.read == null) {
+        if (try Store.readState(&self.store.arena, try self.fencedClient(), self.saved.snapshot.head.original, null)) |st| {
+            if (st.state.model.retired) return error.ExchangeRetired;
+        }
         const acquired = try Stream.apply(&self.store.arena, try self.fencedClient(), .{ .mutate = .{ .work = .{ .consume = self.saved.read } } });
         if (acquired == .recovering) return false;
         if (acquired != .operation) return error.InvalidExchangeRead;
@@ -180,6 +186,9 @@ pub fn open(self: *Self) !bool {
     try head.validate();
     try r.same(head, self.saved.snapshot.head);
     if (self.progress.phase != .open) {
+        if (try Store.readState(&self.store.arena, try self.fencedClient(), original, self.progress.metadata)) |st| {
+            if (st.state.model.retired) return error.ExchangeRetired;
+        }
         self.progress.phase = .open;
         try self.checkpoint();
     }

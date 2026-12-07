@@ -1702,7 +1702,7 @@ with zero `Station` import.
   lost replies and rotated worker keys/generations via `effect_admission`, settle
   scheduling `ACK` and separate `QueueRead.Release`, and persist `not_dispatched`,
   `Attempt` and `Outcome` (`observed`, `closed_unknown` + `late-seal`, `cancelled`).
-- [ ] **Commit 3 — caller, consumer and descendant holds and retirement cleanup:** add
+- [x] **Commit 3 — caller, consumer and descendant holds and retirement cleanup:** add
   `Holds` and `Retirement` runners pairing fenced `Model` + `StoredHold` KV
   updates with `StreamRead` acquisition/release, enforce followup `Lineage` +
   `descendant` holds, refuse new `Reader`/`Hold`/`followup` work after `retire`

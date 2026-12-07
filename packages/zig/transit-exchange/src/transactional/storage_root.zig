@@ -6,11 +6,15 @@ pub const Store = @import("Store.zig");
 pub const Reader = @import("Reader.zig");
 pub const Admission = @import("Admission.zig");
 pub const Lifecycle = @import("Lifecycle.zig");
+pub const Holds = @import("Holds.zig");
+pub const Retirement = @import("Retirement.zig");
 
 test {
     _ = Store;
     _ = Admission;
     _ = Lifecycle;
+    _ = Holds;
+    _ = Retirement;
 }
 
 test "private storage keys agree with independent full-width identity fixtures" {
@@ -48,7 +52,7 @@ test "reader rejects a zero-member seal before descriptor lookup" {
 test "persisted writer and reader progress require explicit compatibility" {
     const std = @import("std");
     const p = data.catalog.protocol;
-    inline for (.{ Store.Progress, Reader.Progress, Lifecycle.Progress }) |Progress| {
+    inline for (.{ Store.Progress, Reader.Progress, Lifecycle.Progress, Holds.Progress, Retirement.Progress }) |Progress| {
         const encoded = try p.Json.valueAlloc(std.testing.allocator, Progress.initial);
         defer std.testing.allocator.free(encoded);
         const first = std.mem.indexOfScalar(u8, encoded, ',').?;
