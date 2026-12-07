@@ -162,7 +162,7 @@ pub fn reset(self: *Self) void {
     self.token = null;
     self.progress = Progress.initial;
     self.matched_state = null;
-    _ = self.arena.reset(.retain_capacity);
+    _ = self.arena.reset(.{ .retain_with_limit = 2 * 1024 * 1024 });
 }
 pub fn encode(self: *Self, value: anytype, limit: usize) ![]const u8 {
     return p.Json.valueAllocBounded(self.arena.allocator(), value, limit);

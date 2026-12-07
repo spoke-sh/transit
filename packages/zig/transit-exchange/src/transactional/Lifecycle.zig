@@ -53,6 +53,7 @@ pub const StoredPending = struct {
 pub const AdmitWork = struct {
     pending: r.Pending,
     admission: c.DirectTableProtocol.Binary,
+    cursor: p.QueueRead.Cursor,
     claim: p.StreamQueue.ClaimReceipt,
     lease: p.StreamQueue.Lease,
     settle_ack: bool,
@@ -88,6 +89,9 @@ pub const Request = struct {
         try r.same(self.key, try Store.key(self.key.connection, self.key.account, self.operation(0)));
         switch (self.work) {
             .admit => |admit_work| {
+                try admit_work.cursor.validate();
+                try r.same(admit_work.cursor.receipt, admit_work.claim);
+                if (admit_work.cursor.complete()) return error.InvalidEffectSource;
                 const stored: StoredPending = .{
                     .definition = p.Growth.current_definition,
                     .pending = admit_work.pending,
@@ -159,23 +163,18 @@ fn reset(self: *Self) void {
     self.progress = Progress.initial;
     self.store.reset();
 }
-fn guardBytes(self: *Self, original: r.Original, bytes: []const u8) ![]const u8 {
-    return c.DirectRecord.encodeGuarded(self.store.arena.allocator(), self.store.client.connection, &.{
-        original.metadata.object,
-        original.stream.interpretation.object,
-        original.outbox.interpretation.object,
-    }, bytes);
+fn outboxGuard(request: Request) ?d.Definition {
+    return if (request.work == .admit) request.original.outbox.interpretation else null;
 }
-fn unguardBytes(self: *Self, bytes: []const u8, original: ?r.Original) ![]const u8 {
-    const envelope = (try p.Json.parseFromSlice(c.DirectRecord.Guarded, self.store.arena.allocator(), bytes)).value;
-    try envelope.validate(self.store.client.connection);
-    if (original) |value| {
-        if (envelope.objects.len != 3) return error.ExchangeConflict;
-        try r.same(envelope.objects[0], value.metadata.object);
-        try r.same(envelope.objects[1], value.stream.interpretation.object);
-        try r.same(envelope.objects[2], value.outbox.interpretation.object);
-    }
-    return envelope.payload.decode(self.store.arena.allocator(), Store.max_saved_bytes);
+fn guardBytes(self: *Self, request: Request, bytes: []const u8) ![]const u8 {
+    return self.store.guardFor(request.original, outboxGuard(request), bytes);
+}
+fn unguardBytes(self: *Self, bytes: []const u8, request: ?Request) ![]const u8 {
+    return self.store.unguardFor(
+        bytes,
+        if (request) |req| req.original else null,
+        if (request) |req| outboxGuard(req) else null,
+    );
 }
 
 pub fn stage(self: *Self, request: Request) !Token.Key {
@@ -183,7 +182,7 @@ pub fn stage(self: *Self, request: Request) !Token.Key {
     try request.validate(self.store.arena.allocator());
     try r.same(request.key.connection, self.store.client.connection);
     const bytes = try self.store.encode(request, Store.max_saved_bytes);
-    const guarded = try self.guardBytes(request.original, bytes);
+    const guarded = try self.guardBytes(request, bytes);
     _ = try c.DirectOwnedRecord.stage(self.store.client, request.key, request.namespace, request.base, r.digest(bytes), .{ .bytes = 4 * 1024 * 1024 }, original_format, guarded);
     return request.key;
 }
@@ -203,7 +202,7 @@ fn load(self: *Self, selected: Token.Key) !void {
     const guarded = try wrapper.bytes.decode(self.store.arena.allocator(), c.DirectRecord.max_bytes);
     const request = (try p.Json.parseFromSlice(Request, self.store.arena.allocator(), try self.unguardBytes(guarded, null))).value;
     try request.validate(self.store.arena.allocator());
-    _ = try self.unguardBytes(guarded, request.original);
+    _ = try self.unguardBytes(guarded, request);
     try r.same(request.key, selected);
     self.request = request;
     self.token = try Store.retainOriginal(self.store.client, self.token.?);
@@ -214,7 +213,7 @@ fn load(self: *Self, selected: Token.Key) !void {
         try envelope.validate(progress_ref);
         if (envelope.advance.format != progress_format) return error.InvalidExchangeProgress;
         const inner = try envelope.advance.bytes.decode(self.store.arena.allocator(), c.DirectRecord.max_bytes);
-        self.progress = (try p.Json.parseFromSlice(Progress, self.store.arena.allocator(), try self.unguardBytes(inner, request.original))).value;
+        self.progress = (try p.Json.parseFromSlice(Progress, self.store.arena.allocator(), try self.unguardBytes(inner, request))).value;
         if (self.progress.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         if (self.progress.admitted) |admitted| try admitted.validate();
         if (self.progress.mutation) |mutation| {
@@ -228,7 +227,7 @@ fn load(self: *Self, selected: Token.Key) !void {
 fn checkpoint(self: *Self) !void {
     const request = self.request.?;
     const is_pending = self.progress.phase != .complete;
-    const guarded = try self.guardBytes(request.original, try self.store.encode(self.progress, Store.max_saved_bytes));
+    const guarded = try self.guardBytes(request, try self.store.encode(self.progress, Store.max_saved_bytes));
     self.token = try c.DirectProgressRecord.advance(self.store.client, .{
         .key = request.key,
         .expected = self.token.?.revision,
@@ -275,13 +274,15 @@ pub fn readFailure(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient,
     return bytes;
 }
 
-fn queryEffect(self: *Self, effect_id: u64) !p.Growth.Effect {
+fn queryEffect(self: *Self, pid: u64, key: [32]u8, effect_id: u64) !p.Growth.Effect {
     const result = try self.store.client.authority.query(.{
         .realm = self.store.client.connection.scope.realm,
         .principal = self.store.client.connection.principal,
-        .kind = .{ .effect = effect_id },
+        .kind = .{ .effect_admission = .{ .pid = pid, .key = key } },
     }, self.store.client.key);
-    return result.body.effect;
+    const effect = result.body.effect_admission orelse return error.EffectSourceConflict;
+    if (effect.id != effect_id) return error.EffectSourceConflict;
+    return effect;
 }
 
 pub fn step(self: *Self, selected: Token.Key) !Store.Result {
@@ -308,6 +309,7 @@ pub fn stepWithAuth(self: *Self, selected: Token.Key, auth: ?Auth) !Store.Result
                 else
                     try saved.value.resign(
                         self.store.client.connection,
+                        admit_work.cursor,
                         (auth orelse return error.ExchangeAuthRequired).generation,
                         auth.?.sequence,
                         self.store.client.key,
@@ -367,7 +369,8 @@ pub fn stepWithAuth(self: *Self, selected: Token.Key, auth: ?Auth) !Store.Result
                     .closed => |closed| {
                         // A redelivered worker may already hold or have settled a
                         // newer lease epoch after Model.admitted persisted.
-                        if (closed.reason != .QueueLeaseExpired) return error.InvalidExchangeProgress;
+                        if (closed.reason != .refused or (closed.reason.refused != .lease_expired and closed.reason.refused != .lease_fenced))
+                            return error.InvalidExchangeProgress;
                         self.progress.phase = .releasing_claim;
                         try self.checkpoint();
                         return .pending;
@@ -526,7 +529,7 @@ fn prepareFirst(self: *Self, request: Request) !void {
             const head_snap = (try Store.readHead(&self.store.arena, self.store.client, request.original, null)) orelse return error.InvalidExchangeHead;
             if (head_snap.head.prepared != null) return error.ExchangePreparationPending;
             const pending = current.state.model.pending orelse return error.InvalidExchangeProgress;
-            const effect = try self.queryEffect(value.effect);
+            const effect = try self.queryEffect(request.original.caller, pending.commitment.key, value.effect);
             if (effect.pid != request.original.caller or effect.source == null or !std.meta.eql(effect.source.?, pending.commitment))
                 return error.EffectSourceConflict;
             if (effect.phase != .authorized or effect.attempt == null or effect.executor == null)
@@ -609,7 +612,7 @@ fn prepareFirst(self: *Self, request: Request) !void {
         },
         .outcome => |value| {
             const pending = current.state.model.pending orelse return error.InvalidExchangeProgress;
-            const effect = try self.queryEffect(value.effect);
+            const effect = try self.queryEffect(request.original.caller, pending.commitment.key, value.effect);
             if (effect.pid != request.original.caller or effect.source == null or !std.meta.eql(effect.source.?, pending.commitment))
                 return error.EffectSourceConflict;
             const encoded_effect = try self.store.encode(effect, r.record_bytes);

@@ -183,12 +183,35 @@ pending until those grants are restored; a retained pin cannot authorize its
 recovery payload's disclosure.
 
 This profile requires a binary KV and the exact two-column Stream schema in the
-same namespace, unlimited Stream retention and no key compaction. Ordinary live
-Stream roots protect append preparation; registered Stream/KV pins protect
-published descriptors and finite reads. Guarded `SOR1` originals are retained
-permanently, and `CPR1` tracks bounded recovery checkpoints. Completion does not
-release capture pins or retire originals. Caller/SOURCE/descendant holds,
-retirement and native admission composition remain separate work.
+same namespace, with key compaction disabled (`compact_key_column == null`).
+Stream retention defaults to unlimited (`max_age_ms == null`); lifecycle captures
+also accept explicit age policies (`max_age_ms != null`). Ordinary live Stream
+roots protect append preparation; registered Stream/KV pins protect published
+descriptors, caller/consumer/descendant holds and finite reads across age expiry.
+Control requests retain small metadata-only `SOR1` originals permanently, while
+staged chunk appends (`append_staged`) attach their 64 KiB `SOR1` payload to a
+disjoint staging KV (`attach_original`) and close it (`close_original`) once the
+terminal compact `CPR1` receipt commits.
+
+`Admission`, `Lifecycle`, `Holds` and `Retirement` compose Station-free capture
+lifecycle recovery over the same `SOR1`/`CPR1` and atomic KV primitives:
+- `Admission` prepares signed `admit_effect` envelopes from claimed Queue rows,
+  inspects `effect_admission` before submission or retry, and re-signs saved
+  work across worker principal/key and `generation` rotation.
+- `Lifecycle` persists `Pending` and `Admission.Saved` before calling
+  `admit_effect`, settles scheduling Queue `ACK` only after `Model.admitted`
+  commits, releases the scheduling claim's payload-read pin (`QueueRead.Release`)
+  independently, retains secret-redacted pre-intent `not_dispatched` failures,
+  and binds native `Attempt` and `Outcome` (`observed`, `closed_unknown` with
+  late-seal protection, and `cancelled`).
+- `Holds` pairs fenced `Model` + `StoredHold` KV updates with real `StreamRead`
+  acquisition/release for `caller`, `consumer` (`SOURCE`) and `descendant`
+  (`followup` `Lineage`) dependencies. Unresolved releases keep `holds > 0`.
+- `Retirement` refuses until `completed` and `holds == 0`, marks `Model.retired`
+  to reject new reads/holds/followups while preserving already-opened pinned
+  readers, and drains retired `Descriptor.read` pins in bounded batches of at
+  most eight releases per step so opted-in Stream age expiry and physical
+  collection can reclaim retired segments.
 
 Saved bodies are bounded to 512 KiB before the generic guarded wrappers. Adapter
 scratch is reused; shared encoded rows, KV codecs and transport buffers have
@@ -196,14 +219,16 @@ their own bounds. The pure model's 1 MiB limit is not a whole-client memory clai
 The storage schedule applies a 32 MiB allocator budget to the adapter and signed
 client and checks a 16 MiB request plus explicit-empty/multi-chunk response.
 See the [storage schedule](../../../tests/storage/exchange_capture.py) for exact
-fault, collection, authorization and ownership assertions. It uses separate
-fresh installations for the nine retained boundaries and the fault/growth/read
-schedule. Its qualification is local disk only. The service establishes the
-collection cut and real-time fence
-and performs physical sweep; the fixture drains ordinary bounded mark steps with
-the exclusive disk owner between service replacements. This is a reachability
-proof, not a service-availability or maintenance-throughput qualification. It
-does not install a connector or qualify a remote object tier.
+fault, collection, lifecycle/hold/retirement, authorization and ownership
+assertions. It uses separate fresh installations for the nine retained
+boundaries, opted-in Stream age expiry and physical reclamation, the
+lifecycle/rotation/hold/retirement fault schedule, and the
+fault/growth/read schedule. Its qualification is local disk only. The service
+establishes the collection cut and real-time fence and performs physical sweep;
+the fixture drains ordinary bounded mark steps with the exclusive disk owner
+between service replacements. This is a reachability proof, not a
+service-availability or maintenance-throughput qualification. It does not
+install a connector or qualify a remote object tier.
 
 
 Capture diagnostics identify the retained exchange when no effect intent exists,

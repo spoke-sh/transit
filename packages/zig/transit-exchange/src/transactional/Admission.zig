@@ -55,18 +55,20 @@ pub const Saved = struct {
         }
         return result.body.effect_admission;
     }
-    /// Replacement workers keep the identical committed Queue source and cursor;
-    /// only the current owner principal, generation and signature advance.
-    pub fn resign(self: Saved, connection: c.DirectTableProtocol.Connection, next_generation: u64, sequence: u64, key: p.Ed25519.KeyPair) !Saved {
+    /// Replacement workers keep the identical committed Queue source and supply
+    /// an authorized cursor for that row; only owner, generation and signature advance.
+    pub fn resign(self: Saved, connection: c.DirectTableProtocol.Connection, cursor: p.QueueRead.Cursor, next_generation: u64, sequence: u64, key: p.Ed25519.KeyPair) !Saved {
         try self.validate();
         try connection.validate();
+        try cursor.validate();
+        try self.admission.cursor.receipt.claim.target.requireSame(cursor.receipt.claim.target);
         if (!std.meta.eql(connection.scope, self.connection.scope) or next_generation < self.generation())
             return error.InvalidEffectSource;
         const result: Saved = .{
             .definition = p.Growth.current_definition,
             .connection = connection,
             .admission = .{
-                .cursor = self.admission.cursor,
+                .cursor = cursor,
                 .signed = try p.Growth.sign(.{
                     .realm = connection.scope.realm,
                     .principal = connection.principal,

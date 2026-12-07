@@ -218,9 +218,9 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("exchange-storage", "exchange-retention", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention"):
+    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
         assert len(artifacts) in (0, 1)
     else:
         assert len(artifacts) == (2 if mode in ("abi", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("log-baseline", "managed-board", "managed-board-browser") else 0)
@@ -246,9 +246,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("exchange-storage", "exchange-retention", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
-        if mode in ("resource-growth", "exchange-storage", "exchange-retention"):
+        if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
             # exceed this cache; Exchange holds nine captures across publication
             # boundaries and separately reads 16 MiB through bounded pages.
@@ -327,7 +327,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
         from storage import exchange_capture
-        exchange_faults = exchange_capture.Faults(root) if mode == "exchange-storage" else None
+        exchange_faults = (exchange_capture.Faults(root) if mode == "exchange-storage"
+                           else exchange_capture.LifecycleFaults(root) if mode == "exchange-lifecycle"
+                           else None)
         managed_pages = set()
         computation_reads = []
         computation_inspecting = False
@@ -446,7 +448,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                         authority.kill()
                         assert authority.wait(timeout=15) == -signal.SIGKILL
                         authority = start()
-                        if exchange_phase in ("append-commit", "metadata-pin"):
+                        if exchange_phase in ("append-commit", "metadata-pin", "retire-drain", "lifecycle-admit"):
                             exchange_faults.kill_caller()
                             return
                         parsed = json.loads(data)
@@ -842,20 +844,34 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
-            if mode in ("exchange-storage", "exchange-retention"):
+            if mode in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
                 assert len(artifacts) == 1
-                def exchange_restart(maintenance=False, inspect=False, mark_seconds=None):
+                def exchange_restart(maintenance=False, inspect=False, mark_seconds=None,
+                                     lease_expiry=False, flush_only=False,
+                                     lifecycle_inspect=False, lifecycle_mark_seconds=None):
                     nonlocal authority
                     authority.kill()
                     assert authority.wait(timeout=15) == -signal.SIGKILL
                     if inspect:
                         subprocess.run([artifacts[0], str(root / "native"), "physical", str(profile)], check=True, timeout=180)
+                    if lifecycle_inspect:
+                        subprocess.run([artifacts[0], str(root / "native"), "lifecycle-physical", str(profile)], check=True, timeout=180)
                     if mark_seconds is not None:
                         subprocess.run([artifacts[0], str(root / "native"), "collection-mark", str(profile)], check=True, timeout=mark_seconds)
+                    if lifecycle_mark_seconds is not None:
+                        subprocess.run([artifacts[0], str(root / "native"), "lifecycle-collection-mark", str(profile)], check=True, timeout=lifecycle_mark_seconds)
                     if maintenance:
                         settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 5, "operation_timeout_ms": 10000}
                         settings["storage"] = {"maintenance": {"collection_every_records": 1,
                                                 "flush": {"enabled": True, "rows": 1}, "archive": {"enabled": True}, "compact": True}}
+                    elif flush_only:
+                        settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 5, "operation_timeout_ms": 10000}
+                        settings["storage"] = {"maintenance": {"collection_every_records": 1_000_000_000,
+                                                "flush": {"enabled": True, "rows": 1}, "archive": {"enabled": True}, "compact": True}}
+                    elif lease_expiry:
+                        settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 10, "operation_timeout_ms": 10000}
+                        settings["storage"] = {"maintenance": {"collection_every_records": 1_000_000_000,
+                                                "flush": {"enabled": False}, "archive": {"enabled": False}, "compact": False}}
                     else:
                         settings.pop("maintenance", None)
                         settings.pop("storage", None)
@@ -863,6 +879,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     authority = start()
                 if mode == "exchange-retention":
                     exchange_capture.retention(artifacts[0], endpoint, profile, root, exchange_restart)
+                elif mode == "exchange-lifecycle-gc":
+                    exchange_capture.lifecycle_gc(artifacts[0], endpoint, profile, root, exchange_restart)
+                elif mode == "exchange-lifecycle":
+                    exchange_capture.lifecycle(artifacts[0], endpoint, profile, root, exchange_faults, exchange_restart)
                 else:
                     exchange_capture.exercise(artifacts[0], endpoint, profile, root, exchange_faults, exchange_restart, url)
                 return
@@ -1626,6 +1646,8 @@ def main_with_callers(peers=None):
     # fault-schedule journals are unrelated to this reachability proof.
     if len(sys.argv) > 3 and sys.argv[3] == "exchange-storage":
         run(sys.argv[1], sys.argv[2], "exchange-retention", *sys.argv[4:])
+        run(sys.argv[1], sys.argv[2], "exchange-lifecycle-gc", *sys.argv[4:])
+        run(sys.argv[1], sys.argv[2], "exchange-lifecycle", *sys.argv[4:])
     run(*sys.argv[1:], peers=peers)
     # The ordinary direct-service gate includes the Queue schedule with a
     # separate physical directory and clock policy. Focused modes stay focused.

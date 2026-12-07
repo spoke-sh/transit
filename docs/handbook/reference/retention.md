@@ -122,7 +122,12 @@ recovery root release them, collection may remove the body while preserving its
 original publication receipt. Dropping SOURCE or CONNECTION metadata does not
 release destination-owned captures. A descriptor alone is not a retention pin.
 This capture-specific lifetime does not change unrelated committed transaction
-record retention. See [owned captures](streams.md#owned-source-captures).
+record retention. See [owned captures](streams.md#owned-source-captures). Private transactional
+Exchange captures likewise keep unlimited Stream retention by default and hold
+`StreamRead` pins for chunk descriptors, caller/consumer/descendant holds and
+open readers; only explicit retirement after settlement and hold release drains
+descriptor pins so an opted-in Stream age policy and physical collection can
+reclaim retired chunk segments while retaining terminal metadata and diagnostics.
 
 The [local native maintenance API](../../../packages/zig/transit-backend-local/docs/maintenance.md)
 marks retained roots and live captured versions before deleting immutable pages

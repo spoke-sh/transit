@@ -439,8 +439,8 @@ to saved-original payloads, metadata, repeat reads and terminal results.
 Each saved work request owns a caller-reserved range of 32 consecutive operation
 identities. Control requests (`create`, `seal`, `Lifecycle`, `Holds`,
 `Retirement`, `Reader`) retain small metadata-only `SOR1` originals permanently
-(`retain_original`). Raw chunk `.append` staging attaches its `SOR1` record to a
-per-request `.staging` KV marker (`attach_original`) and closes that `SOR1`
+(`retain_original`). Raw chunk `.append_staged` staging attaches its `SOR1` record to a
+per-request `.staging` marker in a separate binary KV (`attach_original`) and closes that `SOR1`
 payload (`close_original`) once its compact terminal `CPR1` (`pending = false`)
 commits, allowing physical collection to reclaim 64 KiB staging bodies while
 retaining permanent operation commitments and terminal `CPR1` receipts.
@@ -454,8 +454,8 @@ rows or select another identity. A rejected shared batch never commits its
 successful prefix. After a lost completion checkpoint, the saved batch is
 observed again before choosing commit or abort.
 
-`Lifecycle` coordinates E1 admission, scheduling settlement, native attempts,
-outcomes, preparation failures and followup allocation:
+`Lifecycle` coordinates committed Queue effect admission, scheduling settlement, native attempts,
+outcomes and preparation failures:
 - Before calling Queue `admit_effect`, stage guarded `SOR1` work (`pending = true`
   in the paged account directory) and atomically publish `.pending` (`StoredPending`,
   carrying the exact `Admission.Saved` bytes, Queue `ClaimReceipt` and `Lease`)

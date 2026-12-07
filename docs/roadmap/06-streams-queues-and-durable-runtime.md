@@ -8,19 +8,18 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E2.3's admission recovery, holds, retirement and collection](#e23-next-slice-admission-recovery-holds-retirement-and-collection)
-atop the [implemented E2.1 model](#e21-next-slice-capture-records-and-recovery-model)
-and [merged E2.2 capture storage](#e22-next-slice-durable-capture-storage-and-owned-reads),
-reconciling E1's installed admission evidence to close E1 and E2 before E3's
-installed HTTP journey. The first checkpoint ends when one transactional caller
-survives worker/server replacement with exact captured bytes and an original
-terminal or explicitly unknown outcome. The [execution checkpoints](#execution-checkpoints)
-and [E1–E6 units](#e1e6-connector-and-query-units) define the review boundaries.
+**Next delivery:** implement [E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)
+atop the completed E1 committed-Queue admission and E2 transactional capture,
+recovery, hold and retirement foundation (`E2.1`–`E2.3`). The first checkpoint
+ends when one transactional caller survives worker/server replacement with exact
+captured bytes and an original terminal or explicitly unknown outcome. The
+[execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
+define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1, offline E2.1 and E2.2 storage/reads (`#492`) are implemented; E1/E2.3 closure,
-E3–E6, F, G and H remain.
+E1 and E2 (`E2.1`–`E2.3`) are implemented and qualified on local disk; E3–E6, F,
+G and H remain.
 Re-estimate from the E2 contract/storage work and E3 installed checkpoint, with
 actual review capacity and the M7 handoff. Subtasks below do not imply equal-sized
 PRs or elapsed-time estimates.
@@ -1404,14 +1403,14 @@ without importing Station or connector policy into the database.
   explicit empty members, ordered digests and verified terminal coverage.
   Follow the [storage slice below](#e22-next-slice-durable-capture-storage-and-owned-reads),
   including its distinction between committed preparation and verified coverage.
-- [ ] **E2.3 Recovery, holds and collection:** persist original admission work and
+- [x] **E2.3 Recovery, holds and collection:** persist original admission work and
   paged pending discovery before requesting E1 admission. Record the recoverable
   effect binding before scheduling ACK; retain or release original claim payload
   reads separately. Add durable caller, SOURCE and descendant holds with saved
   acquisition/release identities. Extend E2.2's storage roots to every
   pending/held dependency before it can become collectible. Keep capture completion,
   native observation, closure, retirement and policy-authorized expiry distinct.
-- [ ] Prove E2 with independent exact-byte/coverage oracles, disk restart and
+- [x] Prove E2 with independent exact-byte/coverage oracles, disk restart and
   interrupted append/seal/hold/release/collection schedules. Include missing and
   corrupt chunks, empty bodies, secret redaction, denied terminal reads,
   larger-than-cache history and control progress under capacity refusal.
@@ -1708,7 +1707,7 @@ with zero `Station` import.
   `descendant` holds, refuse new `Reader`/`Hold`/`followup` work after `retire`
   while preserving open pinned readers, and drain retired `Descriptor.read` pins
   in bounded (`<= 8`/step) batches with opted-in Stream `max_age_ms` support.
-- [ ] **Commit 4 — disk/fault/GC qualification and public owners:** extend
+- [x] **Commit 4 — disk/fault/GC qualification and public owners:** extend
   `exchange_storage.zig`, `exchange_capture.py` and `direct_table_service.py`
   with real outbox E1 admission/rotation faults, scheduling `ACK` and claim-read
   release faults, secret-redacted `not_dispatched` diagnostics, `late-seal` vs
@@ -1718,19 +1717,19 @@ with zero `Station` import.
 
 **Acceptance for this slice:**
 
-- [ ] Persist `Pending` and `Admission.Saved` before E1 submission; survive
+- [x] Persist `Pending` and `Admission.Saved` before E1 submission; survive
   `SIGKILL`, lost replies and worker principal/key + `generation` rotation with
   one original effect, zero duplicate attempts on Queue redelivery, scheduling
   `ACK` only after `Model.admitted`, and independent `QueueRead.Release`.
-- [ ] Preserve `not_dispatched` preparation failures (with secret references
+- [x] Preserve `not_dispatched` preparation failures (with secret references
   withheld), unattempted `cancelled` outcomes, recovered attempts on lost
   dispatch bindings, and `late-seal` racing with `closed_unknown` without
   manufacturing a successful response.
-- [ ] Exercise `caller`, `consumer` (`SOURCE`) and `descendant` (`followup`) holds
+- [x] Exercise `caller`, `consumer` (`SOURCE`) and `descendant` (`followup`) holds
   across restarts and lost release replies; unresolved releases and unsettled
   children block `retire`, released tokens cannot be reused, and new reads/holds
   after `retire` reject with `ExchangeRetired`.
-- [ ] Prove that opted-in Stream `max_age_ms` expiry and `DirectStorageGraph`
+- [x] Prove that opted-in Stream `max_age_ms` expiry and `DirectStorageGraph`
   collection preserve unretired and held captures across restart, and physically
   reclaim retired chunk `.tseg` segments and closed chunk-staging `SOR1` objects
   once holds and bounded pin-drain complete within the 32 MiB allocator budget.

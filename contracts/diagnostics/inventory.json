@@ -15451,7 +15451,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 21,
+        "try": 23,
         "catch": 0
       },
       "imports": [
@@ -15518,14 +15518,15 @@
     },
     "packages/zig/transit-exchange/src/transactional/Lifecycle.zig": {
       "errors": {
-        "EffectSourceConflict": 3,
+        "EffectSourceConflict": 5,
         "ExchangeAuthRequired": 1,
-        "ExchangeConflict": 2,
+        "ExchangeConflict": 1,
         "ExchangeEffectUnsettled": 1,
         "ExchangeOriginalMissing": 1,
         "ExchangePreparationPending": 1,
         "ExchangePublicationUnresolved": 1,
         "IncompatibleDefinition": 3,
+        "InvalidEffectSource": 1,
         "InvalidExchangeAttempt": 1,
         "InvalidExchangeHead": 1,
         "InvalidExchangeOutcome": 6,
@@ -15574,7 +15575,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 189,
+        "try": 186,
         "catch": 0
       },
       "imports": [
