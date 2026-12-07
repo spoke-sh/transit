@@ -1695,7 +1695,7 @@ with zero `Station` import.
   chunk-staging `SOR1` attachment/closure rules, and add `Lineage`, `cancelled`
   outcome and `consumer`/`descendant` hold trace vectors to `fixtures.py` and
   `model_test.zig`.
-- [ ] **Commit 2 — durable E1 admission, outcomes and chunk original closure:** add
+- [x] **Commit 2 — durable E1 admission, outcomes and chunk original closure:** add
   Station-free `Admission` and `Lifecycle` runners over `SOR1`/`CPR1`, keep
   `Publication.Head` and `Model` atomic in `Store`, switch chunk `.append`
   staging to `attach_original` -> `close_original`, recover `admit_effect` across
