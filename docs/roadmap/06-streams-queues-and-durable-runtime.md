@@ -8,18 +8,19 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E2.2's durable append/seal/read owner](#e22-next-slice-durable-capture-storage-and-owned-reads) against the
-[implemented E2.1 records and recovery model](#e21-next-slice-capture-records-and-recovery-model),
-then E2.3's pending-work/hold integration and E3's installed HTTP journey. E1's
-installed acceptance remains a separate prerequisite. The first
-checkpoint ends when one transactional caller survives worker/server replacement
-with exact captured bytes and an original terminal or explicitly unknown outcome.
-The [execution checkpoints](#execution-checkpoints) and
-[E1–E6 units](#e1e6-connector-and-query-units) define the review boundaries.
+**Next delivery:** implement [E2.3's admission recovery, holds, retirement and collection](#e23-next-slice-admission-recovery-holds-retirement-and-collection)
+atop the [implemented E2.1 model](#e21-next-slice-capture-records-and-recovery-model)
+and [merged E2.2 capture storage](#e22-next-slice-durable-capture-storage-and-owned-reads),
+reconciling E1's installed admission evidence to close E1 and E2 before E3's
+installed HTTP journey. The first checkpoint ends when one transactional caller
+survives worker/server replacement with exact captured bytes and an original
+terminal or explicitly unknown outcome. The [execution checkpoints](#execution-checkpoints)
+and [E1–E6 units](#e1e6-connector-and-query-units) define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1 and offline E2.1 are implemented; E1 acceptance, E2.2/E2.3, E3–E6, F, G and H remain.
+E1, offline E2.1 and E2.2 storage/reads (`#492`) are implemented; E1/E2.3 closure,
+E3–E6, F, G and H remain.
 Re-estimate from the E2 contract/storage work and E3 installed checkpoint, with
 actual review capacity and the M7 handoff. Subtasks below do not imply equal-sized
 PRs or elapsed-time estimates.
@@ -1361,13 +1362,13 @@ not another admission design. The current definition comes from
 [`Growth.zig`](../../packages/zig/transit-protocol/src/Growth.zig), not an earlier
 definition fingerprint quoted in this milestone's historical records.
 
-- [ ] Map the committed-row verification, permanent source mapping, replacement,
+- [x] Map the committed-row verification, permanent source mapping, replacement,
   revoked/forged source and collected-effect cases to the existing core tests,
   [`direct-table-service`](../../tests/storage/tables/direct_table_service.py)
   fault driver and [`station-transaction`](../../tests/runtime/station/transactional.py)
   installed journey. Record executed source/definition evidence and any uncovered
   case in the E1 review; rerun affected checks when changing this boundary.
-- [ ] Specify E2's consumer obligations: preserve `Effect.Saved` before submission,
+- [x] Specify E2's consumer obligations: preserve `Effect.Saved` before submission,
   resolve the original effect after lost replies/key rotation and keep its source
   dependency until recovery no longer requires the row. E2 owns their storage
   implementation and integrated proof. Admission and inspection perform zero
@@ -1394,7 +1395,7 @@ without importing Station or connector policy into the database.
   Specify atomic publication, saved recovery and required authorization before
   wiring storage or workers; include the current-v1 cutover if existing stored
   semantics change.
-- [ ] **E2.2 Storage and owned reads:** store bounded immutable request/response
+- [x] **E2.2 Storage and owned reads:** store bounded immutable request/response
   chunks through declared Stream storage with KV/Table metadata and one complete
   coverage seal. Publish each chunk with its descriptor/progress, or recover its
   original preparation before publication. Reuse neutral retained-read and graph
@@ -1629,7 +1630,7 @@ Concurrent service pools remain an activation decision after E2.3.
   fixed seal/cut verification, current authorization and saved cleanup. Verify or
   extend generic graph traversal for all live preparation/read roots before
   claiming the writer collectible; do not defer this safety boundary to E2.3.
-- [ ] **Commit 4 — disk/fault qualification and public owners:** add an executable
+- [x] **Commit 4 — disk/fault qualification and public owners:** add an executable
   storage integration target alongside the offline test, register it in the
   appropriate runner lane, and update the Exchange/data-client guides and
   contract with the implemented profile. Record executed results and remaining
@@ -1637,38 +1638,102 @@ Concurrent service pools remain an activation decision after E2.3.
 
 **Acceptance for this slice:**
 
-- [ ] Compare real stored/read bytes and ordered coverage with an independent
+- [x] Compare real stored/read bytes and ordered coverage with an independent
   oracle for explicit empty, single and multi-chunk request/response captures.
   Inject missing, corrupt, reordered and substituted rows; no prefix reports a
   complete seal. Native-attempt fixtures establish storage attribution only.
-- [ ] Kill/restart across preparation, common commit, append observation, pin
+- [x] Kill/restart across preparation, common commit, append observation, pin
   acquisition, descriptor publication, seal and release; also lose their replies.
   Recover one original append/seal/acquire/release, with no duplicate rows or
   false completion. Include checkpoint failure after a verified common decision.
-- [ ] Race two writers and repeat saved work; stale revisions, changed bytes,
+- [x] Race two writers and repeat saved work; stale revisions, changed bytes,
   foreign definitions/scopes and altered seals reject without advancing coverage.
-- [ ] Revoke rights after buffering and before repeated/empty/terminal reads;
+- [x] Revoke rights after buffering and before repeated/empty/terminal reads;
   both metadata and saved-original reads remain protected. Returned pages survive
   scratch reuse, and failure/early close retains recoverable cleanup evidence.
-- [ ] Run actual local compaction/collection between each publication boundary
+- [x] Run actual local compaction/collection between each publication boundary
   and through restart. Live captures and uncertain acquisitions/releases remain
   readable/protected; physical cleanup never infers retirement from completion.
-- [ ] Process at least 16 MiB and multiple captures beyond the configured cache
+- [x] Process at least 16 MiB and multiple captures beyond the configured cache
   with bounded pages and measured allocator high-water marks. Inject allocation,
   storage and quota refusal; preserve accepted work and independent control/
   cleanup progress. Do not claim remote object-tier or installed HTTP coverage.
 
-**Implementation validation and exit.** Run the offline fixtures, affected
-Exchange/data-client/catalog/storage checks and the new disk integration target.
-Before an implementation PR, run all three repository baseline gates and the
-affected committed-HEAD `core` and `storage-query` clean lanes. Include contract
-generation/dependent checks if neutral protocol changes are needed, and required
-server gates if its execution/build paths change. The slice ends when exact
-sealed bytes and incomplete/unknown evidence survive restart and maintenance,
-reads enforce current rights, and unresolved cleanup remains recoverable.
-E2.3 then owns native admission/pending scheduling, caller/SOURCE/descendant
-holds and retirement; E3 owns actual HTTP dispatch and application completion.
-Review scope and remaining effort at the existing 2026-12-11 planning checkpoint.
+**Implementation validation and exit.** Merged in [PR #492](https://github.com/spoke-sh/transit/pull/492) (`681d0738e`) with `test::exchange-storage` in `storage-query` (`tests/catalog/exchange_storage.zig` and `tests/storage/exchange_capture.py`). Exact sealed bytes, 16 MiB multi-chunk growth, nine retained publication/read boundaries across physical GC, after-buffer revocation and saved cleanup recovery pass on local disk. E2.3 below owns native admission/pending scheduling, caller/SOURCE/descendant holds, retirement and opted-in Stream expiry; E3 owns actual HTTP dispatch and application completion.
+
+##### E2.3 Next slice: admission recovery, holds, retirement and collection
+
+**Active implementation slice, 2026-12-06.** Complete the transport-free E2
+foundation in `transit_exchange_storage` by coupling `Publication.Head` and
+`Model` atomically in metadata KV, persisting pre-submission E1 admission work
+and scheduling `ACK` / `QueueRead.Release` recovery, backing `caller`,
+`consumer` (`SOURCE`) and `descendant` (`followup`) holds with real `StreamRead`
+pins, closing completed chunk-staging `SOR1` payloads (`attach_original` ->
+`close_original`), and draining per-chunk capture pins after `retire` so
+opted-in Stream `retention.max_age_ms` expiry and `DirectStorageGraph` sweep can
+reclaim retired segments while unlimited retention remains the default.
+
+**Reconciled E1 baseline (`ff62ed8fa`..`681d0738e`).** Core admission, permanent
+`(pid, row_key)` mapping, lost acknowledgement, generation bump, `EffectSourceConflict`,
+transactional `observe` without legacy mailbox delivery, and `EffectCollected`
+refusal are proved in [`growing_test.zig`](../../packages/zig/transit-core/src/growing_test.zig);
+installed service row verification, forged digest refusal, revoked Queue/native
+rights, worker generation replacement and external-row `UnverifiedEffectIntent`
+rejection are proved in [`local_catalog_policy_test.zig`](../../apps/transit-node/local_catalog_policy_test.zig)
+and [`direct_table_service.py`](../../tests/storage/tables/direct_table_service.py);
+and saved-original `Effect.Saved` admission plus separate `QueueRead.Release` across
+node replacement are proved in [`transactional.zig`](../../tests/runtime/station/transactional.zig).
+E2.3 satisfies E1's consumer persistence, key-rotation/generation recovery,
+scheduling `ACK` and claim-release obligations inside `transit_exchange_storage`
+with zero `Station` import.
+
+**Logical commits and review artifacts:**
+
+- [x] **Commit 1 — lifecycle, hold and retirement contract and fixtures:** reconcile
+  E1 and E2.2 (`#492`) evidence, extend [`STATION_EXCHANGE_V1`](../../contracts/STATION_EXCHANGE_V1.md)
+  with `.state`/`.hold`/`.pending`/`.failure`/`.lineage`/`.staging` KV keys and
+  chunk-staging `SOR1` attachment/closure rules, and add `Lineage`, `cancelled`
+  outcome and `consumer`/`descendant` hold trace vectors to `fixtures.py` and
+  `model_test.zig`.
+- [ ] **Commit 2 — durable E1 admission, outcomes and chunk original closure:** add
+  Station-free `Admission` and `Lifecycle` runners over `SOR1`/`CPR1`, keep
+  `Publication.Head` and `Model` atomic in `Store`, switch chunk `.append`
+  staging to `attach_original` -> `close_original`, recover `admit_effect` across
+  lost replies and rotated worker keys/generations via `effect_admission`, settle
+  scheduling `ACK` and separate `QueueRead.Release`, and persist `not_dispatched`,
+  `Attempt` and `Outcome` (`observed`, `closed_unknown` + `late-seal`, `cancelled`).
+- [ ] **Commit 3 — caller, consumer and descendant holds and retirement cleanup:** add
+  `Holds` and `Retirement` runners pairing fenced `Model` + `StoredHold` KV
+  updates with `StreamRead` acquisition/release, enforce followup `Lineage` +
+  `descendant` holds, refuse new `Reader`/`Hold`/`followup` work after `retire`
+  while preserving open pinned readers, and drain retired `Descriptor.read` pins
+  in bounded (`<= 8`/step) batches with opted-in Stream `max_age_ms` support.
+- [ ] **Commit 4 — disk/fault/GC qualification and public owners:** extend
+  `exchange_storage.zig`, `exchange_capture.py` and `direct_table_service.py`
+  with real outbox E1 admission/rotation faults, scheduling `ACK` and claim-read
+  release faults, secret-redacted `not_dispatched` diagnostics, `late-seal` vs
+  `closed_unknown`, concurrent `caller`/`consumer`/`descendant` holds and lost
+  release replies, and opted-in Stream age expiry + `DirectStorageGraph` physical
+  reclamation after retirement. Update component/handbook owners and close E2.
+
+**Acceptance for this slice:**
+
+- [ ] Persist `Pending` and `Admission.Saved` before E1 submission; survive
+  `SIGKILL`, lost replies and worker principal/key + `generation` rotation with
+  one original effect, zero duplicate attempts on Queue redelivery, scheduling
+  `ACK` only after `Model.admitted`, and independent `QueueRead.Release`.
+- [ ] Preserve `not_dispatched` preparation failures (with secret references
+  withheld), unattempted `cancelled` outcomes, recovered attempts on lost
+  dispatch bindings, and `late-seal` racing with `closed_unknown` without
+  manufacturing a successful response.
+- [ ] Exercise `caller`, `consumer` (`SOURCE`) and `descendant` (`followup`) holds
+  across restarts and lost release replies; unresolved releases and unsettled
+  children block `retire`, released tokens cannot be reused, and new reads/holds
+  after `retire` reject with `ExchangeRetired`.
+- [ ] Prove that opted-in Stream `max_age_ms` expiry and `DirectStorageGraph`
+  collection preserve unretired and held captures across restart, and physically
+  reclaim retired chunk `.tseg` segments and closed chunk-staging `SOR1` objects
+  once holds and bounded pin-drain complete within the 32 MiB allocator budget.
 
 #### E3 Qualify one installed transactional HTTP journey
 

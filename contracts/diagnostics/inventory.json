@@ -15559,7 +15559,7 @@
     },
     "packages/zig/transit-exchange/src/transactional/Records.zig": {
       "errors": {
-        "ExchangeBudget": 1,
+        "ExchangeBudget": 2,
         "ExchangeConflict": 4,
         "ExchangeOverflow": 3,
         "InvalidExchangeChunk": 2,
@@ -15567,13 +15567,20 @@
         "InvalidExchangeHold": 3,
         "InvalidExchangeIdentity": 2,
         "InvalidExchangeLimits": 1,
+        "InvalidExchangeLineage": 3,
         "InvalidExchangeOutcome": 1,
-        "UnsupportedTransactionDomain": 1
+        "UnsupportedTransactionDomain": 2
       },
       "outcomes": {
         "Direction": [
           "request",
           "response"
+        ],
+        "FollowupReason": [
+          "retry",
+          "redirect",
+          "reconcile",
+          "cancel"
         ],
         "Hold.phase": [
           "pending",
@@ -15603,6 +15610,8 @@
         "Hold.transition()": "<inferred>",
         "Hold.validate()": "<inferred>",
         "Limits.validate()": "<inferred>",
+        "Lineage.requireChild()": "<inferred>",
+        "Lineage.validate()": "<inferred>",
         "Original.commitment()": "<inferred>",
         "Original.validate()": "<inferred>",
         "Outcome.validate()": "<inferred>",
@@ -15618,7 +15627,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 77,
+        "try": 96,
         "catch": 3
       },
       "imports": [
@@ -15647,7 +15656,12 @@
         "KeyKind": [
           "head",
           "member",
-          "witness"
+          "witness",
+          "state",
+          "pending",
+          "failure",
+          "lineage",
+          "staging"
         ],
         "Progress.phase": [
           "writing",
@@ -15676,6 +15690,7 @@
         "descriptor()": "<inferred>",
         "encode()": "<inferred>",
         "guard()": "<inferred>",
+        "holdKey()": "<inferred>",
         "journal()": "<inferred>",
         "key()": "<inferred>",
         "load()": "<inferred>",
@@ -15693,7 +15708,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 150,
+        "try": 152,
         "catch": 0
       },
       "imports": [
@@ -15718,7 +15733,8 @@
           "progress",
           "step",
           "preparation",
-          "head"
+          "head",
+          "lineage"
         ]
       },
       "error_sets": {},

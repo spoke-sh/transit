@@ -14,6 +14,7 @@ test "private storage keys agree with independent full-width identity fixtures" 
     const Fixture = struct {
         original: records.Original,
         storage_keys: []const struct { kind: Store.KeyKind, direction: records.Direction, ordinal: u64, key: [32]u8 },
+        hold_key: [32]u8,
         storage_token: [16]u8,
     };
     const corpus = try std.json.parseFromSlice(Fixture, std.testing.allocator, @embedFile("fixtures.json"), .{ .ignore_unknown_fields = true });
@@ -22,6 +23,7 @@ test "private storage keys agree with independent full-width identity fixtures" 
         try std.testing.expectEqualDeep(vector.key, try Store.manifestKey(corpus.value.original, vector.kind, vector.direction, vector.ordinal));
     }
     const capture = corpus.value.original.capture;
+    try std.testing.expectEqualDeep(corpus.value.hold_key, try Store.holdKey(corpus.value.original, .{ .scope = capture.scope, .principal = capture.principal, .operation = 300 }));
     const selected = try Store.key(.{ .scope = capture.scope, .branch = 1, .audience = 1, .principal = capture.principal, .role = null }, @splat(1), capture);
     try std.testing.expectEqualDeep(corpus.value.storage_token, selected.token);
 }

@@ -18,6 +18,7 @@ pub const Record = struct {
         step: Model.Step,
         preparation: Publication.Preparation,
         head: Publication.Head,
+        lineage: records.Lineage,
     },
 
     pub fn validate(self: Record) !void {

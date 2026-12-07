@@ -8,6 +8,7 @@ const Fixture = struct {
     original: r.Original,
     original_hash: [32]u8,
     storage_keys: []const struct { kind: []const u8, direction: r.Direction, ordinal: u64, key: [32]u8 },
+    hold_key: [32]u8,
     storage_token: [16]u8,
     records: []const struct { encoded: []const u8, sha256: [32]u8 },
     invalid: []const []const u8,
@@ -317,4 +318,32 @@ test "checked counters and stale revisions never change accepted progress" {
     try t.expectError(error.ExchangeOverflow, model.apply(.{ .expected_revision = model.revision, .event = .{ .close_capture = failure } }, ""));
     try t.expectEqual(null, model.capture_failure);
     try t.expectError(error.ExchangeStaleRevision, model.apply(.{ .expected_revision = 0, .event = .{ .close_capture = failure } }, ""));
+}
+
+test "followup lineage binds root, parent, child and descendant hold identities" {
+    const corpus = try fixture();
+    defer corpus.deinit();
+    const scratch = try t.allocator.alloc(u8, r.scratch_bytes);
+    defer t.allocator.free(scratch);
+    const root_original = corpus.value.original;
+    const lineage = (try recordAt(corpus.value, 13, scratch)).body.lineage;
+    var child_original = root_original;
+    child_original.capture = lineage.child;
+    child_original.parent = root_original.capture;
+    try lineage.requireChild(root_original, root_original, child_original);
+    var without_context = lineage;
+    without_context.context = null;
+    try without_context.requireChild(root_original, root_original, child_original);
+    var mismatch = child_original;
+    mismatch.parent = null;
+    try t.expectError(error.ExchangeConflict, lineage.requireChild(root_original, root_original, mismatch));
+    mismatch = child_original;
+    mismatch.deadline_ms += 1;
+    try t.expectError(error.ExchangeConflict, lineage.requireChild(root_original, root_original, mismatch));
+    var over_budget = lineage;
+    over_budget.ordinal = root_original.limits.followups + 1;
+    try t.expectError(error.ExchangeBudget, over_budget.requireChild(root_original, root_original, child_original));
+    var invalid = lineage;
+    invalid.hold = lineage.child;
+    try t.expectError(error.InvalidExchangeLineage, invalid.validate());
 }

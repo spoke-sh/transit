@@ -119,9 +119,14 @@ pub fn key(connection: c.DirectTableProtocol.Connection, account: [32]u8, operat
     const digest = try p.Json.hashBounded("transit.exchange.storage.token.v1", operation, 4096);
     return .{ .definition = p.Growth.current_definition, .connection = connection, .account = account, .token = digest[0..16].* };
 }
-pub const KeyKind = enum { head, member, witness };
+pub const KeyKind = enum { head, member, witness, state, pending, failure, lineage, staging };
 pub fn manifestKey(original: r.Original, kind: KeyKind, direction: r.Direction, ordinal: u64) ![32]u8 {
     return r.hash("transit.exchange.storage.key.v1", .{ .capture = original.capture, .kind = kind, .direction = direction, .ordinal = ordinal });
+}
+pub fn holdKey(original: r.Original, token: d.Operation) ![32]u8 {
+    try original.validate();
+    try r.scoped(token, original.capture.scope);
+    return r.hash("transit.exchange.storage.hold.v1", .{ .capture = original.capture, .token = token });
 }
 pub fn snapshot(self: *Self, original: r.Original) !?Snapshot {
     self.reset();

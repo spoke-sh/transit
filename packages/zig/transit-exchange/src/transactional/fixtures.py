@@ -94,16 +94,29 @@ def vectors():
     attempt = dict(effect=10, attempt=11, executor=12, generation=1, receipt=content(b"native-attempt-receipt"))
     observed = dict(effect=10, attempt=attempt, disposition="observed", receipt=content(b"native-observation"), seal=response_seal)
     closed = dict(effect=10, attempt=attempt, disposition="closed_unknown", receipt=content(b"native-closure"), seal=None)
+    cancelled = dict(effect=10, attempt=None, disposition="cancelled", receipt=content(b"native-cancelled"), seal=None)
     hold_pending = dict(capture=capture, token=operation(300), holder=9, purpose="caller", cut=cut(1),
                         acquire=operation(301), release=None, phase="pending", acquired=None, released=None)
     hold_held = dict(hold_pending, phase="held", acquired=content(b"hold-acquired"))
     hold_releasing = dict(hold_held, release=operation(302), phase="releasing")
     hold_released = dict(hold_releasing, phase="released", released=content(b"hold-released"))
+    consumer_pending = dict(capture=capture, token=operation(310), holder=14, purpose="consumer", cut=cut(3),
+                            acquire=operation(311), release=None, phase="pending", acquired=None, released=None)
+    consumer_held = dict(consumer_pending, phase="held", acquired=content(b"consumer-acquired"))
+    consumer_releasing = dict(consumer_held, release=operation(312), phase="releasing")
+    consumer_released = dict(consumer_releasing, phase="released", released=content(b"consumer-released"))
+    descendant_pending = dict(capture=capture, token=operation(320), holder=9, purpose="descendant", cut=cut(3),
+                              acquire=operation(321), release=None, phase="pending", acquired=None, released=None)
+    descendant_held = dict(descendant_pending, phase="held", acquired=content(b"descendant-acquired"))
+    descendant_releasing = dict(descendant_held, release=operation(322), phase="releasing")
+    descendant_released = dict(descendant_releasing, phase="released", released=content(b"descendant-released"))
+    lineage = dict(root=capture, parent=capture, child=operation(2**63 + 12), hold=operation(320),
+                   ordinal=1, reason="retry", policy=definition(5), context=content(b"followup-route-context"))
 
     def record(kind, value):
         return canonical(dict(definition=DEFINITION, body={kind: value}))
 
-    def scenario(name, late=False, recover=False, preparation=False):
+    def scenario(name, late=False, recover=False, preparation=False, cancel=False):
         steps = []
         revision = 0
 
@@ -139,7 +152,11 @@ def vectors():
             add("acknowledge", {})
             duplicate()
             add("chunk", response1, b"abc\x00", accepted=False)  # no attempt
-            if recover:
+            if cancel:
+                add("outcome", cancelled)
+                add("close_capture", content(b"unattempted-cancel"))
+                add("chunk", response1, b"abc\x00", accepted=False)
+            elif recover:
                 add("outcome", closed)  # original attempt recovered from closure
                 add("close_capture", content(b"worker-lost"))
                 add("chunk", response1, b"abc\x00", accepted=False)
@@ -157,16 +174,30 @@ def vectors():
             add("attempt", attempt, accepted=False)  # settled authorization never reopens
             add("followup", {})
             add("followup", {}, accepted=False)
+        if not preparation:
+            hold(None, consumer_pending)
+            hold(consumer_pending, consumer_held)
+            hold(None, descendant_pending)
+            hold(descendant_pending, descendant_held)
         add("retire", {}, accepted=False)
         hold(hold_held, hold_releasing)
         add("retire", {}, accepted=False)  # uncertain release still holds
         hold(hold_releasing, hold_released)
         duplicate()
         hold(hold_released, hold_pending, accepted=False)
+        if not preparation:
+            add("retire", {}, accepted=False)  # consumer and descendant still hold
+            hold(consumer_held, consumer_releasing)
+            hold(consumer_releasing, consumer_released)
+            add("retire", {}, accepted=False)  # descendant still holds
+            hold(descendant_held, descendant_releasing)
+            add("retire", {}, accepted=False)  # uncertain descendant release still holds
+            hold(descendant_releasing, descendant_released)
         add("retire", {})
         duplicate()
         add("followup", {}, accepted=False)
-        return dict(name=name, steps=steps, disposition=None if preparation else ("closed_unknown" if late or recover else "observed"))
+        disposition = None if preparation else ("cancelled" if cancel else ("closed_unknown" if late or recover else "observed"))
+        return dict(name=name, steps=steps, disposition=disposition)
 
     records = [("original", original), ("chunk", request), ("chunk", response1), ("chunk", response2),
                ("seal", request_seal), ("seal", response_seal), ("pending", pending), ("hold", hold_held)]
@@ -182,7 +213,8 @@ def vectors():
     sealed = copy.deepcopy(finalized)
     sealed.update(revision=3, request_seal=request_seal)
     records += [("preparation", prepared), ("head", head), ("head", preparing),
-                ("head", finalized), ("head", sealed)]
+                ("head", finalized), ("head", sealed), ("lineage", lineage),
+                ("hold", consumer_held), ("hold", descendant_held)]
     invalid = []
     envelope = json.loads(record("original", original))
     foreign = copy.deepcopy(envelope)
@@ -196,12 +228,17 @@ def vectors():
                         key=hashed("transit.exchange.storage.key.v1", dict(capture=capture, kind=kind,
                                    direction=direction, ordinal=ordinal)))
                     for kind, direction, ordinal in (("head", "request", 0), ("member", "request", 0),
-                        ("member", "response", 0), ("member", "request", 2**63 + 1), ("witness", "request", 0))]
+                        ("member", "response", 0), ("member", "request", 2**63 + 1), ("witness", "request", 0),
+                        ("state", "request", 0), ("pending", "request", 0), ("failure", "request", 0),
+                        ("lineage", "request", 1), ("staging", "request", 100))]
+    hold_key = hashed("transit.exchange.storage.hold.v1", dict(capture=capture, token=operation(300)))
     return dict(original=original, original_hash=original_hash, storage_keys=storage_keys,
+                hold_key=hold_key,
                 storage_token=hashed("transit.exchange.storage.token.v1", capture)[:16],
                 records=[dict(encoded=record(kind, value), sha256=digest(record(kind, value).encode())) for kind, value in records],
                 invalid=invalid, scenarios=[scenario("observed"), scenario("late-seal", late=True),
-                                           scenario("lost-attempt-binding", recover=True), scenario("preparation", preparation=True)])
+                                           scenario("lost-attempt-binding", recover=True), scenario("preparation", preparation=True),
+                                           scenario("cancelled-and-holds", cancel=True)])
 
 
 def main():
@@ -214,7 +251,7 @@ def main():
         path.write_text(expected)
     elif path.read_text() != expected:
         raise SystemExit("transactional Exchange fixture drift; run fixtures.py --write")
-    print("Transactional Exchange: independent canonical/hash and four explicit trace fixtures passed")
+    print("Transactional Exchange: independent canonical/hash and five explicit trace fixtures passed")
 
 
 if __name__ == "__main__":

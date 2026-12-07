@@ -311,6 +311,9 @@ canonical JSON, following the existing protocol hash convention.
 | `hold` | Capture, permanent token, holder/purpose, retained Stream cut, original acquisition, optional original release, phase and authoritative receipt reference. |
 | `progress` | Original declaration, request/response accumulators, seals, pending/admitted/attempt/outcome evidence, scheduling/completion state, dependency counts, consumed followup budget and revision. |
 | `step` | Expected progress revision and one transition; the previous accepted step hash detects an immediate exact duplicate. Older revisions require original-result lookup, not reapplication. |
+| `preparation` | Pre-commit chunk reservation binding capture, append operation, direction, ordinal, kind, byte offset/length/digest and optional response attempt, with no predicted Stream offset or cut. |
+| `head` | Storage manifest holding the current definition, original declaration, revision, finalized request/response coverage, seals, optional active preparation and supplied response attempt attribution. |
+| `lineage` | Followup child linkage binding root, parent and child capture operations, the permanent `descendant` hold token on `root`, 1-based followup ordinal, reason (`retry`, `redirect`, `reconcile`, `cancel`), policy definition and optional bounded adapter context content reference. |
 
 The original commitment uses `transit.exchange.transactional.original.v1`.
 Each direction begins with `transit.exchange.transactional.start.v1` over
@@ -379,68 +382,119 @@ policy and child publication remain adapter obligations, with no automatic retry
 ### Storage integration handoff and proof limits
 
 The private storage root implements original staging, common append/preparation,
-descriptor/coverage publication and finite owned reads. It uses existing generic
-roots: permanently retained `SOR1` originals, current/staged `CPR1` records,
-transaction-owned inputs, unlimited-retention Stream data, and native Stream/KV
-pins. Opaque references inside a KV value do not create graph edges. Reader
-cleanup releases only that reader's pins; capture pins and originals remain live.
-
-Native admission, scheduling ACK, caller/SOURCE/descendant holds, atomic hold
-counts and retirement remain E2.3 obligations. They must preserve accepted
-admission bytes and original attempts/outcomes before releasing claim payloads.
-Generic progress replacement does not establish these atomic boundaries.
+descriptor/coverage publication, committed-Queue E1 admission coordination,
+durable `caller`/`consumer`/`descendant` holds, capture retirement and finite
+owned reads. It uses existing generic roots: retained control `SOR1` originals,
+attached-then-closed chunk-staging `SOR1` originals, current/staged `CPR1`
+records, transaction-owned inputs, Stream data (unlimited by default or opted-in
+`max_age_ms` without key compaction), and native Stream/KV pins. Opaque
+references inside a KV value do not create graph edges. Reader cleanup releases
+only that reader's pins; hold and capture pins remain live until explicit hold
+release and post-retirement pin draining complete.
 
 Independent byte fixtures and reducer traces qualify only the offline model.
 The separate signed storage schedule exercises local disk, process replacement,
-current authorization, collection, stale writers and bounded capture growth.
-It uses synthetic response-attempt attribution and injects unavailable/quota
-responses separately from physical collection. It does not qualify native effect
-authorization, installed HTTP/RPC, SDK cutover or remote object storage.
+worker key/generation rotation across E1 admission, current authorization,
+caller/consumer/descendant holds, retirement, opted-in Stream expiry, physical
+collection, stale writers and bounded capture growth. It injects unavailable/quota
+responses separately from physical collection. It does not install external
+HTTP/RPC socket workers, cut over public SDKs or qualify remote object storage.
 
-### Transactional capture publication
+### Transactional capture publication, recovery and retirement
 
 `Publication.Preparation` binds the original capture and append operations,
 direction, ordinal, kind, byte offset/length/digest and optional response attempt.
 It contains no predicted Stream offset, receipt or read cut. A prepared head
 reserves the next member and its byte/member budget without advancing readable
-coverage. `Publication.Head` is a storage manifest, separate from the native
-admission, caller-hold and completion reducer. Response attribution is not an
-authorization receipt verified by this storage layer.
+coverage. `Publication.Head` and `StoredState` (`Model` plus bounded post-retirement
+pin-drain counters `cleaned_request` and `cleaned_response`) live together in the
+declared binary KV under domain `transit.exchange.storage.key.v1` (`.head` and
+`.state`) and advance atomically on creation, finalized chunk publication, seals,
+attempt attribution and retirement.
 
 The append and prepared head share a common Stream/KV transaction that verifies
-the complete expected head at its accepted cut and fences the KV row revision.
-A caller-supplied revision cannot authenticate fabricated coverage or seals.
-After resolving that original decision, the owner
+the complete expected head and non-retired state at its accepted cut and fences
+the KV row revision. A caller-supplied revision cannot authenticate fabricated
+coverage or seals. After resolving that original decision, the owner
 acquires a saved retained read and constructs the final `Chunk`. One guarded
-atomic KV mutation publishes the descriptor and accumulated coverage together. This
-order avoids including post-commit offsets in a pre-commit request. No reader
-may treat preparation, a stale recovery checkpoint or an absent reply as final
-coverage. A seal requires contiguous finalized members and the original terminal
-witness; it is immutable. Duplicate exact work resolves its original operation.
+atomic KV mutation publishes the descriptor, finalized `Head` and updated `Model`
+coverage together. This order avoids including post-commit offsets in a
+pre-commit request. No reader may treat preparation, a stale recovery checkpoint
+or an absent reply as final coverage. Request sealing requires an active `caller`
+hold (`caller_holds > 0`), contiguous finalized members and the original terminal
+witness; response chunk preparation and sealing require a recorded native
+`Attempt`. Duplicate exact work resolves its original operation.
 
 The private storage profile uses a declared binary KV for manifest keys and a
 declared Stream with binary `member` and `payload` columns. Object definitions
 and capture identities determine keys, not names or worker identities. Both
-objects must occupy the same namespace. The profile requires
-unlimited Stream retention without key compaction while capture retirement is
-unimplemented. The live Stream root protects the append-to-pin interval; retained
-Stream pins protect descriptor cuts. Current metadata/Stream rights still apply
+objects must occupy the same namespace. Key compaction is rejected
+(`compact_key_column == null`); Stream retention defaults to unlimited
+(`max_age_ms == null`) and supports explicit age policies (`max_age_ms != null`).
+Active `StreamRead` pins (`Descriptor.read`, `StoredHold.receipt` and `Reader`
+pins) protect Stream segments across age expiry until every hold, reader and
+retired capture pin releases them. Current metadata/Stream rights still apply
 to saved-original payloads, metadata, repeat reads and terminal results.
 
 Each saved work request owns a caller-reserved range of 32 consecutive operation
-identities. It also saves its account/token, source definitions and original
-expected head. Protected `SOR1` originals and guarded `CPR1` checkpoints retain
-recovery work; manifest rows remain the publication authority. Acquisition and
-release use distinct original operations and preserve separate outcomes. Reader
-closure releases its own pins, never the capture's storage lifetime.
+identities. Control requests (`create`, `seal`, `Lifecycle`, `Holds`,
+`Retirement`, `Reader`) retain small metadata-only `SOR1` originals permanently
+(`retain_original`). Raw chunk `.append` staging attaches its `SOR1` record to a
+per-request `.staging` KV marker (`attach_original`) and closes that `SOR1`
+payload (`close_original`) once its compact terminal `CPR1` (`pending = false`)
+commits, allowing physical collection to reclaim 64 KiB staging bodies while
+retaining permanent operation commitments and terminal `CPR1` receipts.
 
-Slots 0..5 bind original staging, the append/preparation transaction and retained
-capture read. Slot 6 binds the atomic descriptor/head mutation. Save its exact
-binding and changes before dispatch; fence the prepared head's row revision,
-then observe that original receipt after uncertainty. An unrelated KV mutation
-does not invalidate the capture's prepared row or select another identity. A
-rejected shared batch never commits its successful prefix. After a lost completion
-checkpoint, the saved batch is observed again before choosing commit or abort.
+Slots 0..5 of `Store` bind original staging/attachment, the append/preparation
+transaction and retained capture read. Slot 6 binds the atomic descriptor/head/state
+mutation. Save its exact binding and changes before dispatch; fence the prepared
+head's and state's row revisions, then observe that original receipt after
+uncertainty. An unrelated KV mutation does not invalidate the capture's prepared
+rows or select another identity. A rejected shared batch never commits its
+successful prefix. After a lost completion checkpoint, the saved batch is
+observed again before choosing commit or abort.
+
+`Lifecycle` coordinates E1 admission, scheduling settlement, native attempts,
+outcomes, preparation failures and followup allocation:
+- Before calling Queue `admit_effect`, stage guarded `SOR1` work (`pending = true`
+  in the paged account directory) and atomically publish `.pending` (`StoredPending`,
+  carrying the exact `Admission.Saved` bytes, Queue `ClaimReceipt` and `Lease`)
+  with `Model.pending`.
+- On retry, lost reply or worker principal/key and `generation` replacement,
+  inspect native `effect_admission {pid, key}` before submitting `admit_effect`.
+  An existing mapping records `Model.admitted` directly; `EffectCollected` fails
+  closed without re-admitting.
+- Settle the scheduling Queue `ACK` (`Model.acknowledged`) only after
+  `Model.admitted` commits in KV, and release the scheduling claim's payload-read
+  pin (`QueueRead.Release`) as a separate recoverable operation.
+- Pre-intent validation failures atomically store redacted failure bytes at
+  `.failure` (never resolved secret values) and advance `Model.close_capture` and
+  `Model.complete` with no native effect (`not_dispatched`).
+- Native `Attempt` and `Outcome` (`observed`, `closed_unknown`, `cancelled`)
+  preserve recovered attempts from `closed_unknown` after lost dispatch replies
+  and never allow a late response seal to override `closed_unknown`.
+
+`Holds` persists per-token `StoredHold` rows under `transit.exchange.storage.hold.v1`
+over `{capture, token}` atomically with `Model` hold counters:
+- `null -> pending` increments `Model.holds` before acquiring `StreamRead`
+  (`operation = hold.acquire`), fencing concurrent `retire`.
+- `pending -> held` binds the verified `StreamRead.Receipt` (`caller_holds += 1`
+  for `.caller`).
+- `held -> releasing` freezes `hold.release` (requiring `Model.completed` for
+  `.caller`); only a verified `StreamRead.ReleaseReceipt` transitions
+  `releasing -> released` and decrements `Model.holds`. Uncertain releases keep
+  `Model.holds > 0`.
+- Followup allocation (`Lineage` at `.lineage`) requires a `completed` capture
+  with `Model.outcome != null` and `followups < limits.followups`, atomically
+  consuming one followup slot and registering the child's `descendant` hold on
+  `root` until child settlement or pre-intent closure releases it.
+
+`Retirement` requires `Model.completed` and `Model.holds == 0`. It first commits
+`Model.retired = true` (causing new `Reader.prepare`/`open`, `Holds` acquire and
+`followup` calls to fail with `ExchangeRetired` while already-opened pinned
+readers finish or close independently), then drains `cleaned_request` and
+`cleaned_response` in bounded batches of at most eight `StreamRead.Release`
+operations per step without deleting retired manifest, lineage or diagnostic rows.
 
 Reader work reserves its own operation range for staging, Stream acquisition,
 metadata pin and Stream release. A closing progress revision fences stale
@@ -456,7 +510,8 @@ original nor a retained pin bypasses current disclosure authority.
 
 Raw chunks and pure control records remain bounded to 64 KiB. Saved adapter
 bodies have a separate 512 KiB bound before guarded/base64 wrappers. Pending
-directory pages contain at most eight entries; reads return at most one owned
-chunk and scan at most 32 rows with a 256 KiB encoded-page budget. Callers supply
-bounded allocators and free returned bytes. Shared KV codecs and signed transport
-buffers are accounted separately from the pure model's 1 MiB scratch budget.
+directory pages contain at most eight entries; retirement drains at most eight
+capture chunk pins per step; reads return at most one owned chunk and scan at
+most 32 rows with a 256 KiB encoded-page budget. Callers supply bounded
+allocators and free returned bytes. Shared KV codecs and signed transport buffers
+are accounted separately from the pure model's 1 MiB scratch budget.
