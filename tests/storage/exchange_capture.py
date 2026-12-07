@@ -261,3 +261,124 @@ def access_and_tamper(caller, endpoint, profile, root, faults, direct_endpoint):
     run("tamper-prefix", 180)
     run("tamper-allocation", 180)
     print("Exchange capture: revoked first/empty/terminal reads, corrupted/missing/substituted/reordered rows, and independent cleanup passed.", flush=True)
+
+
+class LifecycleFaults:
+    def __init__(self, root):
+        self.root = root
+        self.seen = set()
+        self.caller = None
+        self.killed = 0
+
+    def kill_caller(self):
+        assert self.caller is not None and self.caller.poll() is None
+        self.caller.kill()
+        assert self.caller.wait(timeout=15) == -signal.SIGKILL
+        self.killed += 1
+
+    def refuse(self, _envelope):
+        return None
+
+    def transform(self, _envelope, data):
+        return data
+
+    def select(self, envelope, data):
+        action = envelope.get("action")
+        if not isinstance(action, dict):
+            return None
+        label = None
+        stream_release = action.get("stream", {}).get("mutate", {}).get("work", {}).get("release")
+        if stream_release:
+            label = {
+                928002: "hold-release-stream",
+                911040: "retire-drain",
+            }.get(stream_release["operation"]["operation"])
+        kv_mutate = action.get("kv", {}).get("mutate")
+        if kv_mutate and kv_mutate["binding"]["identity"]["operation"] == 935001:
+            label = "lifecycle-pending"
+        admit_effect = action.get("queue", {}).get("admit_effect")
+        if admit_effect and admit_effect["cursor"]["receipt"]["claim"]["operation"]["operation"] == 912160:
+            label = "lifecycle-admit"
+        queue_work = action.get("queue", {}).get("mutate", {}).get("work", {})
+        if "settle" in queue_work and queue_work["settle"]["operation"]["operation"] == 936103:
+            label = "lifecycle-ack"
+        if "release" in queue_work and queue_work["release"]["operation"]["operation"] == 936105:
+            label = "lifecycle-claim-release"
+        if label is None or label in self.seen:
+            return None
+        self.seen.add(label)
+        (self.root / (label + ".json")).write_text(json.dumps({"request": envelope, "response": json.loads(data)}))
+        return label
+
+
+def lifecycle(caller, endpoint, profile, root, faults, restart):
+    run = phase_runner(caller, endpoint, profile, root)
+    run("lifecycle-setup", 600)
+    restart(lease_expiry=True)
+    for attempt in range(24):
+        before = len(faults.seen)
+        child = subprocess.Popen([caller, endpoint, "lifecycle-faults", str(profile)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        faults.caller = child
+        try:
+            stdout, stderr = child.communicate(timeout=180)
+            result = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=15)
+            faults.caller = None
+        (root / f"lifecycle-faults-{attempt}.stderr").write_bytes(result.stderr)
+        if result.returncode == 0:
+            diagnostic = result.stderr.decode()
+            measurements = [json.loads(line) for line in diagnostic.splitlines() if line.startswith("{")]
+            memory = measurements[-1]
+            assert 0 < memory["allocator_peak_bytes"] <= 32 * 1024 * 1024 and memory["allocator_live_bytes"] == 0, memory
+            break
+        assert len(faults.seen) == before + 1, (attempt, result.returncode, result.stderr.decode())
+        assert result.returncode == -signal.SIGKILL or b"InvalidTableResponse" in result.stderr or b"AuthorityUnavailable" in result.stderr, result.stderr
+        restart(lease_expiry=True)
+    else:
+        raise AssertionError("lifecycle recovery budget")
+    expected = {
+        "hold-release-stream",
+        "retire-drain",
+        "lifecycle-pending",
+        "lifecycle-admit",
+        "lifecycle-ack",
+        "lifecycle-claim-release",
+    }
+    assert faults.seen == expected, (faults.seen, expected - faults.seen)
+    assert faults.killed == 2
+    print(f"Exchange lifecycle: {len(expected)} lost replies, worker rotation, holds and retirement recovery passed.", flush=True)
+
+
+def lifecycle_gc(caller, endpoint, profile, root, restart):
+    run = phase_runner(caller, endpoint, profile, root)
+    run("lifecycle-gc-setup", 600)
+    # Advance opted-in Stream age expiry past both retired [0, 1) and held [1, 3)
+    # before cutting the DirectStorageGraph collection in this fresh installation.
+    restart(flush_only=True)
+    run("lifecycle-await-expiry", 600)
+    restart(maintenance=True)
+    deadline = time.monotonic() + 1800
+    checkpoint = root / "native" / ".data-collection"
+    while not checkpoint.exists():
+        assert time.monotonic() < deadline, "Lifecycle collection did not start"
+        time.sleep(.1)
+    restart(maintenance=True, lifecycle_mark_seconds=max(1, deadline - time.monotonic()))
+    while True:
+        if checkpoint.exists():
+            encoded = checkpoint.read_bytes()
+            assert hashlib.sha256(encoded[:-32]).digest() == encoded[-32:]
+            state = json.loads(encoded[:-32])
+            if state["phase"] == "complete" and not state["aborted"] and state["cuts"]["complete"]:
+                assert state["reclaimed_objects"] >= 3, state
+                summary = {key: state[key] for key in
+                    ("phase", "aborted", "inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}
+                (root / "lifecycle-collection.json").write_text(json.dumps(summary))
+                print(json.dumps({"lifecycle_collection": summary}, sort_keys=True), flush=True)
+                break
+        assert time.monotonic() < deadline, "Lifecycle collection did not complete"
+        time.sleep(.1)
+    restart(lifecycle_inspect=True)
+    run("lifecycle-verify-gc", 600)

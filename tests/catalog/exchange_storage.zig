@@ -6,24 +6,39 @@ const c = x.data.catalog;
 const p = c.protocol;
 const d = p.DataLifecycle;
 const Store = x.Store;
+pub const lifecycle = @import("exchange_lifecycle.zig");
 const Saved = struct { original: x.records.Original, stream: c.DirectLog.Definition, work: Store.Request };
 /// Drain the already-authorized collection's bounded mark steps with the
 /// exclusive disk owner. The service still establishes the cut, real-time grace
 /// fence and physical sweep. No state, clock or reachability result is invented.
-pub fn collectionMark(init: std.process.Init, root: []const u8) !void {
+pub fn collectionMark(init: std.process.Init, root: []const u8, clock_error_ms: u32, segments_path: ?[]const u8) !void {
     const local = @import("transit_backend_local");
     var owner = try local.Backend.open(init.gpa, init.io, std.Io.Dir.cwd(), root, .{});
     defer owner.deinit();
     var pages = try local.PageStore.init(&owner, 8);
     defer pages.deinit();
     var journal: local.Store = .{ .backend = &owner };
-    var engine = try local.DataAuthority.Engine.open(&journal, &pages, .{ .realm = 42, .root_key = (try p.Ed25519.KeyPair.generateDeterministic(@splat(17))).public_key.toBytes(), .max_clock_error_ms = 10000 });
+    var engine = try local.DataAuthority.Engine.open(&journal, &pages, .{ .realm = 42, .root_key = (try p.Ed25519.KeyPair.generateDeterministic(@splat(17))).public_key.toBytes(), .max_clock_error_ms = clock_error_ms });
     var collector: local.DataCollection.Collector(c.DirectStorageGraph) = .{ .backend = &owner };
     for (0..100000) |steps| {
         const state = (try collector.current()) orelse return error.MissingCollection;
         try t.expect(!state.aborted);
         if (state.phase != .mark) {
             try t.expect(state.cuts.complete);
+            if (segments_path) |out_path| {
+                var keys: std.ArrayList([]const u8) = .empty;
+                var cursor: u64 = 0;
+                while (cursor < state.inventory_end) : (cursor += 1) {
+                    if ((try owner.data_allocations.at(cursor)).item) |item| {
+                        const key_slice = item.object_key.slice();
+                        if (std.mem.startsWith(u8, key_slice, "log-segments/")) {
+                            try keys.append(init.arena.allocator(), try init.arena.allocator().dupe(u8, key_slice));
+                        }
+                    }
+                }
+                const encoded = try p.Json.valueAlloc(init.arena.allocator(), keys.items);
+                try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = out_path, .data = encoded });
+            }
             std.debug.print("Exchange physical collection: {d} bounded mark steps completed.\n", .{steps});
             return;
         }

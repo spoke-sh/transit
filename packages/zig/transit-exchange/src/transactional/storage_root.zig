@@ -4,9 +4,17 @@ pub const records = @import("Records.zig");
 pub const Publication = @import("Publication.zig");
 pub const Store = @import("Store.zig");
 pub const Reader = @import("Reader.zig");
+pub const Admission = @import("Admission.zig");
+pub const Lifecycle = @import("Lifecycle.zig");
+pub const Holds = @import("Holds.zig");
+pub const Retirement = @import("Retirement.zig");
 
 test {
     _ = Store;
+    _ = Admission;
+    _ = Lifecycle;
+    _ = Holds;
+    _ = Retirement;
 }
 
 test "private storage keys agree with independent full-width identity fixtures" {
@@ -14,6 +22,7 @@ test "private storage keys agree with independent full-width identity fixtures" 
     const Fixture = struct {
         original: records.Original,
         storage_keys: []const struct { kind: Store.KeyKind, direction: records.Direction, ordinal: u64, key: [32]u8 },
+        hold_key: [32]u8,
         storage_token: [16]u8,
     };
     const corpus = try std.json.parseFromSlice(Fixture, std.testing.allocator, @embedFile("fixtures.json"), .{ .ignore_unknown_fields = true });
@@ -22,6 +31,7 @@ test "private storage keys agree with independent full-width identity fixtures" 
         try std.testing.expectEqualDeep(vector.key, try Store.manifestKey(corpus.value.original, vector.kind, vector.direction, vector.ordinal));
     }
     const capture = corpus.value.original.capture;
+    try std.testing.expectEqualDeep(corpus.value.hold_key, try Store.holdKey(corpus.value.original, .{ .scope = capture.scope, .principal = capture.principal, .operation = 300 }));
     const selected = try Store.key(.{ .scope = capture.scope, .branch = 1, .audience = 1, .principal = capture.principal, .role = null }, @splat(1), capture);
     try std.testing.expectEqualDeep(corpus.value.storage_token, selected.token);
 }
@@ -42,7 +52,7 @@ test "reader rejects a zero-member seal before descriptor lookup" {
 test "persisted writer and reader progress require explicit compatibility" {
     const std = @import("std");
     const p = data.catalog.protocol;
-    inline for (.{ Store.Progress, Reader.Progress }) |Progress| {
+    inline for (.{ Store.Progress, Reader.Progress, Lifecycle.Progress, Holds.Progress, Retirement.Progress }) |Progress| {
         const encoded = try p.Json.valueAlloc(std.testing.allocator, Progress.initial);
         defer std.testing.allocator.free(encoded);
         const first = std.mem.indexOfScalar(u8, encoded, ',').?;

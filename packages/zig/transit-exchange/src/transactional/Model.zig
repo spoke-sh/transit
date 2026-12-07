@@ -235,7 +235,7 @@ pub fn apply(self: Self, step: Step, bytes: []const u8) !Self {
             next.retired = true;
         },
     }
-    if (std.meta.eql(self, next)) return self;
+    if (step.event != .hold and std.meta.eql(self, next)) return self;
     next.revision = std.math.add(u64, self.revision, 1) catch return error.ExchangeOverflow;
     next.last_step = commitment;
     try next.validate();

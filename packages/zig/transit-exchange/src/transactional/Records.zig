@@ -286,3 +286,48 @@ pub const Hold = struct {
         if (!next) return error.InvalidExchangeHold;
     }
 };
+
+pub const FollowupReason = enum { retry, redirect, reconcile, cancel };
+pub const Lineage = struct {
+    root: d.Operation,
+    parent: d.Operation,
+    child: d.Operation,
+    hold: d.Operation,
+    ordinal: u32,
+    reason: FollowupReason,
+    policy: d.Definition,
+    context: ?d.Content,
+
+    pub fn validate(self: Lineage) !void {
+        try self.root.validate();
+        try scoped(self.parent, self.root.scope);
+        try scoped(self.child, self.root.scope);
+        try scoped(self.hold, self.root.scope);
+        try self.policy.validate();
+        try same(self.policy.object.scope, self.root.scope);
+        if (self.policy.object.branch != 1) return error.UnsupportedTransactionDomain;
+        if (self.ordinal == 0 or std.meta.eql(self.root, self.child) or std.meta.eql(self.parent, self.child) or
+            std.meta.eql(self.hold, self.child) or std.meta.eql(self.hold, self.root))
+            return error.InvalidExchangeLineage;
+        if (self.context) |context| {
+            try context.validate();
+            if (context.bytes > record_bytes) return error.InvalidExchangeLineage;
+        }
+    }
+    pub fn requireChild(self: Lineage, root_original: Original, parent_original: Original, child_original: Original) !void {
+        try self.validate();
+        try root_original.validate();
+        try parent_original.validate();
+        try child_original.validate();
+        if (root_original.parent != null) return error.InvalidExchangeLineage;
+        try same(self.root, root_original.capture);
+        try same(self.parent, parent_original.capture);
+        try same(self.child, child_original.capture);
+        try same(child_original.parent, @as(?d.Operation, self.parent));
+        try same(child_original.caller, root_original.caller);
+        try same(child_original.input, root_original.input);
+        try same(child_original.protocol, root_original.protocol);
+        try same(child_original.deadline_ms, root_original.deadline_ms);
+        if (self.ordinal > root_original.limits.followups) return error.ExchangeBudget;
+    }
+};

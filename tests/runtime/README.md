@@ -42,5 +42,8 @@ cut acquisition, handler dispatch, draft retention, statement staging/execution,
 decision and progress cleanup. Failed/caught reads, exceptions, capacity and stop
 have separate cases. A takeover after handler completion proves that the old
 worker cannot publish despite its still-live input lease. Each recovery uses the original pending transaction and
-asserts zero handler invocations. These are process-failure schedules, not
+asserts zero handler invocations. The call, timer/pool, Registry/Supervisor and
+server-service schedules each reprovision a fresh disk installation under the
+same one-page resident cache so completed fault-schedule journals do not
+accumulate across unrelated schedules. These are process-failure schedules, not
 power-loss or distributed authority qualification.

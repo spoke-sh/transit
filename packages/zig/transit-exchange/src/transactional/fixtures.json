@@ -549,7 +549,236 @@
         178,
         171
       ]
+    },
+    {
+      "kind": "state",
+      "direction": "request",
+      "ordinal": 0,
+      "key": [
+        108,
+        11,
+        90,
+        80,
+        66,
+        169,
+        77,
+        147,
+        114,
+        237,
+        183,
+        149,
+        174,
+        69,
+        52,
+        76,
+        168,
+        126,
+        199,
+        208,
+        92,
+        119,
+        249,
+        45,
+        180,
+        34,
+        172,
+        17,
+        155,
+        5,
+        24,
+        213
+      ]
+    },
+    {
+      "kind": "pending",
+      "direction": "request",
+      "ordinal": 0,
+      "key": [
+        231,
+        19,
+        5,
+        40,
+        131,
+        142,
+        109,
+        90,
+        195,
+        74,
+        4,
+        134,
+        16,
+        10,
+        93,
+        98,
+        221,
+        23,
+        74,
+        93,
+        71,
+        106,
+        77,
+        21,
+        239,
+        25,
+        94,
+        43,
+        0,
+        62,
+        218,
+        218
+      ]
+    },
+    {
+      "kind": "failure",
+      "direction": "request",
+      "ordinal": 0,
+      "key": [
+        11,
+        125,
+        222,
+        242,
+        77,
+        16,
+        230,
+        135,
+        58,
+        13,
+        165,
+        30,
+        169,
+        174,
+        188,
+        43,
+        86,
+        23,
+        58,
+        177,
+        49,
+        138,
+        128,
+        248,
+        14,
+        103,
+        210,
+        161,
+        83,
+        210,
+        247,
+        176
+      ]
+    },
+    {
+      "kind": "lineage",
+      "direction": "request",
+      "ordinal": 1,
+      "key": [
+        9,
+        147,
+        82,
+        165,
+        217,
+        106,
+        54,
+        146,
+        242,
+        156,
+        25,
+        151,
+        51,
+        144,
+        203,
+        21,
+        120,
+        37,
+        215,
+        249,
+        10,
+        198,
+        148,
+        160,
+        165,
+        69,
+        236,
+        153,
+        56,
+        94,
+        178,
+        157
+      ]
+    },
+    {
+      "kind": "staging",
+      "direction": "request",
+      "ordinal": 100,
+      "key": [
+        26,
+        72,
+        16,
+        28,
+        140,
+        125,
+        116,
+        201,
+        255,
+        237,
+        232,
+        7,
+        109,
+        129,
+        208,
+        71,
+        136,
+        127,
+        80,
+        237,
+        164,
+        72,
+        16,
+        241,
+        161,
+        161,
+        157,
+        171,
+        239,
+        122,
+        91,
+        133
+      ]
     }
+  ],
+  "hold_key": [
+    111,
+    39,
+    26,
+    205,
+    51,
+    72,
+    200,
+    47,
+    165,
+    77,
+    37,
+    53,
+    39,
+    106,
+    226,
+    224,
+    55,
+    132,
+    131,
+    181,
+    209,
+    169,
+    55,
+    163,
+    80,
+    55,
+    215,
+    168,
+    104,
+    143,
+    86,
+    83
   ],
   "storage_token": [
     14,
@@ -1050,6 +1279,117 @@
         134,
         40
       ]
+    },
+    {
+      "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"lineage\":{\"root\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"parent\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"child\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775820},\"hold\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"ordinal\":1,\"reason\":\"retry\",\"policy\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775813},\"revision\":1,\"digest\":[239,45,18,125,227,123,148,43,170,208,97,69,229,75,12,97,154,31,34,50,123,46,187,207,190,199,143,85,100,175,227,157]},\"context\":{\"bytes\":22,\"sha256\":[210,209,187,108,177,161,168,110,7,60,203,229,11,156,123,131,93,189,168,82,140,78,185,70,42,58,132,161,134,140,143,87]}}}}",
+      "sha256": [
+        179,
+        202,
+        149,
+        91,
+        218,
+        152,
+        119,
+        3,
+        124,
+        114,
+        140,
+        154,
+        108,
+        45,
+        33,
+        51,
+        227,
+        142,
+        158,
+        221,
+        224,
+        13,
+        166,
+        34,
+        39,
+        151,
+        213,
+        178,
+        25,
+        224,
+        163,
+        72
+      ]
+    },
+    {
+      "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"hold\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}",
+      "sha256": [
+        10,
+        57,
+        176,
+        174,
+        224,
+        71,
+        114,
+        187,
+        113,
+        206,
+        237,
+        117,
+        226,
+        157,
+        134,
+        88,
+        107,
+        246,
+        172,
+        245,
+        20,
+        169,
+        216,
+        58,
+        142,
+        101,
+        4,
+        97,
+        176,
+        85,
+        240,
+        37
+      ]
+    },
+    {
+      "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"hold\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}",
+      "sha256": [
+        9,
+        217,
+        112,
+        13,
+        167,
+        36,
+        107,
+        87,
+        23,
+        90,
+        204,
+        69,
+        35,
+        139,
+        213,
+        228,
+        80,
+        205,
+        130,
+        56,
+        79,
+        186,
+        29,
+        57,
+        197,
+        75,
+        124,
+        7,
+        231,
+        2,
+        2,
+        145
+      ]
     }
   ],
   "invalid": [
@@ -1208,58 +1548,124 @@
           "revision": 14
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 14
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 15
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 15
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 16
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 16
+          "revision": 17
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 18
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 16
+          "revision": 18
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 17
+          "revision": 19
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": true,
-          "revision": 17
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"followup\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 17
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 21
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"released\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":{\"bytes\":17,\"sha256\":[76,198,81,152,146,43,192,213,222,144,205,52,172,68,31,236,103,140,27,107,47,110,6,62,2,68,208,12,119,242,158,216]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 23
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":23,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 23
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":23,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"released\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":{\"bytes\":19,\"sha256\":[94,201,156,70,202,88,32,200,74,139,180,75,98,18,217,226,31,206,238,2,64,193,152,171,239,217,166,83,45,48,122,78]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 24
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":24,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 25
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":24,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 25
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":25,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 25
         }
       ],
       "disposition": "observed"
@@ -1418,58 +1824,124 @@
           "revision": 14
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 14
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 15
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 15
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 16
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 16
+          "revision": 17
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 18
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 16
+          "revision": 18
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 17
+          "revision": 19
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": true,
-          "revision": 17
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"followup\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 17
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 21
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"released\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":{\"bytes\":17,\"sha256\":[76,198,81,152,146,43,192,213,222,144,205,52,172,68,31,236,103,140,27,107,47,110,6,62,2,68,208,12,119,242,158,216]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 23
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":23,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 23
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":23,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"released\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":{\"bytes\":19,\"sha256\":[94,201,156,70,202,88,32,200,74,139,180,75,98,18,217,226,31,206,238,2,64,193,152,171,239,217,166,83,45,48,122,78]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 24
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":24,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 25
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":24,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 25
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":25,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 25
         }
       ],
       "disposition": "closed_unknown"
@@ -1604,58 +2076,124 @@
           "revision": 11
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":11,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 11
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":11,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":11,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 12
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":12,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": false,
-          "revision": 12
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":12,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":12,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
           "revision": 13
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":12,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":13,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 13
+          "revision": 14
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":13,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 15
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 13
+          "revision": 15
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":13,\"event\":{\"retire\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
           "raw": "",
           "accepted": true,
-          "revision": 14
+          "revision": 16
         },
         {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":13,\"event\":{\"retire\":{}}}}}",
-          "raw": "",
-          "accepted": true,
-          "revision": 14
-        },
-        {
-          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"followup\":{}}}}}",
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
           "raw": "",
           "accepted": false,
-          "revision": 14
+          "revision": 16
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 18
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"released\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":{\"bytes\":17,\"sha256\":[76,198,81,152,146,43,192,213,222,144,205,52,172,68,31,236,103,140,27,107,47,110,6,62,2,68,208,12,119,242,158,216]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"released\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":{\"bytes\":19,\"sha256\":[94,201,156,70,202,88,32,200,74,139,180,75,98,18,217,226,31,206,238,2,64,193,152,171,239,217,166,83,45,48,122,78]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 21
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 22
         }
       ],
       "disposition": "closed_unknown"
@@ -1779,6 +2317,258 @@
         }
       ],
       "disposition": null
+    },
+    {
+      "name": "cancelled-and-holds",
+      "steps": [
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":0,\"event\":{\"acknowledge\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 0
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":0,\"event\":{\"chunk\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"request\",\"ordinal\":0,\"kind\":1,\"offset\":0,\"length\":0,\"digest\":[227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85],\"record\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"operation\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":100},\"ordinal\":0},\"log_offset\":0,\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 1
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":1,\"event\":{\"seal\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"request\",\"coverage\":{\"chunks\":1,\"bytes\":0,\"chain\":[244,47,84,140,167,98,144,181,140,213,33,217,120,128,154,30,177,163,114,61,41,51,250,127,131,132,234,90,78,181,183,1],\"last\":{\"offset\":0,\"accepted\":{\"partition\":99,\"next_lsn\":2}}},\"witness\":{\"bytes\":14,\"sha256\":[47,207,2,203,215,248,27,230,186,106,167,187,37,153,184,7,22,77,85,234,94,124,170,138,164,58,106,105,222,226,74,151]}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 1
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":1,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 2
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":2,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 3
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":2,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 3
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":3,\"event\":{\"seal\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"request\",\"coverage\":{\"chunks\":1,\"bytes\":0,\"chain\":[244,47,84,140,167,98,144,181,140,213,33,217,120,128,154,30,177,163,114,61,41,51,250,127,131,132,234,90,78,181,183,1],\"last\":{\"offset\":0,\"accepted\":{\"partition\":99,\"next_lsn\":2}}},\"witness\":{\"bytes\":14,\"sha256\":[47,207,2,203,215,248,27,230,186,106,167,187,37,153,184,7,22,77,85,234,94,124,170,138,164,58,106,105,222,226,74,151]}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 4
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":4,\"event\":{\"pending\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"request\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"request\",\"coverage\":{\"chunks\":1,\"bytes\":0,\"chain\":[244,47,84,140,167,98,144,181,140,213,33,217,120,128,154,30,177,163,114,61,41,51,250,127,131,132,234,90,78,181,183,1],\"last\":{\"offset\":0,\"accepted\":{\"partition\":99,\"next_lsn\":2}}},\"witness\":{\"bytes\":14,\"sha256\":[47,207,2,203,215,248,27,230,186,106,167,187,37,153,184,7,22,77,85,234,94,124,170,138,164,58,106,105,222,226,74,151]}},\"source\":{\"record\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775811},\"revision\":1,\"digest\":[78,7,64,133,98,190,219,139,96,206,5,193,222,207,227,173,22,183,34,48,150,125,224,31,100,11,126,71,41,180,159,206]},\"partition\":0},\"operation\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":200},\"ordinal\":0},\"offset\":0,\"execution\":{\"realm\":1,\"pid\":9,\"principal\":7,\"generation\":1,\"code\":1,\"workload\":null,\"transaction\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":201}},\"row_sha256\":[150,20,95,169,12,85,0,245,88,112,54,109,194,203,205,36,151,200,44,196,215,250,247,166,163,39,148,207,62,151,142,141]},\"commitment\":{\"key\":[147,99,238,76,164,63,13,96,87,76,144,210,245,249,164,170,150,15,95,103,160,79,242,249,252,80,155,107,131,70,185,233],\"digest\":[23,82,127,253,158,109,76,105,146,226,79,31,147,72,157,0,201,252,254,232,137,236,212,227,100,151,40,170,171,98,84,161]},\"saved\":{\"bytes\":31,\"sha256\":[122,33,0,171,102,26,184,44,190,118,15,164,65,104,243,150,141,65,241,138,21,2,126,62,38,52,117,162,177,247,247,67]}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 5
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":4,\"event\":{\"pending\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"request\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"request\",\"coverage\":{\"chunks\":1,\"bytes\":0,\"chain\":[244,47,84,140,167,98,144,181,140,213,33,217,120,128,154,30,177,163,114,61,41,51,250,127,131,132,234,90,78,181,183,1],\"last\":{\"offset\":0,\"accepted\":{\"partition\":99,\"next_lsn\":2}}},\"witness\":{\"bytes\":14,\"sha256\":[47,207,2,203,215,248,27,230,186,106,167,187,37,153,184,7,22,77,85,234,94,124,170,138,164,58,106,105,222,226,74,151]}},\"source\":{\"record\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775811},\"revision\":1,\"digest\":[78,7,64,133,98,190,219,139,96,206,5,193,222,207,227,173,22,183,34,48,150,125,224,31,100,11,126,71,41,180,159,206]},\"partition\":0},\"operation\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":200},\"ordinal\":0},\"offset\":0,\"execution\":{\"realm\":1,\"pid\":9,\"principal\":7,\"generation\":1,\"code\":1,\"workload\":null,\"transaction\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":201}},\"row_sha256\":[150,20,95,169,12,85,0,245,88,112,54,109,194,203,205,36,151,200,44,196,215,250,247,166,163,39,148,207,62,151,142,141]},\"commitment\":{\"key\":[147,99,238,76,164,63,13,96,87,76,144,210,245,249,164,170,150,15,95,103,160,79,242,249,252,80,155,107,131,70,185,233],\"digest\":[23,82,127,253,158,109,76,105,146,226,79,31,147,72,157,0,201,252,254,232,137,236,212,227,100,151,40,170,171,98,84,161]},\"saved\":{\"bytes\":31,\"sha256\":[122,33,0,171,102,26,184,44,190,118,15,164,65,104,243,150,141,65,241,138,21,2,126,62,38,52,117,162,177,247,247,67]}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 5
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":5,\"event\":{\"admitted\":{\"pending\":[158,34,213,26,56,153,16,14,24,219,60,66,29,30,166,54,31,89,242,15,203,227,48,73,142,27,109,171,94,93,89,80],\"effect\":10,\"receipt\":{\"bytes\":26,\"sha256\":[139,246,85,234,148,130,141,158,222,82,236,192,97,184,125,121,180,125,202,96,98,11,197,51,1,142,187,207,106,231,79,92]}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 6
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":6,\"event\":{\"acknowledge\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 7
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":6,\"event\":{\"acknowledge\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 7
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":7,\"event\":{\"chunk\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"response\",\"ordinal\":0,\"kind\":1,\"offset\":0,\"length\":4,\"digest\":[220,17,20,205,7,73,20,189,135,44,193,249,162,62,201,16,234,34,3,188,121,119,154,178,225,125,162,87,130,166,36,252],\"record\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"operation\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":101},\"ordinal\":0},\"log_offset\":1,\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":3},\"retained_from\":0,\"next\":2}}}}}}",
+          "raw": "61626300",
+          "accepted": false,
+          "revision": 7
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":7,\"event\":{\"outcome\":{\"effect\":10,\"attempt\":null,\"disposition\":\"cancelled\",\"receipt\":{\"bytes\":16,\"sha256\":[107,190,210,215,238,231,192,70,67,30,121,118,254,173,94,203,94,0,69,163,216,168,105,179,85,222,241,164,240,167,63,170]},\"seal\":null}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 8
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":8,\"event\":{\"close_capture\":{\"bytes\":18,\"sha256\":[214,49,9,27,77,20,5,212,229,225,154,250,62,135,167,223,202,148,112,228,29,219,104,234,234,206,222,68,160,216,207,214]}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 9
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":9,\"event\":{\"chunk\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"direction\":\"response\",\"ordinal\":0,\"kind\":1,\"offset\":0,\"length\":4,\"digest\":[220,17,20,205,7,73,20,189,135,44,193,249,162,62,201,16,234,34,3,188,121,119,154,178,225,125,162,87,130,166,36,252],\"record\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"operation\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":101},\"ordinal\":0},\"log_offset\":1,\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":3},\"retained_from\":0,\"next\":2}}}}}}",
+          "raw": "61626300",
+          "accepted": false,
+          "revision": 9
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":9,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 9
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":9,\"event\":{\"complete\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 10
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":10,\"event\":{\"attempt\":{\"effect\":10,\"attempt\":11,\"executor\":12,\"generation\":1,\"receipt\":{\"bytes\":22,\"sha256\":[33,128,155,198,34,194,182,96,145,227,20,134,29,92,192,138,179,100,101,110,166,107,146,171,19,220,124,234,50,118,107,90]}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 10
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":10,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 11
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":11,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 11
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":11,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 12
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":12,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 13
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":13,\"event\":{\"hold\":{\"before\":null,\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 14
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":14,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 15
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 15
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":15,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 16
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 16
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":16,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"releasing\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":302},\"phase\":\"released\",\"acquired\":{\"bytes\":13,\"sha256\":[130,86,143,197,152,183,123,59,222,133,69,205,132,94,206,178,107,116,247,78,88,199,205,22,99,122,247,13,202,145,135,67]},\"released\":{\"bytes\":13,\"sha256\":[60,227,241,81,26,235,45,192,145,150,6,54,166,194,86,221,222,180,177,241,249,74,113,155,149,212,194,110,197,229,112,148]}},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":300},\"holder\":9,\"purpose\":\"caller\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":2},\"retained_from\":0,\"next\":1},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":301},\"release\":null,\"phase\":\"pending\",\"acquired\":null,\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 17
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":17,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 18
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":18,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"releasing\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":310},\"holder\":14,\"purpose\":\"consumer\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":311},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":312},\"phase\":\"released\",\"acquired\":{\"bytes\":17,\"sha256\":[103,93,82,88,218,146,228,32,0,113,115,6,236,87,27,45,62,243,5,34,17,145,161,10,139,141,154,119,132,42,143,202]},\"released\":{\"bytes\":17,\"sha256\":[76,198,81,152,146,43,192,213,222,144,205,52,172,68,31,236,103,140,27,107,47,110,6,62,2,68,208,12,119,242,158,216]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 19
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":19,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":null,\"phase\":\"held\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 20
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":20,\"event\":{\"hold\":{\"before\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"releasing\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":null},\"after\":{\"capture\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":9223372036854775819},\"token\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":320},\"holder\":9,\"purpose\":\"descendant\",\"cut\":{\"target\":{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"interpretation\":{\"object\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"branch\":1,\"object\":9223372036854775810},\"revision\":1,\"digest\":[212,115,94,58,38,94,22,238,224,63,89,113,139,155,93,3,1,156,7,216,182,197,31,144,218,58,102,110,236,19,171,53]},\"partition\":0},\"accepted\":{\"partition\":99,\"next_lsn\":4},\"retained_from\":0,\"next\":3},\"acquire\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":321},\"release\":{\"scope\":{\"realm\":1,\"resource\":2,\"catalog\":9223372036854775817},\"principal\":7,\"operation\":322},\"phase\":\"released\",\"acquired\":{\"bytes\":19,\"sha256\":[105,29,40,186,90,67,214,101,137,109,174,180,119,230,246,149,52,118,202,233,216,255,180,9,11,154,110,228,121,101,250,94]},\"released\":{\"bytes\":19,\"sha256\":[94,201,156,70,202,88,32,200,74,139,180,75,98,18,217,226,31,206,238,2,64,193,152,171,239,217,166,83,45,48,122,78]}}}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 21
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":21,\"event\":{\"retire\":{}}}}}",
+          "raw": "",
+          "accepted": true,
+          "revision": 22
+        },
+        {
+          "encoded": "{\"definition\":\"dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0\",\"body\":{\"step\":{\"expected_revision\":22,\"event\":{\"followup\":{}}}}}",
+          "raw": "",
+          "accepted": false,
+          "revision": 22
+        }
+      ],
+      "disposition": "cancelled"
     }
   ]
 }
