@@ -948,6 +948,30 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     http_worker_test.has_side_effects = true;
     http_worker_test.stdio = .inherit;
     b.step("test-http-worker", "Prove durable HTTP capture and unknown-outcome recovery").dependOn(&http_worker_test.step);
+    const http_transactional_proof = b.addExecutable(.{
+        .name = "transit-http-transactional-proof",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/runtime/effects/http_transactional.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "transit_station_http_transactional", .module = station_http.module("transit_station_http_transactional") },
+                .{ .name = "transit_exchange_storage", .module = exchange.module("transit_exchange_storage") },
+                .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+                .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
+            },
+        }),
+    });
+    build_test_step.dependOn(&http_transactional_proof.step);
+    const http_transactional_test = b.addSystemCommand(&.{ "python3", "-B" });
+    http_transactional_test.addFileArg(b.path("tests/runner/launch.py"));
+    http_transactional_test.addFileArg(b.path("tests/runtime/effects/http_transactional.py"));
+    http_transactional_test.addArtifactArg(transit_cli);
+    http_transactional_test.addArtifactArg(http_worker);
+    http_transactional_test.addArtifactArg(http_transactional_proof);
+    http_transactional_test.has_side_effects = true;
+    http_transactional_test.stdio = .inherit;
+    b.step("test-http-transactional", "Qualify installed transactional HTTP journey with courier disabled").dependOn(&http_transactional_test.step);
     const operation_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/cli/operations/main.zig"),
         .target = target,
