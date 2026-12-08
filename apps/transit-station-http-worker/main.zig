@@ -2,6 +2,7 @@
 //! capture use the public client; no provider or raw journal access exists here.
 const std = @import("std");
 const http = @import("transit_station_http");
+const tx_http = @import("transit_station_http_transactional");
 const telemetry = @import("telemetry");
 const x = http.exchange;
 const s = x.station;
@@ -339,6 +340,249 @@ fn prepare(driver: *Driver, failure: ?*?http.Service.Rejection) !void {
     if (body.len == 0) try driver.stageAt(2, .request_body, "");
     try driver.apply(.intent);
 }
+const TransactionalConfig = struct {
+    profile: []const u8,
+    definition: g.Definition,
+    url: []const u8,
+    connection: tx_http.storage.data.catalog.DirectTableProtocol.Connection,
+    seed_file: []const u8,
+    caller_pid: u64,
+    generation: u64,
+    code: u32 = 1,
+    workload: ?[32]u8 = null,
+    activation_directory: []const u8,
+    exclusive_activation: bool = false,
+    namespace: u64,
+    metadata: p.DataLifecycle.Definition,
+    staging: p.DataLifecycle.Definition,
+    stream: tx_http.storage.data.catalog.DirectLog.Definition,
+    outbox: p.StreamQueue.Partition,
+    reply_inbox: p.StreamQueue.Partition,
+    lease_ms: u64 = 30000,
+    endpoint_revision: u64,
+    endpoint: tx_http.http.Transport.Endpoint,
+    credentials: []const tx_http.Intent.Credential = &.{},
+    scope: ?tx_http.Intent.Scope = null,
+    mode: enum { step, drain, service } = .drain,
+    poll_interval_ms: u32 = 25,
+    max_steps: u32 = 64,
+    request_timeout_ms: u32 = 10000,
+    fault: tx_http.Executor.Fault = .none,
+};
+
+fn runTransactional(init: std.process.Init, diagnostics: *telemetry.Runtime, raw_config: []const u8) !void {
+    const tc = tx_http.storage.data.catalog;
+    const parsed = try tc.protocol.Json.parseFromSliceOwned(TransactionalConfig, init.gpa, raw_config);
+    defer parsed.deinit();
+    const config = parsed.value;
+    if (!std.mem.eql(u8, config.profile, "transactional_http_v1")) return error.InvalidConfiguration;
+    if (config.definition != g.current_definition) return error.IncompatibleDefinition;
+    try config.connection.validate();
+    if (config.caller_pid == 0 or config.generation == 0 or config.namespace == 0 or
+        config.endpoint_revision == 0 or config.lease_ms == 0 or config.max_steps == 0 or
+        config.request_timeout_ms == 0)
+        return error.InvalidConfiguration;
+    try config.endpoint.validate();
+    try config.metadata.validate();
+    try config.staging.validate();
+    try config.outbox.validate();
+    try config.reply_inbox.validate();
+
+    const key = try tc.client.readKey(init.gpa, init.io, config.seed_file);
+    var wire = tc.client.Client.init(init.gpa, init.io, config.url);
+    defer wire.deinit();
+    wire.timeout_ms = config.request_timeout_ms;
+    wire.observer = diagnostics;
+
+    const proc_obs = try wire.query(.{
+        .realm = config.connection.scope.realm,
+        .principal = config.connection.principal,
+        .kind = .{ .process = config.caller_pid },
+    }, key);
+    const proc = proc_obs.body.process.process;
+    if (proc.lifecycle == .running) {
+        if (proc.owner != config.connection.principal or proc.generation != config.generation)
+            return error.StaleGeneration;
+    }
+
+    if (config.activation_directory.len != 0) {
+        const marker = try std.fmt.allocPrint(
+            init.gpa,
+            "{s}/tx-{d}-{d}-{d}-{d}.activation",
+            .{ config.activation_directory, config.connection.scope.realm, config.caller_pid, config.connection.principal, config.generation },
+        );
+        defer init.gpa.free(marker);
+        const file = try std.Io.Dir.cwd().createFile(init.io, marker, .{ .exclusive = config.exclusive_activation });
+        file.close(init.io);
+    }
+
+    const realm = config.connection.scope.realm;
+    diagnostics.event(.{ .name = "service.ready", .realm = realm, .pid = config.caller_pid, .generation = config.generation });
+    var operation = diagnostics.begin(.application, null);
+    errdefer operation.finish(.{
+        .name = "http.worker.operation",
+        .operation = @tagName(config.mode),
+        .level = .err,
+        .outcome = .failed,
+        .realm = realm,
+        .pid = config.caller_pid,
+        .generation = config.generation,
+    });
+    wire.parent_context = operation.context;
+    defer wire.parent_context = null;
+
+    var observed_epoch: ?u64 = null;
+    const table_client: tc.DirectTableClient = .{
+        .allocator = init.gpa,
+        .authority = &wire,
+        .service = &wire,
+        .connection = config.connection,
+        .key = key,
+        .observed_epoch = &observed_epoch,
+    };
+    const account = try tx_http.storage.records.hash("transit.station.http.worker.account.v1", .{
+        .scope = config.connection.scope,
+        .caller_pid = config.caller_pid,
+        .principal = config.connection.principal,
+    });
+
+    const TransportTelemetry = struct {
+        diag: *telemetry.Runtime,
+        parent: ?telemetry.Context,
+        realm_id: u64,
+        pid_id: u64,
+        gen_id: u64,
+
+        fn onTransport(raw: *anyopaque, ev: tx_http.Executor.TransportEvent) void {
+            const self: *const @This() = @ptrCast(@alignCast(raw));
+            var span = self.diag.begin(.application, self.parent);
+            if (ev.status) |code| {
+                span.finish(.{
+                    .name = "http.transport.completed",
+                    .operation = "execute",
+                    .status = code,
+                    .realm = self.realm_id,
+                    .pid = self.pid_id,
+                    .generation = self.gen_id,
+                    .position = ev.attempt_position,
+                });
+            } else {
+                span.finish(.{
+                    .name = "http.transport.completed",
+                    .operation = "execute",
+                    .level = .warn,
+                    .outcome = .uncertain,
+                    .error_type = ev.err_name orelse "TransportError",
+                    .realm = self.realm_id,
+                    .pid = self.pid_id,
+                    .generation = self.gen_id,
+                    .position = ev.attempt_position,
+                });
+            }
+        }
+    };
+    var transport_obs: TransportTelemetry = .{
+        .diag = diagnostics,
+        .parent = operation.context,
+        .realm_id = realm,
+        .pid_id = config.caller_pid,
+        .gen_id = config.generation,
+    };
+
+    var executor = tx_http.Executor.init(init.gpa, .{
+        .client = table_client,
+        .io = init.io,
+        .account = account,
+        .namespace = config.namespace,
+        .caller_pid = config.caller_pid,
+        .generation = config.generation,
+        .code = config.code,
+        .workload = config.workload,
+        .metadata = config.metadata,
+        .staging = config.staging,
+        .stream = config.stream,
+        .outbox = config.outbox,
+        .reply_inbox = config.reply_inbox,
+        .lease_ms = config.lease_ms,
+        .endpoint_revision = config.endpoint_revision,
+        .endpoint = config.endpoint,
+        .credentials = config.credentials,
+        .scope = config.scope,
+        .observer = .{ .context = &transport_obs, .on_transport = TransportTelemetry.onTransport },
+        .fault = config.fault,
+    });
+
+    var settled_count: u32 = 0;
+    var paused_flag = false;
+    var last_summary: ?tx_http.Executor.OutcomeSummary = null;
+    switch (config.mode) {
+        .step => switch (try executor.stepOnce()) {
+            .idle => {},
+            .paused => |sum| {
+                paused_flag = true;
+                last_summary = sum;
+            },
+            .settled => |sum| {
+                settled_count += 1;
+                last_summary = sum;
+            },
+        },
+        .drain => for (0..config.max_steps) |_| {
+            switch (try executor.stepOnce()) {
+                .idle => break,
+                .paused => |sum| {
+                    paused_flag = true;
+                    last_summary = sum;
+                    break;
+                },
+                .settled => |sum| {
+                    settled_count += 1;
+                    last_summary = sum;
+                },
+            }
+        },
+        .service => while (settled_count < config.max_steps) {
+            switch (try executor.stepOnce()) {
+                .idle => try std.Io.sleep(init.io, .fromMilliseconds(config.poll_interval_ms), .awake),
+                .paused => |sum| {
+                    paused_flag = true;
+                    last_summary = sum;
+                    break;
+                },
+                .settled => |sum| {
+                    settled_count += 1;
+                    last_summary = sum;
+                },
+            }
+        },
+    }
+
+    var output_buffer: [1024]u8 = undefined;
+    var output = std.Io.File.stdout().writerStreaming(init.io, &output_buffer);
+    const uncertain = if (last_summary) |sum| sum.disposition == .closed_unknown else false;
+    try std.json.Stringify.value(.{
+        .profile = "transactional_http_v1",
+        .settled = settled_count,
+        .paused = paused_flag,
+        .outcome = if (last_summary) |sum| @tagName(sum.disposition) else "idle",
+        .correlation = if (last_summary) |sum| sum.correlation else @as(?u64, null),
+        .effect = if (last_summary) |sum| sum.effect else null,
+        .attempt = if (last_summary) |sum| sum.attempt else null,
+        .status = if (last_summary) |sum| sum.status else null,
+    }, .{}, &output.interface);
+    try output.interface.writeByte('\n');
+    try output.interface.flush();
+    operation.finish(.{
+        .name = "http.worker.operation",
+        .operation = @tagName(config.mode),
+        .level = if (uncertain) .warn else .info,
+        .outcome = if (uncertain) .uncertain else .ok,
+        .realm = realm,
+        .pid = config.caller_pid,
+        .generation = config.generation,
+    });
+}
+
 pub fn main(init: std.process.Init) !void {
     const status = telemetry.runService(init, "transit-station-http-worker", .info, run);
     if (status != 0) std.process.exit(status);
@@ -346,8 +590,16 @@ pub fn main(init: std.process.Init) !void {
 fn run(init: std.process.Init, diagnostics: *telemetry.Runtime) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len != 2) return error.ExpectedConfiguration;
-    const data = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.gpa, .limited(65536));
+    const data = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.gpa, .limited(262144));
     defer init.gpa.free(data);
+    {
+        const Probe = struct { profile: ?[]const u8 = null };
+        const probe = try std.json.parseFromSlice(Probe, init.gpa, data, .{ .ignore_unknown_fields = true });
+        defer probe.deinit();
+        if (probe.value.profile != null) {
+            return runTransactional(init, diagnostics, data);
+        }
+    }
     const parsed = try std.json.parseFromSlice(Config, init.gpa, data, .{});
     defer parsed.deinit();
     const config = parsed.value;
