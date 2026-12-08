@@ -119,5 +119,7 @@ its input, allowing fresh ownership after access is restored.
 All ten SDKs expose durable disposal and explicit typed followup calls through
 the shared Zig boundary. General queue scheduling and managed credential providers
 remain outside this qualified surface. The real-binary proof is
-`just test::http-worker`; remaining connector and
-deployment work is tracked in M15.
+`just test::http-worker`; the private transactional Queue/Stream/KV profile
+(`"profile": "transactional_http_v1"`, qualified by `just test::http-transactional`)
+is documented in the [worker README](../README.md#private-transactional-http-profile)
+and [HTTP capture contract](../../../contracts/STATION_HTTP_V1.md#private-transactional-http-profile).

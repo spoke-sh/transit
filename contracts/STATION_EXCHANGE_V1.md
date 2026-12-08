@@ -472,7 +472,19 @@ outcomes and preparation failures:
   `Model.complete` with no native effect (`not_dispatched`).
 - Native `Attempt` and `Outcome` (`observed`, `closed_unknown`, `cancelled`)
   preserve recovered attempts from `closed_unknown` after lost dispatch replies
-  and never allow a late response seal to override `closed_unknown`.
+  and never allow a late response seal to override `closed_unknown`. Adapters
+  that deliver correlated transactional replies may set `outcome.complete = false`
+  so `Model.completed` commits atomically with the caller's reply transaction
+  after native outcome persistence.
+- Request creation (`create` / `create_lifecycle`) checks capture-operation
+  principal ownership, while subsequent response chunk staging/sealing and
+  post-retirement pin drainage check current metadata KV and capture Stream
+  rights so rotated worker principals can finish response capture and drain the
+  `StreamRead` pins they opened. Each principal drains its own `Descriptor.read`
+  pins during `Retirement` without cross-principal `StreamRead.Release`
+  impersonation; superseded pre-rotation `Lifecycle` tokens whose capture was
+  already acknowledged or settled by a replacement worker release their
+  scheduling `QueueRead` claim and close cleanly.
 
 `Holds` persists per-token `StoredHold` rows under `transit.exchange.storage.hold.v1`
 over `{capture, token}` atomically with `Model` hold counters:

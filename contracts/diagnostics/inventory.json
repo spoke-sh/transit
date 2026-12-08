@@ -1456,7 +1456,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 53,
+        "try": 54,
         "catch": 20
       },
       "imports": [
@@ -2577,8 +2577,9 @@
         "HttpReplayGap": 2,
         "HttpRequestTooLarge": 6,
         "HttpRetryChanged": 4,
+        "IncompatibleDefinition": 1,
         "IncompatibleExchangeLifetime": 1,
-        "InvalidConfiguration": 1,
+        "InvalidConfiguration": 3,
         "InvalidExchangeAttempt": 1,
         "InvalidHttpBodyLength": 3,
         "InvalidHttpCapture": 2,
@@ -2588,6 +2589,7 @@
         "MissingHttpRequest": 1,
         "MissingReconciliationDeadline": 1,
         "OutOfMemory": 2,
+        "StaleGeneration": 1,
         "UnknownEffect": 1,
         "UnsupportedHttpCancellation": 1,
         "UnsupportedHttpReconciliation": 1,
@@ -2601,6 +2603,11 @@
           "execute",
           "release",
           "poll"
+        ],
+        "TransactionalConfig.mode": [
+          "step",
+          "drain",
+          "service"
         ]
       },
       "error_sets": {},
@@ -2616,18 +2623,20 @@
         "main()": "<inferred>",
         "prepare()": "<inferred>",
         "run()": "<inferred>",
+        "runTransactional()": "<inferred>",
         "trustDigest()": "<inferred>",
         "validationFailure()": "anyerror"
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 114,
+        "try": 134,
         "catch": 15
       },
       "imports": [
         "std",
         "telemetry",
-        "transit_station_http"
+        "transit_station_http",
+        "transit_station_http_transactional"
       ]
     },
     "packages/zig/transit-backend-local/src/AllocationJournal.zig": {
@@ -15530,7 +15539,7 @@
         "InvalidExchangeAttempt": 1,
         "InvalidExchangeHead": 1,
         "InvalidExchangeOutcome": 6,
-        "InvalidExchangeProgress": 26,
+        "InvalidExchangeProgress": 27,
         "InvalidExchangeWitness": 4
       },
       "outcomes": {
@@ -15575,7 +15584,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 186,
+        "try": 190,
         "catch": 0
       },
       "imports": [
@@ -15918,7 +15927,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 197,
+        "try": 199,
         "catch": 1
       },
       "imports": [
@@ -42890,6 +42899,316 @@
         "Service.zig",
         "Transport.zig",
         "transit_exchange",
+        "transit_http"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/Capture.zig": {
+      "errors": {
+        "AuthorityUnavailable": 6,
+        "CaptureWorkBudget": 2,
+        "ExchangePublicationAborted": 2,
+        "HttpCaptureIncomplete": 1,
+        "HttpExplicitTrustRequired": 1,
+        "HttpRequestTooLarge": 1,
+        "InjectedCaptureFailure": 1,
+        "InvalidExchangeHead": 2,
+        "InvalidHttpBodyLength": 1,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "ResponseSink.appendKind()": "<inferred>",
+        "ResponseSink.emitComplete()": "<inferred>",
+        "ResponseSink.emitSegment()": "<inferred>",
+        "ResponseSink.sealResponse()": "<inferred>",
+        "prepareRequest()": "<inferred>",
+        "requestWitness()": "<inferred>",
+        "responseWitness()": "<inferred>",
+        "runHoldStep()": "<inferred>",
+        "runStoreStep()": "<inferred>",
+        "trustDigest()": "<inferred>"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 52,
+        "catch": 4
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/Executor.zig": {
+      "errors": {
+        "ActorIdentityConflict": 2,
+        "ActorInputUnavailable": 1,
+        "AuthorityUnavailable": 3,
+        "CaptureWorkBudget": 15,
+        "Conflict": 2,
+        "DuplicateHttpCredential": 1,
+        "EffectSourceConflict": 3,
+        "ExchangeClosed": 2,
+        "ExchangePublicationAborted": 2,
+        "ExchangePublicationUnresolved": 3,
+        "ExchangeRetired": 2,
+        "ExchangeUnavailable": 3,
+        "ExpiredReconciliation": 4,
+        "FileNotFound": 1,
+        "HttpCredentialCapacity": 1,
+        "HttpCredentialNotGranted": 1,
+        "HttpCredentialReferenceRequired": 1,
+        "HttpCredentialRequiresTls": 1,
+        "HttpEndpointChanged": 3,
+        "HttpExplicitTrustRequired": 1,
+        "HttpReplayGap": 5,
+        "HttpRequestNotGranted": 1,
+        "HttpRequestTooLarge": 1,
+        "IncompleteExchange": 1,
+        "InvalidExchangeAttempt": 2,
+        "InvalidExchangeOutcome": 2,
+        "InvalidExchangeProgress": 10,
+        "InvalidHttpAuthority": 1,
+        "InvalidHttpBinding": 1,
+        "InvalidHttpBodyLength": 2,
+        "InvalidHttpCapture": 8,
+        "InvalidHttpCredential": 1,
+        "InvalidHttpHeader": 1,
+        "InvalidHttpIntent": 1,
+        "InvalidHttpOutcome": 1,
+        "InvalidHttpRequest": 1,
+        "InvalidHttpSecret": 1,
+        "InvalidHttpTarget": 1,
+        "ProcessTerminated": 1,
+        "QueueClaimTimeout": 1,
+        "Rejected": 1,
+        "StaleGeneration": 1,
+        "TransactionAborted": 1,
+        "UnsupportedHttpMethod": 1
+      },
+      "outcomes": {
+        "Fault": [
+          "none",
+          "stop_after_link",
+          "stop_after_pending",
+          "stop_after_admit_no_ack",
+          "stop_after_admit",
+          "stop_after_dispatch",
+          "fail_capture_after_first_chunk",
+          "stop_after_response_seal",
+          "stop_after_observe",
+          "stop_after_outcome_before_reply"
+        ],
+        "OutcomeSummary.disposition": [
+          "observed",
+          "not_dispatched",
+          "closed_unknown",
+          "cancelled",
+          "paused"
+        ],
+        "StepResult": [
+          "idle",
+          "paused",
+          "settled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "GateContext.check()": "<inferred>",
+        "ObservedWitness.validate()": "<inferred>",
+        "buildUnlinkChanges()": "<inferred>",
+        "claimOutboxOne()": "<inferred>",
+        "commitCorrelatedCompletion()": "<inferred>",
+        "dynamicOpId()": "<inferred>",
+        "extractSealedResponseStatus()": "<inferred>",
+        "linkActive()": "<inferred>",
+        "loadCapturedRequest()": "<inferred>",
+        "nextNativeSequence()": "<inferred>",
+        "openPinnedReader()": "<inferred>",
+        "processNode()": "<inferred>",
+        "queryEffect()": "<inferred>",
+        "queryProcess()": "<inferred>",
+        "readActiveHead()": "<inferred>",
+        "readActiveNode()": "<inferred>",
+        "recoverPendingTokens()": "<inferred>",
+        "runLifecycleStage()": "<inferred>",
+        "settleAndReleaseClaim()": "<inferred>",
+        "stepOnce()": "<inferred>",
+        "stepOnceAttempt()": "<inferred>",
+        "submitNative()": "<inferred>",
+        "unlinkActiveDirect()": "<inferred>",
+        "updateActiveNode()": "<inferred>",
+        "validateCapturedRequest()": "<inferred>",
+        "waitClaimOutboxForCapture()": "<inferred>"
+      },
+      "open_error_set_uses": 3,
+      "propagation": {
+        "try": 226,
+        "catch": 6
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/Intent.zig": {
+      "errors": {
+        "ActorIdentityConflict": 1,
+        "CorrelationAlreadyUsed": 1,
+        "DataIdentityConflict": 1,
+        "DuplicateHttpCredential": 1,
+        "HttpCredentialCapacity": 1,
+        "HttpCredentialNotGranted": 3,
+        "HttpCredentialReferenceRequired": 1,
+        "HttpCredentialRequiresTls": 1,
+        "HttpEndpointChanged": 2,
+        "HttpExplicitTrustRequired": 1,
+        "HttpRequestNotGranted": 4,
+        "HttpRequestTooLarge": 1,
+        "IncompatibleDefinition": 6,
+        "InvalidCorrelation": 1,
+        "InvalidExchangeWitness": 2,
+        "InvalidHttpCapture": 1,
+        "InvalidHttpCredential": 2,
+        "InvalidHttpEndpoint": 1,
+        "InvalidHttpIntent": 2,
+        "InvalidHttpOutcome": 6,
+        "InvalidHttpRequest": 1,
+        "TransactionIdentityConflict": 1,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {
+        "Disposition": [
+          "observed",
+          "not_dispatched",
+          "closed_unknown"
+        ],
+        "FailureRecord.reason": [
+          "not_dispatched",
+          "closed_unknown",
+          "cancelled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "ActiveHead.validate()": "<inferred>",
+        "ActiveNode.validate()": "<inferred>",
+        "Completion.decodeOwned()": "<inferred>",
+        "Completion.encodeAlloc()": "<inferred>",
+        "Completion.validate()": "<inferred>",
+        "FailureRecord.validate()": "<inferred>",
+        "PendingCompletionTx.validate()": "<inferred>",
+        "Prepared.validate()": "<inferred>",
+        "Prepared.verifyEndpoint()": "<inferred>",
+        "Record.decodeOwned()": "<inferred>",
+        "Record.encodeAlloc()": "<inferred>",
+        "Record.validate()": "<inferred>",
+        "Scope.validateRequest()": "<inferred>",
+        "Secrets.resolve()": "<inferred>",
+        "Secrets.validateGranted()": "<inferred>",
+        "Secrets.validateHeaderReferences()": "<inferred>",
+        "activeHeadKey()": "<inferred>",
+        "activeNodeKey()": "<inferred>",
+        "emitInTurn()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 43,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/Replay.zig": {
+      "errors": {
+        "CaptureWorkBudget": 2,
+        "Conflict": 2,
+        "ExchangeRetired": 1,
+        "ExchangeUnavailable": 2,
+        "HttpReplayGap": 11,
+        "HttpReplayOversize": 1,
+        "IncompleteExchange": 2,
+        "InvalidHttpCapture": 18,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {
+        "Policy": [
+          "captured",
+          "require_unredacted"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Validator.end()": "<inferred>",
+        "Validator.finish()": "<inferred>",
+        "Validator.push()": "<inferred>",
+        "checkHeaders()": "<inferred>",
+        "openDirectionReader()": "<inferred>",
+        "readExchange()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 27,
+        "catch": 1
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/codec.zig": {
+      "errors": {
+        "InvalidHttpCapture": 2
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "decode()": "<inferred>",
+        "encode()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transit_exchange_storage"
+      ]
+    },
+    "packages/zig/transit-station-http/src/transactional/root.zig": {
+      "errors": {},
+      "outcomes": {
+        "Kind": [
+          "request_template",
+          "request_head",
+          "request_body",
+          "response_head",
+          "response_body",
+          "response_trailers",
+          "timing",
+          "omission",
+          "completion"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {},
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 0,
+        "catch": 0
+      },
+      "imports": [
+        "Capture.zig",
+        "Executor.zig",
+        "Intent.zig",
+        "Replay.zig",
+        "codec.zig",
+        "station_transaction_internal",
+        "std",
+        "transit_exchange_storage",
         "transit_http"
       ]
     },

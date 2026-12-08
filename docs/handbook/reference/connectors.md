@@ -133,8 +133,20 @@ coordinates committed Queue effect admission across worker replacement before
 scheduling `ACK` and separate `QueueRead.Release`, and backs caller, consumer
 and descendant holds with `StreamRead` pins until explicit retirement drains
 chunk pins for opted-in Stream age expiry. Unlimited retention remains the
-default. This library does not activate a connector or replace the finite
-HTTP/RPC workers.
+default.
+
+The private [transactional HTTP connector](../../../packages/zig/transit-station-http/README.md#private-transactional-http-module)
+and [HTTP worker transactional profile](../../../apps/transit-station-http-worker/README.md#private-transactional-http-profile)
+compose that storage adapter, committed Queue effect admission, single-attempt
+HTTP/TLS transport with `WriteGate` revalidation and private secret resolution,
+and atomic execution-fenced correlated replies against external-worker server
+deployments with embedded native `courier` disabled. See the
+[private transactional HTTP contract](../../../contracts/STATION_HTTP_V1.md#private-transactional-http-profile)
+for exact request/intent commitment, recovery across worker rotation and server
+replacement, `observed` / `closed_unknown` / `not_dispatched` / `cancelled`
+boundaries and offline replay. Public language SDKs and the finite RPC and
+outbound Flight workers remain on the native-turn Exchange profile until
+coordinated public consumer cutover.
 
 ## Capture and publication
 
