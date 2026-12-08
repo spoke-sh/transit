@@ -70,7 +70,7 @@ pub const Request = struct {
         admit: AdmitWork,
         attempt: struct { effect: u64, generation: u64 },
         close_capture: struct { failure: c.DirectTableProtocol.Binary, complete: bool },
-        outcome: struct { effect: u64, generation: u64, failure: ?c.DirectTableProtocol.Binary },
+        outcome: struct { effect: u64, generation: u64, failure: ?c.DirectTableProtocol.Binary, complete: bool },
     },
 
     pub fn operation(self: Request, slot: u8) d.Operation {
@@ -652,7 +652,9 @@ fn prepareFirst(self: *Self, request: Request) !void {
                     .event = .{ .close_capture = .{ .bytes = raw.len, .sha256 = r.digest(raw) } },
                 }, "");
             }
-            updated.model = try updated.model.apply(.{ .expected_revision = updated.model.revision, .event = .complete }, "");
+            if (value.complete) {
+                updated.model = try updated.model.apply(.{ .expected_revision = updated.model.revision, .event = .complete }, "");
+            }
             try updated.validate();
             var changes: [2]c.storage.KVPartition.Change = undefined;
             const state_key = try self.store.arena.allocator().create([32]u8);
