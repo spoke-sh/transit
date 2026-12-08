@@ -56,9 +56,29 @@ const Collector = struct {
         }
     }
 };
+const GateProbe = struct {
+    io: std.Io,
+    mode: enum { none, refuse, timeout } = .none,
+    entered: bool = false,
+    joined: bool = false,
+    fn check(raw: *anyopaque) !void {
+        const self: *GateProbe = @ptrCast(@alignCast(raw));
+        self.entered = true;
+        defer self.joined = true;
+        switch (self.mode) {
+            .none => {},
+            .refuse => return error.GrpcGateRefused,
+            .timeout => try self.io.sleep(.fromMilliseconds(5000), .awake),
+        }
+    }
+};
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 5) return error.ExpectedPortMethodShapeCA;
+    if (args.len != 5 and args.len != 6) return error.ExpectedPortMethodShapeCA;
+    var gate_probe: GateProbe = .{
+        .io = init.io,
+        .mode = if (args.len == 6) (std.meta.stringToEnum(@TypeOf(@as(GateProbe, undefined).mode), args[5]) orelse return error.InvalidGateMode) else .none,
+    };
     const shape: grpc.Shape = @fromBackingInt(try std.fmt.parseInt(u8, args[3], 10));
     const request_count: usize = if (shape == .unary or shape == .server_streaming) 1 else 4;
     var message: [8192]u8 = @splat(0x5a);
@@ -66,7 +86,7 @@ pub fn main(init: std.process.Init) !void {
     const encoded = try grpc.protobuf.encodeAlloc(init.gpa, Payload{ .text = "café 🌐", .blob = &message, .sequence = 18446744073709551615 }, .{});
     defer init.gpa.free(encoded);
     const messages = [_][]const u8{ encoded, encoded, encoded, encoded };
-    var endpoint: grpc.Endpoint = .{ .host = "localhost", .address = "127.0.0.1", .port = try std.fmt.parseInt(u16, args[1], 10), .ca_file = args[4], .timeout_ms = 1500 };
+    var endpoint: grpc.Endpoint = .{ .host = "localhost", .address = "127.0.0.1", .port = try std.fmt.parseInt(u16, args[1], 10), .ca_file = args[4], .timeout_ms = if (gate_probe.mode == .timeout) 250 else 1500 };
     if (std.mem.eql(u8, args[2], "/test.Peer/Flow")) endpoint.timeout_ms = 10000;
     if (std.mem.eql(u8, args[2], "/test.Peer/Limited")) endpoint.limits.response_bytes = 100;
     var collector: Collector = .{};
@@ -108,12 +128,14 @@ pub fn main(init: std.process.Init) !void {
     const batch = try rpc.Batch.decode(batch_bytes, shape, endpoint.limits);
     var adapter: rpc.Capture = .{ .sink = .{ .context = &collector, .append = Collector.append }, .planned = .{ .messages = @intCast(batch.count), .wire_bytes = batch.wire_bytes }, .allowlist = &.{ "x-repeat", "x-blob-bin" } };
     collector.adapter = &adapter;
-    const result = grpc.execute(init.gpa, init.io, endpoint, .{
+    const gate: ?grpc.WriteGate = if (gate_probe.mode == .none) null else .{ .context = &gate_probe, .check = GateProbe.check };
+    const result = grpc.executeWithGate(init.gpa, init.io, endpoint, .{
         .method = args[2],
         .shape = shape,
         .messages = messages[0..request_count],
         .metadata = &.{ .{ .name = "x-repeat", .value = "first" }, .{ .name = "x-repeat", .value = "second" }, .{ .name = "x-blob-bin", .value = "\x00\xff" } },
-    }, .{ .context = &collector, .emit = Collector.capture });
+    }, .{ .context = &collector, .emit = Collector.capture }, gate);
+    if (gate_probe.mode != .none and (!gate_probe.entered or !gate_probe.joined)) return error.GateCallbackNotJoined;
     var buffer: [2048]u8 = undefined;
     var output = std.Io.File.stdout().writerStreaming(init.io, &buffer);
     if (result) |value| {
@@ -122,6 +144,10 @@ pub fn main(init: std.process.Init) !void {
         const replayed = try collector.validator.finish();
         if (!std.meta.eql(captured, replayed)) return error.CaptureReplayMismatch;
         try output.interface.print("{{\"capture_complete\":true,\"status\":{d},\"sent\":{d},\"received\":{d},\"bytes\":{d},\"sha256\":\"{x}\",\"half_closed\":{},\"initial\":{d},\"trailers\":{d},\"duplicates\":{d},\"binary\":{d}}}\n", .{ value.status, value.sent_messages, value.received_messages, collector.bytes, collector.hash.finalResult(), value.half_closed, collector.initial, collector.trailers, collector.duplicate_metadata, collector.binary_metadata });
-    } else |err| try output.interface.print("{{\"error\":\"{s}\",\"received\":{d}}}\n", .{ @errorName(err), collector.messages });
+    } else |err| if (gate_probe.mode == .none) {
+        try output.interface.print("{{\"error\":\"{s}\",\"received\":{d}}}\n", .{ @errorName(err), collector.messages });
+    } else {
+        try output.interface.print("{{\"error\":\"{s}\",\"received\":{d},\"gate_joined\":{}}}\n", .{ @errorName(err), collector.messages, gate_probe.joined });
+    }
     try output.interface.flush();
 }

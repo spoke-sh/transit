@@ -113,6 +113,14 @@ pub const Result = struct {
     received_bytes: u32,
     half_closed: bool,
 };
+/// A trusted executor's final check, after TCP/TLS authentication and initial
+/// HTTP/2 SETTINGS receipt and immediately before the first gRPC HEADERS/DATA
+/// write. Failure writes zero gRPC request frames; the callback is joined
+/// inside the same timeout before executeWithGate returns.
+pub const WriteGate = struct {
+    context: *anyopaque,
+    check: *const fn (*anyopaque) anyerror!void,
+};
 pub const allocation_bytes = 2 * 1024 * 1024;
 const FlushWriter = struct {
     target: *std.Io.Writer,
@@ -136,7 +144,7 @@ fn ioCause(err: anyerror, reader: *const std.Io.net.Stream.Reader, writer: *cons
     }
     return if (err == error.WriteFailed) writer.err orelse err else err;
 }
-fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture) !Result {
+fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture, gate: ?WriteGate) !Result {
     try endpoint.validate();
     try request.validate(endpoint.limits);
     // One finite arena budgets HPACK, connection state, metadata and deframing.
@@ -188,6 +196,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request,
     // Consume the server's initial settings before the first request so a
     // smaller receive window constrains every outgoing message from the start.
     session.advance() catch |err| return ioCause(err, &reader, &writer, if (endpoint.tls) &secure else null);
+    if (gate) |g| try g.check(g.context);
     var channel = wire.Channel.init(bounded, &session, .{ .max_recv_message_size = endpoint.limits.message_bytes, .max_send_message_size = endpoint.limits.message_bytes, .scheme = if (endpoint.tls) "https" else "http", .read_chunk = 4096, .user_agent = null });
     var authority_buffer: [280]u8 = undefined;
     channel.authority = try std.fmt.bufPrint(&authority_buffer, "{s}:{d}", .{ endpoint.host, endpoint.port });
@@ -257,6 +266,9 @@ fn timeout(io: std.Io, milliseconds: u32) !void {
     try io.sleep(.fromMilliseconds(milliseconds), .awake);
 }
 pub fn execute(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture) !Result {
+    return executeWithGate(gpa, io, endpoint, request, capture, null);
+}
+pub fn executeWithGate(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: Request, capture: Capture, gate: ?WriteGate) !Result {
     try endpoint.validate();
     try request.validate(endpoint.limits);
     const Choice = union(enum) { response: anyerror!Result, timeout: anyerror!void };
@@ -264,7 +276,7 @@ pub fn execute(gpa: std.mem.Allocator, io: std.Io, endpoint: Endpoint, request: 
     var select: std.Io.Select(Choice) = .init(io, &choices);
     defer select.cancelDiscard();
     try select.concurrent(.timeout, timeout, .{ io, endpoint.timeout_ms });
-    try select.concurrent(.response, run, .{ gpa, io, endpoint, request, capture });
+    try select.concurrent(.response, run, .{ gpa, io, endpoint, request, capture, gate });
     return switch (try select.await()) {
         .response => |value| value,
         .timeout => error.GrpcOutcomeUnknown,
