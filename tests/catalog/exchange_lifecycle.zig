@@ -542,7 +542,7 @@ pub fn setup(init: std.process.Init, client: c.DirectTableClient, config: c.Dire
         .key = try Store.key(client.connection, @splat(77), op(client, 911450)),
         .namespace = 1,
         .base = 911450,
-        .work = .{ .outcome = .{ .effect = effect_1, .generation = 1, .failure = null } },
+        .work = .{ .outcome = .{ .effect = effect_1, .generation = 1, .failure = null, .complete = true } },
     }, null);
     const retired_desc_0 = try store.descriptor(retired_original, .request, 0, null);
     _ = retired_desc_0;
@@ -1000,7 +1000,7 @@ pub fn faults(init: std.process.Init, client: c.DirectTableClient, path: []const
             .key = try Store.key(other.connection, @splat(78), op(other, 936500)),
             .namespace = 1,
             .base = 936500,
-            .work = .{ .outcome = .{ .effect = eff_id, .generation = 2, .failure = null } },
+            .work = .{ .outcome = .{ .effect = eff_id, .generation = 2, .failure = null, .complete = true } },
         }, null);
         const late_state = (try store.stateSnapshot(saved.value.rotated_original)).?.state.model;
         try t.expect(late_state.completed and late_state.response_seal != null);
@@ -1123,7 +1123,7 @@ pub fn faults(init: std.process.Init, client: c.DirectTableClient, path: []const
             .key = try Store.key(client.connection, @splat(77), op(client, 937500)),
             .namespace = 1,
             .base = 937500,
-            .work = .{ .outcome = .{ .effect = eff_3, .generation = 3, .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), "lost-attempt-binding") } },
+            .work = .{ .outcome = .{ .effect = eff_3, .generation = 3, .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), "lost-attempt-binding"), .complete = true } },
         }, null);
         const lost_bind_state = (try store.stateSnapshot(saved.value.pre_admit_original)).?.state.model;
         try t.expectEqual(.closed_unknown, lost_bind_state.outcome.?.disposition);
@@ -1209,7 +1209,7 @@ pub fn faults(init: std.process.Init, client: c.DirectTableClient, path: []const
             .key = try Store.key(client.connection, @splat(77), op(client, 938300)),
             .namespace = 1,
             .base = 938300,
-            .work = .{ .outcome = .{ .effect = eff_4, .generation = 1, .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), "unattempted-cancel") } },
+            .work = .{ .outcome = .{ .effect = eff_4, .generation = 1, .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), "unattempted-cancel"), .complete = true } },
         }, null);
         const can_state = (try store.stateSnapshot(saved.value.cancelled_original)).?.state.model;
         try t.expectEqual(.cancelled, can_state.outcome.?.disposition);

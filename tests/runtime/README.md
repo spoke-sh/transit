@@ -10,7 +10,7 @@ and [contribution instructions](AGENTS.md).
 | Application publication, activation and real binaries | [application/](application/), [callers](application/callers.py), [work-items](application/work_items.py) |
 | Station turns, supervision, quota and lifetime | [station/](station/), [services](station/station_services.py), [lifetime](station/station_lifetime.py) |
 | Delivery readiness and physical fault schedules | [Readiness](delivery/courier_readiness.py), [Vortex](delivery/vortex.py), [receipt-loss control](delivery/vortex_proxy.py) |
-| Recorded HTTP/gRPC effects and outcomes | [effects/](effects/), [HTTP worker](effects/http_worker.py), [gRPC worker](effects/grpc_worker.py) |
+| Recorded HTTP/gRPC effects and outcomes | [effects/](effects/), [HTTP worker](effects/http_worker.py), [transactional HTTP](effects/http_transactional.py), [gRPC worker](effects/grpc_worker.py) |
 | Document publication, conflicts, tombstones and retained revisions | [Crash schedule](document/document.py), `just test::document-local` (local WAL/objects), `just test::document` (the native disk owner) |
 | Provider replacement and lost responses | [Upgrade schedule](deployment/runtime_upgrade.py) |
 | Core authority, effects and readiness over the native WAL | [Native core](core/), [effect proofs](effects/effects.zig), [outbox](delivery/outbox.zig) |
@@ -47,3 +47,21 @@ server-service schedules each reprovision a fresh disk installation under the
 same one-page resident cache so completed fault-schedule journals do not
 accumulate across unrelated schedules. These are process-failure schedules, not
 power-loss or distributed authority qualification.
+
+## Installed transactional HTTP
+
+`just test http-transactional` builds `transit`, `transit-station-http-worker`
+(`profile: "transactional_http_v1"`) and [http_transactional.zig](effects/http_transactional.zig),
+then runs [http_transactional.py](effects/http_transactional.py) against a real
+`transit server` with `external.courier: false`, a receipt-dropping / secret-auditing
+HTTP proxy and an independent HTTPS/TLS peer. The internal transactional caller
+commits more than four state mutations (five KV keys plus one `BYTEA` Table row)
+and a 1,024-byte value, inbox `ACK`, journal, correlated `Wait.Record` and
+immutable HTTP outbox intent in one `DirectTransaction`. The schedule exercises
+pre-commit caller `SIGKILL` rollback, lost `admit_effect`/`observe`/completion
+replies, worker principal/key and `generation` rotation (`101 -> 102 -> 101`),
+`transit server` `SIGKILL` replacement, mid-flight `SIGKILL` after peer receipt
+(`closed_unknown` with zero resend), pre-admission policy and credential
+rejections (`not_dispatched`), unattempted caller termination (`cancelled`), and
+offline secretless `Replay` followed by `.caller` hold release and multi-principal
+retirement.

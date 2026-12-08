@@ -178,6 +178,7 @@
       "test::grpc-worker",
       "test::grpc-faults",
       "test::http-worker",
+      "test::http-transactional",
       "examples::http",
       "examples::grpc"
     ]

@@ -651,6 +651,11 @@ Native storage supports an explicit
 `external.table_file` containing the node's typed Table configuration, after its
 catalog and registrar are provisioned through public operations. The first
 accepted configuration is retained by identity; changing or removing it rejects.
+When direct Table, Queue, Stream and KV services do not use native mailbox
+delivery, setting `external.courier: false` at initialization omits native
+courier seed creation, principal `22` provisioning, courier child startup and
+delivery health polling across initial catalog bootstrap and `external.table_file`
+restarts (`true` remains the default and cannot change on restart).
 Native history trimming requires explicit
 `external.allow_history_trim: true` at initialization; unlimited retention remains
 the default. Provider selection and genesis policy cannot change on restart.

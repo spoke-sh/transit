@@ -180,6 +180,10 @@ may be supplied after native provisioning and before application activation.
 The first configuration is retained by identity; removal or replacement rejects.
 It neither grants catalog rights nor creates a second catalog authority. The
 same native owner supplies local or optionally tiered immutable Table objects.
+`external.courier` defaults to `true`; setting `external.courier: false` at
+initialization omits native mailbox `courier` credential/principal provisioning,
+child process supervision and delivery health polling for transactional
+Queue/Stream external-worker compositions, and cannot be toggled after genesis.
 External installations expose native inspection; the local SQL settings gateway
 is absent. Their application/provider controllers retain their own original
 operation journals and grants. Server restart recovers only its recorded service

@@ -279,3 +279,66 @@ The service publishes the accepted route as `not_dispatched` before any intent;
 it cannot recast that work as an input rejection. The private failure input and
 retained witness survive receipt loss and replacement. Current-authorized SDK
 capture-failure reads expose that evidence after retirement as well.
+
+## Private transactional HTTP profile
+
+The private `transit_station_http_transactional` module composes `transit-http`,
+[transactional Exchange capture storage](STATION_EXCHANGE_V1.md#transactional-capture-publication-recovery-and-retirement)
+and the internal transactional Station runner without native `Turn` mutations,
+`Publication` records or embedded native `courier` polling:
+
+1. **Request staging, sealing and caller hold:** before committing its caller
+   turn, `Capture.prepareRequest` stages the canonical `Intent.Prepared`
+   template (`request_template`), rendered credential-redacted HTTP/1.1 head
+   (`request_head`) and ordered body chunks (`request_body`, including an
+   explicit empty chunk for zero-length bodies) into the declared binary KV and
+   capture Stream, acquires a `.caller` hold (`StreamRead` pin) and seals the
+   request direction with `HTW1`.
+2. **Atomic caller intent commitment:** inside the caller's `DirectTransaction`,
+   `Intent.emitInTurn` validates the sealed request witness, endpoint revision,
+   credential-reference policy, scope and correlation, registers a correlated
+   `Wait.Record` for the connector actor, and appends canonical JSON
+   `Intent.Record` (`definition = "transit.station.http.intent.v1"`) to the
+   connector's outbox Queue atomically with the caller's KV/Table state
+   mutations, journal and inbox `ACK`. Aborting the caller transaction leaves
+   zero outbox intent and zero dispatch eligibility.
+3. **Recovery, committed-Queue admission and single-attempt transport:**
+   `Executor` links claimed captures into a principal-independent active-capture
+   KV list (`ActiveHead` / `ActiveNode`) so rotated worker principals and fresh
+   `generation` owners resume in-flight captures before claiming new Queue rows
+   and wait across unexpired leases when pre-`ACK` workers are replaced.
+   `Lifecycle` persists `.pending` (`Admission.Saved`) before calling
+   committed-Queue `admit_effect`, recovers lost replies or principal rotations
+   through `effect_admission`, settles the scheduling Queue `ACK` only after
+   `Model.admitted` commits, and releases the scheduling `QueueRead` pin
+   independently. Pre-intent policy, scope, trust or credential validation
+   failures record a redacted `Intent.FailureRecord` at `.failure` and close
+   `not_dispatched` with no native effect. Unattempted intents whose reconciliation
+   deadline or caller lifecycle closes before dispatch settle `cancelled`.
+4. **Authorized dispatch, response capture and unknown closure:** only a newly
+   authorized native `dispatch_effect` receipt permits one `transit_http`
+   exchange; `Transport.WriteGate` rechecks current process ownership, effect
+   phase and reconciliation deadline after TCP/TLS establishment and resolves
+   versioned secret bindings into a private buffer cleared on return. Response
+   callbacks append `response_head`, `response_body`, optional `response_trailers`,
+   `HTT1`, `HTO1` and `HTC1`, then seal the response direction with `HTW1` and
+   submit native `observe` (`ObservedWitness` `HTOB`). Transport, framing or
+   worker interruption after authorization drains any unfinished chunk token,
+   closes capture and settles native `close_effect` (`closed_unknown`) without
+   resending.
+5. **Atomic correlated completion, replay and retirement:** `Lifecycle` leaves
+   `Model.completed = false` on `.outcome` (`complete = false`) until
+   `Executor.commitCorrelatedCompletion` atomically commits `Model.completed = true`,
+   unlinks the active-capture list entry and appends the execution-fenced `STE1`
+   `.reply` (`Intent.Completion`, `definition = "transit.station.http.outcome.v1"`)
+   to the caller's inbox Queue in one `DirectTransaction` (`PendingCompletionTx`
+   recovery). `Replay.readExchange` validates sealed request and response
+   transcripts from pinned Stream/KV snapshots with zero network or secret
+   access (`require_unredacted` rejects omitted headers or secret references
+   with `HttpReplayGap`). Explicit `.caller` hold release requires
+   `Model.completed`; `Retirement` drains per-principal `Descriptor.read` pins in
+   bounded batches once all holds release.
+
+All public language SDKs and finite `prepare`/`accept`/`execute`/`release`/`poll`
+worker modes remain on the native-turn profile above until coordinated public
+consumer cutover.

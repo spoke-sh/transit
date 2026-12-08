@@ -990,6 +990,10 @@ unified-codec:
 grpc-faults:
     zig build test-grpc-worker -Dgrpc-faults=true
 
+# Installed transactional caller, transit server (courier=false) and HTTP worker faults.
+http-transactional:
+    zig build test-http-transactional -Doptimize=ReleaseSafe
+
 # Focus the finite work cutoff and bounded closure while the RPC remains active.
 grpc-control:
     zig build test-grpc-worker -Dgrpc-control=true

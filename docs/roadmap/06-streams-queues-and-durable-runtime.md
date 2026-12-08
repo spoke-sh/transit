@@ -8,21 +8,20 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)
-atop the completed E1 committed-Queue admission and E2 transactional capture,
-recovery, hold and retirement foundation (`E2.1`–`E2.3`). The first checkpoint
-ends when one transactional caller survives worker/server replacement with exact
-captured bytes and an original terminal or explicitly unknown outcome. The
-[execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
+**Next delivery:** implement [E4's finite RPC, Flight and SOURCE migration](#e4-migrate-finite-rpc-flight-and-source-consumers)
+and [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners)
+atop the completed **Checkpoint 1** foundation (E1 committed-Queue admission,
+E2 transactional capture/holds/retirement `E2.1`–`E2.3`, and
+[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)).
+The [execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
 define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1 and E2 (`E2.1`–`E2.3`) are implemented and qualified on local disk; E3–E6, F,
-G and H remain.
-Re-estimate from the E2 contract/storage work and E3 installed checkpoint, with
-actual review capacity and the M7 handoff. Subtasks below do not imply equal-sized
-PRs or elapsed-time estimates.
+E1, E2 (`E2.1`–`E2.3`) and E3 (Checkpoint 1) are implemented and qualified on
+local disk; E4–E6, F, G and H remain (9–11 review units).
+Re-estimate E4–F against actual review capacity and the M7 handoff. Subtasks
+below do not imply equal-sized PRs or elapsed-time estimates.
 
 **Completion blockers:** F requires M7's direct Document lifecycle, common-decision
 participant and consumer replacement. H also requires G's account-wide token
@@ -1740,17 +1739,17 @@ Owners: `transit-station-http`, its actual worker, the private transactional cal
 and `transit server` application/service composition. Prerequisite: E1 acceptance
 and E2's storage, pending-directory and hold proofs.
 
-- [ ] Add an internal caller that atomically commits more than four state
+- [x] Add an internal caller that atomically commits more than four state
   mutations, a value above 256 bytes, inbox ACK, journal and an immutable HTTP
   intent. Bind its sealed request, destination/policy references, deadline and
   correlation before commitment. Reuse the existing Station runner and ordinary
   transaction API.
-- [ ] Adapt the actual worker to recover E2 pending work, use E1 admission,
+- [x] Adapt the actual worker to recover E2 pending work, use E1 admission,
   obtain native attempt authorization and dispatch through `transit-http`.
   Persist capture, resolve native observation/closure and publish one correlated
   transactional completion. The database commit, native admission, remote
   attempt and application completion remain separate observed boundaries.
-- [ ] Execute the installed caller/server/worker against an independent HTTP
+- [x] Execute the installed caller/server/worker against an independent HTTP
   peer. Inject loss before/after admission, authorization, peer receipt, capture
   seal, observation and reply; rotate the worker key and replace the server.
   Assert original identities and exact state/capture through public reads, use
@@ -2231,11 +2230,11 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 6 | [E1 acceptance and E2–E6 implementation](#e1e6-connector-and-query-units); A–D foundation available |
+| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 3 | [Checkpoint 1 (E1–E3) complete; E4–E6 remain](#e1e6-connector-and-query-units) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **12–14** | Re-estimate effort after E1 |
+| **Total** | | Remaining M6 review scope, excluding M7 implementation | **9–11** | Re-estimate E4–F against M7 handoff |
 
 ---
 
@@ -2300,6 +2299,36 @@ exist, but atomic Stream append/metadata publication, per-token hold/count
 updates, exact retained reads and graph registration still need their Exchange
 composition. Model restoration is an in-memory serialization test; no worker,
 public SDK or installed capture path is activated by this slice.
+
+### E3 installed transactional HTTP checkpoint
+
+[Private transactional HTTP](../../packages/zig/transit-station-http/src/transactional/root.zig),
+[`transit-station-http-worker`](../../apps/transit-station-http-worker/main.zig)
+(`profile: "transactional_http_v1"`), `transit server` (`external.courier: false`),
+and [`just test::http-transactional`](../../tests/runtime/effects/http_transactional.py)
+close **Checkpoint 1: One recoverable HTTP effect** without changing
+`Growth.current_definition` or churning the 11 public language SDKs before Unit F:
+
+- The internal transactional caller stages and seals request chunks with a
+  `.caller` hold over `transit_exchange_storage`, then commits five KV keys, one
+  `BYTEA` Table row, a 1,024-byte value, inbox `ACK`, journal, correlated
+  `Wait.Record` and `Intent.Record` (`transit.station.http.intent.v1`) in one
+  `DirectTransaction`; pre-commit `SIGKILL` aborts cleanly with zero outbox rows.
+- `Executor` recovers active captures across worker principal/key and
+  `generation` rotation (`101 -> 102 -> 101`) and `transit server` `SIGKILL`
+  restart, coordinates committed-Queue `admit_effect` across dropped replies and
+  unexpired pre-`ACK` leases, gates single-attempt HTTPS/TLS sends with
+  `Transport.WriteGate` and private secret resolution, captures `HTT1`/`HTO1`/`HTC1`,
+  and atomically commits `Model.completed = true` with the execution-fenced
+  `STE1` `.reply` (`Intent.Completion`).
+- Executed schedules prove `peer_counts == {"/orders/ok": 1, "/orders/hang": 1}`
+  across lost `admit_effect`, `observe` and completion-settlement replies,
+  mid-flight `SIGKILL` after peer receipt (`closed_unknown` with zero resend),
+  pre-admission policy and credential rejections (`not_dispatched`), unattempted
+  caller termination (`cancelled`), and offline secretless `Replay.readExchange`
+  followed by `.caller` hold release and multi-principal pin retirement. E4
+  (finite RPC, Flight and SOURCE import) and E5 (retained Query consumers and
+  query-host courier retirement) are next.
 
 ### Delivered foundation and remaining gaps
 

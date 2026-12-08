@@ -40,6 +40,7 @@ pub const External = struct {
     request_timeout_ms: u32 = 2000,
     maintenance: struct { interval_ms: u32 = 1000, checkpoint_every_records: ?u64 = null } = .{},
     table_file: ?[]const u8 = null,
+    courier: bool = true,
 };
 pub const Ports = struct { node: u16, gateway: u16 };
 /// Null selects the role compiled into `transit`. Explicit paths select the
@@ -233,6 +234,11 @@ pub fn identities(self: Self, init: std.process.Init, executable: []const u8, di
         const placement = try std.json.Stringify.valueAlloc(init.gpa, .{ result.config, external.listen, external.allow_history_trim }, .{});
         defer init.gpa.free(placement);
         std.crypto.hash.sha2.Sha256.hash(placement, &result.config, .{});
+        if (!external.courier) {
+            const no_courier = try std.json.Stringify.valueAlloc(init.gpa, .{ result.config, "no_courier" }, .{});
+            defer init.gpa.free(no_courier);
+            std.crypto.hash.sha2.Sha256.hash(no_courier, &result.config, .{});
+        }
     }
     diagnostic.field = "transit executable";
     result.cli = try checkedDigest(init, executable, diagnostic);
@@ -401,4 +407,43 @@ test "pinned optional source can appear once and never falls back after acceptan
     try t.expect(diagnostic.file == null and diagnostic.line == null and diagnostic.column == null);
     try temporary.dir.deleteFile(t.io, "transit.yaml");
     try t.expectError(error.InvalidConfiguration, resolve(init, pinned, &diagnostic, false));
+}
+
+test "external courier disablement binds installation identity across bootstrap and table attachment" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var temporary = t.tmpDir(.{});
+    defer temporary.cleanup();
+    const directory = try temporary.dir.realPathFileAlloc(t.io, ".", a);
+    const source = try std.fs.path.join(a, &.{ directory, "transit.yaml" });
+    const fake_exe = try std.fs.path.join(a, &.{ directory, "fake-transit" });
+    try Files.write(t.io, fake_exe, "#!/bin/sh\n");
+    {
+        const handle = try std.Io.Dir.cwd().openFile(t.io, fake_exe, .{});
+        defer handle.close(t.io);
+        try handle.setPermissions(t.io, .fromMode(0o755));
+    }
+    const init: std.process.Init = .{ .io = t.io, .gpa = t.allocator, .arena = &arena, .minimal = undefined, .environ_map = undefined, .preopens = undefined };
+    var defaults = try settings.defaults(a);
+    try defaults.object.put(a, "installation", .{ .string = try std.fs.path.join(a, &.{ directory, "installation" }) });
+    try defaults.object.put(a, "executables", Settings.object(a));
+    var diagnostic: Diagnostic = .{};
+    const inputs: Inputs = .{ .path = source, .optional = false, .defaults = defaults, .environment = Settings.object(a), .environment_names = &.{} };
+
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  courier: false\n");
+    const bootstrap_no_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    const id_bootstrap = try bootstrap_no_courier.identities(init, fake_exe, &diagnostic);
+
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  table_file: table.json\n  courier: true\n");
+    const with_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    const id_with = try with_courier.identities(init, fake_exe, &diagnostic);
+
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  table_file: table.json\n  courier: false\n");
+    const without_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    try t.expect(!without_courier.external.?.courier);
+    const id_without = try without_courier.identities(init, fake_exe, &diagnostic);
+    try t.expect(std.mem.eql(u8, &id_bootstrap.config, &id_without.config));
+    try t.expect(!std.mem.eql(u8, &id_with.config, &id_without.config));
 }

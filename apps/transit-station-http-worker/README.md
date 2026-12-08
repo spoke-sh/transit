@@ -135,3 +135,20 @@ recovery with stderr deliberately blocked, and absence of a new-send event on
 that recovery. `just test::telemetry` separately qualifies bounded queues,
 closed/stalled sinks, independent metrics and shutdown under one-CPU affinity.
 Lost diagnostics do not change authority or cause a retry.
+
+## Private transactional HTTP profile
+
+Setting `"profile": "transactional_http_v1"` switches the binary to the private
+transactional Queue/Stream/KV executor (`mode: "step" | "drain" | "service"`)
+backed by `transit_station_http_transactional` against `transit server`
+deployments with `external.courier: false`. Supply the worker actor identity and
+fresh `generation`, data definitions (`metadata_kv`, `staging_kv`,
+`capture_stream`, `outbox_queue`, `caller_inbox_queue`), optional `lease_ms`,
+endpoint/TLS/credential policy and activation marker directory. Each activation
+fences stale owners through the activation marker and native `generation`,
+recovers active captures across worker principal/key rotation before claiming
+new outbox Queue rows, coordinates committed-Queue `admit_effect` and single-attempt
+HTTPS/HTTP transport with `WriteGate` revalidation, and atomically settles
+`Model.completed` with the caller's execution-fenced `STE1` `.reply` transaction.
+`just test::http-transactional` qualifies this installed profile end to end while
+`just test::http-worker` continues to qualify the finite native-turn profile above.

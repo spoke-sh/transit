@@ -33,7 +33,6 @@ pub const Request = struct {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.original.validate();
         try self.key.validate();
-        try self.key.connection.owner(self.original.capture);
         try self.key.connection.object(self.original.metadata.object);
         try self.key.connection.object(self.original.stream.interpretation.object);
         try c.Model.nativeId(self.namespace);
@@ -212,34 +211,46 @@ pub fn step(self: *Self, selected: Token.Key) !Store.Result {
                 return .complete;
             }
             var released_count: u64 = 0;
-            while (released_count < max_releases_per_step) {
-                const direction: r.Direction, const ordinal: u64 = if (updated.cleaned_request < updated.model.request.chunks)
-                    .{ .request, updated.cleaned_request }
-                else if (updated.cleaned_response < updated.model.response.chunks)
-                    .{ .response, updated.cleaned_response }
-                else
-                    break;
-                const desc = try self.store.descriptor(request.original, direction, ordinal, null);
-                // Slot 8 of each chunk's reserved [chunk_base, chunk_base+32) range
-                // is owned by the chunk acquirer and unused by Store (slots 0..7).
-                const rel_op_id = try std.math.add(u64, desc.read.request.operation.operation, 3);
-                const rel_req: p.StreamRead.Release = .{
-                    .target = request.original.stream,
-                    .operation = .{
-                        .scope = desc.read.request.operation.scope,
-                        .principal = desc.read.request.operation.principal,
-                        .operation = rel_op_id,
-                    },
-                    .read = desc.read.handle(),
-                };
-                const result = try Stream.apply(&self.store.arena, self.store.client, .{ .mutate = .{ .work = .{ .release = rel_req } } });
-                if (result == .recovering) return .pending;
-                if (result != .operation) return error.InvalidExchangeProgress;
-                const receipt = result.operation orelse return error.ExchangeReadUnresolved;
-                if (receipt != .release) return error.ExchangeReadUnresolved;
-                try receipt.release.requireRelease(rel_req);
-                if (direction == .request) updated.cleaned_request += 1 else updated.cleaned_response += 1;
-                released_count += 1;
+            var more_for_caller = false;
+            for ([_]r.Direction{ .request, .response }) |direction| {
+                const total = if (direction == .request) updated.model.request.chunks else updated.model.response.chunks;
+                const cleaned_ptr = if (direction == .request) &updated.cleaned_request else &updated.cleaned_response;
+                while (cleaned_ptr.* < total) {
+                    const desc = try self.store.descriptor(request.original, direction, cleaned_ptr.*, null);
+                    if (desc.read.request.operation.principal != self.store.client.connection.principal) {
+                        break;
+                    }
+                    if (released_count >= max_releases_per_step) {
+                        more_for_caller = true;
+                        break;
+                    }
+                    // Slot 3 (chunk_base + 7) of each chunk's reserved [chunk_base, chunk_base+32)
+                    // range is owned by the chunk acquirer and unused by Store.
+                    const rel_op_id = try std.math.add(u64, desc.read.request.operation.operation, 3);
+                    const rel_req: p.StreamRead.Release = .{
+                        .target = request.original.stream,
+                        .operation = .{
+                            .scope = desc.read.request.operation.scope,
+                            .principal = desc.read.request.operation.principal,
+                            .operation = rel_op_id,
+                        },
+                        .read = desc.read.handle(),
+                    };
+                    const result = try Stream.apply(&self.store.arena, self.store.client, .{ .mutate = .{ .work = .{ .release = rel_req } } });
+                    if (result == .recovering) return .pending;
+                    if (result != .operation) return error.InvalidExchangeProgress;
+                    const receipt = result.operation orelse return error.ExchangeReadUnresolved;
+                    if (receipt != .release) return error.ExchangeReadUnresolved;
+                    try receipt.release.requireRelease(rel_req);
+                    cleaned_ptr.* += 1;
+                    released_count += 1;
+                }
+                if (more_for_caller) break;
+            }
+            if (released_count == 0) {
+                self.progress.phase = .complete;
+                try self.checkpoint();
+                return .complete;
             }
             try updated.validate();
             const slot = self.progress.next_slot;

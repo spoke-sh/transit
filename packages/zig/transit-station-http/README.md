@@ -145,8 +145,41 @@ piece kinds and byte limits are distinct; redirect failures identify captured
 status, missing Location, scope and target checks. Canonical policy comparison
 still decides acceptance. Its diagnostic names the first differing nested field
 without borrowing policy memory or returning private routing/header/target values.
-Retained redirect headers distinguish an absent Location, an explicitly omitted
+retained redirect headers distinguish an absent Location, an explicitly omitted
 Location and a second conflicting Location. The ambiguity witness records the
 first excess count (two against a maximum of one), without returning either
 target. Invalid stored framing remains an integrity failure. Request rendering
 retains indexed target/header checks and preparation records the original bounds.
+
+## Private transactional HTTP module
+
+`packages/zig/transit-station-http/src/transactional/` exposes the private
+`transit_station_http_transactional` module (`Intent`, `Capture`, `Replay` and
+`Executor`) over `transit_http`, `transit_exchange_storage` and
+`station_transaction_internal`, with zero dependency on legacy `GenServer` or
+`Publication`:
+
+- `Capture` stages canonical `Intent.Prepared` metadata, redacted HTTP/1.1
+  request heads and body chunks into transactional Exchange Stream/KV storage,
+  acquires a `.caller` hold, seals request coverage (`HTW1`), and streams
+  inbound HTTP/1.1 response heads, bodies, trailers and `HTT1`/`HTO1`/`HTC1`
+  records into transactional response chunks.
+- `Intent` emits canonical `Intent.Record` (`transit.station.http.intent.v1`)
+  and registers a correlated `Wait.Record` inside the caller's `Runner`
+  transaction, and defines `Intent.Completion`
+  (`transit.station.http.outcome.v1`) plus redacted `Intent.FailureRecord`
+  diagnostics.
+- `Executor` recovers principal-independent active captures and pending `SOR1`
+  tokens across worker key/principal and `generation` replacement, drives
+  committed-Queue effect admission, `Transport.WriteGate` authority checks and
+  private secret resolution, settles `observed`, `closed_unknown`,
+  `not_dispatched` and `cancelled` outcomes, and commits `Model.completed = true`
+  atomically with the execution-fenced `STE1` `.reply` message.
+- `Replay` validates complete request and response captures from pinned
+  Stream/KV snapshots without network or credential access.
+
+Run `just test::http-transactional` to qualify the installed transactional
+caller, `transit server` (with native `courier` disabled),
+`transit-station-http-worker` (`profile: "transactional_http_v1"`), fault-injecting
+proxy and independent HTTPS peer across caller rollback, lost replies, worker
+rotation, server restart, terminal outcome profiles and offline replay/retirement.

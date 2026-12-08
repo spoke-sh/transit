@@ -423,20 +423,22 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
     try self.provision(Installation.flush);
     self.startup.next(.provisioning);
     try self.provision(Installation.provisionExternal);
-    self.active_role = .courier;
-    try self.provision(Installation.checkCourier);
-    const courier_config = try installation.path("courier.json");
-    _ = try Files.jsonIfChanged(self.init.io, allocator, courier_config, .{
-        .url = installation.wire.url,
-        .realm = config.realm,
-        .principal = Installation.courier,
-        .seed_file = try installation.path("courier.seed"),
-        .role = .{ .courier = .{ .all_destinations = true } },
-        .interval_ms = 10,
-        .idle_max_interval_ms = 1000,
-        .request_timeout_ms = 2000,
-    });
-    try self.start(allocator, .courier, try config.command(allocator, self.executable, .query_host, &.{courier_config}), &.{}, false);
+    if (Installation.courierEnabled(config)) {
+        self.active_role = .courier;
+        try self.provision(Installation.checkCourier);
+        const courier_config = try installation.path("courier.json");
+        _ = try Files.jsonIfChanged(self.init.io, allocator, courier_config, .{
+            .url = installation.wire.url,
+            .realm = config.realm,
+            .principal = Installation.courier,
+            .seed_file = try installation.path("courier.seed"),
+            .role = .{ .courier = .{ .all_destinations = true } },
+            .interval_ms = 10,
+            .idle_max_interval_ms = 1000,
+            .request_timeout_ms = 2000,
+        });
+        try self.start(allocator, .courier, try config.command(allocator, self.executable, .query_host, &.{courier_config}), &.{}, false);
+    }
     if (self.ui) {
         self.startup.next(.board_provisioning);
         try self.provision(Installation.provisionBoard);
@@ -492,8 +494,10 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
 fn externalHealth(self: *Self, station: ?*StationServices.Group) !bool {
     self.active_role = .node;
     _ = try self.installation.query(.{ .capabilities = {} });
-    self.active_role = .courier;
-    try self.installation.checkCourier();
+    if (Installation.courierEnabled(self.installation.config)) {
+        self.active_role = .courier;
+        try self.installation.checkCourier();
+    }
     if (self.ui) {
         self.active_role = .board;
         try Board.check(self.installation);

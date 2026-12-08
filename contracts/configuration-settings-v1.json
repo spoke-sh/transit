@@ -958,6 +958,22 @@
       "items_schema": null
     },
     {
+      "name": "external.courier",
+      "description": "Provision and supervise native mailbox courier in external-worker mode",
+      "owner": "server",
+      "kind": "boolean",
+      "scope": "component",
+      "change": "initialization",
+      "default_json": "true",
+      "session_mutable": false,
+      "nullable": false,
+      "sensitive": false,
+      "minimum": 0,
+      "maximum": 18446744073709551615,
+      "values": [],
+      "items_schema": null
+    },
+    {
       "name": "sql.native.local",
       "description": "Private Unix SQL listener and once-enrolled local peer account",
       "owner": "sql",
@@ -2828,6 +2844,13 @@
             "description": "Explicit local direct Table configuration; its first accepted identity is retained",
             "x-transit-owner": "node",
             "x-transit-change": "restart"
+          },
+          "courier": {
+            "type": "boolean",
+            "description": "Provision and supervise native mailbox courier in external-worker mode",
+            "x-transit-owner": "server",
+            "x-transit-change": "initialization",
+            "default": true
           }
         },
         "description": "Native server composition for externally placed applications",
