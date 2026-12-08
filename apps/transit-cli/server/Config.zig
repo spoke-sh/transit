@@ -206,7 +206,6 @@ pub fn resolve(init: std.process.Init, inputs: Inputs, diagnostic: *Diagnostic, 
         if (!std.mem.eql(u8, external.listen, "127.0.0.1") and !std.mem.eql(u8, external.listen, "0.0.0.0")) return diagnostic.invalidField("external.listen", "must be 127.0.0.1 or 0.0.0.0 inside the deployment's private network", null);
         if (self.sql.native.local or self.sql.listening() or self.applications != null or self.browser != null) return diagnostic.invalidField("external", "requires sql.native.local=false and no SQL listeners, local applications or browser service", null);
         if (external.table_file) |path| external.table_file = try std.fs.path.resolve(allocator, &.{ base, path });
-        if (!external.courier and external.table_file == null) return diagnostic.invalidField("external.courier", "requires external.table_file when native mailbox delivery is disabled", null);
         if (self.board) |*board| board.local_data = false;
     }
     const sql_ports = [_]?u16{ if (self.sql.postgres) |listener| listener.port else null, if (self.sql.mysql) |listener| listener.port else null, if (self.sql.listening()) self.sql.health_port else null, if (self.sql.native.http) |http| http.port else null };
@@ -410,7 +409,7 @@ test "pinned optional source can appear once and never falls back after acceptan
     try t.expectError(error.InvalidConfiguration, resolve(init, pinned, &diagnostic, false));
 }
 
-test "external courier disablement requires table configuration and binds installation identity" {
+test "external courier disablement binds installation identity across bootstrap and table attachment" {
     const t = std.testing;
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
@@ -432,9 +431,10 @@ test "external courier disablement requires table configuration and binds instal
     try defaults.object.put(a, "executables", Settings.object(a));
     var diagnostic: Diagnostic = .{};
     const inputs: Inputs = .{ .path = source, .optional = false, .defaults = defaults, .environment = Settings.object(a), .environment_names = &.{} };
+
     try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  courier: false\n");
-    try t.expectError(error.InvalidConfiguration, resolve(init, inputs, &diagnostic, false));
-    try t.expectEqualStrings("external.courier", diagnostic.field.?);
+    const bootstrap_no_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    const id_bootstrap = try bootstrap_no_courier.identities(init, fake_exe, &diagnostic);
 
     try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  table_file: table.json\n  courier: true\n");
     const with_courier = (try resolve(init, inputs, &diagnostic, false)).config;
@@ -444,5 +444,6 @@ test "external courier disablement requires table configuration and binds instal
     const without_courier = (try resolve(init, inputs, &diagnostic, false)).config;
     try t.expect(!without_courier.external.?.courier);
     const id_without = try without_courier.identities(init, fake_exe, &diagnostic);
+    try t.expect(std.mem.eql(u8, &id_bootstrap.config, &id_without.config));
     try t.expect(!std.mem.eql(u8, &id_with.config, &id_without.config));
 }

@@ -959,7 +959,7 @@
     },
     {
       "name": "external.courier",
-      "description": "Provision and supervise native mailbox courier in external-worker mode; false requires external.table_file",
+      "description": "Provision and supervise native mailbox courier in external-worker mode",
       "owner": "server",
       "kind": "boolean",
       "scope": "component",
@@ -2847,7 +2847,7 @@
           },
           "courier": {
             "type": "boolean",
-            "description": "Provision and supervise native mailbox courier in external-worker mode; false requires external.table_file",
+            "description": "Provision and supervise native mailbox courier in external-worker mode",
             "x-transit-owner": "server",
             "x-transit-change": "initialization",
             "default": true
