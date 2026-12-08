@@ -84,7 +84,11 @@ pub const Request = struct {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.original.validate();
         try self.key.validate();
-        try self.key.connection.owner(self.original.capture);
+        try self.key.connection.object(self.original.metadata.object);
+        try self.key.connection.object(self.original.stream.interpretation.object);
+        if (self.work == .create or self.work == .create_lifecycle) {
+            try self.key.connection.owner(self.original.capture);
+        }
         _ = try std.math.add(u64, self.base, 31);
         if (self.base == 0 or (self.original.capture.operation >= self.base and self.original.capture.operation - self.base < 32)) return error.ExchangeConflict;
         try self.stream.validate();

@@ -48,9 +48,26 @@ pub fn opFor(client: c.DirectTableClient, id: u64) d.Operation {
 }
 
 pub fn runStoreStep(store: *Store, req: Store.Request) !void {
-    const k = try store.stage(req);
+    const k = blk: {
+        var last_err: anyerror = error.AuthorityUnavailable;
+        for (0..6) |_| {
+            break :blk store.stage(req) catch |err| {
+                if (err != error.AuthorityUnavailable) return err;
+                last_err = err;
+                try store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
+                continue;
+            };
+        } else return last_err;
+    };
     for (0..128) |_| {
-        switch (try store.step(k)) {
+        const res = store.step(k) catch |err| {
+            if (err == error.AuthorityUnavailable) {
+                try store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
+                continue;
+            }
+            return err;
+        };
+        switch (res) {
             .pending => {},
             .complete => return,
             .aborted => return error.ExchangePublicationAborted,
@@ -60,9 +77,26 @@ pub fn runStoreStep(store: *Store, req: Store.Request) !void {
 }
 
 pub fn runHoldStep(holds: *Holds, req: Holds.Request) !void {
-    const k = try holds.stage(req);
+    const k = blk: {
+        var last_err: anyerror = error.AuthorityUnavailable;
+        for (0..6) |_| {
+            break :blk holds.stage(req) catch |err| {
+                if (err != error.AuthorityUnavailable) return err;
+                last_err = err;
+                try holds.store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
+                continue;
+            };
+        } else return last_err;
+    };
     for (0..64) |_| {
-        switch (try holds.step(k)) {
+        const res = holds.step(k) catch |err| {
+            if (err == error.AuthorityUnavailable) {
+                try holds.store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
+                continue;
+            }
+            return err;
+        };
+        switch (res) {
             .pending => {},
             .complete => return,
             .aborted => return error.ExchangePublicationAborted,

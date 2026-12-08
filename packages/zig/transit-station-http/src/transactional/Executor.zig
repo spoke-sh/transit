@@ -133,8 +133,8 @@ fn stageBase(capture: d.Operation, stage: u16, sub: u32) u64 {
     return (@as(u64, 1) << 48) | (prefix << 8);
 }
 
-/// Unique operation ID combining WAL progress, per-process nonce and local counter
-/// so restarted workers never collide with prior Queue.Claim, Reader or KV tokens.
+/// Unique 64-strided operation ID combining WAL progress, per-process nonce and
+/// local counter so restarted workers and 32-slot Reader ranges never collide.
 fn dynamicOpId(self: *Self, arena: *std.heap.ArenaAllocator) !u64 {
     if (self.process_nonce == null) {
         var bytes: [2]u8 = undefined;
@@ -143,11 +143,11 @@ fn dynamicOpId(self: *Self, arena: *std.heap.ArenaAllocator) !u64 {
     }
     const cut = (try Queue.apply(arena, self.config.client, .{ .observe = self.config.outbox })).cut;
     const seq = self.local_counter;
-    self.local_counter +%= 1;
-    if (self.local_counter == 0) self.local_counter = 1;
-    const lsn_part: u64 = cut.accepted.next_lsn & 0xFFFF;
+    self.local_counter +%= 64;
+    if (self.local_counter == 0) self.local_counter = 64;
+    const lsn_part: u64 = cut.accepted.next_lsn & 0xFFF;
     const nonce_part: u64 = self.process_nonce.?;
-    return (@as(u64, 2) << 48) | (lsn_part << 24) | (nonce_part << 8) | (@as(u64, seq) & 0xFF);
+    return (@as(u64, 2) << 48) | (lsn_part << 32) | (nonce_part << 16) | (@as(u64, seq) & 0xFFFF);
 }
 
 fn nextNativeSequence(self: *const Self) !u64 {
@@ -229,7 +229,21 @@ pub fn recoverPendingTokens(self: *Self) !void {
                     try wrapper.validate(ext.record);
                     if (wrapper.format == Store.original_format) {
                         for (0..128) |_| {
-                            if (try store.step(key) != .pending) break;
+                            const res = store.step(key) catch |err| {
+                                if (err == error.ExchangeClosed or err == error.ExchangeRetired) {
+                                    _ = try c.DirectProgressRecord.advance(self.config.client, .{
+                                        .key = key,
+                                        .expected = prog.revision,
+                                        .pending = false,
+                                        .cancel = true,
+                                        .format = Store.progress_format,
+                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "superseded"),
+                                    });
+                                    break;
+                                }
+                                return err;
+                            };
+                            if (res != .pending) break;
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Holds.original_format) {
                         for (0..64) |_| {
@@ -241,11 +255,33 @@ pub fn recoverPendingTokens(self: *Self) !void {
                                 .generation = self.config.generation,
                                 .sequence = try self.nextNativeSequence(),
                             };
-                            if (try lc.stepWithAuth(key, auth) != .pending) break;
+                            const res = lc.stepWithAuth(key, auth) catch |err| {
+                                if (err == error.ExchangeClosed or err == error.ExchangeRetired) {
+                                    _ = try c.DirectProgressRecord.advance(self.config.client, .{
+                                        .key = key,
+                                        .expected = prog.revision,
+                                        .pending = false,
+                                        .cancel = true,
+                                        .format = Lifecycle.progress_format,
+                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "superseded"),
+                                    });
+                                    break;
+                                }
+                                return err;
+                            };
+                            if (res != .pending) break;
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Retirement.original_format) {
                         for (0..128) |_| {
                             if (try ret.step(key) != .pending) break;
+                        } else return error.CaptureWorkBudget;
+                    } else if (wrapper.format == Reader.original_format) {
+                        const unguarded = try store.unguard(try wrapper.bytes.decode(scratch.allocator(), c.DirectRecord.max_bytes), null);
+                        const saved_read = (try p.Json.parseFromSlice(Reader.Saved, scratch.allocator(), unguarded)).value;
+                        var reader = try Reader.init(self.allocator, self.config.client, saved_read);
+                        defer reader.deinit();
+                        for (0..16) |_| {
+                            if (try reader.close()) break;
                         } else return error.CaptureWorkBudget;
                     }
                 },
@@ -514,6 +550,21 @@ fn settleAndReleaseClaim(self: *Self, arena: *std.heap.ArenaAllocator, claimed: 
     _ = try Queue.apply(arena, self.config.client, .{ .mutate = .{ .work = .{ .release = rel } } });
 }
 
+fn waitClaimOutboxForCapture(self: *Self, arena: *std.heap.ArenaAllocator, expected_capture: d.Operation) !ClaimedRow {
+    for (0..100) |_| {
+        const maybe_claimed = self.claimOutboxOne(arena) catch |err| switch (err) {
+            error.AuthorityUnavailable => null,
+            else => return err,
+        };
+        if (maybe_claimed) |cl| {
+            if (std.meta.eql(cl.intent.original.capture, expected_capture)) return cl;
+            _ = try self.linkActive(arena, cl.intent);
+        }
+        try self.config.io.sleep(.fromMilliseconds(500), .awake);
+    }
+    return error.QueueClaimTimeout;
+}
+
 const LoadedCapturedRequest = struct {
     prepared: Intent.Prepared,
     prepared_digest: [32]u8,
@@ -521,16 +572,38 @@ const LoadedCapturedRequest = struct {
     body: []const u8,
 };
 
+fn openPinnedReader(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, original: r.Original, direction: r.Direction) !Reader {
+    for (0..8) |_| {
+        const current_snap = (try store.snapshot(original)) orelse return error.ExchangeUnavailable;
+        const read_base = try self.dynamicOpId(arena);
+        const saved = try Reader.prepare(store, current_snap, direction, self.config.namespace, self.config.account, read_base);
+        var reader = try Reader.init(self.allocator, self.config.client, saved);
+        errdefer reader.deinit();
+        try reader.stage();
+        var conflicted = false;
+        for (0..16) |_| {
+            const opened = reader.open() catch |err| {
+                if (err == error.Conflict) {
+                    conflicted = true;
+                    break;
+                }
+                return err;
+            };
+            if (opened) return reader;
+        }
+        if (!conflicted) return error.CaptureWorkBudget;
+        for (0..16) |_| {
+            if (try reader.close()) break;
+        }
+        reader.deinit();
+    }
+    return error.Conflict;
+}
+
 fn loadCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, snap: Store.Snapshot, original: r.Original) !LoadedCapturedRequest {
     try r.same(snap.head.original, original);
-    const read_base = try self.dynamicOpId(arena);
-    const saved = try Reader.prepare(store, snap, .request, self.config.namespace, self.config.account, read_base);
-    var reader = try Reader.init(self.allocator, self.config.client, saved);
+    var reader = try self.openPinnedReader(arena, store, original, .request);
     defer reader.deinit();
-    try reader.stage();
-    for (0..16) |_| {
-        if (try reader.open()) break;
-    } else return error.CaptureWorkBudget;
 
     var template_bytes: ?[]const u8 = null;
     var head_bytes: ?[]const u8 = null;
@@ -887,167 +960,164 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
         } };
     }
 
-    // 1. Pre-admission & E1 admission if not yet admitted and not yet closed pre-intent.
-    if (state.state.model.admitted == null and !(state.state.model.pending == null and state.state.model.capture_failure != null)) {
-        if (state.state.model.pending == null) {
-            try r.same(snap.head.request_seal orelse return error.IncompleteExchange, intent.request_seal);
-            const loaded_req = try self.loadCapturedRequest(arena, &store, snap, intent.original);
-            if (self.validateCapturedRequest(arena, intent, loaded_req)) |_| {} else |err| {
-                if (!isPreAdmissionRejection(err)) return err;
-                if (claimed) |cl| {
-                    try self.settleAndReleaseClaim(arena, cl);
-                    claimed = null;
-                }
-                const fail_rec: Intent.FailureRecord = .{
-                    .definition = g.current_definition,
-                    .capture = intent.original.capture,
-                    .reason = .not_dispatched,
-                    .code = @errorName(err),
-                };
-                const fail_bytes = try p.Json.valueAllocBounded(arena.allocator(), fail_rec, r.record_bytes);
-                const close_base = stageBase(intent.original.capture, 0x10, 0);
-                try self.runLifecycleStage(&lc, .{
-                    .definition = g.current_definition,
-                    .original = intent.original,
-                    .key = try Store.key(self.config.client.connection, self.config.account, self.op(close_base)),
-                    .namespace = self.config.namespace,
-                    .base = close_base,
-                    .work = .{ .close_capture = .{
-                        .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), fail_bytes),
-                        .complete = false,
-                    } },
-                });
-                state = (try store.stateSnapshot(intent.original)).?;
+    // 1. Pre-admission & E1 admission / scheduling ACK settlement.
+    if (state.state.model.pending == null and state.state.model.admitted == null and state.state.model.capture_failure == null) {
+        try r.same(snap.head.request_seal orelse return error.IncompleteExchange, intent.request_seal);
+        const loaded_req = try self.loadCapturedRequest(arena, &store, snap, intent.original);
+        if (self.validateCapturedRequest(arena, intent, loaded_req)) |_| {} else |err| {
+            if (!isPreAdmissionRejection(err)) return err;
+            const fail_rec: Intent.FailureRecord = .{
+                .definition = g.current_definition,
+                .capture = intent.original.capture,
+                .reason = .not_dispatched,
+                .code = @errorName(err),
+            };
+            const fail_bytes = try p.Json.valueAllocBounded(arena.allocator(), fail_rec, r.record_bytes);
+            const close_sub = std.mem.readInt(u32, r.digest(fail_bytes)[0..4], .little);
+            const close_base = stageBase(intent.original.capture, 0x10, close_sub);
+            try self.runLifecycleStage(&lc, .{
+                .definition = g.current_definition,
+                .original = intent.original,
+                .key = try Store.key(self.config.client.connection, self.config.account, self.op(close_base)),
+                .namespace = self.config.namespace,
+                .base = close_base,
+                .work = .{ .close_capture = .{
+                    .failure = try c.DirectTableProtocol.Binary.encode(arena.allocator(), fail_bytes),
+                    .complete = false,
+                } },
+            });
+            const to_ack = claimed orelse try self.waitClaimOutboxForCapture(arena, intent.original.capture);
+            try self.settleAndReleaseClaim(arena, to_ack);
+            claimed = null;
+            state = (try store.stateSnapshot(intent.original)).?;
+        }
+    }
+
+    if (state.state.model.capture_failure == null and (state.state.model.admitted == null or !state.state.model.acknowledged)) {
+        const existing_pending = try Lifecycle.readPending(arena, self.config.client, intent.original);
+        var can_reuse_stored = false;
+        if (existing_pending) |sp| {
+            if (!sp.value.claim_released and
+                sp.value.claim.claim.operation.principal == self.config.client.connection.principal and
+                sp.value.lease.claim.principal == self.config.client.connection.principal)
+            {
+                const now = (try Queue.apply(arena, self.config.client, .{ .current_time = self.config.outbox })).current_time;
+                try now.validate();
+                can_reuse_stored = now.time.latest_ms < sp.value.lease.expires_ms;
             }
         }
+        if (claimed == null and !can_reuse_stored) {
+            claimed = try self.waitClaimOutboxForCapture(arena, intent.original.capture);
+        }
 
-        if (state.state.model.admitted == null and state.state.model.capture_failure == null) {
-            const existing_pending = try Lifecycle.readPending(arena, self.config.client, intent.original);
-            var already_in_native = false;
+        const admit_work: Lifecycle.AdmitWork = blk: {
             if (existing_pending) |sp| {
-                const raw_adm = try sp.value.admission.decode(arena.allocator(), c.DirectTableProtocol.max_request_bytes);
-                const saved_adm = try Admission.Saved.load(arena.allocator(), raw_adm);
-                defer saved_adm.deinit();
-                already_in_native = (try saved_adm.value.inspect(
-                    self.config.client.authority,
-                    self.config.client.connection.principal,
-                    self.config.client.key,
-                )) != null;
-            }
-            if (claimed == null and !already_in_native) {
-                // Outbox row was not ACKed yet; wait/claim redelivered row if prior lease is still expiring.
-                claimed = try self.claimOutboxOne(arena);
-                if (claimed == null) return .idle;
-                if (!std.meta.eql(claimed.?.intent.original.capture, intent.original.capture)) {
-                    _ = try self.linkActive(arena, claimed.?.intent);
-                    return .idle;
-                }
-            }
-
-            const admit_work: Lifecycle.AdmitWork = blk: {
-                if (existing_pending) |sp| {
-                    if (claimed) |cl| {
-                        break :blk .{
-                            .pending = sp.value.pending,
-                            .admission = sp.value.admission,
-                            .cursor = cl.cursor,
-                            .claim = cl.claim,
-                            .lease = cl.lease,
-                            .settle_ack = self.config.fault != .stop_after_admit_no_ack,
-                            .release_claim_read = self.config.fault != .stop_after_admit_no_ack,
-                        };
-                    }
+                if (claimed) |cl| {
                     break :blk .{
                         .pending = sp.value.pending,
                         .admission = sp.value.admission,
-                        .cursor = .{ .receipt = sp.value.claim, .next = 0 },
-                        .claim = sp.value.claim,
-                        .lease = sp.value.lease,
-                        .settle_ack = !state.state.model.acknowledged and self.config.fault != .stop_after_admit_no_ack,
-                        .release_claim_read = false,
+                        .cursor = cl.cursor,
+                        .claim = cl.claim,
+                        .lease = cl.lease,
+                        .settle_ack = self.config.fault != .stop_after_admit_no_ack,
+                        .release_claim_read = self.config.fault != .stop_after_admit_no_ack,
                     };
                 }
-                const cl = claimed orelse return error.InvalidExchangeProgress;
-                const saved_adm = try Admission.prepare(
-                    self.config.client.connection,
-                    self.config.outbox,
-                    self.config.caller_pid,
-                    cl.page,
-                    0,
-                    self.config.generation,
-                    try self.nextNativeSequence(),
-                    self.config.client.key,
-                );
-                const adm_bytes = try saved_adm.encode(arena.allocator());
-                const pend: r.Pending = .{
-                    .capture = intent.original.capture,
-                    .request = intent.request_seal,
-                    .source = saved_adm.source(),
-                    .commitment = try saved_adm.source().commitment(),
-                    .saved = .{ .bytes = adm_bytes.len, .sha256 = r.digest(adm_bytes) },
-                };
                 break :blk .{
-                    .pending = pend,
-                    .admission = try c.DirectTableProtocol.Binary.encode(arena.allocator(), adm_bytes),
-                    .cursor = cl.cursor,
-                    .claim = cl.claim,
-                    .lease = cl.lease,
-                    .settle_ack = self.config.fault != .stop_after_admit_no_ack,
+                    .pending = sp.value.pending,
+                    .admission = sp.value.admission,
+                    .cursor = .{ .receipt = sp.value.claim, .next = 0 },
+                    .claim = sp.value.claim,
+                    .lease = sp.value.lease,
+                    .settle_ack = !state.state.model.acknowledged and self.config.fault != .stop_after_admit_no_ack,
                     .release_claim_read = self.config.fault != .stop_after_admit_no_ack,
                 };
-            };
-
-            const admit_sub: u32 = @intFromBool(self.config.fault != .stop_after_admit_no_ack) + @as(u32, @intFromBool(existing_pending != null)) * 2;
-            const admit_base = stageBase(intent.original.capture, 0x20, admit_sub);
-            const admit_req: Lifecycle.Request = .{
-                .definition = g.current_definition,
-                .original = intent.original,
-                .key = try Store.key(self.config.client.connection, self.config.account, self.op(admit_base)),
-                .namespace = self.config.namespace,
-                .base = admit_base,
-                .work = .{ .admit = admit_work },
-            };
-            const admit_key = try lc.stage(admit_req);
-            if (self.config.fault == .stop_after_pending) {
-                // Step only preparing -> publishing_first -> admitting so StoredPending is durable before admit_effect.
-                _ = try lc.step(admit_key);
-                _ = try lc.step(admit_key);
-                return .{ .paused = .{
-                    .capture = intent.original.capture,
-                    .correlation = intent.correlation,
-                    .disposition = .paused,
-                    .effect = null,
-                    .attempt = null,
-                    .status = null,
-                } };
             }
-            for (0..64) |_| {
-                const auth: Lifecycle.Auth = .{
-                    .generation = self.config.generation,
-                    .sequence = try self.nextNativeSequence(),
-                };
-                switch (try lc.stepWithAuth(admit_key, auth)) {
-                    .pending => {},
-                    .complete => break,
-                    .aborted => return error.ExchangePublicationAborted,
-                }
-            } else return error.CaptureWorkBudget;
-            claimed = null;
-            state = (try store.stateSnapshot(intent.original)).?;
+            const cl = claimed orelse return error.InvalidExchangeProgress;
+            const saved_adm = try Admission.prepare(
+                self.config.client.connection,
+                self.config.outbox,
+                self.config.caller_pid,
+                cl.page,
+                0,
+                self.config.generation,
+                try self.nextNativeSequence(),
+                self.config.client.key,
+            );
+            const adm_bytes = try saved_adm.encode(arena.allocator());
+            const pend: r.Pending = .{
+                .capture = intent.original.capture,
+                .request = intent.request_seal,
+                .source = saved_adm.source(),
+                .commitment = try saved_adm.source().commitment(),
+                .saved = .{ .bytes = adm_bytes.len, .sha256 = r.digest(adm_bytes) },
+            };
+            break :blk .{
+                .pending = pend,
+                .admission = try c.DirectTableProtocol.Binary.encode(arena.allocator(), adm_bytes),
+                .cursor = cl.cursor,
+                .claim = cl.claim,
+                .lease = cl.lease,
+                .settle_ack = self.config.fault != .stop_after_admit_no_ack,
+                .release_claim_read = self.config.fault != .stop_after_admit_no_ack,
+            };
+        };
 
-            if (self.config.fault == .stop_after_admit_no_ack or self.config.fault == .stop_after_admit) {
-                return .{ .paused = .{
-                    .capture = intent.original.capture,
-                    .correlation = intent.correlation,
-                    .disposition = .paused,
-                    .effect = state.state.model.admitted.?.effect,
-                    .attempt = null,
-                    .status = null,
-                } };
+        const admit_hash = try r.hash("transit.station.http.admit-stage.v1", .{
+            .claim = admit_work.claim.claim.operation,
+            .ack = admit_work.settle_ack,
+            .rel = admit_work.release_claim_read,
+        });
+        const admit_sub = std.mem.readInt(u32, admit_hash[0..4], .little);
+        const admit_base = stageBase(intent.original.capture, 0x20, admit_sub);
+        const admit_req: Lifecycle.Request = .{
+            .definition = g.current_definition,
+            .original = intent.original,
+            .key = try Store.key(self.config.client.connection, self.config.account, self.op(admit_base)),
+            .namespace = self.config.namespace,
+            .base = admit_base,
+            .work = .{ .admit = admit_work },
+        };
+        const admit_key = try lc.stage(admit_req);
+        if (self.config.fault == .stop_after_pending) {
+            // Step only preparing -> publishing_first -> admitting so StoredPending is durable before admit_effect.
+            _ = try lc.step(admit_key);
+            _ = try lc.step(admit_key);
+            return .{ .paused = .{
+                .capture = intent.original.capture,
+                .correlation = intent.correlation,
+                .disposition = .paused,
+                .effect = null,
+                .attempt = null,
+                .status = null,
+            } };
+        }
+        for (0..64) |_| {
+            const auth: Lifecycle.Auth = .{
+                .generation = self.config.generation,
+                .sequence = try self.nextNativeSequence(),
+            };
+            switch (try lc.stepWithAuth(admit_key, auth)) {
+                .pending => {},
+                .complete => break,
+                .aborted => return error.ExchangePublicationAborted,
             }
+        } else return error.CaptureWorkBudget;
+        claimed = null;
+        state = (try store.stateSnapshot(intent.original)).?;
+
+        if (self.config.fault == .stop_after_admit_no_ack or self.config.fault == .stop_after_admit) {
+            return .{ .paused = .{
+                .capture = intent.original.capture,
+                .correlation = intent.correlation,
+                .disposition = .paused,
+                .effect = state.state.model.admitted.?.effect,
+                .attempt = null,
+                .status = null,
+            } };
         }
     } else if (claimed) |cl| {
-        // Already admitted in an earlier activation whose ACK did not settle before lease expiry.
+        // Already admitted and acknowledged in an earlier activation or closed pre-intent.
         try self.settleAndReleaseClaim(arena, cl);
         claimed = null;
     }
@@ -1079,7 +1149,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                 if (effect.attempt != attempt_pos or effect.executor != self.config.client.connection.principal)
                     return error.InvalidExchangeAttempt;
 
-                const att_base = stageBase(intent.original.capture, 0x30, 0);
+                const att_base = stageBase(intent.original.capture, 0x30, @truncate(self.config.generation));
                 try self.runLifecycleStage(&lc, .{
                     .definition = g.current_definition,
                     .original = intent.original,
@@ -1157,12 +1227,14 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                         observed_http_status = resp.status;
                     } else |seal_err| {
                         transport_failure_code = @errorName(seal_err);
+                        try self.recoverPendingTokens();
                     }
                 } else |err| {
                     if (self.config.observer) |obs| {
                         obs.on_transport(obs.context, .{ .status = null, .attempt_position = attempt_pos, .err_name = @errorName(err) });
                     }
                     transport_failure_code = @errorName(err);
+                    try self.recoverPendingTokens();
                 }
 
                 state = (try store.stateSnapshot(intent.original)).?;
@@ -1208,16 +1280,6 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                         } });
                     } else return obs_err;
                 }
-                if (self.config.fault == .stop_after_observe) {
-                    return .{ .paused = .{
-                        .capture = intent.original.capture,
-                        .correlation = intent.correlation,
-                        .disposition = .paused,
-                        .effect = effect.id,
-                        .attempt = effect.attempt,
-                        .status = observed_http_status,
-                    } };
-                }
             } else {
                 // Never repeat an authorized attempt whose response capture is incomplete.
                 _ = try self.submitNative(.{ .close_effect = .{
@@ -1228,6 +1290,17 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                 } });
             }
             effect = (try self.queryEffect(intent.original.caller, pending.commitment.key, effect_id)).?;
+        }
+
+        if (self.config.fault == .stop_after_observe and effect.phase == .observed) {
+            return .{ .paused = .{
+                .capture = intent.original.capture,
+                .correlation = intent.correlation,
+                .disposition = .paused,
+                .effect = effect.id,
+                .attempt = effect.attempt,
+                .status = observed_http_status,
+            } };
         }
 
         if (effect.phase == .observed or effect.phase == .closed_unknown or effect.phase == .cancelled) {
@@ -1244,7 +1317,13 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
             } else null;
 
             const is_cancelled = effect.phase == .cancelled;
-            const out_base = stageBase(intent.original.capture, 0x50, 0);
+            const out_hash = try r.hash("transit.station.http.outcome-stage.v1", .{
+                .gen = self.config.generation,
+                .fail = fail_bin,
+                .complete = is_cancelled,
+            });
+            const out_sub = std.mem.readInt(u32, out_hash[0..4], .little);
+            const out_base = stageBase(intent.original.capture, 0x50, out_sub);
             try self.runLifecycleStage(&lc, .{
                 .definition = g.current_definition,
                 .original = intent.original,
@@ -1380,14 +1459,8 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
 }
 
 fn extractSealedResponseStatus(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, snap: Store.Snapshot) !u16 {
-    const read_base = try self.dynamicOpId(arena);
-    const saved = try Reader.prepare(store, snap, .response, self.config.namespace, self.config.account, read_base);
-    var reader = try Reader.init(self.allocator, self.config.client, saved);
+    var reader = try self.openPinnedReader(arena, store, snap.head.original, .response);
     defer reader.deinit();
-    try reader.stage();
-    for (0..16) |_| {
-        if (try reader.open()) break;
-    } else return error.CaptureWorkBudget;
     var status: ?u16 = null;
     while (true) {
         const page = try reader.next(arena.allocator());
@@ -1406,9 +1479,7 @@ fn extractSealedResponseStatus(self: *Self, arena: *std.heap.ArenaAllocator, sto
     return status orelse error.HttpReplayGap;
 }
 
-/// Recover interrupted tokens, advance any active capture in original.metadata
-/// KV, or claim and execute one HTTP intent from the actor's outbox Queue.
-pub fn stepOnce(self: *Self) !StepResult {
+fn stepOnceAttempt(self: *Self) !StepResult {
     try self.recoverPendingTokens();
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
@@ -1433,4 +1504,19 @@ pub fn stepOnce(self: *Self) !StepResult {
         } };
     }
     return self.processNode(&arena, linked, claimed);
+}
+
+/// Recover interrupted tokens, advance any active capture in original.metadata
+/// KV, or claim and execute one HTTP intent from the actor's outbox Queue.
+pub fn stepOnce(self: *Self) !StepResult {
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..4) |_| {
+        return self.stepOnceAttempt() catch |err| {
+            if (err != error.AuthorityUnavailable) return err;
+            last_err = err;
+            try self.config.io.sleep(.fromMilliseconds(50), .awake);
+            continue;
+        };
+    }
+    return last_err;
 }

@@ -297,6 +297,19 @@ pub fn stepWithAuth(self: *Self, selected: Token.Key, auth: ?Auth) !Store.Result
         .preparing => try self.prepareFirst(request),
         .publishing_first => try self.applySavedMutation(request.original, if (request.work == .admit) .admitting else .complete),
         .admitting => {
+            const current = (try Store.readState(&self.store.arena, self.store.client, request.original, null)) orelse return error.InvalidExchangeProgress;
+            if (current.state.model.completed or current.state.model.retired or current.state.model.acknowledged) {
+                self.progress.admitted = current.state.model.admitted;
+                self.progress.phase = .releasing_claim;
+                try self.checkpoint();
+                return .pending;
+            }
+            if (current.state.model.admitted) |already_admitted| {
+                self.progress.admitted = already_admitted;
+                self.progress.phase = .acking;
+                try self.checkpoint();
+                return .pending;
+            }
             const admit_work = request.work.admit;
             const raw_saved = try admit_work.admission.decode(self.store.arena.allocator(), c.DirectTableProtocol.max_request_bytes);
             const saved = try Admission.Saved.load(self.store.arena.allocator(), raw_saved);
@@ -480,6 +493,12 @@ fn prepareFirst(self: *Self, request: Request) !void {
     const current = (try Store.readState(&self.store.arena, self.store.client, request.original, null)) orelse return error.InvalidExchangeProgress;
     switch (request.work) {
         .admit => |admit_work| {
+            if (current.state.model.completed or current.state.model.retired or current.state.model.acknowledged) {
+                self.progress.admitted = current.state.model.admitted;
+                self.progress.phase = .releasing_claim;
+                try self.checkpoint();
+                return;
+            }
             const existing_pending = try readPending(&self.store.arena, self.store.client, request.original);
             if (current.state.model.pending) |prior| {
                 try r.same(prior, admit_work.pending);

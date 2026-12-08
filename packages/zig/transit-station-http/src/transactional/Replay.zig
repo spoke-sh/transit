@@ -182,6 +182,43 @@ fn checkHeaders(bytes: []const u8, trailers: bool) !?u64 {
     return length;
 }
 
+fn openDirectionReader(
+    allocator: std.mem.Allocator,
+    client: c.DirectTableClient,
+    store: *Store,
+    original: r.Original,
+    direction: r.Direction,
+    namespace: u64,
+    account: [32]u8,
+    base: u64,
+) !Reader {
+    for (0..8) |attempt| {
+        const snap = (try store.snapshot(original)) orelse return error.ExchangeUnavailable;
+        if (snap.head.request_seal == null or snap.head.response_seal == null) return error.IncompleteExchange;
+        const saved = try Reader.prepare(store, snap, direction, namespace, account, base + attempt * 32);
+        var reader = try Reader.init(allocator, client, saved);
+        errdefer reader.deinit();
+        try reader.stage();
+        var conflicted = false;
+        for (0..16) |_| {
+            const opened = reader.open() catch |err| {
+                if (err == error.Conflict) {
+                    conflicted = true;
+                    break;
+                }
+                return err;
+            };
+            if (opened) return reader;
+        }
+        if (!conflicted) return error.CaptureWorkBudget;
+        for (0..16) |_| {
+            if (try reader.close()) break;
+        }
+        reader.deinit();
+    }
+    return error.Conflict;
+}
+
 /// Replay a completed transactional HTTP exchange through public Stream/KV
 /// readers without opening any network connection or touching secret files.
 pub fn readExchange(
@@ -201,21 +238,14 @@ pub fn readExchange(
     if (state.state.model.retired) return error.ExchangeRetired;
     if (state.state.model.outcome == null or state.state.model.outcome.?.disposition != .observed)
         return error.IncompleteExchange;
-    const snap = (try store.snapshot(original)) orelse return error.ExchangeUnavailable;
-    if (snap.head.request_seal == null or snap.head.response_seal == null) return error.IncompleteExchange;
 
     var validator: Validator = .{ .terminal_status = expected_status, .policy = policy };
     inline for (.{
         .{ r.Direction.request, base },
-        .{ r.Direction.response, base + 64 },
+        .{ r.Direction.response, base + 256 },
     }) |dir_spec| {
-        const saved = try Reader.prepare(&store, snap, dir_spec[0], namespace, account, dir_spec[1]);
-        var reader = try Reader.init(allocator, client, saved);
+        var reader = try openDirectionReader(allocator, client, &store, original, dir_spec[0], namespace, account, dir_spec[1]);
         defer reader.deinit();
-        try reader.stage();
-        for (0..16) |_| {
-            if (try reader.open()) break;
-        } else return error.CaptureWorkBudget;
         while (true) {
             const page = try reader.next(allocator);
             defer allocator.free(page.bytes);
