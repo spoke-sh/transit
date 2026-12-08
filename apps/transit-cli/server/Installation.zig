@@ -330,11 +330,15 @@ pub fn provisionBoard(self: *Self) !void {
         try self.submit(0, command, .board, @intCast(i));
     }
 }
+pub fn courierEnabled(config: Config) bool {
+    return if (config.external) |external| external.courier else true;
+}
 /// These receipts have the same meaning as local provision steps 10 and 11.
 /// External application placement grants neither of these service identities.
 pub fn provisionExternal(self: *Self) !void {
     try self.flush();
     for ([_]u8{ 10, 11 }) |index| {
+        if (index == 10 and !courierEnabled(self.config)) continue;
         if (self.record.provision[index] != null) continue;
         var key = try q.wire.readKey(self.init.gpa, self.init.io, try self.path(if (index == 10) "courier.seed" else "maintenance.seed"));
         defer std.crypto.secureZero(u8, std.mem.asBytes(&key));
@@ -405,6 +409,7 @@ fn create(init: std.process.Init, config: Config, identity: Config.Identity) !vo
     }
     var root_public: [32]u8 = undefined;
     for ([_][]const u8{ "root", "caller", "courier", "maintenance", "installer", "board", "table-registrar" }) |name| {
+        if (std.mem.eql(u8, name, "courier") and !courierEnabled(config)) continue;
         var seed: [32]u8 = undefined;
         defer std.crypto.secureZero(u8, &seed);
         try init.io.randomSecure(&seed);

@@ -40,6 +40,7 @@ pub const External = struct {
     request_timeout_ms: u32 = 2000,
     maintenance: struct { interval_ms: u32 = 1000, checkpoint_every_records: ?u64 = null } = .{},
     table_file: ?[]const u8 = null,
+    courier: bool = true,
 };
 pub const Ports = struct { node: u16, gateway: u16 };
 /// Null selects the role compiled into `transit`. Explicit paths select the
@@ -205,6 +206,7 @@ pub fn resolve(init: std.process.Init, inputs: Inputs, diagnostic: *Diagnostic, 
         if (!std.mem.eql(u8, external.listen, "127.0.0.1") and !std.mem.eql(u8, external.listen, "0.0.0.0")) return diagnostic.invalidField("external.listen", "must be 127.0.0.1 or 0.0.0.0 inside the deployment's private network", null);
         if (self.sql.native.local or self.sql.listening() or self.applications != null or self.browser != null) return diagnostic.invalidField("external", "requires sql.native.local=false and no SQL listeners, local applications or browser service", null);
         if (external.table_file) |path| external.table_file = try std.fs.path.resolve(allocator, &.{ base, path });
+        if (!external.courier and external.table_file == null) return diagnostic.invalidField("external.courier", "requires external.table_file when native mailbox delivery is disabled", null);
         if (self.board) |*board| board.local_data = false;
     }
     const sql_ports = [_]?u16{ if (self.sql.postgres) |listener| listener.port else null, if (self.sql.mysql) |listener| listener.port else null, if (self.sql.listening()) self.sql.health_port else null, if (self.sql.native.http) |http| http.port else null };
@@ -233,6 +235,11 @@ pub fn identities(self: Self, init: std.process.Init, executable: []const u8, di
         const placement = try std.json.Stringify.valueAlloc(init.gpa, .{ result.config, external.listen, external.allow_history_trim }, .{});
         defer init.gpa.free(placement);
         std.crypto.hash.sha2.Sha256.hash(placement, &result.config, .{});
+        if (!external.courier) {
+            const no_courier = try std.json.Stringify.valueAlloc(init.gpa, .{ result.config, "no_courier" }, .{});
+            defer init.gpa.free(no_courier);
+            std.crypto.hash.sha2.Sha256.hash(no_courier, &result.config, .{});
+        }
     }
     diagnostic.field = "transit executable";
     result.cli = try checkedDigest(init, executable, diagnostic);
@@ -401,4 +408,41 @@ test "pinned optional source can appear once and never falls back after acceptan
     try t.expect(diagnostic.file == null and diagnostic.line == null and diagnostic.column == null);
     try temporary.dir.deleteFile(t.io, "transit.yaml");
     try t.expectError(error.InvalidConfiguration, resolve(init, pinned, &diagnostic, false));
+}
+
+test "external courier disablement requires table configuration and binds installation identity" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var temporary = t.tmpDir(.{});
+    defer temporary.cleanup();
+    const directory = try temporary.dir.realPathFileAlloc(t.io, ".", a);
+    const source = try std.fs.path.join(a, &.{ directory, "transit.yaml" });
+    const fake_exe = try std.fs.path.join(a, &.{ directory, "fake-transit" });
+    try Files.write(t.io, fake_exe, "#!/bin/sh\n");
+    {
+        const handle = try std.Io.Dir.cwd().openFile(t.io, fake_exe, .{});
+        defer handle.close(t.io);
+        try handle.setPermissions(t.io, .fromMode(0o755));
+    }
+    const init: std.process.Init = .{ .io = t.io, .gpa = t.allocator, .arena = &arena, .minimal = undefined, .environ_map = undefined, .preopens = undefined };
+    var defaults = try settings.defaults(a);
+    try defaults.object.put(a, "installation", .{ .string = try std.fs.path.join(a, &.{ directory, "installation" }) });
+    try defaults.object.put(a, "executables", Settings.object(a));
+    var diagnostic: Diagnostic = .{};
+    const inputs: Inputs = .{ .path = source, .optional = false, .defaults = defaults, .environment = Settings.object(a), .environment_names = &.{} };
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  courier: false\n");
+    try t.expectError(error.InvalidConfiguration, resolve(init, inputs, &diagnostic, false));
+    try t.expectEqualStrings("external.courier", diagnostic.field.?);
+
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  table_file: table.json\n  courier: true\n");
+    const with_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    const id_with = try with_courier.identities(init, fake_exe, &diagnostic);
+
+    try Files.write(t.io, source, "applications: null\nsql:\n  native:\n    local: false\nexternal:\n  table_file: table.json\n  courier: false\n");
+    const without_courier = (try resolve(init, inputs, &diagnostic, false)).config;
+    try t.expect(!without_courier.external.?.courier);
+    const id_without = try without_courier.identities(init, fake_exe, &diagnostic);
+    try t.expect(!std.mem.eql(u8, &id_with.config, &id_without.config));
 }
