@@ -925,6 +925,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const flight_outbound = b.addExecutable(.{ .name = "transit-flight-outbound-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/interfaces/flight/flight_outbound.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "transit_station_flight", .module = station_flight.module("transit_station_flight") }} }) });
     build_test_step.dependOn(&flight_outbound.step);
     components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station_flight.module("transit_station_flight") })).step);
+    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station_flight.module("transit_station_flight_transactional") })).step);
+    components_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = station_grpc.module("transit_station_grpc_transactional") })).step);
     const flight_outbound_test = b.addSystemCommand(&.{ "python3", "-B" });
     flight_outbound_test.addFileArg(b.path("tests/runner/launch.py"));
     flight_outbound_test.addFileArg(b.path("tests/interfaces/flight/flight_outbound.py"));
@@ -932,6 +934,25 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     flight_outbound_test.has_side_effects = true;
     flight_outbound_test.stdio = .inherit;
     b.step("test-flight-outbound", "Qualify Flight recorded effects and network-free replay").dependOn(&flight_outbound_test.step);
+    const flight_transactional = b.addExecutable(.{
+        .name = "transit-flight-transactional-proof",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/interfaces/flight/flight_transactional.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "transit_station_flight_transactional", .module = station_flight.module("transit_station_flight_transactional") }},
+        }),
+    });
+    build_test_step.dependOn(&flight_transactional.step);
+    const flight_transactional_test = b.addSystemCommand(&.{ "python3", "-B" });
+    flight_transactional_test.addFileArg(b.path("tests/runner/launch.py"));
+    flight_transactional_test.addFileArg(b.path("tests/interfaces/flight/flight_transactional.py"));
+    flight_transactional_test.addArtifactArg(transit_cli);
+    flight_transactional_test.addArtifactArg(grpc_worker);
+    flight_transactional_test.addArtifactArg(flight_transactional);
+    flight_transactional_test.has_side_effects = true;
+    flight_transactional_test.stdio = .inherit;
+    b.step("test-flight-transactional", "Qualify outbound Flight DoGet and offline Replay over transactional_grpc_v1 with courier disabled").dependOn(&flight_transactional_test.step);
     const http_provision = b.addExecutable(.{ .name = "transit-http-worker-proof", .root_module = b.createModule(.{ .root_source_file = b.path("tests/runtime/effects/http_worker.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "transit_station_http", .module = station_http.module("transit_station_http") }, .{ .name = "transit_station", .module = station.module("transit_station") }, .{ .name = "fixture_growing_support", .module = test_modules.get(.growing_support) }, .{ .name = "fixture_http_caller", .module = test_modules.get(.http_caller) }, .{ .name = "fixture_http_registry", .module = test_modules.get(.http_registry) } } }) });
     build_test_step.dependOn(&http_provision.step);
     const http_worker_test = b.addSystemCommand(&.{ "python3", "-B" });
@@ -972,6 +993,31 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     http_transactional_test.has_side_effects = true;
     http_transactional_test.stdio = .inherit;
     b.step("test-http-transactional", "Qualify installed transactional HTTP journey with courier disabled").dependOn(&http_transactional_test.step);
+    const grpc_transactional_proof = b.addExecutable(.{
+        .name = "transit-grpc-transactional-proof",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/runtime/effects/grpc_transactional.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "transit_station_grpc_transactional", .module = station_grpc.module("transit_station_grpc_transactional") },
+                .{ .name = "transit_exchange_storage", .module = exchange.module("transit_exchange_storage") },
+                .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+                .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
+            },
+        }),
+    });
+    grpc_transactional_proof.root_module.addAnonymousImport("grpc_descriptor", .{ .root_source_file = b.path("tests/fixtures/grpc/peer.pb") });
+    build_test_step.dependOn(&grpc_transactional_proof.step);
+    const grpc_transactional_test = b.addSystemCommand(&.{ "python3", "-B" });
+    grpc_transactional_test.addFileArg(b.path("tests/runner/launch.py"));
+    grpc_transactional_test.addFileArg(b.path("tests/runtime/effects/grpc_transactional.py"));
+    grpc_transactional_test.addArtifactArg(transit_cli);
+    grpc_transactional_test.addArtifactArg(grpc_worker);
+    grpc_transactional_test.addArtifactArg(grpc_transactional_proof);
+    grpc_transactional_test.has_side_effects = true;
+    grpc_transactional_test.stdio = .inherit;
+    b.step("test-grpc-transactional", "Qualify installed transactional gRPC journey across all four shapes and retry followups with courier disabled").dependOn(&grpc_transactional_test.step);
     const operation_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/cli/operations/main.zig"),
         .target = target,

@@ -695,6 +695,7 @@ fn isPreAdmissionRejection(err: anyerror) bool {
 fn validateCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, intent: Intent.Record, req: LoadedCapturedRequest) !void {
     if (nowMs(self.config.io) >= intent.reconcile_before_ms) return error.ExpiredReconciliation;
     if (intent.endpoint_revision != self.config.endpoint_revision) return error.GrpcEndpointChanged;
+    try Intent.Secrets.validateGranted(self.config.endpoint.tls, self.config.credentials, req.request);
     const actual_trust = try Capture.trustDigest(arena.allocator(), self.config.io, self.config.endpoint);
     var policy_creds: [16]root.Policy.Credential = undefined;
     const creds_slice = try Intent.Secrets.toPolicyCredentials(self.config.credentials, &policy_creds);
@@ -707,7 +708,6 @@ fn validateCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: 
         actual_trust,
     );
     try req.policy.validateRequest(req.request, req.metadata_bytes, req.batch_bytes);
-    try Intent.Secrets.validateGranted(self.config.endpoint.tls, self.config.credentials, req.request);
 
     var check_secrets: Intent.Secrets = .{
         .gpa = self.allocator,
@@ -889,7 +889,10 @@ fn commitCorrelatedCompletion(
         .expected_revision = fresh_state.revision,
     } };
     var unlink_changes: [2]c.storage.KVPartition.Change = undefined;
-    const unlink_count = try self.buildUnlinkChanges(arena, intent.original.capture, &unlink_changes);
+    const unlink_count: usize = if (intent.followup == null)
+        try self.buildUnlinkChanges(arena, intent.original.capture, &unlink_changes)
+    else
+        0;
     for (0..unlink_count) |idx| kv_changes[1 + idx] = unlink_changes[idx];
 
     const kv_mutation = try KV.prepareMutation(arena, .{
@@ -971,6 +974,20 @@ fn extractSealedResponseCompletion(self: *Self, arena: *std.heap.ArenaAllocator,
     return completion orelse error.GrpcReplayGap;
 }
 
+fn maybeReleaseFollowupHold(self: *Self, intent: Intent.Record) !void {
+    const fw = intent.followup orelse return;
+    const rel_base = stageBase(intent.original.capture, 0x70, 0);
+    _ = try Capture.releaseFollowupHold(
+        self.allocator,
+        self.config.client,
+        self.config.account,
+        self.config.namespace,
+        rel_base,
+        intent.original,
+        fw,
+    );
+}
+
 fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: LoadedActiveNode, initial_claim: ?ClaimedRow) !StepResult {
     var loaded_node = initial_node;
     var claimed = initial_claim;
@@ -999,6 +1016,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
 
     if (state.state.model.completed) {
         if (claimed) |cl| try self.settleAndReleaseClaim(arena, cl);
+        try self.maybeReleaseFollowupHold(intent);
         try self.unlinkActiveDirect(arena, intent.original.capture);
         const disp: @FieldType(OutcomeSummary, "disposition") = if (state.state.model.outcome) |out| switch (out.disposition) {
             .observed => .observed,
@@ -1429,6 +1447,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
             state = (try store.stateSnapshot(intent.original)).?;
 
             if (is_cancelled) {
+                try self.maybeReleaseFollowupHold(intent);
                 try self.unlinkActiveDirect(arena, intent.original.capture);
                 return .{ .settled = .{
                     .capture = intent.original.capture,
@@ -1457,6 +1476,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
     snap = (try store.snapshot(intent.original)).?;
     if (state.state.model.outcome) |out| {
         if (out.disposition == .cancelled) {
+            try self.maybeReleaseFollowupHold(intent);
             try self.unlinkActiveDirect(arena, intent.original.capture);
             return .{ .settled = .{
                 .capture = intent.original.capture,
@@ -1539,6 +1559,10 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
     if (try self.readActiveNode(arena, intent.original.capture)) |current_node| {
         loaded_node = current_node;
         try self.commitCorrelatedCompletion(arena, loaded_node, completion);
+        if (intent.followup != null) {
+            try self.maybeReleaseFollowupHold(intent);
+            try self.unlinkActiveDirect(arena, intent.original.capture);
+        }
     }
 
     return .{ .settled = .{

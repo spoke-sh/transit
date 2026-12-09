@@ -111,6 +111,46 @@ pub fn runHoldStep(holds: *Holds, req: Holds.Request) !void {
     return error.CaptureWorkBudget;
 }
 
+/// Releases the followup child's `.descendant` hold on `followup.root_original`
+/// once `child` has reached `Model.completed == true`. Refuses with
+/// `error.ExchangeStillOpen` while `child` is still unfinished, and returns
+/// `false` if the hold was acquired by a different principal (which must release
+/// its own `StreamRead` pin with the same helper).
+pub fn releaseFollowupHold(
+    allocator: std.mem.Allocator,
+    client: c.DirectTableClient,
+    account: [32]u8,
+    namespace: u64,
+    base: u64,
+    child: r.Original,
+    followup: Intent.FollowupSpec,
+) !bool {
+    try followup.validateForChild(child);
+    var store = Store.init(allocator, client);
+    defer store.deinit();
+    const child_state = (try store.stateSnapshot(child)) orelse return error.ExchangeUnavailable;
+    if (!child_state.state.model.completed) return error.ExchangeStillOpen;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const row = (try Holds.readHold(&arena, client, followup.root, followup.lineage.hold)) orelse return false;
+    if (row.value.hold.phase == .released) return true;
+    if (row.value.hold.acquire.principal != client.connection.principal) return false;
+    var holds = Holds.init(allocator, client);
+    defer holds.deinit();
+    try runHoldStep(&holds, .{
+        .definition = p.Growth.current_definition,
+        .original = followup.root,
+        .key = try Store.key(client.connection, account, opFor(client, base)),
+        .namespace = namespace,
+        .base = base,
+        .work = .{ .release = .{
+            .token = followup.lineage.hold,
+            .holder = followup.root.caller,
+        } },
+    });
+    return true;
+}
+
 pub fn loadParentPolicy(
     allocator: std.mem.Allocator,
     client: c.DirectTableClient,

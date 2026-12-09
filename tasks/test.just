@@ -994,6 +994,10 @@ grpc-faults:
 http-transactional:
     zig build test-http-transactional -Doptimize=ReleaseSafe
 
+# Installed transactional caller, transit server (courier=false), all 4 RPC shapes and retry followups.
+grpc-transactional:
+    zig build test-grpc-transactional -Doptimize=ReleaseSafe
+
 # Focus the finite work cutoff and bounded closure while the RPC remains active.
 grpc-control:
     zig build test-grpc-worker -Dgrpc-control=true
@@ -1061,6 +1065,9 @@ flight-placement profile:
 
 flight-outbound:
     nix develop .#flight --command zig build test-flight-outbound -Doptimize=ReleaseSafe
+
+flight-transactional:
+    nix develop .#flight --command zig build test-flight-transactional -Doptimize=ReleaseSafe
 
 # Embedded application editor, real operator signatures and recovery.
 application-browser:
