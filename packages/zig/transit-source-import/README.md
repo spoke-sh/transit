@@ -56,3 +56,19 @@ TransitLog and survives SIGKILL at reservation, hold, readiness, seal, decision 
 release boundaries. Its upstream fixture materialization is separate from the
 measured destination and importer budgets. Component tests do not qualify live
 HTTP polling, activation or physical power-loss recovery.
+
+## Private transactional SOURCE import module
+
+The package also exports `transit_source_import_transactional` (`SHT1` / `SHTP`)
+over `transit_data_client`, `transit_exchange_storage` (`Store`, `Holds`
+`.consumer`, `Reader`) and `transit_station_http_transactional.Replay.Validator`.
+It preserves the 16 MiB per-importer share of the 64 MiB `Capture.Admission`
+budget, 2 MiB scratch ceiling, 64 KiB upload staging buffer, 256-chunk step
+bound, two-pass HTTP verification, protected `source_capture` Stream publication,
+and independent `.consumer` hold release after authoritative destination
+commitment without native-turn `Exchange` dependencies or network dispatch.
+`just test::source-capture` runs both the legacy and transactional 7-`SIGKILL`
+process recovery schedules (`reservation`, `hold`, `readiness`, `seal`,
+`decision`, `release_pending`, `release_accepted`) on a 4 MiB capture against a
+live `transit server` (`external.courier: false`) within the 7 MiB data and
+2 MiB adapter memory budgets.

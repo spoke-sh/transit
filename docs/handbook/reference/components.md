@@ -38,7 +38,7 @@ the implementations listed below remain shared runtime libraries.
 | [transit-document-profiles](../../../packages/zig/transit-document-profiles/README.md) / `transit_document_profiles` | Offline bounded JSON/XML and MIME frame parsing/construction, raw event provenance and complete-part verification | transit-protocol |
 | [transit-station-document](../../../packages/zig/transit-station-document/README.md) / `transit_station_document` | structured merge, collaborative text and paged accepted-state publication | transit-station |
 | [transit-station-http](../../../packages/zig/transit-station-http/README.md) / `transit_station_http` | Finite HTTP admission, durable capture and replay over shared HTTP mechanics | transit-exchange, transit-http |
-| [transit-source-import](../../../packages/zig/transit-source-import/README.md) / `transit_source_import` | Retained sealed HTTP handoff into owned SOURCE captures | transit-station-http, transit-data-client |
+| [transit-source-import](../../../packages/zig/transit-source-import/README.md) / `transit_source_import` | Retained sealed HTTP handoff into owned SOURCE captures, plus private transactional capture-storage handoff | transit-station-http, transit-exchange, transit-data-client |
 | [transit-tls](../../../packages/zig/transit-tls/README.md) / `transit_tls` | Compiler-pinned TLS client with bounded certificate-path verification | Pinned zig-libs certificate-validation snapshot |
 | [transit-tls-server](../../../packages/zig/transit-tls-server/README.md) / `transit_tls_server` | TLS 1.2/1.3 server sessions over bounded, deadline-controlled Zig I/O | Pinned OpenSSL 3.6.4 server API |
 | [transit-test-protocol](../../../packages/zig/transit-test-protocol/README.md) / `transit_test_protocol` | Pure compiled SQL case, expectation and host-result contract | transit-sql-frontend, transit-protocol |
@@ -51,10 +51,10 @@ the implementations listed below remain shared runtime libraries.
 | [transit-sql-host](../../../packages/zig/transit-sql-host/README.md) / `transit_sql_host` | Shared SQL listeners, joined lifecycle and local/remote placement | transit-sql-service, transit-sql-client, transit-postgres, transit-mysql |
 | [transit-postgres](../../../packages/zig/transit-postgres/README.md) / `transit_postgres` | PostgreSQL frames and deferred-write extended-cycle gate | transit-sql-service |
 | [transit-mysql](../../../packages/zig/transit-mysql/README.md) / `transit_mysql` | Bounded MySQL classic packet framing and sequence checks | transit-sql-service |
-| [transit-station-grpc](../../../packages/zig/transit-station-grpc/README.md) / `transit_station_grpc` | durable finite RPC adapter | transit-exchange, transit-grpc |
+| [transit-station-grpc](../../../packages/zig/transit-station-grpc/README.md) / `transit_station_grpc` | Durable finite RPC adapter and private transactional RPC capture/replay module | transit-exchange, transit-grpc, transit-station |
 | [transit-flight](../../../packages/zig/transit-flight/README.md) / `transit_flight` | Finite Table Flight gateway, pinned wire, bounded IPC and standard metadata codecs | transit-grpc, transit-query, transit-serving |
-| [transit-station-flight](../../../packages/zig/transit-station-flight/README.md) / `transit_station_flight` | Recorded outbound Flight requests and bounded typed replay | transit-flight, transit-station-grpc |
-| [transit-grpc](../../../packages/zig/transit-grpc/README.md) / `transit_grpc` | Finite HTTP/2 RPC transport and protobuf codecs; no dispatch authority | transit-tls, pinned zig-libs HTTP/2/protobuf/gRPC client snapshot |
+| [transit-station-flight](../../../packages/zig/transit-station-flight/README.md) / `transit_station_flight` | Recorded outbound Flight requests and bounded typed replay across native-turn and private transactional captures | transit-flight, transit-station-grpc |
+| [transit-grpc](../../../packages/zig/transit-grpc/README.md) / `transit_grpc` | Finite HTTP/2 RPC transport, optional post-connect `WriteGate` and protobuf codecs; no dispatch authority | transit-tls, pinned zig-libs HTTP/2/protobuf/gRPC client snapshot |
 | [transit-observability](../../../packages/zig/transit-observability/README.md) / `transit_observability` | Transit diagnostic vocabulary and optional instrumentation | transit-protocol, telemetry |
 | [telemetry](../../../packages/zig/telemetry/README.md) / `telemetry` | Bounded diagnostic sinks, local metrics and trace context | None |
 | [transit-config](../../../packages/zig/transit-config/README.md) | Typed configuration input, setting descriptions, units, provenance and signed service contract | Public protocol |
@@ -84,8 +84,8 @@ the implementations listed below remain shared runtime libraries.
 | [transit-sql-gateway](../../../apps/transit-sql-gateway/README.md) | Standalone SQL placement and operator controls over the shared SQL host |
 | [transit-flight-gateway](../../../apps/transit-flight-gateway/README.md) | Finite Table Flight SQL over a private HTTP/2 listener behind an explicit TLS edge |
 | [transit-station-document-worker](../../../apps/transit-station-document-worker/README.md) | authenticated Document writer and bounded maintenance |
-| [transit-station-grpc-worker](../../../apps/transit-station-grpc-worker/README.md) | finite RPC preparation/dispatch/capture worker |
-| [transit-station-http-worker](../../../apps/transit-station-http-worker/README.md) | finite HTTP preparation/dispatch/capture worker |
+| [transit-station-grpc-worker](../../../apps/transit-station-grpc-worker/README.md) | finite and private transactional RPC preparation/dispatch/capture worker |
+| [transit-station-http-worker](../../../apps/transit-station-http-worker/README.md) | finite and private transactional HTTP preparation/dispatch/capture worker |
 | [transit-node](../../../apps/transit-node/README.md) | Internal server module: hosts core, native storage, signed ingress and trusted time |
 | [transit-runtime-controller](../../../apps/transit-runtime-controller/README.md) | Composes public client and Substrate adapter to reconcile one PID |
 | [transit-station-host](../../../apps/transit-station-host/README.md) | Bounded native port for host languages; delegates to the shared ABIs |

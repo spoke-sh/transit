@@ -239,3 +239,69 @@ The service publishes the accepted route as `not_dispatched` before any intent;
 it cannot recast that work as an input rejection. The private failure input and
 retained witness survive receipt loss and replacement. Current-authorized SDK
 capture-failure reads expose that evidence after retirement as well.
+
+## Private transactional gRPC and Flight profile
+
+The private `transit_station_grpc_transactional` and
+`transit_station_flight_transactional` modules compose `transit-grpc`
+(`executeWithGate` / `WriteGate`),
+[transactional Exchange capture storage](STATION_EXCHANGE_V1.md#transactional-capture-publication-recovery-and-retirement),
+`transit-flight` and the internal transactional Station runner without native
+`Turn` mutations, `Publication` records or embedded native `courier` polling:
+
+1. **Request staging, followup lineage, caller hold and sealing:** before
+   committing its caller turn, `Capture.prepareRequest` (and
+   `Capture.prepareFollowup` for explicit idempotent `.retry` followups) stages
+   canonical `Request.provenance` (`request_metadata`), `GRB1` batch parts
+   (`request_batch`, preserving 0-byte empty protobuf messages) and canonical
+   `Policy.Prepared` JSON (`policy`) into the declared binary KV and capture
+   Stream (`protocol_format = 2`), acquires a `.caller` hold (`StreamRead` pin)
+   before sealing the request direction, and for `.retry` followups validates
+   that the parent exchange reached `closed_unknown` with `Model.completed = true`
+   and identical frozen policy, batch commitment and nonempty literal idempotency
+   key before acquiring a `.descendant` hold (`Holds` `.followup` `Lineage`) on
+   the root exchange. Non-`.retry` followups and changed request material are
+   refused before admission.
+2. **Atomic caller intent commitment:** inside the caller's `DirectTransaction`,
+   `Intent.emitInTurn` validates the sealed request witness, endpoint revision,
+   credential-reference policy, scope and correlation, registers a correlated
+   `Wait.Record`, and appends canonical JSON `Intent.Record` to the connector's
+   outbox Queue atomically with the caller's KV/Table state mutations, journal
+   and inbox `ACK`. Pre-commit caller interruption leaves zero outbox intent.
+3. **Recovery, committed-Queue admission and single-attempt HTTP/2 transport:**
+   `Executor` links claimed captures into a principal-independent active-capture
+   KV list (`ActiveHead` / `ActiveNode`), persists `.pending` (`Admission.Saved`)
+   before calling committed-Queue `admit_effect`, recovers lost replies or
+   worker principal/generation rotations through `effect_admission`, settles the
+   scheduling Queue `ACK` only after `Model.admitted` commits, and releases the
+   scheduling `QueueRead` pin separately. Pre-admission scope, policy, trust or
+   credential failures close `not_dispatched` with a redacted
+   `Intent.FailureRecord` and no native effect; unattempted intents whose caller
+   terminates before dispatch settle `cancelled`.
+4. **Authorized dispatch, streaming capture and unknown closure:** only a newly
+   authorized native `dispatch` receipt permits one `transit_grpc.executeWithGate`
+   attempt across `unary`, `server_streaming`, `client_streaming` and `bidi`
+   shapes. `WriteGate` revalidates current process ownership, effect phase,
+   reconciliation deadline and frozen policy digest right after TCP/TLS
+   establishment and before HTTP/2 preface or frame bytes leave the socket, while
+   versioned secret bindings resolve into a private zeroed buffer. Streaming
+   capture records `GRH1`, `GRM1`, 4 KiB incoming protobuf parts, `GRS1`, `GRT1`,
+   `GRO1` and `GRC1`, seals the response direction, and submits native `observe`
+   (`ObservedWitness`, including complete non-OK gRPC statuses `0..16`).
+   Transport or worker interruption after authorization drains unfinished chunk
+   tokens, closes capture and settles `close_effect` (`closed_unknown`) without
+   reconnecting or resending any prefix.
+5. **Atomic correlated completion, descendant release, Flight replay and
+   retirement:** `Executor.commitCorrelatedCompletion` atomically commits
+   `Model.completed = true` and appends the execution-fenced `STE1` `.reply`
+   (`Intent.Completion`) to the caller's inbox Queue in one `DirectTransaction`;
+   completed followup children release their `.descendant` hold on the root
+   exchange before unlinking from `ActiveHead` so root `Retirement` remains
+   blocked by `ExchangeDependency` until the child settles. `Replay.readExchange`
+   and `transit_station_flight_transactional.Replay` (`Stream` + bounded Arrow
+   IPC reconstruction) verify complete directional coverage from pinned
+   Stream/KV snapshots with zero network or secret access.
+
+All public language SDKs and finite `prepare`/`accept`/`execute`/`release`/`poll`
+worker modes remain on the native-turn profile above until coordinated public
+consumer cutover.

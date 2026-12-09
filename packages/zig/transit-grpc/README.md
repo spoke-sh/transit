@@ -86,3 +86,10 @@ Transport failures preserve populated TLS/socket read and write causes across
 HTTP/2 session operations. They remain distinct from protocol validation, capture
 callback failure and an observed RPC status. No transport error triggers redial
 or establishes whether the remote application performed its operation.
+
+`executeWithGate` adds an optional post-connect `WriteGate` hook invoked right
+after TCP/TLS establishment and before sending the HTTP/2 client preface,
+`SETTINGS`, `HEADERS` or `DATA` frames; ordinary `execute` delegates with a
+`null` gate. If the gate rejects, the transport closes the connection cleanly
+before writing any HTTP/2 bytes so a worker can revalidate current ownership,
+effect phase, deadline and frozen policy digest at the socket write boundary.

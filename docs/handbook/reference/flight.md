@@ -131,9 +131,12 @@ reject rather than invent nonstandard framing. See the
 for client compatibility and memory, connection and deadline limits. See the
 [Flight wire contract](../../../contracts/FLIGHT_V1.md) for exact messages.
 
-Outbound Flight is a separate [recorded connector](../../../packages/zig/transit-station-flight/README.md).
-Replay reads its authorized capture without network dispatch. Flight SQL access
-is not permission to bypass connector policy for external effects.
+Outbound Flight is a separate [recorded connector](../../../packages/zig/transit-station-flight/README.md),
+including both the public native-turn replay reader and the private
+[transactional Flight replay module](../../../packages/zig/transit-station-flight/README.md#private-transactional-flight-module)
+over [transactional gRPC capture](../../../contracts/STATION_GRPC_V1.md#private-transactional-grpc-and-flight-profile).
+Replay reads its authorized capture without network dispatch or secret access.
+Flight SQL access is not permission to bypass connector policy for external effects.
 
 A COUNT value above `9223372036854775807` is valid in the native query's uint64
 result but cannot be represented by this Flight profile. `flight.integer_out_of_range`

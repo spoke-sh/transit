@@ -31,3 +31,18 @@ validator. Every bounded transcript read rechecks current resource availability.
 Call `next` until `.complete`; discard provisional output on any error. Slices
 borrow the replay object until its next call. Non-OK remote status, malformed IPC,
 unsupported types and incomplete/omitted transcripts fail explicitly.
+
+## Private transactional Flight module
+
+The package also exports `transit_station_flight_transactional` over
+`transit_flight` and `transit_station_grpc_transactional`. `Call.prepare` builds
+canonical `DoGet` request metadata and `GRB1` batches for transactional staging
+and `transactional_grpc_v1` worker dispatch; `Replay` streams captured `DoGet`
+response parts from `transit_exchange_storage.Reader` through
+`transit_station_grpc_transactional.Replay.Validator` and reconstructs verified
+standard Arrow IPC batches within the same 40 KiB fixed buffers and caller-owned
+Arrow workspace, with zero network or secret access. `just test::flight-transactional`
+qualifies live TLS PyArrow `DoGet` capture (`external.courier: false`),
+correlated reply consumption, peer shutdown, secret deletion, `transit server`
+`SIGKILL` restart, typed Arrow replay of all six batches / 41 `int64`/null rows,
+caller hold release and capture retirement.

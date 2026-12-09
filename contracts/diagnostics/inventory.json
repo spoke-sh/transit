@@ -2467,8 +2467,9 @@
         "GrpcRequestChanged": 3,
         "GrpcRequestNotGranted": 1,
         "GrpcRequestTooLarge": 2,
+        "IncompatibleDefinition": 1,
         "IncompatibleExchangeLifetime": 1,
-        "InvalidConfiguration": 1,
+        "InvalidConfiguration": 3,
         "InvalidExchangeAttempt": 1,
         "InvalidGrpcCapture": 5,
         "InvalidGrpcCredential": 2,
@@ -2478,6 +2479,7 @@
         "MissingGrpcRequest": 1,
         "MissingReconciliationDeadline": 1,
         "OutOfMemory": 1,
+        "StaleGeneration": 1,
         "UnknownEffect": 1,
         "WorkerMailboxBusy": 1,
         "WriteFailed": 1
@@ -2489,6 +2491,11 @@
           "execute",
           "release",
           "poll"
+        ],
+        "TransactionalConfig.mode": [
+          "step",
+          "drain",
+          "service"
         ]
       },
       "error_sets": {},
@@ -2509,17 +2516,19 @@
         "prepare()": "<inferred>",
         "readFileBounded()": "<inferred>",
         "run()": "<inferred>",
+        "runTransactional()": "<inferred>",
         "trustDigest()": "<inferred>"
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 113,
+        "try": 133,
         "catch": 13
       },
       "imports": [
         "std",
         "telemetry",
-        "transit_station_grpc"
+        "transit_station_grpc",
+        "transit_station_grpc_transactional"
       ]
     },
     "apps/transit-station-host/main.zig": {
@@ -20169,7 +20178,7 @@
           "client_streaming",
           "bidi"
         ],
-        "execute().Choice": [
+        "executeWithGate().Choice": [
           "response",
           "timeout"
         ]
@@ -20185,14 +20194,16 @@
         "Limits.validateDiagnostic()": "<inferred>",
         "Request.validate()": "<inferred>",
         "Request.validateDiagnostic()": "<inferred>",
+        "WriteGate.check()": "anyerror",
         "execute()": "<inferred>",
+        "executeWithGate()": "<inferred>",
         "ioCause()": "anyerror",
         "run()": "<inferred>",
         "timeout()": "<inferred>"
       },
-      "open_error_set_uses": 5,
+      "open_error_set_uses": 6,
       "propagation": {
-        "try": 25,
+        "try": 26,
         "catch": 10
       },
       "imports": [
@@ -42260,6 +42271,65 @@
         "transit_station_grpc"
       ]
     },
+    "packages/zig/transit-station-flight/src/transactional/Replay.zig": {
+      "errors": {
+        "FlightRemoteFailure": 1,
+        "FlightReplayFailed": 1,
+        "FlightWorkspaceTooSmall": 1,
+        "InvalidFlightCapture": 5,
+        "InvalidFlightIpc": 2,
+        "UnsupportedFlightType": 2
+      },
+      "outcomes": {
+        "Event": [
+          "schema",
+          "batch",
+          "complete"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "decode()": "<inferred>",
+        "next()": "<inferred>",
+        "open()": "<inferred>",
+        "writeHeader()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 18,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-flight/src/transactional/root.zig": {
+      "errors": {
+        "InvalidFlightDescriptor": 1,
+        "InvalidFlightTicket": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Call.prepareRequest()": "<inferred>",
+        "encoded()": "<inferred>",
+        "get()": "<inferred>",
+        "info()": "<inferred>",
+        "schema()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "Replay.zig",
+        "std",
+        "transit_flight",
+        "transit_station_grpc_transactional"
+      ]
+    },
     "packages/zig/transit-station-grpc/src/Batch.zig": {
       "errors": {
         "InvalidGrpcBatch": 2
@@ -42641,6 +42711,491 @@
         "transit_grpc"
       ]
     },
+    "packages/zig/transit-station-grpc/src/transactional/Batch.zig": {
+      "errors": {
+        "InvalidGrpcBatch": 5
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "decode()": "<inferred>",
+        "encode()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 7,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Capture.zig": {
+      "errors": {
+        "AuthorityUnavailable": 6,
+        "CaptureWorkBudget": 4,
+        "Conflict": 2,
+        "ExchangePublicationAborted": 2,
+        "ExchangeStillOpen": 1,
+        "ExchangeUnavailable": 3,
+        "ExpiredReconciliation": 1,
+        "GrpcCaptureClosed": 2,
+        "GrpcCaptureIncomplete": 1,
+        "GrpcExplicitTrustRequired": 1,
+        "GrpcFollowupNotSettled": 2,
+        "GrpcReplayGap": 1,
+        "GrpcRequestTooLarge": 1,
+        "IncompleteExchange": 1,
+        "InjectedCaptureFailure": 1,
+        "InvalidExchangeHead": 2,
+        "InvalidGrpcCapture": 6,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "ResponseSink.appendKind()": "<inferred>",
+        "ResponseSink.emitEvent()": "<inferred>",
+        "ResponseSink.finish()": "<inferred>",
+        "ResponseSink.sealResponse()": "<inferred>",
+        "loadParentPolicy()": "<inferred>",
+        "prepareRequest()": "<inferred>",
+        "releaseFollowupHold()": "<inferred>",
+        "requestWitness()": "<inferred>",
+        "responseWitness()": "<inferred>",
+        "runHoldStep()": "<inferred>",
+        "runStoreStep()": "<inferred>",
+        "trustDigest()": "<inferred>"
+      },
+      "open_error_set_uses": 2,
+      "propagation": {
+        "try": 87,
+        "catch": 5
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Executor.zig": {
+      "errors": {
+        "ActorIdentityConflict": 2,
+        "ActorInputUnavailable": 1,
+        "AuthorityUnavailable": 3,
+        "CaptureWorkBudget": 15,
+        "Conflict": 2,
+        "DuplicateGrpcCredential": 1,
+        "EffectSourceConflict": 3,
+        "ExchangeClosed": 2,
+        "ExchangePublicationAborted": 2,
+        "ExchangePublicationUnresolved": 3,
+        "ExchangeRetired": 2,
+        "ExchangeUnavailable": 4,
+        "ExpiredReconciliation": 4,
+        "FileNotFound": 1,
+        "GrpcBudgetExceeded": 1,
+        "GrpcCredentialCapacity": 1,
+        "GrpcCredentialCaptureForbidden": 1,
+        "GrpcCredentialNotGranted": 1,
+        "GrpcCredentialReferenceRequired": 1,
+        "GrpcCredentialRequiresTls": 1,
+        "GrpcEndpointChanged": 3,
+        "GrpcExplicitTrustRequired": 1,
+        "GrpcFollowupChanged": 1,
+        "GrpcFollowupNotGranted": 1,
+        "GrpcFollowupNotSettled": 2,
+        "GrpcReplayGap": 5,
+        "GrpcRequestChanged": 1,
+        "GrpcRequestNotGranted": 1,
+        "GrpcRequestTooLarge": 1,
+        "IncompleteExchange": 1,
+        "InvalidExchangeAttempt": 2,
+        "InvalidExchangeLineage": 2,
+        "InvalidExchangeOutcome": 2,
+        "InvalidExchangeProgress": 10,
+        "InvalidGrpcBatch": 1,
+        "InvalidGrpcCapture": 7,
+        "InvalidGrpcCredential": 1,
+        "InvalidGrpcEndpoint": 1,
+        "InvalidGrpcIdempotencyKey": 1,
+        "InvalidGrpcIntent": 1,
+        "InvalidGrpcLimits": 1,
+        "InvalidGrpcMetadata": 1,
+        "InvalidGrpcOutcome": 1,
+        "InvalidGrpcPolicy": 1,
+        "InvalidGrpcRequest": 1,
+        "InvalidGrpcSecret": 1,
+        "InvalidGrpcShape": 1,
+        "NonCanonicalGrpcPolicy": 1,
+        "NonCanonicalGrpcRequest": 1,
+        "ProcessTerminated": 1,
+        "QueueClaimTimeout": 1,
+        "Rejected": 5,
+        "StaleGeneration": 1,
+        "TransactionAborted": 1
+      },
+      "outcomes": {
+        "Fault": [
+          "none",
+          "stop_after_link",
+          "stop_after_pending",
+          "stop_after_admit_no_ack",
+          "stop_after_admit",
+          "stop_after_dispatch",
+          "fail_capture_after_first_chunk",
+          "stop_after_response_seal",
+          "stop_after_observe",
+          "stop_after_outcome_before_reply"
+        ],
+        "ObservedWitness.half_closed": [
+          "no",
+          "yes"
+        ],
+        "OutcomeSummary.disposition": [
+          "observed",
+          "not_dispatched",
+          "closed_unknown",
+          "cancelled",
+          "paused"
+        ],
+        "StepResult": [
+          "idle",
+          "paused",
+          "settled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "GateContext.check()": "<inferred>",
+        "ObservedWitness.validate()": "<inferred>",
+        "buildUnlinkChanges()": "<inferred>",
+        "claimOutboxOne()": "<inferred>",
+        "commitCorrelatedCompletion()": "<inferred>",
+        "dynamicOpId()": "<inferred>",
+        "extractSealedResponseCompletion()": "<inferred>",
+        "linkActive()": "<inferred>",
+        "loadCapturedRequest()": "<inferred>",
+        "maybeReleaseFollowupHold()": "<inferred>",
+        "nextNativeSequence()": "<inferred>",
+        "openPinnedReader()": "<inferred>",
+        "processNode()": "<inferred>",
+        "queryEffect()": "<inferred>",
+        "queryProcess()": "<inferred>",
+        "readActiveHead()": "<inferred>",
+        "readActiveNode()": "<inferred>",
+        "recoverPendingTokens()": "<inferred>",
+        "runLifecycleStage()": "<inferred>",
+        "settleAndReleaseClaim()": "<inferred>",
+        "stepOnce()": "<inferred>",
+        "stepOnceAttempt()": "<inferred>",
+        "submitNative()": "<inferred>",
+        "unlinkActiveDirect()": "<inferred>",
+        "updateActiveNode()": "<inferred>",
+        "validateCapturedRequest()": "<inferred>",
+        "waitClaimOutboxForCapture()": "<inferred>"
+      },
+      "open_error_set_uses": 3,
+      "propagation": {
+        "try": 238,
+        "catch": 6
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Intent.zig": {
+      "errors": {
+        "ActorIdentityConflict": 1,
+        "CorrelationAlreadyUsed": 1,
+        "DataIdentityConflict": 1,
+        "DuplicateGrpcCredential": 1,
+        "GrpcCredentialCapacity": 2,
+        "GrpcCredentialNotGranted": 3,
+        "GrpcCredentialReferenceRequired": 1,
+        "GrpcCredentialRequiresTls": 1,
+        "GrpcRequestNotGranted": 5,
+        "IncompatibleDefinition": 5,
+        "InvalidCorrelation": 1,
+        "InvalidExchangeLineage": 1,
+        "InvalidExchangeWitness": 2,
+        "InvalidGrpcCredential": 2,
+        "InvalidGrpcIntent": 2,
+        "InvalidGrpcOutcome": 6,
+        "TransactionIdentityConflict": 1,
+        "WrongExchangeProtocol": 2
+      },
+      "outcomes": {
+        "Disposition": [
+          "observed",
+          "not_dispatched",
+          "closed_unknown"
+        ],
+        "FailureRecord.reason": [
+          "not_dispatched",
+          "closed_unknown",
+          "cancelled"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "ActiveHead.validate()": "<inferred>",
+        "ActiveNode.validate()": "<inferred>",
+        "Completion.decodeOwned()": "<inferred>",
+        "Completion.encodeAlloc()": "<inferred>",
+        "Completion.validate()": "<inferred>",
+        "FailureRecord.validate()": "<inferred>",
+        "FollowupSpec.validateForChild()": "<inferred>",
+        "PendingCompletionTx.validate()": "<inferred>",
+        "Record.decodeOwned()": "<inferred>",
+        "Record.encodeAlloc()": "<inferred>",
+        "Record.validate()": "<inferred>",
+        "Scope.validateRequest()": "<inferred>",
+        "Secrets.resolve()": "<inferred>",
+        "Secrets.toPolicyCredentials()": "<inferred>",
+        "Secrets.validateGranted()": "<inferred>",
+        "Secrets.validateMetadataReferences()": "<inferred>",
+        "activeHeadKey()": "<inferred>",
+        "activeNodeKey()": "<inferred>",
+        "emitInTurn()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 42,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Metadata.zig": {
+      "errors": {
+        "GrpcBudgetExceeded": 2,
+        "InvalidGrpcMetadata": 17
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "capture()": "<inferred>",
+        "decode()": "<inferred>",
+        "validateField()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 10,
+        "catch": 2
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Policy.zig": {
+      "errors": {
+        "DuplicateGrpcCredential": 1,
+        "GrpcCredentialCaptureForbidden": 2,
+        "GrpcCredentialNotGranted": 2,
+        "GrpcCredentialReferenceRequired": 2,
+        "GrpcCredentialRequiresTls": 2,
+        "GrpcEndpointChanged": 5,
+        "GrpcExplicitTrustRequired": 1,
+        "GrpcFollowupChanged": 1,
+        "GrpcFollowupNotGranted": 4,
+        "GrpcRequestChanged": 2,
+        "GrpcRequestNotGranted": 3,
+        "IncompatibleDefinition": 1,
+        "InvalidGrpcIdempotencyKey": 4,
+        "InvalidGrpcPolicy": 4,
+        "NonCanonicalGrpcPolicy": 1,
+        "NonCanonicalGrpcRequest": 1
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "Prepared.encodeAlloc()": "<inferred>",
+        "Prepared.validate()": "<inferred>",
+        "Prepared.validateRequest()": "<inferred>",
+        "Prepared.verifyEndpoint()": "<inferred>",
+        "Reference.validate()": "<inferred>",
+        "followup()": "<inferred>",
+        "parseOwned()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 17,
+        "catch": 0
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Replay.zig": {
+      "errors": {
+        "CaptureWorkBudget": 2,
+        "Conflict": 2,
+        "ExchangeRetired": 1,
+        "ExchangeUnavailable": 2,
+        "GrpcReplayFailed": 3,
+        "GrpcReplayGap": 31,
+        "IncompleteExchange": 2,
+        "InvalidGrpcCapture": 6,
+        "InvalidGrpcOutcome": 1,
+        "InvalidGrpcShape": 1,
+        "WrongExchangeProtocol": 1
+      },
+      "outcomes": {
+        "Policy": [
+          "captured",
+          "require_unredacted"
+        ],
+        "Validator.stage": [
+          "metadata",
+          "batch",
+          "endpoint",
+          "response",
+          "omission",
+          "completion",
+          "done"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Stream.closeActiveReader()": "<inferred>",
+        "Stream.next()": "<inferred>",
+        "Stream.open()": "<inferred>",
+        "Validator.checkMetadata()": "<inferred>",
+        "Validator.finish()": "<inferred>",
+        "Validator.maybeCompleteMessage()": "<inferred>",
+        "Validator.push()": "<inferred>",
+        "openDirectionReader()": "<inferred>",
+        "readExchange()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 37,
+        "catch": 2
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/Request.zig": {
+      "errors": {
+        "GrpcCredentialReferenceRequired": 1,
+        "GrpcMetadataCapacity": 1,
+        "GrpcSecretUnresolved": 1,
+        "InvalidGrpcMetadata": 4,
+        "InvalidGrpcRequest": 4,
+        "InvalidGrpcSecret": 2,
+        "NonCanonicalGrpcRequest": 1,
+        "OutOfMemory": 1
+      },
+      "outcomes": {
+        "Value": [
+          "literal",
+          "secret"
+        ],
+        "Wire.<struct>.value": [
+          "literal_hex",
+          "secret"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Resolver.resolve()": "anyerror",
+        "parse()": "<inferred>",
+        "provenance()": "<inferred>",
+        "render()": "<inferred>",
+        "validate()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 21,
+        "catch": 3
+      },
+      "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/codec.zig": {
+      "errors": {
+        "InvalidGrpcCapture": 2
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "decode()": "<inferred>",
+        "encode()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 3,
+        "catch": 0
+      },
+      "imports": [
+        "std",
+        "transit_exchange_storage"
+      ]
+    },
+    "packages/zig/transit-station-grpc/src/transactional/root.zig": {
+      "errors": {
+        "InvalidGrpcCapture": 5
+      },
+      "outcomes": {
+        "Completion.half_closed": [
+          "no",
+          "yes"
+        ],
+        "Kind": [
+          "request_metadata",
+          "request_batch",
+          "endpoint_policy",
+          "initial_metadata",
+          "response_message",
+          "response_body",
+          "half_close",
+          "trailers",
+          "timing",
+          "omission",
+          "completion"
+        ]
+      },
+      "error_sets": {},
+      "error_returns": {
+        "Completion.terminalCode()": "<inferred>",
+        "Completion.validate()": "<inferred>",
+        "HalfClose.validate()": "<inferred>",
+        "Message.validate()": "<inferred>",
+        "Omission.validate()": "<inferred>",
+        "Timing.validate()": "<inferred>"
+      },
+      "open_error_set_uses": 0,
+      "propagation": {
+        "try": 1,
+        "catch": 0
+      },
+      "imports": [
+        "Batch.zig",
+        "Capture.zig",
+        "Executor.zig",
+        "Intent.zig",
+        "Metadata.zig",
+        "Policy.zig",
+        "Replay.zig",
+        "Request.zig",
+        "codec.zig",
+        "station_transaction_internal",
+        "std",
+        "transit_exchange_storage",
+        "transit_grpc"
+      ]
+    },
     "packages/zig/transit-station-http/src/Inspection.zig": {
       "errors": {
         "ExchangeUnavailable": 1,
@@ -42981,7 +43536,7 @@
         "InvalidHttpTarget": 1,
         "ProcessTerminated": 1,
         "QueueClaimTimeout": 1,
-        "Rejected": 1,
+        "Rejected": 5,
         "StaleGeneration": 1,
         "TransactionAborted": 1,
         "UnsupportedHttpMethod": 1
@@ -43043,7 +43598,7 @@
       },
       "open_error_set_uses": 3,
       "propagation": {
-        "try": 226,
+        "try": 223,
         "catch": 6
       },
       "imports": [
