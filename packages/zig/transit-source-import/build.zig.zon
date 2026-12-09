@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.0-dev.2267+48abf1a34",
     .dependencies = .{
         .transit_data_client = .{ .path = "../transit-data-client" },
+        .transit_exchange = .{ .path = "../transit-exchange" },
         .transit_station_http = .{ .path = "../transit-station-http" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src" },

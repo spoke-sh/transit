@@ -324,6 +324,8 @@ source-capture:
     cd packages/zig/transit-source-import && zig build test
     cd packages/zig/transit-source-import && zig build process-fixture
     python3 -B tests/runner/launch.py tests/catalog/source_capture_process.py packages/zig/transit-source-import/zig-out/bin/transit-source-capture-fixture
+    zig build transit -Doptimize=ReleaseSafe
+    python3 -B tests/runner/launch.py tests/catalog/source_capture_process.py packages/zig/transit-source-import/zig-out/bin/transit-source-capture-transactional-fixture --server zig-out/bin/transit --artifact .cache/verification/source-capture/transactional-process.json
 
 # Offline records/recovery only; no installed worker or storage qualification.
 exchange-transactional:
