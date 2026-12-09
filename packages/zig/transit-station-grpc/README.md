@@ -140,3 +140,31 @@ claiming an unavailable member coordinate. These witnesses use the same validati
 path as ordinary parsing and preparation. Allocation and infrastructure failures
 do not become deterministic request rejection. An accepted request can retain the
 original preparation witness through the shared Exchange closure contract.
+
+## Private transactional gRPC module
+
+The package also exports the private `transit_station_grpc_transactional` module
+over `transit-grpc` (`executeWithGate`), `transit_exchange_storage` and
+`station_transaction_internal` for the
+[private transactional gRPC profile](../../../contracts/STATION_GRPC_V1.md#private-transactional-grpc-and-flight-profile):
+
+- `Capture` stages canonical `Request.provenance`, `GRB1` batch parts (including
+  0-byte empty protobuf messages) and canonical `Policy.Prepared` JSON into
+  declared KV/Stream storage, acquires `.caller` and explicit `.retry` followup
+  `.descendant` holds (`Holds` `.followup` `Lineage`), seals request and
+  streaming response transcripts (`GRH1`, `GRM1`, body parts, `GRS1`, `GRT1`,
+  `GRO1`, `GRC1`), and releases `.descendant` holds once followup children settle.
+- `Intent` commits `Intent.Record` and `Wait.Record` atomically inside the
+  caller's `DirectTransaction` and validates versioned secret bindings without
+  storing secret values or local secret paths in transcripts or diagnostics.
+- `Executor` recovers active captures across worker principal/generation rotation
+  and server `SIGKILL` replacement with native `courier` disabled, coordinates
+  committed-Queue `admit_effect` before `ACK` and separate `QueueRead.Release`,
+  executes single-attempt HTTP/2 RPCs across all four shapes with `WriteGate`
+  revalidation, settles `observed` (including non-OK gRPC statuses),
+  `closed_unknown` (never reconnecting or resending), `not_dispatched` and
+  `cancelled`, and atomically commits `Model.completed = true` with the
+  correlated `STE1` `.reply`.
+- `Replay` streams and validates sealed captures from pinned Stream/KV snapshots
+  with zero network or secret access. Public `transit_station_grpc` and the
+  language SDKs remain unchanged until coordinated consumer cutover.

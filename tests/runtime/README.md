@@ -10,7 +10,7 @@ and [contribution instructions](AGENTS.md).
 | Application publication, activation and real binaries | [application/](application/), [callers](application/callers.py), [work-items](application/work_items.py) |
 | Station turns, supervision, quota and lifetime | [station/](station/), [services](station/station_services.py), [lifetime](station/station_lifetime.py) |
 | Delivery readiness and physical fault schedules | [Readiness](delivery/courier_readiness.py), [Vortex](delivery/vortex.py), [receipt-loss control](delivery/vortex_proxy.py) |
-| Recorded HTTP/gRPC effects and outcomes | [effects/](effects/), [HTTP worker](effects/http_worker.py), [transactional HTTP](effects/http_transactional.py), [gRPC worker](effects/grpc_worker.py) |
+| Recorded HTTP/gRPC effects and outcomes | [effects/](effects/), [HTTP worker](effects/http_worker.py), [transactional HTTP](effects/http_transactional.py), [gRPC worker](effects/grpc_worker.py), [transactional gRPC](effects/grpc_transactional.py) |
 | Document publication, conflicts, tombstones and retained revisions | [Crash schedule](document/document.py), `just test::document-local` (local WAL/objects), `just test::document` (the native disk owner) |
 | Provider replacement and lost responses | [Upgrade schedule](deployment/runtime_upgrade.py) |
 | Core authority, effects and readiness over the native WAL | [Native core](core/), [effect proofs](effects/effects.zig), [outbox](delivery/outbox.zig) |
@@ -65,3 +65,28 @@ replies, worker principal/key and `generation` rotation (`101 -> 102 -> 101`),
 rejections (`not_dispatched`), unattempted caller termination (`cancelled`), and
 offline secretless `Replay` followed by `.caller` hold release and multi-principal
 retirement.
+
+## Installed transactional gRPC
+
+`just test grpc-transactional` builds `transit`, `transit-station-grpc-worker`
+(`profile: "transactional_grpc_v1"`) and [grpc_transactional.zig](effects/grpc_transactional.zig),
+then runs [grpc_transactional.py](effects/grpc_transactional.py) against a real
+`transit server` with `external.courier: false`, a receipt-dropping / secret-auditing
+HTTP proxy and an independent TLS `grpcio` peer across fresh disk installations
+for each schedule group. The internal transactional caller commits five KV keys,
+one `BYTEA` Table row, a 1,024-byte value, inbox `ACK`, journal, correlated
+`Wait.Record` and immutable gRPC outbox intent in one `DirectTransaction`. The
+schedule covers pre-commit caller `SIGKILL` rollback, all four gRPC shapes
+(`unary`, `server_streaming`, `client_streaming`, `bidi` with 0-byte empty
+protobuf messages), non-OK gRPC status `7` (`PERMISSION_DENIED`), dropped
+`admit_effect`/`observe`/completion replies, worker principal/key and
+`generation` rotation, `transit server` `SIGKILL` replacement, mid-flight
+`SIGKILL` (`closed_unknown` with zero resend), explicit idempotent `.retry`
+followup pinning its root exchange via a `.descendant` hold (`ExchangeDependency`
+until child settlement releases the hold), pre-admission policy and credential
+rejections (`not_dispatched`), unattempted caller termination (`cancelled`), and
+offline secretless `Replay` plus multi-principal `Retirement`. `just test flight-transactional`
+additionally runs [flight_transactional.py](../interfaces/flight/flight_transactional.py)
+against an independent TLS PyArrow Flight peer (`DoGet`, six batches / 41
+`int64`/null rows) and verifies typed Arrow replay after peer shutdown, secret
+removal and `transit server` `SIGKILL` restart.

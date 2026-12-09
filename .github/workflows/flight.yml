@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .cache/verification
-          for task in flight-metadata flight flight-faults flight-outbound; do
+          for task in flight-metadata flight flight-faults flight-outbound flight-transactional; do
             started=$(date +%s)
             nix develop .#flight --command just "test::$task" 2>&1 | tee ".cache/verification/$task.log"
             elapsed=$(( $(date +%s) - started ))

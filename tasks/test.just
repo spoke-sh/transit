@@ -324,6 +324,8 @@ source-capture:
     cd packages/zig/transit-source-import && zig build test
     cd packages/zig/transit-source-import && zig build process-fixture
     python3 -B tests/runner/launch.py tests/catalog/source_capture_process.py packages/zig/transit-source-import/zig-out/bin/transit-source-capture-fixture
+    zig build transit -Doptimize=ReleaseSafe
+    python3 -B tests/runner/launch.py tests/catalog/source_capture_process.py packages/zig/transit-source-import/zig-out/bin/transit-source-capture-transactional-fixture --server zig-out/bin/transit --artifact .cache/verification/source-capture/transactional-process.json
 
 # Offline records/recovery only; no installed worker or storage qualification.
 exchange-transactional:
@@ -994,6 +996,10 @@ grpc-faults:
 http-transactional:
     zig build test-http-transactional -Doptimize=ReleaseSafe
 
+# Installed transactional caller, transit server (courier=false), all 4 RPC shapes and retry followups.
+grpc-transactional:
+    zig build test-grpc-transactional -Doptimize=ReleaseSafe
+
 # Focus the finite work cutoff and bounded closure while the RPC remains active.
 grpc-control:
     zig build test-grpc-worker -Dgrpc-control=true
@@ -1061,6 +1067,9 @@ flight-placement profile:
 
 flight-outbound:
     nix develop .#flight --command zig build test-flight-outbound -Doptimize=ReleaseSafe
+
+flight-transactional:
+    nix develop .#flight --command zig build test-flight-transactional -Doptimize=ReleaseSafe
 
 # Embedded application editor, real operator signatures and recovery.
 application-browser:

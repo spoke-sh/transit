@@ -23,12 +23,14 @@ dispatch remains unfinished. See the
 [application sink contract](../../../contracts/SOURCE_V1.md#application-http-sinks).
 
 The [sealed HTTP import component](../../../packages/zig/transit-source-import/README.md)
-can retain an already complete, authenticated Exchange and copy its raw response
-into destination-owned [SOURCE capture storage](streams.md#owned-source-captures).
+can retain an already complete, authenticated Exchange or private transactional
+HTTP capture and copy its raw response into destination-owned
+[SOURCE capture storage](streams.md#owned-source-captures).
 It verifies complete HTTP coverage, status, body length and SHA-256 before
 publication, records the original destination outcome before releasing its hold,
 and performs no network dispatch. This component seam does not activate SQL
-SOURCE declarations or install an upload endpoint.
+SOURCE declarations or install an upload endpoint. See the
+[private transactional sealed HTTP handoff contract](../../../contracts/SOURCE_V1.md#private-transactional-sealed-http-handoff).
 
 ## Intent, attempt and outcome
 
@@ -144,9 +146,20 @@ deployments with embedded native `courier` disabled. See the
 [private transactional HTTP contract](../../../contracts/STATION_HTTP_V1.md#private-transactional-http-profile)
 for exact request/intent commitment, recovery across worker rotation and server
 replacement, `observed` / `closed_unknown` / `not_dispatched` / `cancelled`
-boundaries and offline replay. Public language SDKs and the finite RPC and
-outbound Flight workers remain on the native-turn Exchange profile until
-coordinated public consumer cutover.
+boundaries and offline replay.
+
+The private [transactional gRPC connector](../../../packages/zig/transit-station-grpc/README.md#private-transactional-grpc-module),
+[gRPC worker transactional profile](../../../apps/transit-station-grpc-worker/README.md#private-transactional-grpc-profile)
+and [transactional outbound Flight replay module](../../../packages/zig/transit-station-flight/README.md#private-transactional-flight-module)
+compose the same capture storage and committed-Queue effect admission across all
+four RPC shapes, post-connect HTTP/2 `WriteGate` revalidation, non-OK RPC status
+observation, explicit idempotent `.retry` followups with `.descendant` holds
+blocking premature root retirement, and network-free / secretless protobuf and
+Arrow `DoGet` replay against external-worker server deployments with embedded
+native `courier` disabled. See the
+[private transactional gRPC and Flight contract](../../../contracts/STATION_GRPC_V1.md#private-transactional-grpc-and-flight-profile).
+Public language SDKs and the public finite connector interfaces remain on the
+native-turn Exchange profile until coordinated public consumer cutover.
 
 ## Capture and publication
 

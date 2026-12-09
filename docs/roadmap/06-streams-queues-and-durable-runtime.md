@@ -8,19 +8,19 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E4's finite RPC, Flight and SOURCE migration](#e4-migrate-finite-rpc-flight-and-source-consumers)
-and [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners)
+**Next delivery:** implement [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners)
 atop the completed **Checkpoint 1** foundation (E1 committed-Queue admission,
-E2 transactional capture/holds/retirement `E2.1`–`E2.3`, and
-[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)).
+E2 transactional capture/holds/retirement `E2.1`–`E2.3`,
+[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey))
+and [E4's finite RPC, Flight and SOURCE consumer migration](#e4-migrate-finite-rpc-flight-and-source-consumers).
 The [execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
 define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1, E2 (`E2.1`–`E2.3`) and E3 (Checkpoint 1) are implemented and qualified on
-local disk; E4–E6, F, G and H remain (9–11 review units).
-Re-estimate E4–F against actual review capacity and the M7 handoff. Subtasks
+E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1) and E4 are implemented and qualified on
+local disk; E5, E6, F, G and H remain (8–10 review units).
+Re-estimate E5–F against actual review capacity and the M7 handoff. Subtasks
 below do not imply equal-sized PRs or elapsed-time estimates.
 
 **Completion blockers:** F requires M7's direct Document lifecycle, common-decision
@@ -1765,12 +1765,12 @@ This is the first end-to-end checkpoint and the basis for re-estimating E4–F.
 Owners: `transit-station-grpc`, the RPC worker, `transit-station-flight` and
 `transit-source-import`. Enter after E3 qualifies the shared lifecycle.
 
-- [ ] Port all four finite RPC shapes and outbound Flight to E2's shared
+- [x] Port all four finite RPC shapes and outbound Flight to E2's shared
   capture/diagnostic/hold interfaces while preserving frozen outgoing batches,
   exact status/half-close evidence, explicit followup policy and no reconnect or
   prefix resend. Run the actual workers against independent peers; Flight replay
   must work with peer and credentials unavailable.
-- [ ] Move SOURCE import's retained Exchange input and hold operations to the
+- [x] Move SOURCE import's retained Exchange input and hold operations to the
   replacement. Preserve original publication, cancellation, release and bounded
   two-pass verification across faults. The importer still dispatches no network
   work; this unit does not add automatic SOURCE polling or activation.
@@ -2230,11 +2230,11 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 3 | [Checkpoint 1 (E1–E3) complete; E4–E6 remain](#e1e6-connector-and-query-units) |
+| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 2 | [E1–E4 complete; E5–E6 remain](#e1e6-connector-and-query-units) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **9–11** | Re-estimate E4–F against M7 handoff |
+| **Total** | | Remaining M6 review scope, excluding M7 implementation | **8–10** | Re-estimate E5–F against M7 handoff |
 
 ---
 
@@ -2326,9 +2326,50 @@ close **Checkpoint 1: One recoverable HTTP effect** without changing
   mid-flight `SIGKILL` after peer receipt (`closed_unknown` with zero resend),
   pre-admission policy and credential rejections (`not_dispatched`), unattempted
   caller termination (`cancelled`), and offline secretless `Replay.readExchange`
-  followed by `.caller` hold release and multi-principal pin retirement. E4
-  (finite RPC, Flight and SOURCE import) and E5 (retained Query consumers and
-  query-host courier retirement) are next.
+  followed by `.caller` hold release and multi-principal pin retirement.
+
+### E4 finite RPC, Flight and SOURCE consumer migration
+
+[Private transactional gRPC](../../packages/zig/transit-station-grpc/src/transactional/root.zig),
+[`transit-grpc` `WriteGate`](../../packages/zig/transit-grpc/src/root.zig),
+[`transit-station-grpc-worker`](../../apps/transit-station-grpc-worker/main.zig)
+(`profile: "transactional_grpc_v1"`),
+[private transactional Flight replay](../../packages/zig/transit-station-flight/src/transactional/root.zig),
+[private transactional SOURCE import](../../packages/zig/transit-source-import/src/transactional.zig),
+[`just test::grpc-transactional`](../../tests/runtime/effects/grpc_transactional.py),
+[`just test::flight-transactional`](../../tests/interfaces/flight/flight_transactional.py)
+and [`just test::source-capture`](../../tests/catalog/source_capture_process.py)
+complete Unit E4 without changing `Growth.current_definition` or churning the 11
+public language SDKs before Unit F:
+
+- `transit_station_grpc_transactional` and `transit-station-grpc-worker`
+  (`transactional_grpc_v1`) stage canonical `Request.provenance`, `GRB1` batch
+  parts (including 0-byte empty protobuf messages) and canonical
+  `Policy.Prepared` JSON over `transit_exchange_storage`, commit `Intent.Record`
+  atomically with five KV keys, one `BYTEA` Table row, a 1,024-byte value, inbox
+  `ACK`, journal and `Wait.Record`, enforce post-connect HTTP/2 `WriteGate`
+  revalidation and private secret resolution, capture `GRH1`/`GRM1`/body
+  parts/`GRS1`/`GRT1`/`GRO1`/`GRC1` across all four shapes (`unary`,
+  `server_streaming`, `client_streaming`, `bidi`) and non-OK status `7`
+  (`PERMISSION_DENIED`), recover across dropped `admit_effect`/`observe`/completion
+  replies, worker rotation and `transit server` `SIGKILL` replacement with
+  `external.courier: false`, settle `closed_unknown` with zero resend, and pin
+  root captures via `.descendant` holds during explicit idempotent `.retry`
+  followups (`ExchangeDependency` until child completion releases the hold).
+- `transit_station_flight_transactional` executes TLS PyArrow `DoGet` through
+  the real `transactional_grpc_v1` worker and reconstructs all six Arrow IPC
+  batches / 41 full-width `int64`/null rows after peer shutdown, secret deletion
+  and `transit server` `SIGKILL` restart, followed by `.caller` hold release and
+  capture retirement.
+- `transit_source_import_transactional` (`SHT1` / `SHTP`) streams sealed
+  `transit_exchange_storage` HTTP captures through two bounded passes and an
+  independent `.consumer` `StreamRead` hold into protected `source_capture`
+  Stream storage, surviving 7 `SIGKILL` boundaries (`reservation`, `hold`,
+  `readiness`, `seal`, `decision`, `release_pending`, `release_accepted`) on a
+  4 MiB capture against a live `transit server` (`external.courier: false`)
+  within the 7 MiB data and 2 MiB adapter memory budgets while leaving SQL
+  `SOURCE` polling and activation uninstalled. E5 (retained Query jobs and
+  query-host courier retirement) is next.
 
 ### Delivered foundation and remaining gaps
 

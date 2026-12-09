@@ -1133,7 +1133,10 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
         if (effect.phase == .pending) {
             const proc = try self.queryProcess(intent.original.caller);
             if (self.isProcessTerminal(proc)) {
-                _ = try self.submitNative(.{ .cancel_effect = .{ .pid = intent.original.caller, .effect = effect.id } });
+                if (self.submitNative(.{ .cancel_effect = .{ .pid = intent.original.caller, .effect = effect.id } })) |_| {} else |cancel_err| {
+                    if (!(cancel_err == error.Rejected and self.config.client.authority.last_rejection == .AttemptAlreadyAuthorized))
+                        return cancel_err;
+                }
                 effect = (try self.queryEffect(intent.original.caller, pending.commitment.key, effect_id)).?;
             } else {
                 const loaded_req = try self.loadCapturedRequest(arena, &store, snap, intent.original);
@@ -1272,22 +1275,30 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                 } });
                 if (obs_res) |_| {} else |obs_err| {
                     if (obs_err == error.Rejected and self.config.client.authority.last_rejection == .DeadlineExpired) {
-                        _ = try self.submitNative(.{ .close_effect = .{
+                        if (self.submitNative(.{ .close_effect = .{
                             .pid = intent.original.caller,
                             .effect = effect.id,
                             .attempt = effect.attempt.?,
                             .reason = .deadline,
-                        } });
-                    } else return obs_err;
+                        } })) |_| {} else |close_err| {
+                            if (!(close_err == error.Rejected and self.config.client.authority.last_rejection == .ReconciliationClosed))
+                                return close_err;
+                        }
+                    } else if (!(obs_err == error.Rejected and self.config.client.authority.last_rejection == .ReconciliationClosed)) {
+                        return obs_err;
+                    }
                 }
             } else {
                 // Never repeat an authorized attempt whose response capture is incomplete.
-                _ = try self.submitNative(.{ .close_effect = .{
+                if (self.submitNative(.{ .close_effect = .{
                     .pid = intent.original.caller,
                     .effect = effect.id,
                     .attempt = effect.attempt.?,
                     .reason = .abandoned,
-                } });
+                } })) |_| {} else |close_err| {
+                    if (!(close_err == error.Rejected and self.config.client.authority.last_rejection == .ReconciliationClosed))
+                        return close_err;
+                }
             }
             effect = (try self.queryEffect(intent.original.caller, pending.commitment.key, effect_id)).?;
         }

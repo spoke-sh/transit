@@ -416,3 +416,37 @@ serialized owner; it retains the plan without inventing a transaction decision.
 A saved transaction binding requires ordinary recovery. Revocation, missing
 observations and timeouts never establish an abort. This component supplies no
 installed mutation route, SQL import verb or SOURCE activation.
+
+### Private transactional sealed HTTP handoff
+
+The private `transit_source_import_transactional` module ports the sealed HTTP
+handoff onto
+[transactional Exchange capture storage](STATION_EXCHANGE_V1.md#transactional-capture-publication-recovery-and-retirement)
+(`Store`, `Holds` `.consumer` and `Reader`) and
+`transit_station_http_transactional.Replay.Validator` without native-turn
+`Exchange` reads or holds:
+
+- `Saved` (`SHT1`) binds the exact `SOURCE`, `CONNECTION` and destination Stream
+  definitions, `Source.Poll` and same-scope native attempt, sealed request and
+  response witnesses, consumer hold token/holder/cut, candidate and protected
+  Stream publication tokens, and finite two-pass byte/part budgets. Every
+  persisted record requires the current contract `definition` with no missing-field
+  default.
+- `Journal` (`SHTP`) reserves `SHT1` in `SOR1` before `Origin.retain` acquires an
+  independent `.consumer` `StreamRead` hold on the upstream capture Stream,
+  leaving any upstream `.caller` hold undisturbed and blocking premature upstream
+  `Retirement` with `ExchangeDependency`.
+- `Importer` preserves the 16 MiB per-importer reservation inside the 64 MiB
+  `Capture.Admission` ceiling, 2 MiB adapter `scratch` budget, 64 KiB upload
+  staging buffer and 256-chunk step bound. Pass 1 streams verified request and
+  response chunks through `Reader` and `Replay.Validator` to freeze HTTP status,
+  whole-body length/SHA-256 and `HTC1` terminal evidence; Pass 2 streams the
+  capture again, uploads sequential 64 KiB candidate chunks, rechecks exact
+  evidence equality, seals the paged manifest and commits the `source_capture`
+  Stream transaction before `Origin.release` releases the `.consumer` hold.
+- Interrupted imports recover across lost replies and process replacement at
+  `reservation`, `hold`, `readiness`, `seal`, `decision`, `release_pending` and
+  `release_accepted` boundaries without re-appending duplicate Stream rows,
+  resetting charged pass work or performing network dispatch. Public
+  `transit_source_import` remains unchanged until coordinated consumer cutover;
+  SQL `SOURCE` polling and activation remain uninstalled.

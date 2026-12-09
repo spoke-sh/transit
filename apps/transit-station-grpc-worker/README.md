@@ -68,3 +68,19 @@ publication. A retired caller's route is permanent; a new PID cannot receive it.
 The exact schedules and timings are in the [test guide](../../tests/README.md).
 `just test::grpc-control` runs the finite work-cutoff and blocked-peer closure
 portion in its own disposable disk installation.
+
+## Private transactional gRPC profile
+
+Setting `"profile": "transactional_grpc_v1"` in the worker configuration runs
+`transit_station_grpc_transactional.Executor` in `step`, `drain` or `service`
+mode over signed `DirectTableClient` and native authority clients (`transit server`
+with `external.courier: false`), without native actor turns or activation markers.
+`just test::grpc-transactional` exercises all four gRPC shapes, non-OK status
+observation, pre-commit caller `SIGKILL` rollback, dropped `admit_effect` /
+`observe` / completion-settlement replies, worker principal/generation rotation,
+`transit server` `SIGKILL` replacement, mid-flight `SIGKILL` (`closed_unknown`
+with zero resend), explicit idempotent `.retry` followup with `.descendant`
+hold blocking premature root retirement, pre-admission policy/credential
+`not_dispatched`, unattempted caller termination (`cancelled`), and offline
+secretless `Replay` plus multi-principal `Retirement`. All existing finite modes
+remain unchanged when `"profile"` is omitted or `"legacy"`.

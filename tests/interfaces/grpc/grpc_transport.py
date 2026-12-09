@@ -78,8 +78,11 @@ with tempfile.TemporaryDirectory(prefix="transit-grpc-") as work:
             result = json.loads(subprocess.check_output([sys.argv[1], str(port), "/test.Peer/" + method, str(shape), str(cert)], timeout=10))
             if error is None: assert result["status"] == 7 and result["received"] == 0 and result["capture_complete"], result
             else: assert result.get("error") == error, (method, result)
+        for gate_mode, expected_error in (("refuse", "GrpcGateRefused"), ("timeout", "GrpcOutcomeUnknown")):
+            result = json.loads(subprocess.check_output([sys.argv[1], str(port), "/test.Peer/Unary", "1", str(cert), gate_mode], timeout=10))
+            assert result == dict(error=expected_error, received=0, gate_joined=True), (gate_mode, result)
         assert applications == ["unary", "server", "client", "bidi", "failed", "stall", "oversized", "server"], applications
         verify(sys.argv[1], cert, key, payload)
-        print("gRPC transport: all four shapes, duplex binary messages, duplicate/binary metadata, trailers, non-OK status, deadlines, finite budgets and pure capture/replay passed; eight calls, no redial/retry.")
+        print("gRPC transport: all four shapes, duplex binary messages, WriteGate refusal/timeout with zero RPC frames, duplicate/binary metadata, trailers, non-OK status, deadlines, finite budgets and pure capture/replay passed; eight calls, no redial/retry.")
     finally:
         server.stop(0).wait(timeout=5); pool.shutdown(wait=True)
