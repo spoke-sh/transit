@@ -216,7 +216,10 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
             .optimize = optimize,
             .imports = &.{.{ .name = "transit_query", .module = query.module("transit_query") }},
         }) });
-        if (comptime std.mem.eql(u8, entry[0], "transit-query-host")) app.root_module.addImport("transit_serving", serving.module("transit_serving"));
+        if (comptime std.mem.eql(u8, entry[0], "transit-query-host")) {
+            app.root_module.addImport("transit_serving", serving.module("transit_serving"));
+            app.root_module.addImport("transit_query_transactional", query.module("transit_query_transactional"));
+        }
         app.root_module.addImport("transit_catalog", catalog.module("transit_catalog"));
         if (comptime std.mem.eql(u8, entry[0], "transit")) {
             app.root_module.addImport("transit_test", b.dependency("transit_test", .{ .target = target, .optimize = optimize }).module("transit_test"));
