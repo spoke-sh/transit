@@ -25,6 +25,16 @@ pub fn guard(self: Self, subject: a.Subject) !a.Guard {
     return result;
 }
 
+pub fn kvGuard(self: Self, subject: a.Subject) !a.Guard {
+    try self.validate();
+    var result: a.Guard = .{ .subject = subject, .requirements = @splat(null) };
+    result.requirements[0] = .{ .object = c.TableAuthority.reference(self.database), .privileges = c.TableAuthority.connect };
+    result.requirements[1] = .{ .object = c.TableAuthority.reference(self.schema), .privileges = c.TableAuthority.usage };
+    result.requirements[2] = .{ .object = c.TableAuthority.reference(self.table), .privileges = c.KVAuthority.read };
+    try result.validate();
+    return result;
+}
+
 test "direct read authority guards the same database namespace and Table at publication" {
     const t = std.testing;
     const authority: Self = .{ .database = 11, .schema = 12, .table = 13 };
@@ -40,5 +50,9 @@ test "direct read authority guards the same database namespace and Table at publ
         try t.expectEqual(.all, requirement.?.access);
         try t.expectEqual(@as(u64, 1), requirement.?.privileges);
     }
+    const kv_required = try authority.kvGuard(subject);
+    try t.expectEqual(c.TableAuthority.connect, kv_required.requirements[0].?.privileges);
+    try t.expectEqual(c.TableAuthority.usage, kv_required.requirements[1].?.privileges);
+    try t.expectEqual(c.KVAuthority.read, kv_required.requirements[2].?.privileges);
     try t.expectError(error.InvalidCatalogConfiguration, (Self{ .database = 11, .schema = 12, .table = 11 }).guard(subject));
 }

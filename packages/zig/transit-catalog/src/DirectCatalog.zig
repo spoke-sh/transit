@@ -7360,6 +7360,14 @@ pub fn kvReady(self: *Self, object: d.Object, current: P.Guard) !void {
     if (try self.pending(object.object, current)) return error.CatalogObjectBusy;
 }
 
+pub fn kvSourceAuthority(self: *Self, access: *const KVAccess) !c.DirectReadAuthority {
+    const namespace = try self.authorizationSchema(access.view.properties.namespace);
+    const result: c.DirectReadAuthority = .{ .database = self.config().authority.database, .schema = namespace.authorization, .table = access.view.properties.authorization };
+    try result.validate();
+    try check(access.current);
+    return result;
+}
+
 const SnapshotAccess = struct { view: View, current: P.Guard };
 pub const StorageObservation = struct {
     interpretation: s.TableDeclaration.Stored,

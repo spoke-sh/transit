@@ -38,6 +38,28 @@ pub const Value = struct {
     }
 };
 
+pub const ScanPage = struct {
+    source: SnapshotHandle,
+    interpretation: @import("TableDeclaration.zig").Stored,
+    accepted: d.Position,
+    changed_lsn: u64,
+    total_rows: u64,
+    rows: [8]?Value = @splat(null),
+    count: u8 = 0,
+    encoded_bytes: u32 = 0,
+    next: ?[]u8 = null,
+    allocator: std.mem.Allocator = undefined,
+
+    pub fn key(self: *const ScanPage, index: usize) []const u8 {
+        return self.rows[index].?.storage.row().cells[0].value.atom.bytes;
+    }
+    pub fn deinit(self: *ScanPage) void {
+        for (&self.rows) |*slot| if (slot.*) |*value| value.deinit();
+        if (self.next) |after_key| self.allocator.free(after_key);
+        self.* = undefined;
+    }
+};
+
 /// Exposed to database composition, including the shared transaction owner.
 /// Public adapters use this type's key/value operations and authorization.
 storage: P,
@@ -144,4 +166,60 @@ pub fn readSnapshot(self: *Self, allocator: std.mem.Allocator, source: SnapshotH
 
 pub fn releaseSnapshot(self: *Self, source: SnapshotHandle, guard: Guard) !void {
     return self.storage.releaseSnapshot(source, guard);
+}
+
+pub fn scanSnapshot(self: *Self, allocator: std.mem.Allocator, source: SnapshotHandle, prefix: []const u8, after: ?[]const u8, limits: P.ReadLimits, guard: Guard) !ScanPage {
+    if (prefix.len > max_key_bytes) return error.InvalidKVKey;
+    var lower_buf: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    var upper_buf: [f.Collation.max_sort_key_bytes]u8 = undefined;
+    var next_prefix_buf: [max_key_bytes]u8 = undefined;
+    const lower_bound: ?P.KeyRange.Bound = if (after) |cursor_key| blk: {
+        if (cursor_key.len == 0 or cursor_key.len > max_key_bytes) return error.InvalidKVKey;
+        if (prefix.len > 0 and !std.mem.startsWith(u8, cursor_key, prefix)) return error.InvalidKVCursor;
+        const encoded_after = try encodeKey(cursor_key, &lower_buf);
+        var present = (try self.storage.readSnapshot(allocator, source, encoded_after, guard)) orelse return error.InvalidKVCursor;
+        present.deinit();
+        break :blk .{ .key = encoded_after, .inclusive = false };
+    } else if (prefix.len > 0) .{ .key = try encodeKey(prefix, &lower_buf), .inclusive = true } else null;
+    const upper_bound: ?P.KeyRange.Bound = blk: {
+        if (prefix.len == 0) break :blk null;
+        var idx: usize = prefix.len;
+        while (idx > 0) {
+            idx -= 1;
+            if (prefix[idx] < 0xFF) {
+                @memcpy(next_prefix_buf[0 .. idx + 1], prefix[0 .. idx + 1]);
+                next_prefix_buf[idx] += 1;
+                break :blk .{ .key = try encodeKey(next_prefix_buf[0 .. idx + 1], &upper_buf), .inclusive = false };
+            }
+        }
+        break :blk null;
+    };
+    var raw = try self.storage.rangeSnapshot(allocator, source, .{ .lower = lower_bound, .upper = upper_bound }, null, limits, guard);
+    defer raw.deinit();
+    var result: ScanPage = .{
+        .source = raw.source,
+        .interpretation = raw.interpretation,
+        .accepted = raw.accepted,
+        .changed_lsn = raw.changed_lsn,
+        .total_rows = raw.total_rows,
+        .count = raw.count,
+        .encoded_bytes = raw.encoded_bytes,
+        .allocator = allocator,
+    };
+    errdefer result.deinit();
+    var previous: ?[]const u8 = after;
+    for (0..raw.count) |i| {
+        const owned = raw.rows[i].?;
+        raw.rows[i] = null;
+        result.rows[i] = .{ .storage = owned };
+        const raw_key = result.key(i);
+        if (!std.mem.startsWith(u8, raw_key, prefix)) return error.InvalidKVKey;
+        if (previous) |prev| if (std.mem.order(u8, prev, raw_key) != .lt) return error.InvalidKVCursor;
+        previous = raw_key;
+    }
+    if (raw.next != null) {
+        if (result.count == 0) return error.InvalidKVCursor;
+        result.next = try allocator.dupe(u8, result.key(result.count - 1));
+    }
+    return result;
 }

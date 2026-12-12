@@ -187,6 +187,48 @@ pub fn verify(init: std.process.Init, client: c.DirectTableClient, admin: anytyp
     const authority = config.value.result.description.authority;
     for ([_]struct { id: u64, rights: u64 }{ .{ .id = authority.database, .rights = c.TableAuthority.connect }, .{ .id = authority.initial_schema_authority, .rights = c.TableAuthority.usage }, .{ .id = metadata.authorization, .rights = c.KVAuthority.inspect | c.KVAuthority.read } }) |grant|
         _ = try admin.change(.{ .grant = .{ .object = c.TableAuthority.reference(grant.id), .grantee = reader_role, .privileges = grant.rights } });
+    // Delegated current-frontier KV capture, snapshot inspection, prefix scan and closeOriginalPin.
+    {
+        const latest = (try call(&caller, &output, .{ .observe = work.binding.target })).definition;
+        var delegated_owner = work.binding.identity;
+        delegated_owner.operation = 641099;
+        const delegation = try c.DirectReadDelegation.prepare(client, .{
+            .definition = p.Growth.current_definition,
+            .connection = client.connection,
+            .executor = 102,
+            .interpretation = latest.interpretation.interpretation,
+            .expected = metadata.position,
+            .selection = .current,
+            .owner = delegated_owner,
+            .retention = .snapshot,
+            .purpose = @splat(0x5a),
+        });
+        var delegated_exec = client;
+        delegated_exec.connection = delegation.binding.connection;
+        delegated_exec.delegation = delegation;
+        delegated_exec.key = reader_key;
+        const captured_pin = (try Client.apply(&output, delegated_exec, .{ .capture_pin = .{
+            .object = work.binding.target,
+            .owner = delegated_owner,
+            .expected = metadata.position,
+            .selection = .current,
+        } })).pin;
+        try t.expectEqualDeep(captured_pin, (try Client.apply(&output, delegated_exec, .{ .capture_pin = .{
+            .object = work.binding.target,
+            .owner = delegated_owner,
+            .expected = metadata.position,
+            .selection = .current,
+        } })).pin);
+        const snap = (try Client.apply(&output, delegated_exec, .{ .snapshot = .{ .object = work.binding.target, .handle = captured_pin } })).snapshot;
+        try t.expectEqualDeep(latest.position, snap.position);
+        try t.expectEqual(@as(u64, 8), snap.row_count);
+        const scanned_head = (try Client.apply(&output, delegated_exec, .{ .scan = .{ .object = work.binding.target, .source = captured_pin, .prefix = &.{ 0, 0 }, .limits = .{ .rows = 4 } } })).page;
+        try t.expectEqual(@as(usize, 1), scanned_head.entries.len);
+        try t.expectEqualStrings("replacement", scanned_head.entries[0].raw_value);
+        try t.expect(scanned_head.next == null);
+        try Client.closeOriginalPin(delegated_exec, work.binding.target, delegated_owner, metadata.position, captured_pin);
+        try t.expect((try Client.apply(&output, delegated_exec, .{ .pin_status = .{ .object = work.binding.target, .owner = delegated_owner } })).pin_status.released);
+    }
     var reader = client;
     reader.connection.principal = 102;
     reader.key = reader_key;
@@ -213,10 +255,32 @@ pub fn verify(init: std.process.Init, client: c.DirectTableClient, admin: anytyp
     try t.expectEqualDeep(original, (try call(&caller, &output, .{ .mutate = work })).operation.?);
     const after_drop = (try call(&caller, &output, .{ .get = .{ .object = work.binding.target, .key = &.{ 0, 0 }, .source = retained } })).value;
     try t.expectEqualSlices(u8, &payload, after_drop.value.?.value.atom.bytes);
+    // Retained prefix scan and read_authority survive RENAME and DROP in unsigned byte order.
+    {
+        var cursor: ?[]const u8 = null;
+        var seen: usize = 0;
+        while (true) {
+            const page = (try call(&caller, &output, .{ .scan = .{ .object = work.binding.target, .source = retained, .prefix = &.{0}, .after = cursor, .limits = .{ .rows = 3 } } })).page;
+            for (page.entries) |entry| {
+                const expected_key = [_]u8{ 0, @intCast(seen) };
+                try t.expectEqualSlices(u8, &expected_key, entry.key);
+                try t.expectEqualSlices(u8, &payload, entry.raw_value);
+                seen += 1;
+            }
+            cursor = page.next orelse break;
+        }
+        try t.expectEqual(@as(usize, 8), seen);
+        const empty_ff = (try call(&caller, &output, .{ .scan = .{ .object = work.binding.target, .source = retained, .prefix = &.{0xff}, .limits = .{ .rows = 4 } } })).page;
+        try t.expectEqual(@as(usize, 0), empty_ff.entries.len);
+        try t.expect(empty_ff.next == null);
+        try t.expectError(error.Rejected, call(&caller, &output, .{ .scan = .{ .object = work.binding.target, .source = retained, .prefix = &.{0}, .after = &.{ 0, 99 }, .limits = .{ .rows = 4 } } }));
+    }
     caller.context.beginClose();
     try t.expectError(error.ClientContextClosed, call(&caller, &output, .{ .mutate = work }));
-    // Original outcome observation and explicit cleanup retain control capacity
+    // Original outcome observation, read_authority and explicit cleanup retain control capacity
     // while closing, without permitting another data mutation.
+    const auth_after_drop = (try call(&caller, &output, .{ .read_authority = work.binding.target })).read_authority;
+    try t.expectEqual(metadata.authorization, auth_after_drop.table);
     try t.expectEqualDeep(original, (try call(&caller, &output, .{ .operation = work.binding })).operation.?);
     _ = try call(&caller, &output, .{ .release = .{ .object = work.binding.target, .source = retained } });
     try t.expect((try call(&caller, &output, .{ .pin_status = .{ .object = work.binding.target, .owner = retained.owner } })).pin_status.released);

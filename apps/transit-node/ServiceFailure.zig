@@ -16,7 +16,7 @@ pub fn table(err: anyerror) Refusal {
         error.HistoricalAuthorityChanged => .AccessDenied,
         error.HistoricalSnapshotReleased, error.BranchRetired => .QueryExpired,
         error.HistoricalObjectLimit => .StorageQuota,
-        error.InvalidKVOperation, error.InvalidKVKey, error.KVValueTooLarge, error.KVBatchTooLarge, error.UnsupportedKVAlter => .InvalidRequest,
+        error.InvalidKVOperation, error.InvalidKVKey, error.InvalidKVCursor, error.KVValueTooLarge, error.KVBatchTooLarge, error.UnsupportedKVAlter => .InvalidRequest,
         error.KVBuildBudget => .StorageQuota,
         error.InvalidTransactionTransfer, error.InvalidTransactionSettlement, error.InvalidTransactionDeadline, error.InvalidTransactionExecution, error.UnsupportedTransactionExecution, error.InvalidTransactionInput, error.MissingTransactionInput => .InvalidRequest,
         error.TransactionDeadlineElapsed => .DeadlineExpired,

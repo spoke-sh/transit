@@ -221,6 +221,26 @@ with tempfile.TemporaryDirectory(prefix="transit-direct-contract-") as directory
     kv_mutation_digest = hashlib.sha256(b"transit.kv.mutation.v1\0" + canonical(kv_changes)).digest()
     kv_mutation = {"binding": {**kv_binding, "action": "insert", "intent": list(kv_mutation_digest)}, "changes": kv_changes}
     kv_mutation_request = signed_kv({"kv": {"mutate": kv_mutation}})
+    kv_snapshot_handle = {"owner": read_binding["owner"], "content": {"bytes": 128, "sha256": [12] * 32}}
+    kv_capture_request = signed_kv({"kv": {"capture_pin": {
+        "object": read_binding["interpretation"]["object"],
+        "owner": read_binding["owner"],
+        "expected": read_binding["expected"],
+        "selection": "current",
+        "interpretation": read_binding["interpretation"],
+    }}})
+    kv_snapshot_request = signed_kv({"kv": {"snapshot": {
+        "object": read_binding["interpretation"]["object"],
+        "handle": kv_snapshot_handle,
+    }}})
+    kv_authority_request = signed_kv({"kv": {"read_authority": read_binding["interpretation"]["object"]}})
+    kv_scan_request = signed_kv({"kv": {"scan": {
+        "object": read_binding["interpretation"]["object"],
+        "source": kv_snapshot_handle,
+        "prefix": {"base64": base64.b64encode(b"\x00p\xff").decode()},
+        "after": {"base64": base64.b64encode(b"\x00p\xff\x01").decode()},
+        "limits": {"rows": 8, "encoded_bytes": 4096},
+    }}})
     kv_fixture = {"declaration": kv_declaration_request, "mutation": kv_mutation_request, "public_key": public_key,
                   "intent_digest": list(kv_digest), "mutation_digest": list(kv_mutation_digest)}
 
@@ -450,6 +470,11 @@ for field in ("binding", "changes"):
     invalid = copy.deepcopy(kv_mutation_request)
     del invalid["action"]["kv"]["mutate"][field]
     assert not validator.is_valid(invalid), field
+for kv_req in (kv_capture_request, kv_snapshot_request, kv_authority_request, kv_scan_request):
+    validator.validate(kv_req)
+invalid_kv_scan = copy.deepcopy(kv_scan_request)
+del invalid_kv_scan["action"]["kv"]["scan"]["prefix"]
+assert not validator.is_valid(invalid_kv_scan)
 validator.validate(stream_request)
 validator.validate(stream_fixture["cancel_request"])
 validator.validate(queue_fixture["cancel_request"])
