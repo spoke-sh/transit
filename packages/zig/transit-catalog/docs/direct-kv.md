@@ -64,11 +64,23 @@ including after rename or DROP, subject to current authorization.
 belong to the output arena and survive response cleanup and later calls until
 the caller resets that arena. Use bounded output windows when reading many keys.
 
-`pin` binds an original owner operation to an exact observed partition position.
-After uncertainty, `pin_status` recovers the same handle. Pass the handle to
-`get` to read that retained cut after later writes or DROP. `release` closes the
-pin explicitly; repeating closure is safe. An unpinned read observes current
-state. A descriptor alone does not retain data.
+`pin` binds an original owner operation to an exact observed partition position;
+`capture_pin` adds explicit `exact` or `current` frontier selection under the
+exact expected interpretation while refusing `transit.secret_references` under
+read delegation. After uncertainty, `pin_status` recovers the same handle, and
+`snapshot` inspects the retained interpretation, accepted/logical-change
+positions, value specification, entry count and checked authority IDs without
+reading entries. Pass the handle to `get` for point reads or `scan` for bounded
+unsigned-byte-ordered prefix traversal (1–8 entries per page, optional `prefix`
+and exclusive `after` cursor) to read that retained cut after later writes,
+rename or DROP. `read_authority` checks live `INSPECT` and `READ` rights on the
+stable object ID across rename, DROP and name reuse without opening a snapshot.
+`release` closes the pin explicitly, and `DirectKVClient.closeOriginalPin`
+reconciles uncertain acquisition or release in at most three exchanges.
+`DirectReadDelegation` and `DirectReadDelegation.Closure` scope those retained
+KV snapshot and pin-closure actions to a named executor under both callers'
+current credentials. An unpinned read observes current state. A descriptor alone
+does not retain data.
 
 All operations recheck current catalog CONNECT and namespace USAGE. CREATE also
 requires namespace CREATE and owner-role eligibility. KV has separate INSPECT,

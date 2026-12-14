@@ -28,6 +28,7 @@ durable work is noticed; interactive reads do not wait for these workers.
 | Unified source | `{"unified_source":{"peer":REQUESTER_PID,"initializer":PRINCIPAL}}` | Existing v1 source declaration/policy and data; a non-required association and independent current read/inspect grant to the request resource |
 | Unified requester | `{"unified_requester":{"principal":QUERY_PRINCIPAL,"source":SOURCE_PID}}` | Dedicated requester PID/resource; separate first `UQI1` cast, authenticating the configured principal |
 | Finite service requester | `{"finite_service":{"service":{"service":1,"administrator":ADMIN,"observer":OBSERVER},"query_principal":CALLER,"source":SOURCE_PID,"binding_revision":1}}` | Composition with current service policy/publication and one active finite query |
+| Transactional query worker | `{"transactional_query_v1":{"mode":"service","storage":STORAGE,"work_queue":QUEUE_PARTITION,"account":ACCOUNT_BASE64,"operation_base":100000,"lease_ms":30000,"wait_ms":1000,"fault":"none"}}` | Catalog-declared `DirectKV`/`DirectStream`/`DirectQueue` retained Table, KV and relational query worker (`step`, `drain` or `QueueWait`-driven `service`) with `tables` connection, fenced `pid`/`generation` ownership and zero native `courier` dependency |
 | Courier | `{"courier":{"destinations":[DESTINATION_PID]}}` | One through sixteen distinct nonzero destination PIDs; dedicated unscoped inspect/delivery/send principal, with no execution/storage credentials |
 | Realm courier | `{"courier":{"all_destinations":true}}` | All pending recorded outputs in the configured realm; the explicit destination list must be empty; the same native grants remain mandatory |
 
@@ -91,8 +92,14 @@ the ownership generation. The optional request association permits closure after
 request expiry; making it a required lifetime dependency would prevent that work.
 
 `just test::unified-query` runs the signed KV/Table/Document recovery fixtures;
-`-Dunified-source=kv`, `table` or `document` selects one case. The
-[evidence ledger](../../docs/history/qualification/runtime.md#m18-qualification) distinguishes passed
+`-Dunified-source=kv`, `table` or `document` selects one case.
+`just test::query-transactional` qualifies `transactional_query_v1` over a real
+`transit server` with `external.courier = false`, exercising single-Table,
+direct-KV (`raw_kv` and `typed_kv`) and multi-Table `independent_table_snapshots`
+jobs, RENAME/ALTER/DROP/name-reuse schema retention, dropped pin/release HTTP
+replies, worker/requester credential rotation with `DirectReadDelegation.Closure`,
+mid-capture cancellation, post-buffer revocation and `StreamRead` pin retirement.
+The [evidence ledger](../../docs/history/qualification/runtime.md#m18-qualification) distinguishes passed
 profiles from work still in progress. These fixtures use owned temporary services
 and leave existing launcher deployments alone.
 

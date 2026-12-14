@@ -214,6 +214,23 @@ pin separately; it cannot renew the accepted query's read authority. Repeated
 cleanup uses saved prepared bytes and preserves the original result and failure
 evidence.
 
+Retained Table, direct-KV and multi-Table `independent_table_snapshots` jobs
+can also stage chunked request bundles, pin journals, Arrow result segments and
+command queues directly over catalog-declared `DirectKV`, `DirectStream` and
+`DirectQueue` partitions without Station actor turns or native `courier`
+delivery (`payload_stream` requires unlimited age retention so cross-principal
+segment reads never race log age reclamation). Each source records acquisition
+eligibility and a permanent pin-owner claim before contacting the Table or KV
+owner (`transit.secret_references` KV targets and native Document sources are
+refused on this direct-data path), preserves the exact captured cut across
+worker replacement and RENAME/ALTER/DROP/name reuse, and commits `closing`
+before reconciling remote pin release. Result metadata, empty, row and terminal
+pages recheck live source `read_authority` both before and after buffering
+(zeroing temporary Arrow buffers on post-buffer revocation), and explicit job
+or upload retirement drains every retained `StreamRead` pin while keeping
+permanent tombstones against ID reuse. See the
+[retained query contract](../../../contracts/UNIFIED_QUERY_V1.md#direct-data-retained-query-profile).
+
 A current-frontier capture that has not acquired a pin can close when an
 authorized status observation proves its Table definition has advanced. The old
 definition cannot become current again. A pin acquired before ALTER still retains

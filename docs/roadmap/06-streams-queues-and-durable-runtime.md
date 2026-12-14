@@ -8,19 +8,20 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners)
+**Next delivery:** implement [E6's server activation and public-removal handoff](#e6-integrate-server-activation-and-hand-off-public-removal)
 atop the completed **Checkpoint 1** foundation (E1 committed-Queue admission,
 E2 transactional capture/holds/retirement `E2.1`–`E2.3`,
-[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey))
-and [E4's finite RPC, Flight and SOURCE consumer migration](#e4-migrate-finite-rpc-flight-and-source-consumers).
+[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)),
+[E4's finite RPC, Flight and SOURCE consumer migration](#e4-migrate-finite-rpc-flight-and-source-consumers)
+and [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners).
 The [execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
 define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1) and E4 are implemented and qualified on
-local disk; E5, E6, F, G and H remain (8–10 review units).
-Re-estimate E5–F against actual review capacity and the M7 handoff. Subtasks
+E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1), E4 and E5 are implemented and qualified on
+local disk; E6, F, G and H remain (7–9 review units).
+Re-estimate E6–F against actual review capacity and the M7 handoff. Subtasks
 below do not imply equal-sized PRs or elapsed-time estimates.
 
 **Completion blockers:** F requires M7's direct Document lifecycle, common-decision
@@ -1783,11 +1784,11 @@ unknown-outcome rules on the shared transactional capture owner.
 Owners: `transit-query`, `transit-query-direct` and `transit-query-host`. Work can
 proceed alongside E4 after E2's reusable retained storage/read boundary is accepted.
 
-- [ ] Replace native-turn job/upload/progress and source-pin records with declared
+- [x] Replace native-turn job/upload/progress and source-pin records with declared
   data and saved original operations. Preserve upload identity, cancellation,
   complete result coverage and closing-before-release order; acquire no newer
   source cut to finish an interrupted job.
-- [ ] Execute and reopen Table/KV results through direct/Fuze owners, using
+- [x] Execute and reopen Table/KV results through direct/Fuze owners, using
   independent-caller disk/fault tests for lost acquisition/release replies,
   rename/DROP/name reuse, cancellation and revocation after buffering. Metadata,
   empty and terminal pages have the same current-authority checks as rows.
@@ -2230,11 +2231,11 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 2 | [E1–E4 complete; E5–E6 remain](#e1e6-connector-and-query-units) |
+| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 1 | [E1–E5 complete; E6 remains](#e1e6-connector-and-query-units) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **8–10** | Re-estimate E5–F against M7 handoff |
+| **Total** | | Remaining M6 review scope, excluding M7 implementation | **7–9** | Re-estimate E6–F against M7 handoff |
 
 ---
 
@@ -2368,8 +2369,53 @@ public language SDKs before Unit F:
   `readiness`, `seal`, `decision`, `release_pending`, `release_accepted`) on a
   4 MiB capture against a live `transit server` (`external.courier: false`)
   within the 7 MiB data and 2 MiB adapter memory budgets while leaving SQL
-  `SOURCE` polling and activation uninstalled. E5 (retained Query jobs and
-  query-host courier retirement) is next.
+  `SOURCE` polling and activation uninstalled.
+
+### E5 retained Query migration
+
+[`DirectKV` retained snapshot/scan delegation](../../packages/zig/transit-catalog/src/DirectKV.zig),
+[Station-free retained Query storage/execution](../../packages/zig/transit-query-direct/src/retained/root.zig)
+(`transit_query_direct.retained`),
+[transactional Queue activation](../../packages/zig/transit-query/src/transactional/root.zig)
+(`transit_query_transactional`),
+[`transit-query-host` `transactional_query_v1`](../../apps/transit-query-host/main.zig)
+and [`just test::query-transactional`](../../tests/query/execution/query_transactional.py)
+complete Unit E5 without changing `Growth.current_definition` or churning the 11
+public language SDKs before Unit F:
+
+- `DirectKV` and `DirectKVClient` add `capture_pin` (`exact` and `current`
+  frontier selection, refusing `transit.secret_references` under
+  `DirectReadDelegation`), `snapshot`, `read_authority` across
+  `RENAME`/`DROP`/name reuse, bounded 1–8 entry lexicographic prefix `scan` with
+  `after` cursor validation, `closeOriginalPin` and `DirectReadDelegation` /
+  `DirectReadDelegation.Closure` verification.
+- `transit_query_direct.retained` (`Records`, `StreamStaging`, `Upload`, `Pin`,
+  `Source`, `Capture` and `Result`, compiled with zero `transit_station*`
+  dependencies) stages chunked `Bundle` uploads and 64 KiB Arrow result segments
+  onto a catalog-declared `DirectStream` (`retention.max_age_ms == null`) with
+  point-revision-guarded `DirectKV` state, permanent upload/job/pin-owner
+  tombstones, strict `acquiring` -> `acquired` -> `closing` -> `closed` pin
+  ordering across single-Table, direct-KV (`raw_kv` and `typed_kv`) and
+  multi-Table `independent_table_snapshots` plans, explicit native `Document`
+  refusal (`unsupported_document_source`) for the joint M7/F cutover, and
+  mandatory pre- and post-buffer live `read_authority` checks across metadata,
+  empty, row and terminal pages (zeroing temporary Arrow buffers on post-buffer
+  revocation).
+- `transit_query_transactional.Executor` and `transit-query-host`
+  (`role.transactional_query_v1` in `step`, `drain` and `QueueWait`-driven
+  `service` mode) drive active jobs and `work_queue` claims (retaining
+  in-flight `PendingClaim` leases across transient authority retries) and
+  deliver correlated `STE1` `.reply` completions in a single-Queue
+  `DirectTransaction` against a real `transit server` with `external.courier: false`.
+  Independent disk, DDL and HTTP-proxy fault schedules verify exact multi-page
+  results across Table `INSERT`/`RENAME`/`ALTER`/`DROP`/name-reuse and KV
+  `put`/`remove`/`RENAME`/`DROP`/name-reuse, dropped Table/KV pin and release
+  replies, worker/requester credential rotation with
+  `DirectReadDelegation.Closure`, mid-capture cancellation, all four post-buffer
+  revocation hooks with zeroed buffers and zero `SafeAllocator` leaks, and
+  `StreamRead` pin release on upload/job retirement alongside finite-age
+  `payload_stream` rejection and permanent tombstone enforcement. E6 (server
+  activation integration and the Unit F public-removal handoff) is next.
 
 ### Delivered foundation and remaining gaps
 

@@ -84,4 +84,7 @@ and subject to ordinary explicit cancellation/collection; it never evicts work.
 Component tests reconstruct the owner after every step of a bundle larger than
 4 KiB and test quota/identity conflicts, four-mutation rollback, template retirement,
 partial-upload mixing and corrupted bytes. This foundation does not itself qualify
-the M21 scheduler or browser views.
+the M21 scheduler or browser views. For chunked request-bundle staging directly
+into a catalog-declared `DirectStream` and `DirectKV` control partition without
+Station turns, see `transit_query_direct.retained.Upload` and the
+[direct-data retained query contract](../../../../contracts/UNIFIED_QUERY_V1.md#direct-data-retained-query-profile).

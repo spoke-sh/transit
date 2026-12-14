@@ -94,4 +94,8 @@ uses a fresh disclosure proof without replacing the original attribution.
 
 See the [direct request contract](../../../../contracts/DIRECT_TABLE_V1.md) and
 [query source contract](../../../../contracts/TABLE_QUERY_V1.md) for retention,
-closure and current-policy requirements.
+closure and current-policy requirements. For Station-free retained Table,
+direct-KV and multi-Table `independent_table_snapshots` capture over declared
+`DirectKV`, `DirectStream` and `DirectQueue` partitions, see
+`transit_query_direct.retained.Capture`, `transit_query_transactional.Executor`
+and the [direct-data retained query contract](../../../../contracts/UNIFIED_QUERY_V1.md#direct-data-retained-query-profile).

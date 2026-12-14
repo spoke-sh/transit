@@ -825,11 +825,29 @@ value specification, optional retained source, mandatory nullable `workspace`
 and an optional encoded value with its mandatory nullable point `revision`.
 The encoded value and revision must either both exist or both be absent.
 Absence carries the same basis as presence. NULL remains a logical value.
-`pin`, `pin_status` and `release` use the shared retained-snapshot owner identity.
-A retained read verifies the exact handle and current rights before disclosure,
-even after DROP; it never silently substitutes a new cut. Response validation
-checks KV kind, exact schema fingerprint, object/source attribution and receipt
-binding before the shared client decodes values into caller-owned output.
+`pin`, `capture_pin`, `pin_status`, `snapshot`, `read_authority`, `scan` and
+`release` use the shared retained-snapshot owner identity. `capture_pin` binds
+the exact `interpretation`, `expected` partition position, `selection` (`exact`
+or `current`, freezing the current root at or above `expected` in the same
+partition under that exact interpretation and recovering the original handle on
+exact retry) and `owner` operation; under `DirectReadDelegation` it rejects the
+canonical `transit.secret_references` specification (`AccessDenied`). `snapshot`
+returns the retained `interpretation`, accepted and logical-change positions,
+`spec`, entry `count`, original `source` handle and checked database/schema/KV
+`authority` references without reading values. `read_authority` checks live
+`INSPECT` and `READ` rights by stable KV object identity (including after
+rename, DROP and name reuse) and returns those native authority references
+without opening a snapshot. `scan` reads 1–8 entries (`limit` 1–8) from a
+retained `source` handle in unsigned lexicographic byte order, constrained by
+an optional `prefix` (0–1,024 bytes) and optional exclusive lower bound `after`
+(1–1,024 bytes); when both `prefix` (non-empty) and `after` are present,
+`after` must carry `prefix` (`InvalidKVScanCursor`). Each returned entry
+contains its base64 key, bound FVL1 value and point `revision`, with
+`next_after` populated if and only if `complete` is false. A retained read
+verifies the exact handle and current rights before and after buffering, even
+after DROP; it never silently substitutes a new cut. Response validation checks
+KV kind, exact schema fingerprint, object/source attribution, key ordering and
+receipt binding before the shared client decodes values into caller-owned output.
 
 Catalog CONNECT/namespace USAGE remain mandatory. `KVAuthority` separates
 INSPECT (metadata and receipts), READ (values and retained reads), WRITE (batch
@@ -1573,7 +1591,10 @@ retains the original delegation; recovery cannot replace its caller signature
 or credential epoch implicitly.
 
 Snapshot delegation permits `pin`, `pin_status`, `snapshot`, `scan`, `read_key`, `key_range`,
-`release` and snapshot-only `check_set` for the bound object and pin owner.
+`release` and snapshot-only `check_set` for a bound Table object and pin owner,
+or `kv.pin`, `kv.capture_pin`, `kv.pin_status`, `kv.snapshot`, `kv.get`,
+`kv.scan`, `kv.read_authority` and `kv.release` for a bound direct KV object
+and pin owner (excluding `transit.secret_references`).
 History delegation uses `retain_history` instead of `pin` and additionally
 permits `history_start`, `history`, `history_source` and `history_scan` at or
 after the original frontier. Its ordinary snapshot reads still address only
@@ -1605,8 +1626,9 @@ little-endian uint64 epoch followed by the signature (72 bytes). The transport
 request includes both the unchanged delegation and this closure authorization.
 The owner checks the current closure proof and executor proof together. Only
 `pin_status`, exact-original `pin`/`retain_history` reconciliation and
-`release` are permitted.
-Schema and row reads reject, and cleanup cannot replace execution authority or
+`release` (or `kv.pin_status`, exact-original `kv.pin`/`kv.capture_pin`
+reconciliation and `kv.release` for a direct KV delegation) are permitted.
+Schema, metadata-snapshot and row/entry reads reject, and cleanup cannot replace execution authority or
 choose a newer cut. Exact-original acquisition may be needed to create a terminal
 release record for an uncertain request whose frontier has not advanced.
 For a copy grant, later live definitions/frontiers cannot prove acquisition
