@@ -1000,6 +1000,10 @@ http-transactional:
 grpc-transactional:
     zig build test-grpc-transactional -Doptimize=ReleaseSafe
 
+# Installed retained Table, KV and relational query jobs across restarts and faults with courier disabled.
+query-transactional:
+    zig build test-query-transactional -Doptimize=ReleaseSafe
+
 # Focus the finite work cutoff and bounded closure while the RPC remains active.
 grpc-control:
     zig build test-grpc-worker -Dgrpc-control=true
