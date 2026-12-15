@@ -73,12 +73,24 @@ fn reset(self: *Self) void {
 fn op(self: *Self, turn: u64, label: []const u8, ordinal: u64) d.Operation {
     return Actor.operation(self.client.connection, self.digest, turn, label, ordinal);
 }
+fn isTransient(self: *const Self, err: anyerror) bool {
+    return self.client.service.contended(err) or
+        self.client.authority.contended(err) or
+        (c.client.Client.unavailable(err) and err != error.AuthorityTransportDenied);
+}
+fn sleepTransient(self: *Self, attempt: usize) !void {
+    if (self.client.service.local == null) {
+        const ms: u32 = @min(@as(u32, 200), 25 + @as(u32, @intCast(attempt)) * 15);
+        try self.client.service.http.io.sleep(.fromMilliseconds(ms), .awake);
+    }
+}
 fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..40) |attempt| {
         return KV.apply(output, self.tableClient(), action) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!self.isTransient(err)) return err;
             last_err = err;
+            try self.sleepTransient(attempt);
             continue;
         };
     }
@@ -86,10 +98,11 @@ fn applyKV(self: *Self, output: *std.heap.ArenaAllocator, action: KV.Action) !KV
 }
 fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..40) |attempt| {
         return c.DirectQueueClient.apply(output, self.tableClient(), action) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!self.isTransient(err)) return err;
             last_err = err;
+            try self.sleepTransient(attempt);
             continue;
         };
     }
@@ -98,14 +111,15 @@ fn applyQueue(self: *Self, output: *std.heap.ArenaAllocator, action: c.DirectQue
 fn applyTx(self: *Self, tx: *Transaction, action: Transaction.Action) !Transaction.Result {
     var current = action;
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..40) |attempt| {
         return tx.apply(self.tableClient(), current) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!self.isTransient(err)) return err;
             last_err = err;
             if (current == .begin) return err;
             if (tx.state.hasPendingWork() or tx.state.command != null) {
                 current = .{ .advance = 64 };
             }
+            try self.sleepTransient(attempt);
             continue;
         };
     }
@@ -241,11 +255,12 @@ pub fn advance(self: *Self, handler: Handler) !Result {
     var tx = try journal.transaction();
     defer tx.deinit();
     _ = tx.apply(self.tableClient(), .begin) catch |err| retry_begin: {
-        if (err != error.AuthorityUnavailable) return err;
+        if (!self.isTransient(err)) return err;
         var last_err: anyerror = err;
-        for (0..4) |_| {
+        for (0..40) |attempt| {
+            try self.sleepTransient(attempt);
             _ = (c.DirectTransactionClient{ .catalog = self.tableClient() }).begin(tx.state.begin) catch |retry_err| {
-                if (retry_err != error.AuthorityUnavailable) return retry_err;
+                if (!self.isTransient(retry_err)) return retry_err;
                 last_err = retry_err;
                 continue;
             };
@@ -327,7 +342,7 @@ pub fn advance(self: *Self, handler: Handler) !Result {
     };
 
     const run_handler = self.preprocessTurn(turn, &body) catch |err| {
-        if (err == error.TransactionConflict and reader.conflict_detected) {
+        if ((err == error.TransactionConflict and reader.conflict_detected) or (self.isTransient(err) and reader.transient_unavailable)) {
             reader.deinit();
             return self.abortConflict(&loaded, &tx);
         }
@@ -335,7 +350,7 @@ pub fn advance(self: *Self, handler: Handler) !Result {
     };
     if (run_handler) {
         handler.run(handler.context, &body) catch |err| {
-            if (err == error.TransactionConflict and reader.conflict_detected) {
+            if ((err == error.TransactionConflict and reader.conflict_detected) or (self.isTransient(err) and reader.transient_unavailable)) {
                 reader.deinit();
                 return self.abortConflict(&loaded, &tx);
             }
@@ -411,19 +426,35 @@ const Reader = struct {
     loaded: *Loaded,
     cached_table: ?struct { reader: Transaction.Read.TableReader, statement_basis: u64 } = null,
     conflict_detected: bool = false,
+    transient_unavailable: bool = false,
     fn deinit(self: *@This()) void {
         if (self.cached_table) |*cached| {
             cached.reader.deinit();
             self.cached_table = null;
         }
     }
+    fn readWithRetry(self: *@This(), request: Transaction.Read.Action) !Transaction.Read.Result {
+        const runner = self.runner;
+        var last_err: anyerror = error.AuthorityUnavailable;
+        for (0..40) |attempt| {
+            return self.transaction.read(runner.tableClient(), &runner.output, request) catch |err| {
+                if (err == error.TransactionConflict) {
+                    self.conflict_detected = true;
+                    return err;
+                }
+                if (!runner.isTransient(err)) return err;
+                last_err = err;
+                try runner.sleepTransient(attempt);
+                continue;
+            };
+        }
+        self.transient_unavailable = true;
+        return last_err;
+    }
     fn get(raw: *anyopaque, allocator: std.mem.Allocator, key: []const u8) !?[]const u8 {
         const self: *@This() = @ptrCast(@alignCast(raw));
         const runner = self.runner;
-        const read = (self.transaction.read(runner.tableClient(), &runner.output, .{ .kv = .{ .object = runner.actor.state.object, .key = key, .expected = runner.actor.state } }) catch |err| {
-            if (err == error.TransactionConflict) self.conflict_detected = true;
-            return err;
-        }).kv;
+        const read = (try self.readWithRetry(.{ .kv = .{ .object = runner.actor.state.object, .key = key, .expected = runner.actor.state } })).kv;
         if (read.workspace == null or !std.meta.eql(read.interpretation.interpretation, runner.actor.state)) return error.ActorIdentityConflict;
         return if (read.value) |value| try allocator.dupe(u8, try cellBytes(value)) else null;
     }
@@ -432,12 +463,42 @@ const Reader = struct {
         self.deinit();
         const runner = self.runner;
         const client = try self.transaction.privateClient(runner.tableClient());
-        var prepared = try c.DirectTablePreparedDml.prepare(runner.memory.allocator(), client, runner.actor.namespace, statement.sql, .transit, null);
+        var prepared = blk: {
+            var last_err: anyerror = error.AuthorityUnavailable;
+            for (0..24) |attempt| {
+                if (c.DirectTablePreparedDml.prepare(runner.memory.allocator(), client, runner.actor.namespace, statement.sql, .transit, null)) |prep| {
+                    break :blk prep;
+                } else |err| {
+                    if (!runner.isTransient(err)) return err;
+                    last_err = err;
+                    try runner.sleepTransient(attempt);
+                }
+            }
+            self.transient_unavailable = true;
+            return last_err;
+        };
         defer prepared.deinit();
-        var work = try prepared.bind(runner.memory.allocator(), client, runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement).operation, statement.parameters, .bulk, null);
+        const stmt_op = runner.op(self.loaded.head.next_turn - 1, "statement", self.loaded.head.pending.?.next_statement).operation;
+        var work = blk: {
+            var last_err: anyerror = error.AuthorityUnavailable;
+            for (0..24) |attempt| {
+                if (prepared.bind(runner.memory.allocator(), client, stmt_op, statement.parameters, .bulk, null)) |bound| {
+                    break :blk bound;
+                } else |err| {
+                    if (!runner.isTransient(err)) return err;
+                    last_err = err;
+                    try runner.sleepTransient(attempt);
+                }
+            }
+            self.transient_unavailable = true;
+            return last_err;
+        };
         defer work.deinit();
         if (!std.meta.eql(work.parsed.value.work.binding().target, runner.actor.table.object) or !std.meta.eql(work.parsed.value.work.binding().expected_definition, @as(?d.Definition, runner.actor.table))) return error.ActorIdentityConflict;
-        const result = try self.transaction.apply(runner.tableClient(), .{ .write = .{ .table = work.parsed.value.work } });
+        const result = runner.applyTx(self.transaction, .{ .write = .{ .table = work.parsed.value.work } }) catch |err| {
+            if (runner.isTransient(err)) self.transient_unavailable = true;
+            return err;
+        };
         if (result == .checkpoint_failed) return result.checkpoint_failed.cause;
         switch (result.statement) {
             .state => |value| switch (value.outcome) {
@@ -468,21 +529,15 @@ const Reader = struct {
         const current_basis = self.transaction.state.last_statement;
         if (self.cached_table == null or self.cached_table.?.statement_basis != current_basis) {
             self.deinit();
-            const opened = (self.transaction.read(runner.tableClient(), &runner.output, .{ .open_table = .{
+            const opened = (try self.readWithRetry(.{ .open_table = .{
                 .allocator = runner.memory.allocator(),
                 .table = .{ .namespace = runner.actor.namespace, .name = runner.actor.table_name, .expected = runner.actor.table },
-            } }) catch |err| {
-                if (err == error.TransactionConflict) self.conflict_detected = true;
-                return err;
-            }).opened;
+            } })).opened;
             self.cached_table = .{ .reader = opened, .statement_basis = current_basis };
         }
         const table_reader = &self.cached_table.?.reader;
         const schema = table_reader.native.reader.schema.schema;
-        const result = (self.transaction.read(runner.tableClient(), &runner.output, .{ .table = .{ .reader = table_reader, .command = .{ .key = keys } } }) catch |err| {
-            if (err == error.TransactionConflict) self.conflict_detected = true;
-            return err;
-        }).row orelse return null;
+        const result = (try self.readWithRetry(.{ .table = .{ .reader = table_reader, .command = .{ .key = keys } } })).row orelse return null;
         const scratch_buf = try runner.scratch.allocator().alloc(u8, runner.actor.limits.bytes);
         defer _ = runner.scratch.reset(.retain_capacity);
         const bytes = try result.row().encode(schema, scratch_buf);
@@ -726,9 +781,8 @@ pub fn releaseClaimRead(self: *Self, turn: u64, claim: p.StreamQueue.ClaimReceip
 }
 fn finishClaimRelease(self: *Self, loaded: *Loaded) !p.QueueRead.ReleaseReceipt {
     const release = loaded.head.claim_release orelse return error.ActorProgressUnresolved;
-    const caller = self.tableClient();
-    const observed = (try c.DirectQueueClient.apply(&self.output, caller, .{ .operation = .{ .release = release } })).operation;
-    const receipt = if (observed) |known| known else ((try c.DirectQueueClient.apply(&self.output, caller, .{ .mutate = .{ .work = .{ .release = release } } })).operation orelse return error.ActorProgressUnresolved);
+    const observed = (try self.applyQueue(&self.output, .{ .operation = .{ .release = release } })).operation;
+    const receipt = if (observed) |known| known else ((try self.applyQueue(&self.output, .{ .mutate = .{ .work = .{ .release = release } } })).operation orelse return error.ActorProgressUnresolved);
     if (receipt != .release) return error.ActorProgressConflict;
     try receipt.release.requireRelease(release);
     loaded.head.claim_release = null;

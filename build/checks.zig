@@ -1068,6 +1068,9 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .{ .name = "transit_http_server", .module = http_server.module("transit_http_server") },
         .{ .name = "transit_serving_http", .module = serving_http.module("transit_serving_http") },
         .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+        .{ .name = "transit_station_http_transactional", .module = station_http.module("transit_station_http_transactional") },
+        .{ .name = "transit_station_grpc_transactional", .module = station_grpc.module("transit_station_grpc_transactional") },
+        .{ .name = "transit_query_transactional", .module = query.module("transit_query_transactional") },
         .{ .name = "transit_test_protocol", .module = b.dependency("transit_test_protocol", .{ .target = target, .optimize = optimize }).module("transit_test_protocol") },
         .{ .name = "transit_test", .module = b.dependency("transit_test", .{ .target = target, .optimize = optimize }).module("transit_test") },
     } });

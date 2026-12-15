@@ -259,6 +259,9 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     transit_cli.root_module.addImport("transit_serving_http", serving_http.module("transit_serving_http"));
     transit_cli.root_module.addImport("transit_sql_host", sql_host.module("transit_sql_host"));
     transit_cli.root_module.addImport("station_transaction_internal", station.module("station_transaction_internal"));
+    transit_cli.root_module.addImport("transit_station_http_transactional", station_http.module("transit_station_http_transactional"));
+    transit_cli.root_module.addImport("transit_station_grpc_transactional", station_grpc.module("transit_station_grpc_transactional"));
+    transit_cli.root_module.addImport("transit_query_transactional", query.module("transit_query_transactional"));
     const flight_gateway = b.dependency("transit_flight_gateway", .{ .target = target, .optimize = optimize }).artifact("transit-flight-gateway");
     b.step("transit-flight-gateway", "Install the finite Flight gateway").dependOn(&b.addInstallArtifact(flight_gateway, .{}).step);
     const install_sql_gateway = b.addInstallArtifact(sql_gateway_app, .{});

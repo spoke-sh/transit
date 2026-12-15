@@ -203,12 +203,43 @@ fn remember(self: *Self, token: Token) void {
     self.next_seen = (self.next_seen + 1) % self.seen.len;
 }
 
+fn isKeepAliveClose(err: anyerror) bool {
+    return switch (err) {
+        error.HttpConnectionClosing,
+        error.EndOfStream,
+        error.ConnectionResetByPeer,
+        error.ReadFailed,
+        error.WriteFailed,
+        => true,
+        else => false,
+    };
+}
+
+fn queryNative(self: *Self, q_req: p.Growth.Query) !p.Growth.Response {
+    var last_err: anyerror = error.EndOfStream;
+    for (0..8) |attempt| {
+        return self.native.query(q_req, self.key) catch |err| {
+            const retryable_capacity = err == error.AuthorityUnavailable and switch (self.native.last_rejection orelse .InvalidRequest) {
+                .AuthorityUnavailable, .HttpCapacity, .ControlCapacity => true,
+                else => false,
+            };
+            if (!isKeepAliveClose(err) and !self.native.contended(err) and !retryable_capacity) return err;
+            last_err = err;
+            if ((attempt > 0 or !isKeepAliveClose(err)) and self.native.local == null) {
+                try self.native.http.io.sleep(.fromMilliseconds(25), .awake);
+            }
+            continue;
+        };
+    }
+    return last_err;
+}
+
 fn view(self: *Self, pid: u64) !View {
-    const response = try self.native.query(.{
+    const response = try self.queryNative(.{
         .realm = self.realm,
         .principal = self.principal,
         .kind = .{ .process = pid },
-    }, self.key);
+    });
     const proc = response.body.process.process;
     if (proc.pid != pid) return error.InvalidAuthorityResponse;
     return .{
@@ -218,12 +249,22 @@ fn view(self: *Self, pid: u64) !View {
     };
 }
 
+fn isRetryableRejection(caller: c.DirectTableClient) bool {
+    return switch (caller.service.last_rejection orelse return false) {
+        .AuthorityUnavailable, .HttpCapacity, .ControlCapacity => true,
+        else => false,
+    };
+}
+
 fn applyKV(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action: KV.Action) !KV.Result {
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..8) |attempt| {
         return KV.apply(output, caller, action) catch |err| {
-            if (err != error.AuthorityUnavailable or caller.service.last_rejection != .AuthorityUnavailable) return err;
+            if (!isKeepAliveClose(err) and !caller.service.contended(err) and (err != error.AuthorityUnavailable or !isRetryableRejection(caller))) return err;
             last_err = err;
+            if ((attempt > 0 or !isKeepAliveClose(err)) and caller.service.local == null) {
+                try caller.service.http.io.sleep(.fromMilliseconds(25), .awake);
+            }
             continue;
         };
     }
@@ -231,15 +272,25 @@ fn applyKV(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action
 }
 
 fn applyQueue(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action: Queue.Action) !Queue.Result {
-    var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
-        return Queue.apply(output, caller, action) catch |err| {
-            if (err != error.AuthorityUnavailable or caller.service.last_rejection != .AuthorityUnavailable) return err;
-            last_err = err;
-            continue;
+    for (0..256) |_| {
+        var last_err: anyerror = error.AuthorityUnavailable;
+        const res = blk: {
+            for (0..8) |attempt| {
+                break :blk Queue.apply(output, caller, action) catch |err| {
+                    if (!isKeepAliveClose(err) and !caller.service.contended(err) and (err != error.AuthorityUnavailable or !isRetryableRejection(caller))) return err;
+                    last_err = err;
+                    if ((attempt > 0 or !isKeepAliveClose(err)) and caller.service.local == null) {
+                        try caller.service.http.io.sleep(.fromMilliseconds(25), .awake);
+                    }
+                    continue;
+                };
+            }
+            return last_err;
         };
+        if (res == .recovering) continue;
+        return res;
     }
-    return last_err;
+    return error.AuthorityUnavailable;
 }
 
 /// Readiness check over current native and data-plane grants. Advances neither
@@ -247,11 +298,11 @@ fn applyQueue(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, act
 pub fn check(self: *Self) !void {
     self.reset();
     try validateWatches(self.principal, self.realm, self.mode, self.watches);
-    const identity = (try self.native.query(.{
+    const identity = (try self.queryNative(.{
         .realm = self.realm,
         .principal = self.principal,
         .kind = .identity,
-    }, self.key)).body.identity;
+    })).body.identity;
     if (identity.principal != self.principal) return error.UnsafeControllerPrincipal;
     switch (self.mode) {
         .observe => {
@@ -295,14 +346,14 @@ pub fn check(self: *Self) !void {
             if (!std.meta.eql(ctrl_def.interpretation.interpretation, ch.control)) return error.InvalidWatch;
             _ = try applyKV(&self.output, caller, .{ .get = .{ .object = ch.control.object, .key = &Actor.key(ch.pid) } });
             if (self.mode == .lifecycle) {
-                _ = try self.native.query(.{
+                _ = try self.queryNative(.{
                     .realm = self.realm,
                     .principal = self.principal,
                     .kind = .{ .authorization = .{ .kind = .{ .decision = .{
                         .object = c.TableAuthority.reference(ctrl_def.authorization),
                         .privileges = c.KVAuthority.inspect | c.KVAuthority.read | c.KVAuthority.write,
                     } } } },
-                }, self.key);
+                });
             }
         }
     }
