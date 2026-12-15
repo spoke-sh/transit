@@ -305,15 +305,10 @@ pub fn emitInTurn(turn: *station.Turn, actor: station.Actor.Declaration, draft: 
     return intent;
 }
 
-pub const ActiveHead = struct {
-    definition: p.Growth.Definition,
-    head: ?d.Operation,
-
-    pub fn validate(self: ActiveHead) !void {
-        if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
-        if (self.head) |op_val| try op_val.validate();
-    }
-};
+/// Prefix-scannable principal-independent active-capture directory stored in
+/// `original.metadata` KV (`"GRAC"` + 8-byte outbox digest + big-endian `(principal, operation)`).
+pub const active_prefix_bytes: usize = 12;
+pub const active_key_bytes: usize = 28;
 
 pub const PendingCompletionTx = struct {
     key: c.DirectClientToken.Key,
@@ -333,25 +328,78 @@ pub const PendingCompletionTx = struct {
 pub const ActiveNode = struct {
     definition: p.Growth.Definition,
     intent: Record,
-    next: ?d.Operation,
     pending_completion_tx: ?PendingCompletionTx,
     completion_attempts: u32,
 
     pub fn validate(self: ActiveNode) !void {
         if (self.definition != p.Growth.current_definition) return error.IncompatibleDefinition;
         try self.intent.validate();
-        if (self.next) |op_val| try op_val.validate();
         if (self.pending_completion_tx) |tx_val| try tx_val.validate();
     }
 };
 
-pub fn activeHeadKey(outbox: p.StreamQueue.Partition) ![32]u8 {
+pub fn activePrefix(outbox: p.StreamQueue.Partition) ![active_prefix_bytes]u8 {
     try outbox.validate();
-    return r.hash("transit.station.grpc.active.head.v1", outbox);
+    const digest = try r.hash("transit.station.grpc.active.prefix.v1", outbox);
+    var out: [active_prefix_bytes]u8 = undefined;
+    out[0..4].* = "GRAC".*;
+    out[4..active_prefix_bytes].* = digest[0..8].*;
+    return out;
 }
 
-pub fn activeNodeKey(outbox: p.StreamQueue.Partition, capture: d.Operation) ![32]u8 {
-    try outbox.validate();
+pub fn activeNodeKey(outbox: p.StreamQueue.Partition, capture: d.Operation) ![active_key_bytes]u8 {
     try capture.validate();
-    return r.hash("transit.station.grpc.active.node.v1", .{ .outbox = outbox, .capture = capture });
+    const prefix = try activePrefix(outbox);
+    var out: [active_key_bytes]u8 = undefined;
+    out[0..active_prefix_bytes].* = prefix;
+    std.mem.writeInt(u64, out[12..20], capture.principal, .big);
+    std.mem.writeInt(u64, out[20..28], capture.operation, .big);
+    return out;
+}
+
+pub fn parseActiveNodeKey(expected_prefix: [active_prefix_bytes]u8, scope: d.Scope, key: []const u8) !d.Operation {
+    if (key.len != active_key_bytes or !std.mem.eql(u8, key[0..active_prefix_bytes], &expected_prefix))
+        return error.InvalidExchangeProgress;
+    const op_val: d.Operation = .{
+        .scope = scope,
+        .principal = std.mem.readInt(u64, key[12..20], .big),
+        .operation = std.mem.readInt(u64, key[20..28], .big),
+    };
+    try op_val.validate();
+    return op_val;
+}
+
+test "GRAC active directory keys preserve big-endian lexicographic order and outbox prefix isolation" {
+    const t = std.testing;
+    const scope: d.Scope = .{ .realm = 7, .resource = 3, .catalog = 2 };
+    const outbox_a: p.StreamQueue.Partition = .{
+        .definition = p.Growth.current_definition,
+        .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 21 }, .revision = 1, .digest = @splat(0x33) },
+        .partition = 0,
+    };
+    const outbox_b: p.StreamQueue.Partition = .{
+        .definition = p.Growth.current_definition,
+        .interpretation = .{ .object = .{ .scope = scope, .branch = 1, .object = 22 }, .revision = 1, .digest = @splat(0x44) },
+        .partition = 0,
+    };
+    const prefix_a = try activePrefix(outbox_a);
+    const prefix_b = try activePrefix(outbox_b);
+    try t.expectEqualSlices(u8, "GRAC", prefix_a[0..4]);
+    try t.expect(!std.mem.eql(u8, &prefix_a, &prefix_b));
+
+    const cap_1: d.Operation = .{ .scope = scope, .principal = 9, .operation = 255 };
+    const cap_2: d.Operation = .{ .scope = scope, .principal = 9, .operation = 256 };
+    const cap_3: d.Operation = .{ .scope = scope, .principal = 10, .operation = 1 };
+
+    const key_1 = try activeNodeKey(outbox_a, cap_1);
+    const key_2 = try activeNodeKey(outbox_a, cap_2);
+    const key_3 = try activeNodeKey(outbox_a, cap_3);
+    const key_b = try activeNodeKey(outbox_b, cap_1);
+
+    try t.expectEqual(std.math.Order.lt, std.mem.order(u8, &key_1, &key_2));
+    try t.expectEqual(std.math.Order.lt, std.mem.order(u8, &key_2, &key_3));
+    try t.expect(std.mem.startsWith(u8, &key_1, &prefix_a));
+    try t.expect(!std.mem.startsWith(u8, &key_b, &prefix_a));
+    try t.expectEqualDeep(cap_2, try parseActiveNodeKey(prefix_a, scope, &key_2));
+    try t.expectError(error.InvalidExchangeProgress, parseActiveNodeKey(prefix_a, scope, &key_b));
 }

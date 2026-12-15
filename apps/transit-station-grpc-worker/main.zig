@@ -343,6 +343,7 @@ const TransactionalConfig = struct {
     outbox: p.StreamQueue.Partition,
     reply_inbox: p.StreamQueue.Partition,
     lease_ms: u64 = 30000,
+    max_active_slots: u8 = 4,
     endpoint_revision: u64,
     endpoint: tx_grpc.grpc.Endpoint,
     response_metadata: []const []const u8 = &.{},
@@ -351,6 +352,7 @@ const TransactionalConfig = struct {
     scope: ?tx_grpc.Intent.Scope = null,
     mode: enum { step, drain, service } = .drain,
     poll_interval_ms: u32 = 25,
+    idle_max_interval_ms: u32 = 1000,
     max_steps: u32 = 64,
     request_timeout_ms: u32 = 10000,
     fault: tx_grpc.Executor.Fault = .none,
@@ -365,8 +367,12 @@ fn runTransactional(init: std.process.Init, diagnostics: *telemetry.Runtime, raw
     if (config.definition != g.current_definition) return error.IncompatibleDefinition;
     try config.connection.validate();
     if (config.caller_pid == 0 or config.generation == 0 or config.namespace == 0 or
-        config.endpoint_revision == 0 or config.lease_ms == 0 or config.max_steps == 0 or
-        config.request_timeout_ms == 0)
+        config.endpoint_revision == 0 or config.lease_ms == 0 or
+        (config.mode != .service and config.max_steps == 0) or
+        config.max_active_slots == 0 or config.max_active_slots > tx_grpc.Executor.max_slots or
+        config.poll_interval_ms == 0 or config.poll_interval_ms > 60000 or
+        config.idle_max_interval_ms > 60000 or
+        config.request_timeout_ms == 0 or config.request_timeout_ms > 60000)
         return error.InvalidConfiguration;
     try config.endpoint.validate();
     try config.metadata.validate();
@@ -490,6 +496,7 @@ fn runTransactional(init: std.process.Init, diagnostics: *telemetry.Runtime, raw
         .outbox = config.outbox,
         .reply_inbox = config.reply_inbox,
         .lease_ms = config.lease_ms,
+        .max_active_slots = config.max_active_slots,
         .endpoint_revision = config.endpoint_revision,
         .endpoint = config.endpoint,
         .response_metadata = config.response_metadata,
@@ -529,18 +536,41 @@ fn runTransactional(init: std.process.Init, diagnostics: *telemetry.Runtime, raw
                 },
             }
         },
-        .service => while (settled_count < config.max_steps) {
-            switch (try executor.stepOnce()) {
-                .idle => try std.Io.sleep(init.io, .fromMilliseconds(config.poll_interval_ms), .awake),
-                .paused => |sum| {
-                    paused_flag = true;
-                    last_summary = sum;
-                    break;
-                },
-                .settled => |sum| {
-                    settled_count += 1;
-                    last_summary = sum;
-                },
+        .service => {
+            var idle_ms = config.poll_interval_ms;
+            while (config.max_steps == 0 or settled_count < config.max_steps) {
+                const step_res = executor.stepOnce() catch |err| {
+                    if (!tc.client.Client.unavailable(err) and !wire.contended(err)) return err;
+                    executor.resetRecovery();
+                    try std.Io.sleep(init.io, .fromMilliseconds(config.poll_interval_ms), .awake);
+                    continue;
+                };
+                switch (step_res) {
+                    .idle => {
+                        const wait_ms = @min(tc.client.WaitHint.max_ms, idle_ms);
+                        const woke = executor.waitForWork(wait_ms) catch |err| blk: {
+                            if (!tc.client.Client.unavailable(err) and !wire.contended(err) and err != error.Conflict)
+                                return err;
+                            try std.Io.sleep(init.io, .fromMilliseconds(config.poll_interval_ms), .awake);
+                            break :blk false;
+                        };
+                        if (woke) {
+                            idle_ms = config.poll_interval_ms;
+                        } else {
+                            idle_ms = @min(@max(config.poll_interval_ms, config.idle_max_interval_ms), idle_ms * 2);
+                        }
+                    },
+                    .paused => |sum| {
+                        paused_flag = true;
+                        last_summary = sum;
+                        break;
+                    },
+                    .settled => |sum| {
+                        settled_count += 1;
+                        last_summary = sum;
+                        idle_ms = config.poll_interval_ms;
+                    },
+                }
             }
         },
     }

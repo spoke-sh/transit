@@ -61,6 +61,23 @@ pub const Observer = struct {
     on_transport: *const fn (*anyopaque, TransportEvent) void,
 };
 
+pub const max_slots: u8 = 16;
+const active_scan_original_format: u32 = c.DirectRecord.guarded_bit | 0x48545331;
+const active_scan_progress_format: u32 = c.DirectRecord.guarded_bit | 0x48545332;
+
+const ActiveScanSaved = struct {
+    definition: g.Definition,
+    interpretation: d.Definition,
+    owner: d.Operation,
+    expected: d.Position,
+};
+
+pub const ActiveSlot = struct {
+    capture: d.Operation,
+    claim: ?p.StreamQueue.ClaimReceipt = null,
+    admitted: bool = false,
+};
+
 pub const Config = struct {
     client: c.DirectTableClient,
     io: std.Io,
@@ -76,6 +93,7 @@ pub const Config = struct {
     outbox: p.StreamQueue.Partition,
     reply_inbox: p.StreamQueue.Partition,
     lease_ms: u64 = 30000,
+    max_active_slots: u8 = 4,
     endpoint_revision: u64,
     endpoint: http.Transport.Endpoint,
     credentials: []const Intent.Credential = &.{},
@@ -103,11 +121,82 @@ pub const Self = @This();
 
 allocator: std.mem.Allocator,
 config: Config,
-local_counter: u32 = 1,
-process_nonce: ?u16 = null,
+local_counter: u16 = 0,
+process_prefix: ?u64 = null,
+slots: [max_slots]?ActiveSlot = @splat(null),
+active_slots: u8 = 0,
+peak_active_slots: u8 = 0,
+completed_captures: u64 = 0,
+slot_cursor: u8 = 0,
+active_cursor: ?[Intent.active_key_bytes]u8 = null,
+recovery_complete: bool = false,
+wrapped_recovery: bool = false,
+tokens_recovered: bool = false,
+pending_claim: ?p.StreamQueue.ClaimReceipt = null,
 
 pub fn init(allocator: std.mem.Allocator, config: Config) Self {
     return .{ .allocator = allocator, .config = config };
+}
+
+pub fn initChecked(allocator: std.mem.Allocator, config: Config) !Self {
+    const self = init(allocator, config);
+    try self.validateConfig();
+    return self;
+}
+
+pub fn validateConfig(self: *const Self) !void {
+    if (self.config.max_active_slots == 0 or self.config.max_active_slots > max_slots)
+        return error.InvalidActiveSlotBudget;
+}
+
+pub fn isQuiescent(self: *const Self) bool {
+    return self.tokens_recovered and self.recovery_complete and self.active_slots == 0 and self.pending_claim == null;
+}
+
+pub fn resetRecovery(self: *Self) void {
+    self.tokens_recovered = false;
+    self.recovery_complete = false;
+    self.wrapped_recovery = false;
+    self.active_cursor = null;
+}
+
+fn findSlot(self: *const Self, capture: d.Operation) ?u8 {
+    for (self.slots[0..self.config.max_active_slots], 0..) |maybe_slot, idx| {
+        if (maybe_slot) |slot| {
+            if (std.meta.eql(slot.capture, capture)) return @intCast(idx);
+        }
+    }
+    return null;
+}
+
+fn findFreeSlot(self: *const Self) ?u8 {
+    for (self.slots[0..self.config.max_active_slots], 0..) |maybe_slot, idx| {
+        if (maybe_slot == null) return @intCast(idx);
+    }
+    return null;
+}
+
+fn insertOrUpdateSlot(self: *Self, capture: d.Operation, claim: ?p.StreamQueue.ClaimReceipt) ?u8 {
+    if (self.findSlot(capture)) |existing| {
+        if (claim != null) self.slots[existing].?.claim = claim;
+        return existing;
+    }
+    const free_idx = self.findFreeSlot() orelse return null;
+    self.slots[free_idx] = .{
+        .capture = capture,
+        .claim = claim,
+        .admitted = false,
+    };
+    self.active_slots += 1;
+    if (self.active_slots > self.peak_active_slots) self.peak_active_slots = self.active_slots;
+    return free_idx;
+}
+
+fn clearSlot(self: *Self, idx: u8) void {
+    if (self.slots[idx] != null) {
+        self.slots[idx] = null;
+        self.active_slots -= 1;
+    }
 }
 
 fn nowMs(io: std.Io) u64 {
@@ -133,30 +222,110 @@ fn stageBase(capture: d.Operation, stage: u16, sub: u32) u64 {
     return (@as(u64, 1) << 48) | (prefix << 8);
 }
 
-/// Unique 64-strided operation ID combining WAL progress, per-process nonce and
-/// local counter so restarted workers and 32-slot Reader ranges never collide.
+/// Unique 64-strided operation ID (< 2^52) combining a 35-bit CSPRNG prefix and
+/// 16-bit strided local counter so restarted workers and 32-slot Reader ranges
+/// never collide without issuing extra `.observe` HTTP round-trips.
 fn dynamicOpId(self: *Self, arena: *std.heap.ArenaAllocator) !u64 {
-    if (self.process_nonce == null) {
-        var bytes: [2]u8 = undefined;
+    _ = arena;
+    if (self.process_prefix == null or self.local_counter == 0) {
+        var bytes: [5]u8 = undefined;
         try self.config.io.randomSecure(&bytes);
-        self.process_nonce = std.mem.readInt(u16, &bytes, .little);
+        self.process_prefix = std.mem.readInt(u40, &bytes, .little) & 0x7_FFFF_FFFF;
+        self.local_counter = 64;
     }
-    const cut = (try Queue.apply(arena, self.config.client, .{ .observe = self.config.outbox })).cut;
     const seq = self.local_counter;
     self.local_counter +%= 64;
-    if (self.local_counter == 0) self.local_counter = 64;
-    const lsn_part: u64 = cut.accepted.next_lsn & 0xFFF;
-    const nonce_part: u64 = self.process_nonce.?;
-    return (@as(u64, 2) << 48) | (lsn_part << 32) | (nonce_part << 16) | (@as(u64, seq) & 0xFFFF);
+    return (@as(u64, 1) << 51) | (self.process_prefix.? << 16) | @as(u64, seq);
+}
+
+fn isCapacityRefusal(self: *const Self, err: anyerror) bool {
+    return err == error.AuthorityUnavailable and
+        (self.config.client.service.last_rejection == .HttpCapacity or
+            self.config.client.service.last_rejection == .ControlCapacity or
+            self.config.client.authority.last_rejection == .HttpCapacity or
+            self.config.client.authority.last_rejection == .ControlCapacity);
+}
+
+fn isClockRefusal(self: *const Self, err: anyerror) bool {
+    return err == error.AuthorityUnavailable and
+        (self.config.client.service.last_rejection == .ClockUnavailable or
+            self.config.client.authority.last_rejection == .ClockUnavailable);
+}
+
+fn isTransientTransport(self: *const Self, err: anyerror) bool {
+    return self.config.client.service.contended(err) or
+        self.config.client.authority.contended(err) or
+        self.isCapacityRefusal(err) or
+        self.isClockRefusal(err);
+}
+
+fn sleepRetry(self: *const Self, attempt: usize) !void {
+    if (self.config.client.service.local == null) {
+        const ms: u32 = @intCast(@min(@as(usize, 100), 25 * (attempt + 1)));
+        try self.config.io.sleep(.fromMilliseconds(ms), .awake);
+    }
+}
+
+fn retryCall(self: *const Self, comptime func: anytype, args: std.meta.ArgsTuple(@TypeOf(func))) @typeInfo(@TypeOf(func)).@"fn".return_type.? {
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..32) |attempt| {
+        return @call(.auto, func, args) catch |err| {
+            if (!self.isTransientTransport(err)) return err;
+            last_err = err;
+            if (self.isClockRefusal(err)) {
+                if (self.config.client.service.local == null) {
+                    try self.config.io.sleep(.fromMilliseconds(250), .awake);
+                }
+            } else if (attempt > 0) {
+                try self.sleepRetry(attempt);
+            }
+            continue;
+        };
+    }
+    return last_err;
+}
+
+fn retryCapacity(self: *const Self, comptime func: anytype, args: std.meta.ArgsTuple(@TypeOf(func))) @typeInfo(@TypeOf(func)).@"fn".return_type.? {
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..16) |attempt| {
+        return @call(.auto, func, args) catch |err| {
+            if (!self.isCapacityRefusal(err)) return err;
+            last_err = err;
+            try self.sleepRetry(attempt);
+            continue;
+        };
+    }
+    return last_err;
+}
+
+fn applyKV(self: *const Self, arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, action: KV.Action) !KV.Result {
+    return self.retryCall(KV.apply, .{ arena, client, action });
+}
+
+fn applyQueue(self: *const Self, arena: *std.heap.ArenaAllocator, action: Queue.Action) !Queue.Result {
+    for (0..64) |_| {
+        const res = try self.retryCall(Queue.apply, .{ arena, self.config.client, action });
+        if (res != .recovering) return res;
+    }
+    return error.CaptureWorkBudget;
 }
 
 fn nextNativeSequence(self: *const Self) !u64 {
-    const res = try self.config.client.authority.query(.{
-        .realm = self.config.client.connection.scope.realm,
-        .principal = self.config.client.connection.principal,
-        .kind = .{ .authorization = .{ .kind = .identity } },
-    }, self.config.client.key);
-    return res.principal_sequence + 1;
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..16) |attempt| {
+        const res = self.config.client.authority.query(.{
+            .realm = self.config.client.connection.scope.realm,
+            .principal = self.config.client.connection.principal,
+            .kind = .{ .authorization = .{ .kind = .identity } },
+        }, self.config.client.key) catch |err| {
+            if (!self.isTransientTransport(err)) return err;
+            last_err = err;
+            if (attempt > 0) try self.sleepRetry(attempt);
+            continue;
+        };
+        return res.principal_sequence + 1;
+    }
+    return last_err;
 }
 
 fn submitNative(self: *const Self, cmd: g.Command) !u64 {
@@ -167,29 +336,47 @@ fn submitNative(self: *const Self, cmd: g.Command) !u64 {
         .sequence = seq,
         .command = cmd,
     }, self.config.client.key);
-    return (try self.config.client.authority.submit(signed)).position;
+    return (try self.retryCapacity(c.client.Client.submit, .{ self.config.client.authority, signed })).position;
 }
 
 fn queryEffect(self: *const Self, pid: u64, key: [32]u8, expected_id: ?u64) !?g.Effect {
-    const res = try self.config.client.authority.query(.{
-        .realm = self.config.client.connection.scope.realm,
-        .principal = self.config.client.connection.principal,
-        .kind = .{ .effect_admission = .{ .pid = pid, .key = key } },
-    }, self.config.client.key);
-    if (res.body.effect_admission) |eff| {
-        if (expected_id) |id| if (eff.id != id) return error.EffectSourceConflict;
-        return eff;
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..16) |attempt| {
+        const res = self.config.client.authority.query(.{
+            .realm = self.config.client.connection.scope.realm,
+            .principal = self.config.client.connection.principal,
+            .kind = .{ .effect_admission = .{ .pid = pid, .key = key } },
+        }, self.config.client.key) catch |err| {
+            if (!self.isTransientTransport(err)) return err;
+            last_err = err;
+            if (attempt > 0) try self.sleepRetry(attempt);
+            continue;
+        };
+        if (res.body.effect_admission) |eff| {
+            if (expected_id) |id| if (eff.id != id) return error.EffectSourceConflict;
+            return eff;
+        }
+        return null;
     }
-    return null;
+    return last_err;
 }
 
 fn queryProcess(self: *const Self, pid: u64) !g.Process {
-    const res = try self.config.client.authority.query(.{
-        .realm = self.config.client.connection.scope.realm,
-        .principal = self.config.client.connection.principal,
-        .kind = .{ .process = pid },
-    }, self.config.client.key);
-    return res.body.process.process;
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..16) |attempt| {
+        const res = self.config.client.authority.query(.{
+            .realm = self.config.client.connection.scope.realm,
+            .principal = self.config.client.connection.principal,
+            .kind = .{ .process = pid },
+        }, self.config.client.key) catch |err| {
+            if (!self.isTransientTransport(err)) return err;
+            last_err = err;
+            if (attempt > 0) try self.sleepRetry(attempt);
+            continue;
+        };
+        return res.body.process.process;
+    }
+    return last_err;
 }
 
 fn isProcessTerminal(self: *const Self, proc: g.Process) bool {
@@ -215,7 +402,7 @@ pub fn recoverPendingTokens(self: *Self) !void {
 
     var after: ?u64 = null;
     for (0..64) |_| {
-        const page = try Token.list(self.config.client, self.config.account, after, true);
+        const page = try self.retryCall(Token.list, .{ self.config.client, self.config.account, after, true });
         for (page.entries) |maybe_entry| {
             const prog = maybe_entry orelse continue;
             const key = prog.receipt.binding.key;
@@ -224,21 +411,27 @@ pub fn recoverPendingTokens(self: *Self) !void {
                     var scratch: std.heap.ArenaAllocator = .init(self.allocator);
                     defer scratch.deinit();
                     if (ext.record.format != c.DirectOwnedRecord.format) continue;
-                    const raw = try c.DirectRecord.read(scratch.allocator(), self.config.client, ext.record);
+                    const raw = try self.retryCall(c.DirectRecord.read, .{ scratch.allocator(), self.config.client, ext.record });
                     const wrapper = (try p.Json.parseFromSlice(c.DirectOwnedRecord.Envelope, scratch.allocator(), raw)).value;
                     try wrapper.validate(ext.record);
                     if (wrapper.format == Store.original_format) {
                         for (0..128) |_| {
-                            const res = store.step(key) catch |err| {
+                            const res = self.retryCall(Store.step, .{ &store, key }) catch |err| {
                                 if (err == error.ExchangeClosed or err == error.ExchangeRetired) {
-                                    _ = try c.DirectProgressRecord.advance(self.config.client, .{
+                                    const guarded = try c.DirectRecord.encodeGuarded(
+                                        scratch.allocator(),
+                                        self.config.client.connection,
+                                        &.{self.config.metadata.object},
+                                        "superseded",
+                                    );
+                                    _ = try self.retryCapacity(c.DirectProgressRecord.advance, .{ self.config.client, .{
                                         .key = key,
                                         .expected = prog.revision,
                                         .pending = false,
                                         .cancel = true,
                                         .format = Store.progress_format,
-                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "superseded"),
-                                    });
+                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), guarded),
+                                    } });
                                     break;
                                 }
                                 return err;
@@ -247,7 +440,7 @@ pub fn recoverPendingTokens(self: *Self) !void {
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Holds.original_format) {
                         for (0..64) |_| {
-                            if (try holds.step(key) != .pending) break;
+                            if (try self.retryCall(Holds.step, .{ &holds, key }) != .pending) break;
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Lifecycle.original_format) {
                         for (0..64) |_| {
@@ -255,16 +448,22 @@ pub fn recoverPendingTokens(self: *Self) !void {
                                 .generation = self.config.generation,
                                 .sequence = try self.nextNativeSequence(),
                             };
-                            const res = lc.stepWithAuth(key, auth) catch |err| {
+                            const res = self.retryCall(Lifecycle.stepWithAuth, .{ &lc, key, auth }) catch |err| {
                                 if (err == error.ExchangeClosed or err == error.ExchangeRetired) {
-                                    _ = try c.DirectProgressRecord.advance(self.config.client, .{
+                                    const guarded = try c.DirectRecord.encodeGuarded(
+                                        scratch.allocator(),
+                                        self.config.client.connection,
+                                        &.{self.config.metadata.object},
+                                        "superseded",
+                                    );
+                                    _ = try self.retryCapacity(c.DirectProgressRecord.advance, .{ self.config.client, .{
                                         .key = key,
                                         .expected = prog.revision,
                                         .pending = false,
                                         .cancel = true,
                                         .format = Lifecycle.progress_format,
-                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), "superseded"),
-                                    });
+                                        .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), guarded),
+                                    } });
                                     break;
                                 }
                                 return err;
@@ -273,7 +472,7 @@ pub fn recoverPendingTokens(self: *Self) !void {
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Retirement.original_format) {
                         for (0..128) |_| {
-                            if (try ret.step(key) != .pending) break;
+                            if (try self.retryCall(Retirement.step, .{ &ret, key }) != .pending) break;
                         } else return error.CaptureWorkBudget;
                     } else if (wrapper.format == Reader.original_format) {
                         const unguarded = try store.unguard(try wrapper.bytes.decode(scratch.allocator(), c.DirectRecord.max_bytes), null);
@@ -281,8 +480,39 @@ pub fn recoverPendingTokens(self: *Self) !void {
                         var reader = try Reader.init(self.allocator, self.config.client, saved_read);
                         defer reader.deinit();
                         for (0..16) |_| {
-                            if (try reader.close()) break;
+                            if (try self.retryCall(Reader.close, .{&reader})) break;
                         } else return error.CaptureWorkBudget;
+                    } else if (wrapper.format == active_scan_original_format) {
+                        const envelope = (try p.Json.parseFromSlice(
+                            c.DirectRecord.Guarded,
+                            scratch.allocator(),
+                            try wrapper.bytes.decode(scratch.allocator(), c.DirectRecord.max_bytes),
+                        )).value;
+                        try envelope.validate(self.config.client.connection);
+                        const saved_scan = (try p.Json.parseFromSlice(
+                            ActiveScanSaved,
+                            scratch.allocator(),
+                            try envelope.payload.decode(scratch.allocator(), 4096),
+                        )).value;
+                        if (saved_scan.definition != g.current_definition) return error.IncompatibleDefinition;
+                        const retained_prog = try self.retryCapacity(Store.retainOriginal, .{ self.config.client, prog });
+                        var fenced = self.config.client;
+                        fenced.lease = try Token.Lease.combine(fenced.lease, .{ .key = key, .revision = retained_prog.revision });
+                        try self.retryCall(KV.closeOriginalCapture, .{ fenced, saved_scan.interpretation, saved_scan.owner, saved_scan.expected, null });
+                        const closed_guarded = try c.DirectRecord.encodeGuarded(
+                            scratch.allocator(),
+                            self.config.client.connection,
+                            &.{saved_scan.interpretation.object},
+                            "closed",
+                        );
+                        _ = try self.retryCapacity(c.DirectProgressRecord.advance, .{ self.config.client, .{
+                            .key = key,
+                            .expected = retained_prog.revision,
+                            .pending = false,
+                            .cancel = false,
+                            .format = active_scan_progress_format,
+                            .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), closed_guarded),
+                        } });
                     }
                 },
                 .transaction => |tx_ref| {
@@ -293,12 +523,12 @@ pub fn recoverPendingTokens(self: *Self) !void {
                             .operation = tx_ref.begin.identity.begin.operation + 4,
                         };
                         for (0..32) |_| {
-                            const rec = try tx_client.recover(.{
+                            const rec = try self.retryCall(c.DirectTransactionClient.recover, .{ tx_client, .{
                                 .key = key,
                                 .execution = exec_cond,
                                 .work = .{ .settle = .{ .operation = recover_op, .steps = 64 } },
                                 .close_input = false,
-                            });
+                            } });
                             if (rec == null or rec.?.status.cleanup_complete) break;
                         } else return error.CaptureWorkBudget;
                     }
@@ -310,32 +540,14 @@ pub fn recoverPendingTokens(self: *Self) !void {
     }
 }
 
-const LoadedActiveHead = struct {
-    head: Intent.ActiveHead,
-    revision: ?c.fuze.TableRow.Identity,
-};
-
 const LoadedActiveNode = struct {
     node: Intent.ActiveNode,
     revision: c.fuze.TableRow.Identity,
 };
 
-fn readActiveHead(self: *const Self, arena: *std.heap.ArenaAllocator) !LoadedActiveHead {
-    const key = try Intent.activeHeadKey(self.config.outbox);
-    const read = (try KV.apply(arena, self.config.client, .{ .get = .{ .object = self.config.metadata.object, .key = &key } })).value;
-    try r.same(read.interpretation.interpretation, self.config.metadata);
-    if (read.value) |cell| {
-        if (cell != .value or cell.value != .atom or cell.value.atom != .bytes) return error.InvalidExchangeProgress;
-        const parsed = (try p.Json.parseFromSlice(Intent.ActiveHead, arena.allocator(), cell.value.atom.bytes)).value;
-        try parsed.validate();
-        return .{ .head = parsed, .revision = read.revision orelse return error.InvalidExchangeProgress };
-    }
-    return .{ .head = .{ .definition = g.current_definition, .head = null }, .revision = null };
-}
-
 fn readActiveNode(self: *const Self, arena: *std.heap.ArenaAllocator, capture: d.Operation) !?LoadedActiveNode {
     const key = try Intent.activeNodeKey(self.config.outbox, capture);
-    const read = (try KV.apply(arena, self.config.client, .{ .get = .{ .object = self.config.metadata.object, .key = &key } })).value;
+    const read = (try self.applyKV(arena, self.config.client, .{ .get = .{ .object = self.config.metadata.object, .key = &key } })).value;
     try r.same(read.interpretation.interpretation, self.config.metadata);
     if (read.value) |cell| {
         if (cell != .value or cell.value != .atom or cell.value.atom != .bytes) return error.InvalidExchangeProgress;
@@ -347,39 +559,116 @@ fn readActiveNode(self: *const Self, arena: *std.heap.ArenaAllocator, capture: d
     return null;
 }
 
+/// Scans at most 8 prefix-scoped `"HTAC"` entries from `metadata` KV using a
+/// token-guarded snapshot pin so crash recovery leaves zero leaked pins.
+pub fn listActiveCaptures(
+    self: *Self,
+    arena: *std.heap.ArenaAllocator,
+    after: ?[Intent.active_key_bytes]u8,
+    out_nodes: *[8]LoadedActiveNode,
+    out_keys: *[8][Intent.active_key_bytes]u8,
+) !struct { count: usize, has_more: bool } {
+    const def = (try self.applyKV(arena, self.config.client, .{ .observe = self.config.metadata.object })).definition;
+    try r.same(def.interpretation.interpretation, self.config.metadata);
+    if (def.position.next_lsn <= 1) return .{ .count = 0, .has_more = false };
+
+    const base = try self.dynamicOpId(arena);
+    const token_key = try Store.key(self.config.client.connection, self.config.account, self.op(base));
+    const pin_owner = self.op(base + 1);
+    const saved: ActiveScanSaved = .{
+        .definition = g.current_definition,
+        .interpretation = self.config.metadata,
+        .owner = pin_owner,
+        .expected = def.position,
+    };
+    const saved_bytes = try p.Json.valueAllocBounded(arena.allocator(), saved, 4096);
+    const guarded = try c.DirectRecord.encodeGuarded(
+        arena.allocator(),
+        self.config.client.connection,
+        &.{self.config.metadata.object},
+        saved_bytes,
+    );
+    var prog = try self.retryCall(c.DirectOwnedRecord.stage, .{
+        self.config.client,
+        token_key,
+        self.config.namespace,
+        base,
+        r.digest(saved_bytes),
+        .{ .bytes = 64 * 1024 },
+        active_scan_original_format,
+        guarded,
+    });
+    prog = try self.retryCapacity(Store.retainOriginal, .{ self.config.client, prog });
+    var fenced = self.config.client;
+    fenced.lease = try Token.Lease.combine(fenced.lease, .{ .key = token_key, .revision = prog.revision });
+
+    const pin_handle = (try self.applyKV(arena, fenced, .{ .capture_pin = .{
+        .object = self.config.metadata.object,
+        .owner = pin_owner,
+        .expected = def.position,
+        .selection = .current,
+        .interpretation = self.config.metadata,
+    } })).pin;
+
+    const prefix = try Intent.activePrefix(self.config.outbox);
+    const page = (try self.applyKV(arena, fenced, .{ .scan = .{
+        .object = self.config.metadata.object,
+        .source = pin_handle,
+        .prefix = &prefix,
+        .after = if (after) |*cursor_key| cursor_key[0..] else null,
+        .limits = .{ .rows = 8, .encoded_bytes = 256 * 1024 },
+    } })).page;
+
+    var count: usize = 0;
+    for (page.entries) |entry| {
+        const expected_cap = try Intent.parseActiveNodeKey(prefix, self.config.client.connection.scope, entry.key);
+        if (entry.value != .value or entry.value.value != .atom or entry.value.value.atom != .bytes)
+            return error.InvalidExchangeProgress;
+        const parsed = (try p.Json.parseFromSlice(Intent.ActiveNode, arena.allocator(), entry.value.value.atom.bytes)).value;
+        try parsed.validate();
+        try r.same(parsed.intent.original.capture, expected_cap);
+        out_keys[count] = entry.key[0..Intent.active_key_bytes].*;
+        out_nodes[count] = .{ .node = parsed, .revision = entry.revision };
+        count += 1;
+    }
+
+    try self.retryCall(KV.closeOriginalCapture, .{ fenced, self.config.metadata, pin_owner, def.position, pin_handle });
+    const closed_guarded = try c.DirectRecord.encodeGuarded(
+        arena.allocator(),
+        self.config.client.connection,
+        &.{self.config.metadata.object},
+        "closed",
+    );
+    _ = try self.retryCapacity(c.DirectProgressRecord.advance, .{ self.config.client, .{
+        .key = token_key,
+        .expected = prog.revision,
+        .pending = false,
+        .cancel = false,
+        .format = active_scan_progress_format,
+        .bytes = try c.DirectTableProtocol.Binary.encode(arena.allocator(), closed_guarded),
+    } });
+    return .{ .count = count, .has_more = page.next != null };
+}
+
 fn linkActive(self: *Self, arena: *std.heap.ArenaAllocator, intent: Intent.Record) !LoadedActiveNode {
     if (try self.readActiveNode(arena, intent.original.capture)) |existing| {
         try r.same(existing.node.intent, intent);
         return existing;
     }
-    const current_head = try self.readActiveHead(arena);
     const node: Intent.ActiveNode = .{
         .definition = g.current_definition,
         .intent = intent,
-        .next = current_head.head.head,
         .pending_completion_tx = null,
         .completion_attempts = 0,
     };
     try node.validate();
-    const new_head: Intent.ActiveHead = .{
-        .definition = g.current_definition,
-        .head = intent.original.capture,
-    };
-    const head_key = try arena.allocator().create([32]u8);
-    head_key.* = try Intent.activeHeadKey(self.config.outbox);
-    const node_key = try arena.allocator().create([32]u8);
+    const node_key = try arena.allocator().create([Intent.active_key_bytes]u8);
     node_key.* = try Intent.activeNodeKey(self.config.outbox, intent.original.capture);
     const changes = [_]c.storage.KVPartition.Change{
         .{ .put = .{
             .key = node_key,
             .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), node, r.record_bytes) } } },
             .expect = .absent,
-        } },
-        .{ .put = .{
-            .key = head_key,
-            .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), new_head, r.record_bytes) } } },
-            .expect = if (current_head.revision == null) .absent else .any,
-            .expected_revision = current_head.revision,
         } },
     };
     const op_id = try self.dynamicOpId(arena);
@@ -392,12 +681,12 @@ fn linkActive(self: *Self, arena: *std.heap.ArenaAllocator, intent: Intent.Recor
         .expected_data = null,
         .intent = undefined,
     }, Store.spec, &changes);
-    _ = (try KV.apply(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
+    _ = (try self.applyKV(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
     return (try self.readActiveNode(arena, intent.original.capture)) orelse error.InvalidExchangeProgress;
 }
 
 fn updateActiveNode(self: *Self, arena: *std.heap.ArenaAllocator, loaded: LoadedActiveNode) !LoadedActiveNode {
-    const node_key = try arena.allocator().create([32]u8);
+    const node_key = try arena.allocator().create([Intent.active_key_bytes]u8);
     node_key.* = try Intent.activeNodeKey(self.config.outbox, loaded.node.intent.original.capture);
     const changes = [_]c.storage.KVPartition.Change{
         .{ .put = .{
@@ -417,65 +706,26 @@ fn updateActiveNode(self: *Self, arena: *std.heap.ArenaAllocator, loaded: Loaded
         .expected_data = null,
         .intent = undefined,
     }, Store.spec, &changes);
-    _ = (try KV.apply(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
+    _ = (try self.applyKV(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
     return (try self.readActiveNode(arena, loaded.node.intent.original.capture)) orelse error.InvalidExchangeProgress;
 }
 
-/// Build the KV changes needed to unlink `capture` from the active-capture chain.
+/// Build the single KV `.remove` change needed to unlink `capture` from `"HTAC"`.
 fn buildUnlinkChanges(
     self: *const Self,
     arena: *std.heap.ArenaAllocator,
     capture: d.Operation,
-    out_changes: *[2]c.storage.KVPartition.Change,
+    out_changes: *[1]c.storage.KVPartition.Change,
 ) !usize {
-    const head_loaded = try self.readActiveHead(arena);
-    const first = head_loaded.head.head orelse return 0;
-    const target_node = (try self.readActiveNode(arena, capture)) orelse return 0;
-    const remove_key = try arena.allocator().create([32]u8);
+    if ((try self.readActiveNode(arena, capture)) == null) return 0;
+    const remove_key = try arena.allocator().create([Intent.active_key_bytes]u8);
     remove_key.* = try Intent.activeNodeKey(self.config.outbox, capture);
-
-    if (std.meta.eql(first, capture)) {
-        const head_key = try arena.allocator().create([32]u8);
-        head_key.* = try Intent.activeHeadKey(self.config.outbox);
-        const updated_head: Intent.ActiveHead = .{
-            .definition = g.current_definition,
-            .head = target_node.node.next,
-        };
-        out_changes[0] = .{ .put = .{
-            .key = head_key,
-            .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), updated_head, r.record_bytes) } } },
-            .expect = .any,
-            .expected_revision = head_loaded.revision,
-        } };
-        out_changes[1] = .{ .remove = remove_key };
-        return 2;
-    }
-
-    var cursor_cap = first;
-    for (0..256) |_| {
-        const prev = (try self.readActiveNode(arena, cursor_cap)) orelse return 0;
-        const next_cap = prev.node.next orelse return 0;
-        if (std.meta.eql(next_cap, capture)) {
-            var updated_prev = prev.node;
-            updated_prev.next = target_node.node.next;
-            const prev_key = try arena.allocator().create([32]u8);
-            prev_key.* = try Intent.activeNodeKey(self.config.outbox, cursor_cap);
-            out_changes[0] = .{ .put = .{
-                .key = prev_key,
-                .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), updated_prev, r.record_bytes) } } },
-                .expect = .any,
-                .expected_revision = prev.revision,
-            } };
-            out_changes[1] = .{ .remove = remove_key };
-            return 2;
-        }
-        cursor_cap = next_cap;
-    }
-    return error.CaptureWorkBudget;
+    out_changes[0] = .{ .remove = remove_key };
+    return 1;
 }
 
 fn unlinkActiveDirect(self: *Self, arena: *std.heap.ArenaAllocator, capture: d.Operation) !void {
-    var changes: [2]c.storage.KVPartition.Change = undefined;
+    var changes: [1]c.storage.KVPartition.Change = undefined;
     const count = try self.buildUnlinkChanges(arena, capture, &changes);
     if (count == 0) return;
     const op_id = try self.dynamicOpId(arena);
@@ -488,7 +738,7 @@ fn unlinkActiveDirect(self: *Self, arena: *std.heap.ArenaAllocator, capture: d.O
         .expected_data = null,
         .intent = undefined,
     }, Store.spec, changes[0..count]);
-    _ = (try KV.apply(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
+    _ = (try self.applyKV(arena, self.config.client, .{ .mutate = mutation })).operation orelse return error.ExchangePublicationUnresolved;
 }
 
 const ClaimedRow = struct {
@@ -499,7 +749,7 @@ const ClaimedRow = struct {
     intent: Intent.Record,
 };
 
-fn claimOutboxOne(self: *Self, arena: *std.heap.ArenaAllocator) !?ClaimedRow {
+fn claimOutboxReceipt(self: *Self, arena: *std.heap.ArenaAllocator) !?p.StreamQueue.ClaimReceipt {
     const op_id = try self.dynamicOpId(arena);
     const claim_req: p.StreamQueue.Claim = .{
         .target = self.config.outbox,
@@ -508,11 +758,14 @@ fn claimOutboxOne(self: *Self, arena: *std.heap.ArenaAllocator) !?ClaimedRow {
         .lease_ms = self.config.lease_ms,
         .predicate = null,
     };
-    const res = try Queue.apply(arena, self.config.client, .{ .mutate = .{ .work = .{ .claim = claim_req } } });
+    const res = try self.applyQueue(arena, .{ .mutate = .{ .work = .{ .claim = claim_req } } });
     if (res != .operation or res.operation == null or res.operation.?.claim.rows == 0) return null;
-    const claim = res.operation.?.claim;
+    return res.operation.?.claim;
+}
+
+fn loadClaimedRow(self: *const Self, arena: *std.heap.ArenaAllocator, claim: p.StreamQueue.ClaimReceipt) !ClaimedRow {
     const cursor: p.QueueRead.Cursor = .{ .receipt = claim, .next = 0 };
-    const page_res = try Queue.apply(arena, self.config.client, .{ .page = .{
+    const page_res = try self.applyQueue(arena, .{ .page = .{
         .cursor = cursor,
         .limits = .{ .rows = 1, .encoded_bytes = 64 * 1024 },
     } });
@@ -541,26 +794,176 @@ fn claimOutboxOne(self: *Self, arena: *std.heap.ArenaAllocator) !?ClaimedRow {
     };
 }
 
-fn settleAndReleaseClaim(self: *Self, arena: *std.heap.ArenaAllocator, claimed: ClaimedRow) !void {
-    const ack_op = try self.dynamicOpId(arena);
-    const ack: p.StreamQueue.Settlement = .{ .operation = self.op(ack_op), .lease = claimed.lease, .action = .ack };
-    _ = try Queue.apply(arena, self.config.client, .{ .mutate = .{ .work = .{ .settle = ack } } });
-    const rel_op = try self.dynamicOpId(arena);
-    const rel: p.QueueRead.Release = .{ .operation = self.op(rel_op), .claim = claimed.claim };
-    _ = try Queue.apply(arena, self.config.client, .{ .mutate = .{ .work = .{ .release = rel } } });
+fn claimOutboxOne(self: *Self, arena: *std.heap.ArenaAllocator) !?ClaimedRow {
+    if (self.pending_claim == null) {
+        self.pending_claim = (try self.claimOutboxReceipt(arena)) orelse return null;
+    }
+    const cl = try self.loadClaimedRow(arena, self.pending_claim.?);
+    self.pending_claim = null;
+    return cl;
+}
+
+fn releaseClaimReadOnly(self: *Self, arena: *std.heap.ArenaAllocator, claimed: ClaimedRow) !void {
+    const base_op = claimed.claim.claim.operation.operation;
+    const rel: p.QueueRead.Release = .{ .operation = self.op(base_op + 2), .claim = claimed.claim };
+    _ = self.applyQueue(arena, .{ .mutate = .{ .work = .{ .release = rel } } }) catch |err| {
+        if (err == error.QueryExpired) return;
+        return err;
+    };
+}
+
+fn settleOutboxClaimOrReclaim(self: *Self, arena: *std.heap.ArenaAllocator, initial_claimed: ?ClaimedRow, capture: d.Operation) !void {
+    var current = initial_claimed;
+    for (0..16) |_| {
+        const cl = current orelse try self.waitClaimOutboxForCapture(arena, capture);
+        const base_op = cl.claim.claim.operation.operation;
+        const ack: p.StreamQueue.Settlement = .{ .operation = self.op(base_op + 1), .lease = cl.lease, .action = .ack };
+        const known_ack = try self.applyQueue(arena, .{ .operation = .{ .settle = ack } });
+        var settled = false;
+        var expired = false;
+        if (known_ack == .operation) {
+            if (known_ack.operation) |found| switch (found) {
+                .settle => settled = true,
+                .closed => expired = true,
+                else => {},
+            };
+        }
+        if (!settled and !expired) {
+            if (self.applyQueue(arena, .{ .mutate = .{ .work = .{ .settle = ack } } })) |applied| {
+                if (applied == .operation) {
+                    if (applied.operation) |op_rec| switch (op_rec) {
+                        .settle => settled = true,
+                        .closed => expired = true,
+                        else => {},
+                    };
+                }
+            } else |err| {
+                if (self.isClockRefusal(err) or (err == error.Conflict and self.config.client.service.last_rejection == .Conflict)) {
+                    expired = true;
+                } else {
+                    return err;
+                }
+            }
+        }
+        try self.releaseClaimReadOnly(arena, cl);
+        if (settled) return;
+        current = null;
+        if (self.config.client.service.local == null) {
+            try self.config.io.sleep(.fromMilliseconds(250), .awake);
+        }
+    }
+    return error.QueueClaimTimeout;
+}
+
+fn refreshClaimBeforeAdmission(self: *Self, arena: *std.heap.ArenaAllocator, maybe_claimed: ?ClaimedRow) !?ClaimedRow {
+    const cl = maybe_claimed orelse return null;
+    if (self.config.fault != .none) return cl;
+    const now = (try self.applyQueue(arena, .{ .current_time = self.config.outbox })).current_time;
+    try now.validate();
+    if (now.time.latest_ms >= cl.lease.expires_ms) {
+        try self.releaseClaimReadOnly(arena, cl);
+        return null;
+    }
+    const threshold = @min(@as(u64, 6000), self.config.lease_ms * 3 / 4);
+    if (now.time.latest_ms +| threshold < cl.lease.expires_ms) return cl;
+    const new_expires = @max(cl.lease.expires_ms + 1, now.time.latest_ms +| self.config.lease_ms);
+    const ext_op = try self.dynamicOpId(arena);
+    const ext: p.StreamQueue.Settlement = .{
+        .operation = self.op(ext_op),
+        .lease = cl.lease,
+        .action = .{ .extend = .{ .expires_ms = new_expires } },
+    };
+    if (Queue.apply(arena, self.config.client, .{ .mutate = .{ .work = .{ .settle = ext } } })) |res| {
+        if (res == .operation and res.operation != null and res.operation.? == .settle) {
+            var updated = cl;
+            updated.lease.expires_ms = new_expires;
+            return updated;
+        }
+    } else |err| {
+        if (!self.isClockRefusal(err) and err != error.Conflict) return err;
+    }
+    try self.releaseClaimReadOnly(arena, cl);
+    return null;
+}
+
+fn deferNonMatchingClaim(self: *Self, arena: *std.heap.ArenaAllocator, claimed: ClaimedRow) !void {
+    const base_op = claimed.claim.claim.operation.operation;
+    const nack: p.StreamQueue.Settlement = .{
+        .operation = self.op(base_op + 1),
+        .lease = claimed.lease,
+        .action = .{ .nack = .{ .visible_ms = 2000 } },
+    };
+    const known_nack = try self.applyQueue(arena, .{ .operation = .{ .settle = nack } });
+    if (known_nack != .operation or known_nack.operation == null) {
+        _ = try self.applyQueue(arena, .{ .mutate = .{ .work = .{ .settle = nack } } });
+    }
+    const rel: p.QueueRead.Release = .{ .operation = self.op(base_op + 2), .claim = claimed.claim };
+    _ = try self.applyQueue(arena, .{ .mutate = .{ .work = .{ .release = rel } } });
+}
+
+fn waitClaimOutboxReceipt(self: *Self, arena: *std.heap.ArenaAllocator, wait_ms: u32) !?p.StreamQueue.ClaimReceipt {
+    const op_id = try self.dynamicOpId(arena);
+    const claim_req: p.StreamQueue.Claim = .{
+        .target = self.config.outbox,
+        .operation = self.op(op_id),
+        .maximum = 1,
+        .lease_ms = self.config.lease_ms,
+        .predicate = null,
+    };
+    const res = Queue.apply(arena, self.config.client, .{ .wait = .{
+        .claim = claim_req,
+        .milliseconds = @min(c.client.WaitHint.max_ms, @max(@as(u32, 1), wait_ms)),
+    } }) catch |err| {
+        if (err == error.Conflict or self.isTransientTransport(err)) {
+            if (self.config.client.service.local == null) {
+                try self.config.io.sleep(.fromMilliseconds(250), .awake);
+            }
+            return try self.claimOutboxReceipt(arena);
+        }
+        return err;
+    };
+    return switch (res) {
+        .timed_out => null,
+        .recovering => null,
+        .operation => |maybe_op| blk: {
+            const receipt = maybe_op orelse break :blk null;
+            if (receipt == .claim and receipt.claim.rows > 0) break :blk receipt.claim;
+            break :blk null;
+        },
+        else => error.QueueClaimUnavailable,
+    };
 }
 
 fn waitClaimOutboxForCapture(self: *Self, arena: *std.heap.ArenaAllocator, expected_capture: d.Operation) !ClaimedRow {
-    for (0..100) |_| {
-        const maybe_claimed = self.claimOutboxOne(arena) catch |err| switch (err) {
-            error.AuthorityUnavailable => null,
-            else => return err,
+    var empty_polls: usize = 0;
+    for (0..256) |_| {
+        const maybe_claimed: ?ClaimedRow = blk: {
+            if (self.pending_claim) |pc| {
+                self.pending_claim = null;
+                break :blk try self.loadClaimedRow(arena, pc);
+            }
+            const receipt = (self.waitClaimOutboxReceipt(arena, 500) catch |err| switch (err) {
+                error.AuthorityUnavailable => null,
+                else => return err,
+            }) orelse break :blk null;
+            break :blk try self.loadClaimedRow(arena, receipt);
         };
         if (maybe_claimed) |cl| {
             if (std.meta.eql(cl.intent.original.capture, expected_capture)) return cl;
-            _ = try self.linkActive(arena, cl.intent);
+            if (self.findSlot(cl.intent.original.capture)) |existing_idx| {
+                self.slots[existing_idx].?.claim = cl.claim;
+            } else if (self.findFreeSlot() != null) {
+                _ = try self.linkActive(arena, cl.intent);
+                _ = self.insertOrUpdateSlot(cl.intent.original.capture, cl.claim);
+            } else {
+                try self.deferNonMatchingClaim(arena, cl);
+                self.recovery_complete = false;
+                self.active_cursor = null;
+            }
+            continue;
         }
-        try self.config.io.sleep(.fromMilliseconds(500), .awake);
+        empty_polls += 1;
+        if (empty_polls >= 120) break;
     }
     return error.QueueClaimTimeout;
 }
@@ -574,15 +977,19 @@ const LoadedCapturedRequest = struct {
 
 fn openPinnedReader(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, original: r.Original, direction: r.Direction) !Reader {
     for (0..8) |_| {
-        const current_snap = (try store.snapshot(original)) orelse return error.ExchangeUnavailable;
+        const current_snap = (try self.retryCall(Store.snapshot, .{ store, original })) orelse return error.ExchangeUnavailable;
         const read_base = try self.dynamicOpId(arena);
         const saved = try Reader.prepare(store, current_snap, direction, self.config.namespace, self.config.account, read_base);
         var reader = try Reader.init(self.allocator, self.config.client, saved);
         errdefer reader.deinit();
-        try reader.stage();
+        try self.retryCall(Reader.stage, .{&reader});
         var conflicted = false;
         for (0..16) |_| {
             const opened = reader.open() catch |err| {
+                if (self.isCapacityRefusal(err)) {
+                    try self.sleepRetry(1);
+                    continue;
+                }
                 if (err == error.Conflict) {
                     conflicted = true;
                     break;
@@ -593,11 +1000,27 @@ fn openPinnedReader(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store,
         }
         if (!conflicted) return error.CaptureWorkBudget;
         for (0..16) |_| {
-            if (try reader.close()) break;
+            if (try self.retryCall(Reader.close, .{&reader})) break;
         }
         reader.deinit();
     }
     return error.Conflict;
+}
+
+fn readNextPage(self: *const Self, reader: *Reader, alloc: std.mem.Allocator) !Reader.Page {
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..256) |attempt| {
+        if (reader.next(alloc)) |page| return page else |err| {
+            if (err == error.ExchangeReadUnresolved or self.isTransientTransport(err)) {
+                reader.failed = false;
+                last_err = err;
+                if (err != error.ExchangeReadUnresolved and attempt > 0) try self.sleepRetry(attempt);
+                continue;
+            }
+            return err;
+        }
+    }
+    return last_err;
 }
 
 fn loadCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: *Store, snap: Store.Snapshot, original: r.Original) !LoadedCapturedRequest {
@@ -610,7 +1033,7 @@ fn loadCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: *Sto
     var body_list: std.ArrayList(u8) = .empty;
     var expected_ordinal: u32 = 0;
     while (true) {
-        const page = try reader.next(arena.allocator());
+        const page = try self.readNextPage(&reader, arena.allocator());
         if (page.member) |member| {
             if (member.ordinal != expected_ordinal) return error.HttpReplayGap;
             expected_ordinal += 1;
@@ -634,7 +1057,7 @@ fn loadCapturedRequest(self: *Self, arena: *std.heap.ArenaAllocator, store: *Sto
         if (page.complete) break;
     }
     for (0..16) |_| {
-        if (try reader.close()) break;
+        if (try self.retryCall(Reader.close, .{&reader})) break;
     } else return error.CaptureWorkBudget;
 
     const raw_tmpl = template_bytes orelse return error.HttpReplayGap;
@@ -733,13 +1156,13 @@ const GateContext = struct {
 };
 
 fn runLifecycleStage(self: *const Self, lc: *Lifecycle, req: Lifecycle.Request) !void {
-    const k = try lc.stage(req);
+    const k = try self.retryCall(Lifecycle.stage, .{ lc, req });
     for (0..64) |_| {
         const auth: Lifecycle.Auth = .{
             .generation = self.config.generation,
             .sequence = try self.nextNativeSequence(),
         };
-        switch (try lc.stepWithAuth(k, auth)) {
+        switch (try self.retryCall(Lifecycle.stepWithAuth, .{ lc, k, auth })) {
             .pending => {},
             .complete => return,
             .aborted => return error.ExchangePublicationAborted,
@@ -753,183 +1176,193 @@ fn runLifecycleStage(self: *const Self, lc: *Lifecycle, req: Lifecycle.Request) 
 fn commitCorrelatedCompletion(
     self: *Self,
     arena: *std.heap.ArenaAllocator,
-    loaded_node: LoadedActiveNode,
+    initial_loaded_node: LoadedActiveNode,
     completion: Intent.Completion,
 ) !void {
     try completion.validate();
-    const intent = loaded_node.node.intent;
+    const intent = initial_loaded_node.node.intent;
     const tx_client: c.DirectTransactionClient = .{ .catalog = self.config.client };
 
-    if (loaded_node.node.pending_completion_tx) |prev_tx| {
-        for (0..32) |_| {
-            const rec = try tx_client.recover(.{
-                .key = prev_tx.key,
-                .execution = prev_tx.execution,
-                .work = .{ .settle = .{ .operation = prev_tx.recover_settle, .steps = 64 } },
-                .close_input = false,
-            });
-            if (rec == null or rec.?.status.cleanup_complete) break;
-        } else return error.CaptureWorkBudget;
-    }
+    var loaded_node = initial_loaded_node;
+    for (0..8) |conflict_attempt| {
+        if (loaded_node.node.pending_completion_tx) |prev_tx| {
+            for (0..32) |_| {
+                const rec = try self.retryCall(c.DirectTransactionClient.recover, .{ tx_client, .{
+                    .key = prev_tx.key,
+                    .execution = prev_tx.execution,
+                    .work = .{ .settle = .{ .operation = prev_tx.recover_settle, .steps = 64 } },
+                    .close_input = false,
+                } });
+                if (rec == null or rec.?.status.cleanup_complete) break;
+            } else return error.CaptureWorkBudget;
+        }
 
-    const cur_state = (try Store.readState(arena, self.config.client, intent.original, null)) orelse return error.InvalidExchangeProgress;
-    if (cur_state.state.model.completed) {
-        try self.unlinkActiveDirect(arena, intent.original.capture);
-        return;
-    }
-
-    const attempt_seq = loaded_node.node.completion_attempts + 1;
-    const tx_base = stageBase(intent.original.capture, 0x70, attempt_seq);
-    const begin_op = self.op(tx_base);
-    const kv_op = self.op(tx_base + 1);
-    const log_op = self.op(tx_base + 2);
-    const settle_op = self.op(tx_base + 3);
-    const recover_op = self.op(tx_base + 4);
-    const tx_key = try Store.key(self.config.client.connection, self.config.account, begin_op);
-    const execution: p.Transaction.Execution = .{
-        .realm = self.config.client.connection.scope.realm,
-        .pid = intent.original.caller,
-        .principal = self.config.client.connection.principal,
-        .generation = self.config.generation,
-        .code = self.config.code,
-        .workload = self.config.workload,
-        .input = null,
-    };
-
-    var updated_node = loaded_node;
-    updated_node.node.pending_completion_tx = .{
-        .key = tx_key,
-        .execution = execution,
-        .recover_settle = recover_op,
-    };
-    updated_node.node.completion_attempts = attempt_seq;
-    _ = try self.updateActiveNode(arena, updated_node);
-
-    // Re-read state and active chain after recording pending_completion_tx so revisions match.
-    const fresh_state = (try Store.readState(arena, self.config.client, intent.original, null)) orelse return error.InvalidExchangeProgress;
-    if (fresh_state.state.model.completed) {
-        try self.unlinkActiveDirect(arena, intent.original.capture);
-        return;
-    }
-
-    var targets = [2]p.Transaction.Target{
-        .{ .object = intent.original.metadata.object, .kind = .kv, .partition = null },
-        .{ .object = intent.reply_inbox.interpretation.object, .kind = .queue, .partition = intent.reply_inbox.partition },
-    };
-    if (targets[1].order(targets[0]) == .lt) {
-        std.mem.swap(p.Transaction.Target, &targets[0], &targets[1]);
-    }
-    _ = try tx_client.begin(.{
-        .key = tx_key,
-        .fingerprint = try r.hash("transit.station.http.completion-tx.v1", .{
-            .capture = intent.original.capture,
-            .attempt = attempt_seq,
-        }),
-        .operation = begin_op,
-        .namespace = self.config.namespace,
-        .mode = .serializable,
-        .selection = .{ .explicit_objects = &targets },
-        .limits = c.DirectTransaction.default_limits,
-        .deadline = null,
-        .execution = execution,
-        .budget = .{},
-    });
-    _ = try tx_client.acquire(tx_key);
-    const status_1 = try tx_client.inspect(tx_key);
-
-    var next_stored = fresh_state.state;
-    next_stored.model = try next_stored.model.apply(.{
-        .expected_revision = next_stored.model.revision,
-        .event = .complete,
-    }, "");
-    try next_stored.validate();
-
-    const state_key = try arena.allocator().create([32]u8);
-    state_key.* = try Store.manifestKey(intent.original, .state, .request, 0);
-    var kv_changes: [3]c.storage.KVPartition.Change = undefined;
-    kv_changes[0] = .{ .put = .{
-        .key = state_key,
-        .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), next_stored, r.record_bytes) } } },
-        .expect = .any,
-        .expected_revision = fresh_state.revision,
-    } };
-    var unlink_changes: [2]c.storage.KVPartition.Change = undefined;
-    const unlink_count = try self.buildUnlinkChanges(arena, intent.original.capture, &unlink_changes);
-    for (0..unlink_count) |idx| kv_changes[1 + idx] = unlink_changes[idx];
-
-    const kv_mutation = try KV.prepareMutation(arena, .{
-        .definition = g.current_definition,
-        .identity = kv_op,
-        .target = intent.original.metadata.object,
-        .action = .insert,
-        .expected_definition = intent.original.metadata,
-        .expected_data = null,
-        .intent = undefined,
-    }, Store.spec, kv_changes[0 .. 1 + unlink_count]);
-    const staged_kv = try tx_client.stageKV(tx_key, status_1.revision, 1, kv_mutation);
-    _ = try tx_client.execute(tx_key, staged_kv);
-
-    const status_2 = try tx_client.inspect(tx_key);
-    const comp_bytes = try completion.encodeAlloc(arena.allocator());
-    const env: station.Envelope = .{
-        .kind = .reply,
-        .correlation = intent.correlation,
-        .payload = comp_bytes,
-    };
-    const env_bytes = try env.encodeAlloc(arena.allocator());
-    const cells = [_]c.fuze.Types.Values.Cell{
-        .{ .value = .{ .atom = .{ .signed = @intCast(intent.original.caller) } } },
-        .{ .value = .{ .atom = .{ .bytes = env_bytes } } },
-    };
-    const batch_buf = try arena.allocator().alloc(u8, 128 * 1024);
-    const batch = try c.storage.LogBatch.encode(
-        station.Runner.logSchema(intent.reply_inbox.interpretation.object.object),
-        log_op,
-        .queue,
-        &.{.{ .cells = &cells, .visible_ms = 0 }},
-        batch_buf,
-    );
-    const staged_log = try tx_client.stageLog(
-        tx_key,
-        status_2.revision,
-        2,
-        .{ .append = .{
-            .target = intent.reply_inbox,
-            .operation = log_op,
-            .kind = .queue,
-            .producer = null,
-            .rows = 1,
-            .payload = c.storage.LogBatch.content(batch),
-        } },
-        try c.DirectTableProtocol.Binary.encode(arena.allocator(), batch),
-    );
-    _ = try tx_client.executeLog(tx_key, staged_log);
-
-    for (0..32) |_| {
-        const settled = try tx_client.settle(tx_key, settle_op, .commit, 32);
-        if (settled.cleanup_complete) {
-            if (settled.observation != .decided or settled.observation.decided.outcome != .committed)
-                return error.TransactionAborted;
+        const cur_state = (try self.retryCall(Store.readState, .{ arena, self.config.client, intent.original, null })) orelse return error.InvalidExchangeProgress;
+        if (cur_state.state.model.completed) {
+            try self.unlinkActiveDirect(arena, intent.original.capture);
             return;
         }
+
+        const attempt_seq = loaded_node.node.completion_attempts + 1;
+        const tx_base = stageBase(intent.original.capture, 0x70, attempt_seq);
+        const begin_op = self.op(tx_base);
+        const kv_op = self.op(tx_base + 1);
+        const log_op = self.op(tx_base + 2);
+        const settle_op = self.op(tx_base + 3);
+        const recover_op = self.op(tx_base + 4);
+        const tx_key = try Store.key(self.config.client.connection, self.config.account, begin_op);
+        const execution: p.Transaction.Execution = .{
+            .realm = self.config.client.connection.scope.realm,
+            .pid = intent.original.caller,
+            .principal = self.config.client.connection.principal,
+            .generation = self.config.generation,
+            .code = self.config.code,
+            .workload = self.config.workload,
+            .input = null,
+        };
+
+        var updated_node = loaded_node;
+        updated_node.node.pending_completion_tx = .{
+            .key = tx_key,
+            .execution = execution,
+            .recover_settle = recover_op,
+        };
+        updated_node.node.completion_attempts = attempt_seq;
+        loaded_node = try self.updateActiveNode(arena, updated_node);
+
+        // Re-read state and active chain after recording pending_completion_tx so revisions match.
+        const fresh_state = (try self.retryCall(Store.readState, .{ arena, self.config.client, intent.original, null })) orelse return error.InvalidExchangeProgress;
+        if (fresh_state.state.model.completed) {
+            try self.unlinkActiveDirect(arena, intent.original.capture);
+            return;
+        }
+
+        var targets = [2]p.Transaction.Target{
+            .{ .object = intent.original.metadata.object, .kind = .kv, .partition = null },
+            .{ .object = intent.reply_inbox.interpretation.object, .kind = .queue, .partition = intent.reply_inbox.partition },
+        };
+        if (targets[1].order(targets[0]) == .lt) {
+            std.mem.swap(p.Transaction.Target, &targets[0], &targets[1]);
+        }
+        _ = try self.retryCall(c.DirectTransactionClient.begin, .{ tx_client, .{
+            .key = tx_key,
+            .fingerprint = try r.hash("transit.station.http.completion-tx.v1", .{
+                .capture = intent.original.capture,
+                .attempt = attempt_seq,
+            }),
+            .operation = begin_op,
+            .namespace = self.config.namespace,
+            .mode = .serializable,
+            .selection = .{ .explicit_objects = &targets },
+            .limits = c.DirectTransaction.default_limits,
+            .deadline = null,
+            .execution = execution,
+            .budget = .{},
+        } });
+        _ = try self.retryCall(c.DirectTransactionClient.acquire, .{ tx_client, tx_key });
+        const status_1 = try self.retryCall(c.DirectTransactionClient.inspect, .{ tx_client, tx_key });
+
+        var next_stored = fresh_state.state;
+        next_stored.model = try next_stored.model.apply(.{
+            .expected_revision = next_stored.model.revision,
+            .event = .complete,
+        }, "");
+        try next_stored.validate();
+
+        const state_key = try arena.allocator().create([32]u8);
+        state_key.* = try Store.manifestKey(intent.original, .state, .request, 0);
+        var kv_changes: [2]c.storage.KVPartition.Change = undefined;
+        kv_changes[0] = .{ .put = .{
+            .key = state_key,
+            .value = .{ .value = .{ .atom = .{ .bytes = try p.Json.valueAllocBounded(arena.allocator(), next_stored, r.record_bytes) } } },
+            .expect = .any,
+            .expected_revision = fresh_state.revision,
+        } };
+        var unlink_changes: [1]c.storage.KVPartition.Change = undefined;
+        const unlink_count = try self.buildUnlinkChanges(arena, intent.original.capture, &unlink_changes);
+        for (0..unlink_count) |idx| kv_changes[1 + idx] = unlink_changes[idx];
+
+        const kv_mutation = try KV.prepareMutation(arena, .{
+            .definition = g.current_definition,
+            .identity = kv_op,
+            .target = intent.original.metadata.object,
+            .action = .insert,
+            .expected_definition = intent.original.metadata,
+            .expected_data = null,
+            .intent = undefined,
+        }, Store.spec, kv_changes[0 .. 1 + unlink_count]);
+        const staged_kv = try self.retryCapacity(c.DirectTransactionClient.stageKV, .{ tx_client, tx_key, status_1.revision, 1, kv_mutation });
+        _ = try self.retryCall(c.DirectTransactionClient.execute, .{ tx_client, tx_key, staged_kv });
+
+        const status_2 = try self.retryCall(c.DirectTransactionClient.inspect, .{ tx_client, tx_key });
+        const comp_bytes = try completion.encodeAlloc(arena.allocator());
+        const env: station.Envelope = .{
+            .kind = .reply,
+            .correlation = intent.correlation,
+            .payload = comp_bytes,
+        };
+        const env_bytes = try env.encodeAlloc(arena.allocator());
+        const cells = [_]c.fuze.Types.Values.Cell{
+            .{ .value = .{ .atom = .{ .signed = @intCast(intent.original.caller) } } },
+            .{ .value = .{ .atom = .{ .bytes = env_bytes } } },
+        };
+        const batch_buf = try arena.allocator().alloc(u8, 128 * 1024);
+        const batch = try c.storage.LogBatch.encode(
+            station.Runner.logSchema(intent.reply_inbox.interpretation.object.object),
+            log_op,
+            .queue,
+            &.{.{ .cells = &cells, .visible_ms = 0 }},
+            batch_buf,
+        );
+        const staged_log = try self.retryCapacity(c.DirectTransactionClient.stageLog, .{
+            tx_client,
+            tx_key,
+            status_2.revision,
+            2,
+            .{ .append = .{
+                .target = intent.reply_inbox,
+                .operation = log_op,
+                .kind = .queue,
+                .producer = null,
+                .rows = 1,
+                .payload = c.storage.LogBatch.content(batch),
+            } },
+            try c.DirectTableProtocol.Binary.encode(arena.allocator(), batch),
+        });
+        _ = try self.retryCall(c.DirectTransactionClient.executeLog, .{ tx_client, tx_key, staged_log });
+
+        var aborted = false;
+        for (0..32) |_| {
+            const settled = try self.retryCall(c.DirectTransactionClient.settle, .{ tx_client, tx_key, settle_op, .commit, 32 });
+            if (settled.cleanup_complete) {
+                if (settled.observation != .decided or settled.observation.decided.outcome != .committed) {
+                    aborted = true;
+                    break;
+                }
+                return;
+            }
+        }
+        if (!aborted) return error.CaptureWorkBudget;
+        if (conflict_attempt == 7) return error.TransactionAborted;
+        try self.sleepRetry(conflict_attempt);
+        loaded_node = (try self.readActiveNode(arena, intent.original.capture)) orelse return;
     }
-    return error.CaptureWorkBudget;
+    return error.TransactionAborted;
 }
 
-fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: LoadedActiveNode, initial_claim: ?ClaimedRow) !StepResult {
-    var loaded_node = initial_node;
+fn admitNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: LoadedActiveNode, initial_claim: ?ClaimedRow) !?StepResult {
     var claimed = initial_claim;
-    const intent = loaded_node.node.intent;
+    const intent = initial_node.node.intent;
 
-    if (loaded_node.node.pending_completion_tx) |prev_tx| {
+    if (initial_node.node.pending_completion_tx) |prev_tx| {
         const tx_client: c.DirectTransactionClient = .{ .catalog = self.config.client };
         for (0..32) |_| {
-            const rec = try tx_client.recover(.{
+            const rec = try self.retryCall(c.DirectTransactionClient.recover, .{ tx_client, .{
                 .key = prev_tx.key,
                 .execution = prev_tx.execution,
                 .work = .{ .settle = .{ .operation = prev_tx.recover_settle, .steps = 64 } },
                 .close_input = false,
-            });
+            } });
             if (rec == null or rec.?.status.cleanup_complete) break;
         } else return error.CaptureWorkBudget;
     }
@@ -939,11 +1372,11 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
     var lc = Lifecycle.init(self.allocator, self.config.client);
     defer lc.deinit();
 
-    var state = (try store.stateSnapshot(intent.original)) orelse return error.ExchangeUnavailable;
-    var snap = (try store.snapshot(intent.original)) orelse return error.ExchangeUnavailable;
+    var state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
+    const snap = (try self.retryCall(Store.snapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
 
     if (state.state.model.completed) {
-        if (claimed) |cl| try self.settleAndReleaseClaim(arena, cl);
+        if (claimed) |cl| try self.settleOutboxClaimOrReclaim(arena, cl, intent.original.capture);
         try self.unlinkActiveDirect(arena, intent.original.capture);
         const disp: @FieldType(OutcomeSummary, "disposition") = if (state.state.model.outcome) |out| switch (out.disposition) {
             .observed => .observed,
@@ -986,26 +1419,26 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                     .complete = false,
                 } },
             });
-            const to_ack = claimed orelse try self.waitClaimOutboxForCapture(arena, intent.original.capture);
-            try self.settleAndReleaseClaim(arena, to_ack);
+            try self.settleOutboxClaimOrReclaim(arena, claimed, intent.original.capture);
             claimed = null;
-            state = (try store.stateSnapshot(intent.original)).?;
+            state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
         }
     }
 
     if (state.state.model.capture_failure == null and (state.state.model.admitted == null or !state.state.model.acknowledged)) {
-        const existing_pending = try Lifecycle.readPending(arena, self.config.client, intent.original);
+        const existing_pending = try self.retryCall(Lifecycle.readPending, .{ arena, self.config.client, intent.original });
         var can_reuse_stored = false;
         if (existing_pending) |sp| {
             if (!sp.value.claim_released and
                 sp.value.claim.claim.operation.principal == self.config.client.connection.principal and
                 sp.value.lease.claim.principal == self.config.client.connection.principal)
             {
-                const now = (try Queue.apply(arena, self.config.client, .{ .current_time = self.config.outbox })).current_time;
+                const now = (try self.applyQueue(arena, .{ .current_time = self.config.outbox })).current_time;
                 try now.validate();
                 can_reuse_stored = now.time.latest_ms < sp.value.lease.expires_ms;
             }
         }
+        claimed = try self.refreshClaimBeforeAdmission(arena, claimed);
         if (claimed == null and !can_reuse_stored) {
             claimed = try self.waitClaimOutboxForCapture(arena, intent.original.capture);
         }
@@ -1078,11 +1511,11 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
             .base = admit_base,
             .work = .{ .admit = admit_work },
         };
-        const admit_key = try lc.stage(admit_req);
+        const admit_key = try self.retryCall(Lifecycle.stage, .{ &lc, admit_req });
         if (self.config.fault == .stop_after_pending) {
             // Step only preparing -> publishing_first -> admitting so StoredPending is durable before admit_effect.
-            _ = try lc.step(admit_key);
-            _ = try lc.step(admit_key);
+            _ = try self.retryCall(Lifecycle.step, .{ &lc, admit_key });
+            _ = try self.retryCall(Lifecycle.step, .{ &lc, admit_key });
             return .{ .paused = .{
                 .capture = intent.original.capture,
                 .correlation = intent.correlation,
@@ -1097,14 +1530,14 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                 .generation = self.config.generation,
                 .sequence = try self.nextNativeSequence(),
             };
-            switch (try lc.stepWithAuth(admit_key, auth)) {
+            switch (try self.retryCall(Lifecycle.stepWithAuth, .{ &lc, admit_key, auth })) {
                 .pending => {},
                 .complete => break,
                 .aborted => return error.ExchangePublicationAborted,
             }
         } else return error.CaptureWorkBudget;
         claimed = null;
-        state = (try store.stateSnapshot(intent.original)).?;
+        state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
 
         if (self.config.fault == .stop_after_admit_no_ack or self.config.fault == .stop_after_admit) {
             return .{ .paused = .{
@@ -1118,8 +1551,40 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
         }
     } else if (claimed) |cl| {
         // Already admitted and acknowledged in an earlier activation or closed pre-intent.
-        try self.settleAndReleaseClaim(arena, cl);
+        try self.settleOutboxClaimOrReclaim(arena, cl, intent.original.capture);
         claimed = null;
+    }
+
+    return null;
+}
+
+fn executeAndCompleteNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: LoadedActiveNode) !StepResult {
+    var loaded_node = initial_node;
+    const intent = loaded_node.node.intent;
+
+    var store = Store.init(self.allocator, self.config.client);
+    defer store.deinit();
+    var lc = Lifecycle.init(self.allocator, self.config.client);
+    defer lc.deinit();
+
+    var state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
+    var snap = (try self.retryCall(Store.snapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
+
+    if (state.state.model.completed) {
+        try self.unlinkActiveDirect(arena, intent.original.capture);
+        const disp: @FieldType(OutcomeSummary, "disposition") = if (state.state.model.outcome) |out| switch (out.disposition) {
+            .observed => .observed,
+            .closed_unknown => .closed_unknown,
+            .cancelled => .cancelled,
+        } else .not_dispatched;
+        return .{ .settled = .{
+            .capture = intent.original.capture,
+            .correlation = intent.correlation,
+            .disposition = disp,
+            .effect = if (state.state.model.admitted) |adm| adm.effect else null,
+            .attempt = if (state.state.model.attempt) |att| att.attempt else null,
+            .status = null,
+        } };
     }
 
     // 2. Dispatch, capture, observe / close_effect / cancel_effect, and Lifecycle .outcome.
@@ -1161,7 +1626,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                     .base = att_base,
                     .work = .{ .attempt = .{ .effect = effect.id, .generation = self.config.generation } },
                 });
-                state = (try store.stateSnapshot(intent.original)).?;
+                state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
                 const attempt_rec = state.state.model.attempt.?;
 
                 if (self.config.fault == .stop_after_dispatch) {
@@ -1240,8 +1705,8 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                     try self.recoverPendingTokens();
                 }
 
-                state = (try store.stateSnapshot(intent.original)).?;
-                snap = (try store.snapshot(intent.original)).?;
+                state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
+                snap = (try self.retryCall(Store.snapshot, .{ &store, intent.original })).?;
                 if (self.config.fault == .stop_after_response_seal and state.state.model.response_seal != null) {
                     return .{ .paused = .{
                         .capture = intent.original.capture,
@@ -1256,8 +1721,8 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
         }
 
         effect = (try self.queryEffect(intent.original.caller, pending.commitment.key, effect_id)).?;
-        state = (try store.stateSnapshot(intent.original)).?;
-        snap = (try store.snapshot(intent.original)).?;
+        state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
+        snap = (try self.retryCall(Store.snapshot, .{ &store, intent.original })).?;
 
         if (effect.phase == .authorized or effect.phase == .unknown) {
             if (state.state.model.response_seal) |resp_seal| {
@@ -1348,7 +1813,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                     .complete = is_cancelled,
                 } },
             });
-            state = (try store.stateSnapshot(intent.original)).?;
+            state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })).?;
 
             if (is_cancelled) {
                 try self.unlinkActiveDirect(arena, intent.original.capture);
@@ -1375,8 +1840,8 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
     }
 
     // 3. Build correlated Completion and commit atomic .reply + Model.completed = true transaction.
-    state = (try store.stateSnapshot(intent.original)).?;
-    snap = (try store.snapshot(intent.original)).?;
+    state = (try self.retryCall(Store.stateSnapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
+    snap = (try self.retryCall(Store.snapshot, .{ &store, intent.original })) orelse return error.ExchangeUnavailable;
     if (state.state.model.outcome) |out| {
         if (out.disposition == .cancelled) {
             try self.unlinkActiveDirect(arena, intent.original.capture);
@@ -1412,7 +1877,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                     };
                 },
                 .closed_unknown => {
-                    const fail_code = if (try Lifecycle.readFailure(arena, self.config.client, intent.original)) |raw| code_blk: {
+                    const fail_code = if (try self.retryCall(Lifecycle.readFailure, .{ arena, self.config.client, intent.original })) |raw| code_blk: {
                         const parsed = (try p.Json.parseFromSlice(Intent.FailureRecord, arena.allocator(), raw)).value;
                         try parsed.validate();
                         break :code_blk parsed.code;
@@ -1432,7 +1897,7 @@ fn processNode(self: *Self, arena: *std.heap.ArenaAllocator, initial_node: Loade
                 .cancelled => unreachable,
             }
         } else {
-            const raw_fail = (try Lifecycle.readFailure(arena, self.config.client, intent.original)) orelse return error.InvalidExchangeOutcome;
+            const raw_fail = (try self.retryCall(Lifecycle.readFailure, .{ arena, self.config.client, intent.original })) orelse return error.InvalidExchangeOutcome;
             const parsed = (try p.Json.parseFromSlice(Intent.FailureRecord, arena.allocator(), raw_fail)).value;
             try parsed.validate();
             break :blk .{
@@ -1474,7 +1939,7 @@ fn extractSealedResponseStatus(self: *Self, arena: *std.heap.ArenaAllocator, sto
     defer reader.deinit();
     var status: ?u16 = null;
     while (true) {
-        const page = try reader.next(arena.allocator());
+        const page = try self.readNextPage(&reader, arena.allocator());
         if (page.member) |member| {
             const kind = std.enums.fromInt(root.Kind, member.kind) orelse return error.InvalidHttpCapture;
             if (kind == .completion) {
@@ -1485,26 +1950,18 @@ fn extractSealedResponseStatus(self: *Self, arena: *std.heap.ArenaAllocator, sto
         if (page.complete) break;
     }
     for (0..16) |_| {
-        if (try reader.close()) break;
+        if (try self.retryCall(Reader.close, .{&reader})) break;
     } else return error.CaptureWorkBudget;
     return status orelse error.HttpReplayGap;
 }
 
-fn stepOnceAttempt(self: *Self) !StepResult {
-    try self.recoverPendingTokens();
-    var arena: std.heap.ArenaAllocator = .init(self.allocator);
-    defer arena.deinit();
-
-    const active_head = try self.readActiveHead(&arena);
-    if (active_head.head.head) |active_capture| {
-        if (try self.readActiveNode(&arena, active_capture)) |loaded_node| {
-            return self.processNode(&arena, loaded_node, null);
-        }
-    }
-
-    const claimed = (try self.claimOutboxOne(&arena)) orelse return .idle;
-    const linked = try self.linkActive(&arena, claimed.intent);
+fn claimAndAdmitOneSlot(self: *Self, arena: *std.heap.ArenaAllocator, receipt: p.StreamQueue.ClaimReceipt) !?StepResult {
+    const claimed = try self.loadClaimedRow(arena, receipt);
+    const linked = try self.linkActive(arena, claimed.intent);
+    const slot_idx = self.insertOrUpdateSlot(claimed.intent.original.capture, claimed.claim) orelse return error.InvalidActiveSlotBudget;
+    self.pending_claim = null;
     if (self.config.fault == .stop_after_link) {
+        self.clearSlot(slot_idx);
         return .{ .paused = .{
             .capture = claimed.intent.original.capture,
             .correlation = claimed.intent.correlation,
@@ -1514,20 +1971,235 @@ fn stepOnceAttempt(self: *Self) !StepResult {
             .status = null,
         } };
     }
-    return self.processNode(&arena, linked, claimed);
+    if (try self.admitNode(arena, linked, claimed)) |early| {
+        self.clearSlot(slot_idx);
+        if (early == .settled) self.completed_captures += 1;
+        return early;
+    }
+    self.slots[slot_idx].?.claim = null;
+    self.slots[slot_idx].?.admitted = true;
+    return null;
 }
 
-/// Recover interrupted tokens, advance any active capture in original.metadata
-/// KV, or claim and execute one HTTP intent from the actor's outbox Queue.
+fn fillRecoverySlots(self: *Self, arena: *std.heap.ArenaAllocator) !void {
+    var nodes_buf: [8]LoadedActiveNode = undefined;
+    var keys_buf: [8][Intent.active_key_bytes]u8 = undefined;
+    while (!self.recovery_complete and self.active_slots < self.config.max_active_slots) {
+        if (self.config.fault != .none and self.active_slots > 0) break;
+        const start_cursor = self.active_cursor;
+        const scan = try self.listActiveCaptures(arena, start_cursor, &nodes_buf, &keys_buf);
+        var inserted_any = false;
+        var exhausted_slots = false;
+        var idx: usize = 0;
+        while (idx < scan.count) : (idx += 1) {
+            const cap = nodes_buf[idx].node.intent.original.capture;
+            if (self.findSlot(cap) != null) continue;
+            _ = self.insertOrUpdateSlot(cap, null) orelse unreachable;
+            inserted_any = true;
+            if (self.active_slots == self.config.max_active_slots or self.config.fault != .none) {
+                if (idx + 1 < scan.count or scan.has_more) {
+                    self.active_cursor = keys_buf[idx];
+                    exhausted_slots = true;
+                }
+                break;
+            }
+        }
+        if (exhausted_slots) break;
+        if (scan.has_more) {
+            self.active_cursor = keys_buf[scan.count - 1];
+            continue;
+        }
+        if (start_cursor == null) {
+            self.recovery_complete = true;
+            self.wrapped_recovery = false;
+            break;
+        }
+        self.active_cursor = null;
+        if (self.wrapped_recovery and !inserted_any) {
+            self.recovery_complete = true;
+            self.wrapped_recovery = false;
+            break;
+        }
+        self.wrapped_recovery = true;
+    }
+}
+
+fn stepOnceAttempt(self: *Self) !StepResult {
+    try self.validateConfig();
+    errdefer self.tokens_recovered = false;
+    if (!self.tokens_recovered) {
+        try self.recoverPendingTokens();
+        self.tokens_recovered = true;
+    }
+    var arena: std.heap.ArenaAllocator = .init(self.allocator);
+    defer arena.deinit();
+
+    if (self.pending_claim) |receipt| {
+        if (self.findFreeSlot() != null) {
+            if (try self.claimAndAdmitOneSlot(&arena, receipt)) |early| return early;
+        }
+    }
+
+    try self.fillRecoverySlots(&arena);
+
+    while (self.active_slots < self.config.max_active_slots) {
+        if (self.config.fault != .none and self.active_slots > 0) break;
+        if (self.pending_claim == null) {
+            self.pending_claim = (try self.claimOutboxReceipt(&arena)) orelse break;
+        }
+        if (try self.claimAndAdmitOneSlot(&arena, self.pending_claim.?)) |early| return early;
+    }
+
+    while (true) {
+        try self.fillRecoverySlots(&arena);
+        if (self.active_slots == 0) return .idle;
+
+        var chosen_idx: ?u8 = null;
+        for (0..self.config.max_active_slots) |offset| {
+            const idx: u8 = @intCast((@as(usize, self.slot_cursor) + offset) % self.config.max_active_slots);
+            if (self.slots[idx] != null) {
+                chosen_idx = idx;
+                self.slot_cursor = @intCast((@as(usize, idx) + 1) % self.config.max_active_slots);
+                break;
+            }
+        }
+        const idx = chosen_idx orelse return .idle;
+        const slot = self.slots[idx].?;
+        var loaded_node = (try self.readActiveNode(&arena, slot.capture)) orelse {
+            self.clearSlot(idx);
+            continue;
+        };
+        if (!slot.admitted) {
+            const maybe_cl = if (slot.claim) |cr| try self.loadClaimedRow(&arena, cr) else null;
+            if (try self.admitNode(&arena, loaded_node, maybe_cl)) |early| {
+                self.clearSlot(idx);
+                if (early == .settled) self.completed_captures += 1;
+                return early;
+            }
+            self.slots[idx].?.claim = null;
+            self.slots[idx].?.admitted = true;
+            loaded_node = (try self.readActiveNode(&arena, slot.capture)) orelse {
+                self.clearSlot(idx);
+                continue;
+            };
+        }
+
+        const res = try self.executeAndCompleteNode(&arena, loaded_node);
+        self.clearSlot(idx);
+        if (res == .settled) self.completed_captures += 1;
+        return res;
+    }
+}
+
+/// Recover interrupted tokens, advance paged `"HTAC"` active captures across
+/// `1..16` bounded slots, or claim and execute HTTP intents from `outbox`.
 pub fn stepOnce(self: *Self) !StepResult {
+    try self.validateConfig();
     var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
+    for (0..6) |_| {
         return self.stepOnceAttempt() catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
+            if (!self.isTransientTransport(err)) return err;
             last_err = err;
-            try self.config.io.sleep(.fromMilliseconds(50), .awake);
+            if (self.config.client.service.local == null) {
+                try self.config.io.sleep(.fromMilliseconds(50), .awake);
+            }
             continue;
         };
     }
     return last_err;
+}
+
+/// Performs a bounded `DirectQueue` `WAIT` (`1..1000 ms`) on `outbox` when all
+/// active slots are idle and recovery discovery is complete. Returns `true`
+/// when an intent claim receipt was accepted into `pending_claim`.
+pub fn waitForWork(self: *Self, wait_ms: u32) !bool {
+    try self.validateConfig();
+    if (wait_ms == 0 or self.active_slots > 0 or self.pending_claim != null or !self.recovery_complete)
+        return false;
+    var arena: std.heap.ArenaAllocator = .init(self.allocator);
+    defer arena.deinit();
+    const clamped_ms = @min(c.client.WaitHint.max_ms, wait_ms);
+    const op_id = try self.dynamicOpId(&arena);
+    const claim_req: p.StreamQueue.Claim = .{
+        .target = self.config.outbox,
+        .operation = self.op(op_id),
+        .maximum = 1,
+        .lease_ms = self.config.lease_ms,
+        .predicate = null,
+    };
+    const res = try Queue.apply(&arena, self.config.client, .{ .wait = .{
+        .claim = claim_req,
+        .milliseconds = clamped_ms,
+    } });
+    switch (res) {
+        .timed_out => return false,
+        .recovering => return true,
+        .operation => |maybe_op| {
+            const receipt = maybe_op orelse return false;
+            if (receipt == .claim and receipt.claim.rows > 0) {
+                self.pending_claim = receipt.claim;
+                return true;
+            }
+            return false;
+        },
+        else => return error.QueueClaimUnavailable,
+    }
+}
+
+test "transactional HTTP executor enforces 1..16 active slot bounds and suppresses QueueWait while occupied" {
+    const t = std.testing;
+    const scope: d.Scope = .{ .realm = 1, .resource = 2, .catalog = 3 };
+    const def: d.Definition = .{
+        .object = .{ .scope = scope, .branch = 1, .object = 10 },
+        .revision = 1,
+        .digest = @splat(0xaa),
+    };
+    const part: p.StreamQueue.Partition = .{
+        .definition = g.current_definition,
+        .interpretation = def,
+        .partition = 0,
+    };
+    const dummy_cfg: Config = .{
+        .client = undefined,
+        .io = undefined,
+        .account = @splat(1),
+        .namespace = 1,
+        .caller_pid = 1,
+        .generation = 1,
+        .metadata = def,
+        .staging = def,
+        .stream = undefined,
+        .outbox = part,
+        .reply_inbox = part,
+        .endpoint_revision = 1,
+        .endpoint = .{
+            .host = "localhost",
+            .address = "127.0.0.1",
+            .port = 8443,
+            .tls = true,
+            .timeout_ms = 1000,
+            .request_bytes = 1024,
+            .response_bytes = 1024,
+            .response_headers = &.{},
+        },
+    };
+    var zero_cfg = dummy_cfg;
+    zero_cfg.max_active_slots = 0;
+    try t.expectError(error.InvalidActiveSlotBudget, initChecked(t.allocator, zero_cfg));
+
+    var over_cfg = dummy_cfg;
+    over_cfg.max_active_slots = 17;
+    try t.expectError(error.InvalidActiveSlotBudget, initChecked(t.allocator, over_cfg));
+
+    var valid_cfg = dummy_cfg;
+    valid_cfg.max_active_slots = 2;
+    var exec = try initChecked(t.allocator, valid_cfg);
+    exec.recovery_complete = true;
+    _ = exec.insertOrUpdateSlot(.{ .scope = scope, .principal = 5, .operation = 1 }, null);
+    _ = exec.insertOrUpdateSlot(.{ .scope = scope, .principal = 5, .operation = 2 }, null);
+    try t.expectEqual(@as(u8, 2), exec.active_slots);
+    try t.expectEqual(@as(u8, 2), exec.peak_active_slots);
+    try t.expectEqual(@as(?u8, null), exec.insertOrUpdateSlot(.{ .scope = scope, .principal = 5, .operation = 3 }, null));
+    // Occupied slots suppress QueueWait without touching network transport.
+    try t.expect(!(try exec.waitForWork(500)));
 }
