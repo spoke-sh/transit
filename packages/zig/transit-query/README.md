@@ -569,3 +569,18 @@ The console and database-wire adapters compose these owners. See
 [configuration](../../../docs/handbook/reference/configuration.md) and
 [settings SQL](../../../docs/handbook/reference/sql/settings.md); query-only methods do
 not gain an administrative route.
+
+`transactional` (`transit_query_transactional`: `Command` and `Executor`) runs
+retained single-Table, direct-KV and multi-Table `independent_table_snapshots`
+Query jobs over `transit_query_direct.retained` and declared `DirectQueue`
+(`work_queue` and optional `ReplyTarget` inbox), `DirectKV` and `DirectStream`
+owners without Station actor turns or native `courier` polling. `Command`
+enqueues `STE1`-framed `submit`, `cancel`, `authorize_cleanup`, `retry_cleanup`
+and `retire` requests. `Executor` scans active `ActiveHead` jobs before claiming
+new `work_queue` items, retains any in-flight `PendingClaim` across transient
+`AuthorityUnavailable` or contention retries so an active lease never reports a
+false idle step, delivers correlated `STE1` `.reply` completions in a
+single-Queue `DirectTransaction`, and unlinks `ActiveHead` only after pin
+closure and reply delivery complete. Native Document query sources remain on the
+Station-backed `UnifiedBehavior` path and reject on the direct-data executor
+with `unsupported_document_source`.

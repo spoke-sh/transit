@@ -381,7 +381,7 @@ pub fn callKV(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, act
 pub fn callKVWithAdmission(self: *Self, handle: Handle, output: *std.heap.ArenaAllocator, action: c.DirectKVClient.Action, options: AdmissionOptions) !Catalog.KVOutcome {
     const lane: Admission.Lane = switch (action) {
         .declaration => |value| if (value.control()) .control else .data,
-        .operation, .pin_status, .release => .control,
+        .operation, .pin_status, .read_authority, .release => .control,
         else => .data,
     };
     const borrow = try self.acquireWithAdmission(handle, lane, options);

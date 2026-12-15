@@ -125,7 +125,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
         .kv => {
             var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);
             defer scratch.deinit();
-            return .{ .kv = try c.DirectKV.apply(scratch.allocator(), allocator, catalog, action.kv, policy) };
+            return .{ .kv = try c.DirectKV.applyDelegated(scratch.allocator(), allocator, catalog, action.kv, delegation, policy) };
         },
         .kv_declaration => {
             var scratch: std.heap.ArenaAllocator = .init(catalog.allocator);

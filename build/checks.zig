@@ -1018,6 +1018,30 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     grpc_transactional_test.has_side_effects = true;
     grpc_transactional_test.stdio = .inherit;
     b.step("test-grpc-transactional", "Qualify installed transactional gRPC journey across all four shapes and retry followups with courier disabled").dependOn(&grpc_transactional_test.step);
+    const query_transactional_proof = b.addExecutable(.{
+        .name = "transit-query-transactional-proof",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/query/execution/query_transactional.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "transit_query_transactional", .module = query.module("transit_query_transactional") },
+                .{ .name = "station_transaction_internal", .module = station.module("station_transaction_internal") },
+                .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
+                .{ .name = "transit_fuze", .module = fuze.module("transit_fuze") },
+            },
+        }),
+    });
+    build_test_step.dependOn(&query_transactional_proof.step);
+    const query_transactional_test = b.addSystemCommand(&.{ "python3", "-B" });
+    query_transactional_test.addFileArg(b.path("tests/runner/launch.py"));
+    query_transactional_test.addFileArg(b.path("tests/query/execution/query_transactional.py"));
+    query_transactional_test.addArtifactArg(transit_cli);
+    query_transactional_test.addArtifactArg(query_host);
+    query_transactional_test.addArtifactArg(query_transactional_proof);
+    query_transactional_test.has_side_effects = true;
+    query_transactional_test.stdio = .inherit;
+    b.step("test-query-transactional", "Qualify retained Table, KV and relational query jobs across restarts and faults with courier disabled").dependOn(&query_transactional_test.step);
     const operation_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/cli/operations/main.zig"),
         .target = target,

@@ -32,7 +32,9 @@ pub const ApplicationInvocation = @import("ApplicationInvocation.zig");
 pub const ManagedApplication = @import("ManagedApplication.zig");
 pub const ManagedInspection = @import("ManagedInspection.zig");
 pub const ManagedRevision = @import("ManagedRevision.zig");
+pub const retained = @import("retained/root.zig");
 test {
     _ = @import("direct_table_count_range_test.zig");
+    _ = retained;
     @import("std").testing.refAllDecls(@This());
 }

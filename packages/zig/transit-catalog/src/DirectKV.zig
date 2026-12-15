@@ -124,18 +124,22 @@ pub const Request = union(enum) {
     operation: d.Binding,
     get: struct { object: d.Object, key: w.Binary, source: ?s.TablePartition.SnapshotHandle },
     pin: struct { object: d.Object, owner: d.Operation, expected: d.Position },
+    capture_pin: w.Acquisition,
     pin_status: struct { object: d.Object, owner: d.Operation },
+    snapshot: w.Snapshot,
+    read_authority: d.Object,
+    scan: struct { object: d.Object, source: s.TablePartition.SnapshotHandle, prefix: w.Binary, after: ?w.Binary, limits: s.TablePartition.ReadLimits },
     release: struct { object: d.Object, source: s.TablePartition.SnapshotHandle },
 
     pub fn mutation(self: Request) bool {
-        return self == .mutate or self == .pin or self == .release;
+        return self == .mutate or self == .pin or self == .capture_pin or self == .release;
     }
     pub fn control(self: Request) bool {
-        return self == .operation or self == .pin_status or self == .release;
+        return self == .operation or self == .pin_status or self == .read_authority or self == .release;
     }
     pub fn target(self: Request) d.Object {
         return switch (self) {
-            .observe => |value| value,
+            .observe, .read_authority => |value| value,
             .mutate => |value| value.binding.target,
             .operation => |value| value.target,
             inline else => |value| value.object,
@@ -146,9 +150,10 @@ pub const Request = union(enum) {
             .mutate => |value| value.binding.identity,
             .operation => |value| value.identity,
             .get => |value| if (value.source) |source| source.owner else null,
-            inline .pin, .pin_status => |value| value.owner,
-            .release => |value| value.source.owner,
-            .observe => null,
+            inline .pin, .capture_pin, .pin_status => |value| value.owner,
+            .snapshot => |value| value.handle.owner,
+            inline .scan, .release => |value| value.source.owner,
+            .observe, .read_authority => null,
         };
     }
     pub fn access(self: Request) c.KVAuthority.Access {
@@ -172,6 +177,29 @@ pub const Request = union(enum) {
                 if (value.action != .insert) return error.InvalidKVOperation;
             },
             .pin => |value| try value.expected.validate(),
+            .capture_pin => |value| {
+                try value.expected.validate();
+                if (value.expected.next_lsn == 0) return error.InvalidTableBasis;
+                if (value.interpretation) |interpretation| {
+                    try interpretation.validate();
+                    if (!std.meta.eql(interpretation.object, value.object)) return error.DataIdentityConflict;
+                }
+            },
+            .snapshot => |value| try value.handle.content.validate(),
+            .scan => |value| {
+                try value.source.content.validate();
+                try value.limits.validate();
+                if (value.limits.encoded_bytes > w.max_page_bytes) return error.InvalidTableReadBudget;
+                const prefix = try value.prefix.decode(allocator, KV.max_key_bytes);
+                defer allocator.free(prefix);
+                if (value.after) |after| {
+                    const cursor_key = try after.decode(allocator, KV.max_key_bytes);
+                    defer allocator.free(cursor_key);
+                    if (cursor_key.len == 0) return error.InvalidKVKey;
+                    if (prefix.len > 0 and !std.mem.startsWith(u8, cursor_key, prefix)) return error.InvalidKVCursor;
+                }
+            },
+            .release => |value| try value.source.content.validate(),
             else => {},
         }
     }
@@ -188,12 +216,46 @@ pub const Read = struct {
     /// which describes the whole KV resource, and confers no authority.
     revision: ?c.fuze.TableRow.Identity,
 };
+pub const Snapshot = struct {
+    snapshot: w.Snapshot,
+    interpretation: s.TableDeclaration.Stored,
+    position: d.Position,
+    changed_lsn: u64,
+    row_count: u64,
+    spec: s.KVDeclaration.Spec,
+    authority: c.DirectReadAuthority,
+    pub fn cloneInto(self: Snapshot, allocator: std.mem.Allocator) !Snapshot {
+        var result = self;
+        result.spec = try self.spec.cloneInto(allocator);
+        return result;
+    }
+};
+pub const Entry = struct {
+    key: w.Binary,
+    encoded: w.Binary,
+    revision: c.fuze.TableRow.Identity,
+};
+pub const Page = struct {
+    pub const json_schema_sequence_bounds = .{ .entries = 8 };
+    source: s.TablePartition.SnapshotHandle,
+    interpretation: s.TableDeclaration.Stored,
+    position: d.Position,
+    changed_lsn: u64,
+    total_rows: u64,
+    spec: s.KVDeclaration.Spec,
+    entries: []const Entry,
+    encoded_bytes: u32,
+    next: ?w.Binary,
+};
 pub const Result = union(enum) {
     definition: Definition,
     operation: ?s.TablePartition.Evidence,
     value: Read,
     pin: s.TablePartition.SnapshotHandle,
     pin_status: s.TablePartition.PinState,
+    snapshot: Snapshot,
+    read_authority: c.DirectReadAuthority,
+    page: Page,
     released,
     pub fn deinit(self: Result, allocator: std.mem.Allocator) void {
         switch (self) {
@@ -201,6 +263,16 @@ pub const Result = union(enum) {
             .value => |value| {
                 value.spec.freeClone(allocator);
                 if (value.encoded) |encoded| allocator.free(encoded.base64);
+            },
+            .snapshot => |value| value.spec.freeClone(allocator),
+            .page => |value| {
+                value.spec.freeClone(allocator);
+                for (value.entries) |entry| {
+                    allocator.free(entry.key.base64);
+                    allocator.free(entry.encoded.base64);
+                }
+                allocator.free(value.entries);
+                if (value.next) |next| allocator.free(next.base64);
             },
             else => {},
         }
@@ -223,12 +295,23 @@ fn authorize(guard: s.PublicationGuard) !void {
 pub fn apply(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, policy: c.DirectCatalog.Policy) !Result {
     return applyOwned(scratch, output, catalog, request, policy, null);
 }
+pub fn applyDelegated(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, delegation: ?c.DirectReadDelegation, policy: c.DirectCatalog.Policy) !Result {
+    return applyInternal(scratch, output, catalog, request, delegation, policy, null);
+}
 /// Only the Catalog original-record owner passes a key. Ordinary mutation and
 /// observation cannot reuse its permanently reserved operation identity.
 pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, policy: c.DirectCatalog.Policy, owned: ?c.DirectClientToken.Key) !Result {
+    return applyInternal(scratch, output, catalog, request, null, policy, owned);
+}
+fn requireDelegatedSource(delegation: ?c.DirectReadDelegation, retained: s.TablePartition.SnapshotDefinition) !void {
+    if (retained.root.kind != .kv) return error.CatalogKindMismatch;
+    if (delegation) |grant| try grant.requireSource(retained.root.declared().interpretation, retained.position());
+}
+fn applyInternal(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog: *c.DirectCatalog, request: Request, delegation: ?c.DirectReadDelegation, policy: c.DirectCatalog.Policy, owned: ?c.DirectClientToken.Key) !Result {
     try request.validate(scratch, policy.subject.principal(), catalog.store.root.configuration.scope);
     var selected = try catalog.kvAccess(scratch, request.target(), request.access(), request.control(), if (request == .mutate) request.mutate.binding.prerequisite else null, policy);
     defer selected.view.deinit();
+    if (delegation != null and selected.view.properties.native_binding == .secret_references) return error.TableDelegationDenied;
     var owner: KV = .{ .storage = selected.view.table };
     defer selected.view.table = owner.storage;
     const guard = selected.current;
@@ -265,7 +348,7 @@ pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             if (value.source) |source| {
                 var retained = try owner.storage.inspectSnapshot(scratch, source, guard);
                 defer retained.deinit();
-                if (retained.root.kind != .kv) return error.CatalogKindMismatch;
+                try requireDelegatedSource(delegation, retained);
                 basis.interpretation = retained.root.declared();
                 basis.position = retained.position();
                 basis.changed_lsn = retained.changedLsn();
@@ -282,9 +365,122 @@ pub fn applyOwned(scratch: std.mem.Allocator, output: std.mem.Allocator, catalog
             basis.revision = row.revision();
             break :blk .{ .value = basis };
         },
-        .pin => |value| .{ .pin = try owner.pin(value.owner, value.expected, guard) },
-        .pin_status => |value| .{ .pin_status = try owner.storage.pinState(value.owner, guard) },
+        .pin => |value| blk: {
+            if (owner.storage.workspace_read != null) return error.InvalidTransactionRead;
+            if (delegation) |grant| {
+                const state = try owner.storage.pinState(value.owner, guard);
+                if (state.handle) |handle| {
+                    if (state.released) return error.TableSnapshotReleased;
+                    var retained = try owner.storage.inspectSnapshot(scratch, handle, guard);
+                    defer retained.deinit();
+                    try requireDelegatedSource(grant, retained);
+                } else if (!std.meta.eql(grant.binding.interpretation, owner.storage.root.interpretation)) return error.TableDefinitionChanged;
+            }
+            owner.storage.lose_reply = catalog.lose_table_reply;
+            break :blk .{ .pin = try owner.pin(value.owner, value.expected, guard) };
+        },
+        .capture_pin => |value| blk: {
+            if (owner.storage.workspace_read != null) return error.InvalidTransactionRead;
+            const required = if (delegation) |grant| grant.binding.interpretation else value.interpretation;
+            if (value.selection == .current and required == null) return error.InvalidTableDelegation;
+            const state = try owner.storage.pinState(value.owner, guard);
+            var target_pos = if (value.selection == .current) state.position else value.expected;
+            if (state.handle) |handle| {
+                if (state.released) return error.TableSnapshotReleased;
+                var retained = try owner.storage.inspectSnapshot(scratch, handle, guard);
+                defer retained.deinit();
+                if (retained.root.kind != .kv) return error.CatalogKindMismatch;
+                if (required) |interp| if (!std.meta.eql(interp, retained.root.interpretation)) return error.TableDefinitionChanged;
+                if (value.selection == .current) target_pos = retained.position();
+            } else if (required) |interp| {
+                if (!std.meta.eql(interp, owner.storage.root.interpretation)) return error.TableDefinitionChanged;
+            }
+            if (value.selection == .current and (target_pos.partition != value.expected.partition or target_pos.next_lsn < value.expected.next_lsn)) {
+                return error.TableDataChanged;
+            }
+            owner.storage.lose_reply = catalog.lose_table_reply;
+            break :blk .{ .pin = try owner.pin(value.owner, target_pos, guard) };
+        },
+        .pin_status => |value| blk: {
+            const state = try owner.storage.pinState(value.owner, guard);
+            if (delegation != null and !state.released) if (state.handle) |handle| {
+                var retained = try owner.storage.inspectSnapshot(scratch, handle, guard);
+                defer retained.deinit();
+                try requireDelegatedSource(delegation, retained);
+            };
+            break :blk .{ .pin_status = state };
+        },
+        .snapshot => |value| blk: {
+            if (owner.storage.workspace_read != null) return error.InvalidTransactionRead;
+            var retained = try owner.storage.inspectSnapshot(scratch, value.handle, guard);
+            defer retained.deinit();
+            try requireDelegatedSource(delegation, retained);
+            const spec = try (try s.KVDeclaration.validateSchema(retained.schema.schema)).cloneInto(output);
+            errdefer spec.freeClone(output);
+            break :blk .{ .snapshot = .{
+                .snapshot = value,
+                .interpretation = retained.root.declared(),
+                .position = retained.position(),
+                .changed_lsn = retained.changedLsn(),
+                .row_count = retained.root.live_rows,
+                .spec = spec,
+                .authority = try catalog.kvSourceAuthority(&selected),
+            } };
+        },
+        .read_authority => .{ .read_authority = try catalog.kvSourceAuthority(&selected) },
+        .scan => |value| blk: {
+            if (owner.storage.workspace_read != null) return error.InvalidTransactionRead;
+            var retained = try owner.storage.inspectSnapshot(scratch, value.source, guard);
+            defer retained.deinit();
+            try requireDelegatedSource(delegation, retained);
+            const prefix = try value.prefix.decode(scratch, KV.max_key_bytes);
+            const after = if (value.after) |encoded_after| try keyBytes(scratch, encoded_after) else null;
+            var scanned = try owner.scanSnapshot(scratch, value.source, prefix, after, value.limits, guard);
+            defer scanned.deinit();
+            const spec = try (try s.KVDeclaration.validateSchema(retained.schema.schema)).cloneInto(output);
+            errdefer spec.freeClone(output);
+            const entries = try output.alloc(Entry, scanned.count);
+            var initialized: usize = 0;
+            errdefer {
+                for (entries[0..initialized]) |entry| {
+                    output.free(entry.key.base64);
+                    output.free(entry.encoded.base64);
+                }
+                output.free(entries);
+            }
+            const field: c.fuze.Types.Field = .{ .name = "value", .type = spec.typeOf(), .nullable = spec.nullable };
+            const buffer = try scratch.alloc(u8, c.fuze.Types.Codec.max_bytes);
+            for (entries, 0..) |*entry, i| {
+                const raw_key = scanned.key(i);
+                const cell = scanned.rows[i].?.cell();
+                const encoded_key = try w.Binary.encode(output, raw_key);
+                errdefer output.free(encoded_key.base64);
+                const encoded_val = try w.Binary.encode(output, try c.fuze.Types.Codec.encodeBound(cell, field, buffer));
+                entry.* = .{ .key = encoded_key, .encoded = encoded_val, .revision = scanned.rows[i].?.revision() };
+                initialized += 1;
+            }
+            const next_wire: ?w.Binary = if (scanned.next) |next_key| try w.Binary.encode(output, next_key) else null;
+            break :blk .{ .page = .{
+                .source = scanned.source,
+                .interpretation = scanned.interpretation,
+                .position = scanned.accepted,
+                .changed_lsn = scanned.changed_lsn,
+                .total_rows = scanned.total_rows,
+                .spec = spec,
+                .entries = entries,
+                .encoded_bytes = scanned.encoded_bytes,
+                .next = next_wire,
+            } };
+        },
         .release => |value| blk: {
+            if (delegation != null) {
+                const state = try owner.storage.pinState(value.source.owner, guard);
+                if (!state.released) {
+                    var retained = try owner.storage.inspectSnapshot(scratch, value.source, guard);
+                    defer retained.deinit();
+                    try requireDelegatedSource(delegation, retained);
+                }
+            }
             try owner.releaseSnapshot(value.source, guard);
             break :blk .released;
         },

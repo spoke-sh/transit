@@ -199,12 +199,15 @@ check strictly increasing identities and the original total row count, and
 reject the traversal on any failed page. These reads publish no retention state.
 
 `read_authority` checks current source rights by stable object identity and
-returns their native references. `DirectCatalog.currentReadAuthority` also works
-after DROP/name reuse, so retained diagnostics can enforce current rights without
-reading a replacement definition or acquiring a pin. Returned references grant
-no authority; a mediating service must separately check its original caller.
+returns their native references. `DirectCatalog.currentReadAuthority` (and
+`DirectCatalog.kvCurrentReadAuthority` for direct KV objects) also works
+after DROP/name reuse, so retained diagnostics and result readers can enforce
+current rights without reading a replacement definition or acquiring a pin.
+Returned references grant no authority; a mediating service must separately
+check its original caller.
 
-`closeOriginalPin` explicitly reconciles an original acquisition or release with
+`closeOriginalPin` (and `DirectKVClient.closeOriginalPin` for retained KV pins)
+explicitly reconciles an original acquisition or release with
 an uncertain reply. Persist the decision to close before calling it, and retain
 that record until success. It uses at most three exchanges: status, exact original
 acquisition if needed, and release. A later frontier proves that an absent pin
@@ -214,12 +217,15 @@ cleanup pending. This operation does not decide whether work has finished or
 whether a restart permits cleanup; the caller owns that lifecycle decision.
 
 For explicitly delegated reads, the original caller prepares a
-`DirectReadDelegation` naming one executor, exact Table definition/frontier and
-pin owner. It acquires nothing. The executor sets that delegation on its
+`DirectReadDelegation` naming one executor, exact Table or direct KV
+definition/frontier and pin owner (`transit.secret_references` KV specifications
+reject delegation). It acquires nothing. The executor sets that delegation on its
 `DirectTableClient` and supplies its own key while preserving the original
-connection. Only the bound pin's acquisition, recovery, reads, checks and release
-are permitted. Both credentials and the original caller's current Table rights
-are fenced by native authority. A worker credential supplies no missing source
+connection. Only the bound pin's acquisition, recovery, metadata snapshot,
+bounded reads/scans, authority checks and release are permitted (`DirectReadDelegation.Closure`
+restricts a rotated caller's cleanup authorization to status, exact-original
+reconciliation and release). Both credentials and the original caller's current
+Table or KV rights are fenced by native authority. A worker credential supplies no missing source
 permission. Retained delegation bytes are immutable recovery evidence; a revoked
 caller proof cannot be replaced implicitly. See the
 [delegated-read contract](../../../../contracts/DIRECT_TABLE_V1.md#delegated-retained-reads)

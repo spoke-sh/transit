@@ -2170,6 +2170,7 @@ test "shared refusals distinguish current denial from storage and missing-owner 
     try t.expectEqual(p.ErrorCode.DeadlineExpired, failure.table(error.TransactionDeadlineElapsed).code);
     try t.expectEqual(std.http.Status.unprocessable_entity, failure.table(error.TransactionDeadlineElapsed).status);
     try t.expectEqual(p.ErrorCode.InvalidRequest, failure.table(error.InvalidKVKey).code);
+    try t.expectEqual(p.ErrorCode.InvalidRequest, failure.table(error.InvalidKVCursor).code);
     try t.expectEqual(p.ErrorCode.StorageQuota, failure.table(error.KVBuildBudget).code);
     // A provider AccessDenied is not itself a native authorization decision.
     try t.expectEqual(std.http.Status.unprocessable_entity, failure.native(error.AccessDenied).status);

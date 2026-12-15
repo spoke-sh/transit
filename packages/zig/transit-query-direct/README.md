@@ -280,3 +280,25 @@ of recovery phases and successful result-page staging. Hosts configure it before
 starting workers and never reset it during work. The private SQL deployment
 inspection composes it with the catalog's owned-record counters; neither supplies
 completion or cleanup authority. See the [measurement semantics](../../../docs/handbook/reference/observability.md).
+
+`retained` (`Records`, `StreamStaging`, `Upload`, `Pin`, `Source`, `Capture` and
+`Result`) implements Station-free retained Query uploads, pin journals, bounded
+Fuze execution and Arrow result readers over catalog-declared `DirectKV`
+(`control_kv`, `active_kv`, `staging_kv`) and `DirectStream` (`payload_stream`,
+requiring `retention.max_age_ms == null`) partitions. `Upload` stages chunked
+`Bundle` payloads onto `payload_stream` with immediate `StreamRead` pins and
+point-revision-guarded `control_kv` transitions (`begin`, `part`, `seal`,
+`prepare`, `activate`, `abandon`, `retire` and `drainRetired`), keeping
+permanent tombstones so upload IDs cannot be reused. `Pin` and `Capture` persist
+`acquiring` eligibility and permanent `PinOwnerClaim` records before acquiring
+delegated `DirectTable` or `DirectKV` snapshots (`exact` or `current` frontier
+selection, refusing `transit.secret_references` KV targets and native Document
+sources), step single-Table, direct-KV (`raw_kv` or `typed_kv`) and multi-Table
+`independent_table_snapshots` plans into 64 KiB Arrow segments, and commit
+`PinState.closing` before `closeOriginalPin` settles `PinState.closed` (including
+post-rotation `DirectReadDelegation.Closure` recovery). `Result.open` and
+`Result.page` verify live source `read_authority` both before and after
+buffering metadata, empty, row and terminal pages—zeroing Arrow workspace
+buffers on post-buffer revocation—and `Capture.retire` / `drainRetired` releases
+segment `StreamRead` pins while preserving permanent job tombstones. See the
+[retained query contract](../../../contracts/UNIFIED_QUERY_V1.md#direct-data-retained-query-profile).

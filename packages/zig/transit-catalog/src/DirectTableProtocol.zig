@@ -453,6 +453,10 @@ pub const Request = struct {
     pub fn publicationHint(self: *const Request) bool {
         return switch (self.action) {
             .record, .stage, .client_token, .pin, .retain_history, .release, .capture_read => false,
+            .kv => |value| switch (value) {
+                .pin, .capture_pin, .release => false,
+                else => value.mutation(),
+            },
             // Acquisition changes private lease ownership, not the published
             // Queue payload or declaration. Native log waits have their own
             // notifications. In particular an empty wait must not wake the
@@ -543,6 +547,9 @@ pub const Request = struct {
             .kv => |value| {
                 try connection.object(value.target());
                 try value.validate(allocator, connection.principal, connection.scope);
+                if (value == .capture_pin and value.capture_pin.selection == .current and self.delegation == null and value.capture_pin.interpretation == null) {
+                    return error.InvalidTableDelegation;
+                }
             },
             .kv_declaration => |value| try value.validate(allocator, connection),
             .document_declaration => |value| try value.validate(allocator, connection),

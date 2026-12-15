@@ -95,6 +95,10 @@ pub const Closure = struct {
         // uncertain original request. No schema or row disclosure is allowed.
         switch (action) {
             .pin, .retain_history, .pin_status, .release => {},
+            .kv => |value| switch (value) {
+                .pin, .capture_pin, .pin_status, .release => {},
+                else => return error.TableDelegationDenied,
+            },
             else => return error.TableDelegationDenied,
         }
     }
@@ -283,6 +287,29 @@ pub fn allow(self: Self, action: w.Action) !void {
         .check_set => |values| for (values) |value| switch (value) {
             .snapshot => |snapshot| try self.requirePin(snapshot.object, snapshot.handle.owner),
             .access, .current_state, .current_connector, .historical, .dependency => return error.TableDelegationDenied,
+        },
+        .kv => |kv_request| {
+            if (self.binding.retention != .snapshot or self.binding.copied_from != null or self.binding.projection != null) return error.TableDelegationDenied;
+            switch (kv_request) {
+                .pin => |value| {
+                    if (self.binding.selection != .exact or !std.meta.eql(value.expected, self.binding.expected)) return error.TableDelegationDenied;
+                    try self.requirePin(value.object, value.owner);
+                },
+                .capture_pin => |value| {
+                    if (value.selection != self.binding.selection or !std.meta.eql(value.expected, self.binding.expected)) return error.TableDelegationDenied;
+                    if (value.interpretation) |interpretation| if (!std.meta.eql(interpretation, self.binding.interpretation)) return error.TableDelegationDenied;
+                    try self.requirePin(value.object, value.owner);
+                },
+                .pin_status => |value| try self.requirePin(value.object, value.owner),
+                .snapshot => |value| try self.requirePin(value.object, value.handle.owner),
+                .release => |value| try self.requirePin(value.object, value.source.owner),
+                .scan => |value| try self.requirePin(value.object, value.source.owner),
+                .get => |value| {
+                    const source = value.source orelse return error.TableDelegationDenied;
+                    try self.requirePin(value.object, source.owner);
+                },
+                else => return error.TableDelegationDenied,
+            }
         },
         else => return error.TableDelegationDenied,
     }

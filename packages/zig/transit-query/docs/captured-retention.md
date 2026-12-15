@@ -107,3 +107,11 @@ logical-change frontier and row count. Reads reject partial fragments,
 identity changes and incompatible
 definitions. Loading a record carries no permission: remote actions authenticate
 the worker's own key and recheck the original caller's current authority.
+
+For direct-data retained jobs without Station actor turns,
+`transit_query_direct.retained.Pin` applies the same `acquiring` -> `acquired`
+-> `closing` -> `closed` commit boundaries, permanent `PinOwnerClaim` identity
+and `DirectReadDelegation.Closure` post-rotation settlement in a declared
+`DirectKV` control partition across both `DirectTable` and `DirectKV` sources
+(refusing `transit.secret_references`). See the
+[retained query contract](../../../../contracts/UNIFIED_QUERY_V1.md#direct-data-retained-query-profile).

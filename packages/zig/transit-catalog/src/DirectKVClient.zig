@@ -16,7 +16,11 @@ pub const Action = union(enum) {
     operation: d.Binding,
     get: struct { object: d.Object, key: []const u8, source: ?c.storage.TablePartition.SnapshotHandle = null },
     pin: @FieldType(K.Request, "pin"),
+    capture_pin: w.Acquisition,
     pin_status: @FieldType(K.Request, "pin_status"),
+    snapshot: w.Snapshot,
+    read_authority: d.Object,
+    scan: struct { object: d.Object, source: c.storage.TablePartition.SnapshotHandle, prefix: []const u8 = "", after: ?[]const u8 = null, limits: c.storage.TablePartition.ReadLimits = .{} },
     release: @FieldType(K.Request, "release"),
     pub fn encode(self: Action, scratch: std.mem.Allocator) !w.Action {
         return switch (self) {
@@ -24,6 +28,13 @@ pub const Action = union(enum) {
             .lookup => |value| .{ .kv_lookup = value },
             .list => |value| .{ .kv_list = value },
             .get => |value| .{ .kv = .{ .get = .{ .object = value.object, .key = try w.Binary.encode(scratch, value.key), .source = value.source } } },
+            .scan => |value| .{ .kv = .{ .scan = .{
+                .object = value.object,
+                .source = value.source,
+                .prefix = try w.Binary.encode(scratch, value.prefix),
+                .after = if (value.after) |after| try w.Binary.encode(scratch, after) else null,
+                .limits = value.limits,
+            } } },
             inline else => |value, tag| .{ .kv = @unionInit(K.Request, @tagName(tag), value) },
         };
     }
@@ -46,6 +57,23 @@ pub const Read = struct {
         return result;
     }
 };
+pub const Entry = struct {
+    key: []const u8,
+    raw_value: []const u8,
+    value: types.Values.Cell,
+    revision: c.fuze.TableRow.Identity,
+};
+pub const Page = struct {
+    source: c.storage.TablePartition.SnapshotHandle,
+    interpretation: c.storage.TableDeclaration.Stored,
+    position: d.Position,
+    changed_lsn: u64,
+    total_rows: u64,
+    spec: c.storage.KVDeclaration.Spec,
+    entries: []const Entry,
+    encoded_bytes: u32,
+    next: ?[]const u8,
+};
 pub const Result = union(enum) {
     declaration: K.DeclarationResult,
     lookup: ?K.Definition,
@@ -55,6 +83,9 @@ pub const Result = union(enum) {
     value: Read,
     pin: c.storage.TablePartition.SnapshotHandle,
     pin_status: c.storage.TablePartition.PinState,
+    snapshot: K.Snapshot,
+    read_authority: c.DirectReadAuthority,
+    page: Page,
     released,
 };
 
@@ -167,6 +198,34 @@ pub fn applyObserved(output: *std.heap.ArenaAllocator, client: c.DirectTableClie
         .kv => |result| switch (result) {
             .definition => |value| .{ .definition = try value.cloneInto(output.allocator()) },
             .value => |value| .{ .value = .{ .interpretation = value.interpretation, .position = value.position, .changed_lsn = value.changed_lsn, .spec = try value.spec.cloneInto(output.allocator()), .source = value.source, .workspace = value.workspace, .revision = value.revision, .value = if (value.encoded) |encoded| try types.Codec.decodeBoundInto(output.allocator(), .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable }, try encoded.decode(scratch.allocator(), types.Codec.max_bytes)) else null } },
+            .snapshot => |value| .{ .snapshot = try value.cloneInto(output.allocator()) },
+            .page => |value| blk: {
+                const alloc = output.allocator();
+                const field: types.Field = .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable };
+                const entries = try alloc.alloc(Entry, value.entries.len);
+                for (entries, value.entries) |*out, item| {
+                    const decoded_key = try item.key.decode(alloc, c.storage.KVPartition.max_key_bytes);
+                    const encoded_cell = try item.encoded.decode(alloc, types.Codec.max_bytes);
+                    const cell = try types.Codec.decodeBoundInto(alloc, field, encoded_cell);
+                    out.* = .{
+                        .key = decoded_key,
+                        .raw_value = if (value.spec.value_type == .binary and cell == .value) cell.value.atom.bytes else encoded_cell,
+                        .value = cell,
+                        .revision = item.revision,
+                    };
+                }
+                break :blk .{ .page = .{
+                    .source = value.source,
+                    .interpretation = value.interpretation,
+                    .position = value.position,
+                    .changed_lsn = value.changed_lsn,
+                    .total_rows = value.total_rows,
+                    .spec = try value.spec.cloneInto(alloc),
+                    .entries = entries,
+                    .encoded_bytes = value.encoded_bytes,
+                    .next = if (value.next) |next_key| try next_key.decode(alloc, c.storage.KVPartition.max_key_bytes) else null,
+                } };
+            },
             inline else => |value, tag| @unionInit(Result, @tagName(tag), value),
         },
         else => return error.InvalidKVResponse,
@@ -187,6 +246,58 @@ pub fn putRevision(mutation: K.Mutation, receipt: c.storage.TablePartition.Evide
 pub fn singlePutRevision(mutation: K.Mutation, receipt: c.storage.TablePartition.Evidence) !c.fuze.TableRow.Identity {
     if (mutation.changes.len != 1 or receipt.outcome.affected != 1) return error.InvalidKVResponse;
     return putRevision(mutation, receipt, 0);
+}
+
+/// Explicitly reconcile closure of one original KV snapshot acquisition,
+/// including after an uncertain pin or release reply, without selecting a new cut.
+pub fn closeOriginalPin(client: c.DirectTableClient, object: d.Object, owner: d.Operation, expected: d.Position, known: ?c.storage.TablePartition.SnapshotHandle) !void {
+    return closeOriginal(client, object, owner, expected, known, null, null);
+}
+pub fn closeOriginalCapture(client: c.DirectTableClient, interpretation: d.Definition, owner: d.Operation, expected: d.Position, known: ?c.storage.TablePartition.SnapshotHandle) !void {
+    try interpretation.validate();
+    return closeOriginal(client, interpretation.object, owner, expected, known, interpretation, .current);
+}
+fn closeOriginal(client: c.DirectTableClient, object: d.Object, owner: d.Operation, expected: d.Position, known: ?c.storage.TablePartition.SnapshotHandle, explicit_interpretation: ?d.Definition, explicit_selection: ?w.CaptureSelection) !void {
+    const selection = if (client.delegation) |grant| grant.binding.selection else explicit_selection orelse .exact;
+    const interpretation = if (client.delegation) |grant| grant.binding.interpretation else explicit_interpretation;
+    try client.connection.object(object);
+    try client.connection.owner(owner);
+    try expected.validate();
+    if (expected.next_lsn == 0) return error.InvalidKVResponse;
+    if (known) |handle| {
+        try handle.content.validate();
+        if (!std.meta.eql(handle.owner, owner)) return error.InvalidKVResponse;
+    }
+    var scratch: std.heap.ArenaAllocator = .init(client.allocator);
+    defer scratch.deinit();
+    const state = (try apply(&scratch, client, .{ .pin_status = .{ .object = object, .owner = owner } })).pin_status;
+    if (state.position.partition != expected.partition) return error.InvalidKVResponse;
+    if (known) |handle| {
+        if (state.handle == null or !std.meta.eql(handle, state.handle.?)) return error.InvalidKVResponse;
+    }
+    if (state.released) return;
+    var handle = state.handle;
+    if (handle == null or known == null) {
+        if (handle == null) {
+            if (state.retired) return;
+            if (selection == .exact and state.position.next_lsn > expected.next_lsn) return;
+            if (state.position.next_lsn < expected.next_lsn) return error.InvalidKVResponse;
+            if (interpretation) |original| {
+                if (state.interpretation.revision > original.revision) return;
+                if (!std.meta.eql(state.interpretation, original)) return error.InvalidKVResponse;
+            }
+        }
+        const pinned = (try apply(&scratch, client, .{ .capture_pin = .{
+            .object = object,
+            .owner = owner,
+            .expected = expected,
+            .selection = selection,
+            .interpretation = explicit_interpretation,
+        } })).pin;
+        if (handle) |observed| if (!std.meta.eql(observed, pinned)) return error.InvalidKVResponse;
+        handle = pinned;
+    }
+    _ = try apply(&scratch, client, .{ .release = .{ .object = object, .source = handle.? } });
 }
 
 test "singlePutRevision matches KVPartition row identity and rejects mismatched receipts" {

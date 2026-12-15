@@ -58,8 +58,11 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
         .observe => .definition,
         .mutate, .operation => .operation,
         .get => .value,
-        .pin => .pin,
+        .pin, .capture_pin => .pin,
         .pin_status => .pin_status,
+        .snapshot => .snapshot,
+        .read_authority => .read_authority,
+        .scan => .page,
         .release => .released,
     };
     if (std.meta.activeTag(result) != expected) return error.InvalidKVResponse;
@@ -96,7 +99,8 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
         .pin => |value| {
             try value.owner.validate();
             try value.content.validate();
-            if (!std.meta.eql(value.owner, request.pin.owner)) return error.InvalidKVResponse;
+            const req_owner = if (request == .pin) request.pin.owner else request.capture_pin.owner;
+            if (!std.meta.eql(value.owner, req_owner)) return error.InvalidKVResponse;
         },
         .pin_status => |value| {
             try value.interpretation.validate();
@@ -105,6 +109,39 @@ pub fn validate(allocator: std.mem.Allocator, request: K.Request, result: K.Resu
             if (value.handle) |handle| {
                 try handle.content.validate();
                 if (!std.meta.eql(handle.owner, request.pin_status.owner)) return error.InvalidKVResponse;
+            }
+        },
+        .snapshot => |value| {
+            try stored(value.interpretation, value.spec);
+            try frontier(value.position, value.changed_lsn);
+            try value.authority.validate();
+            if (!std.meta.eql(value.snapshot, request.snapshot) or !std.meta.eql(value.interpretation.interpretation.object, request.snapshot.object)) return error.InvalidKVResponse;
+        },
+        .read_authority => |value| try value.validate(),
+        .page => |value| {
+            const input = request.scan;
+            try stored(value.interpretation, value.spec);
+            try frontier(value.position, value.changed_lsn);
+            if (!std.meta.eql(value.source, input.source) or !std.meta.eql(value.interpretation.interpretation.object, input.object)) return error.InvalidKVResponse;
+            if (value.entries.len > input.limits.rows or value.encoded_bytes > input.limits.encoded_bytes) return error.InvalidKVResponse;
+            var scratch: std.heap.ArenaAllocator = .init(allocator);
+            defer scratch.deinit();
+            const prefix = try input.prefix.decode(scratch.allocator(), s.KVPartition.max_key_bytes);
+            var previous: ?[]const u8 = if (input.after) |after| try after.decode(scratch.allocator(), s.KVPartition.max_key_bytes) else null;
+            const field: c.fuze.Types.Field = .{ .name = "value", .type = value.spec.typeOf(), .nullable = value.spec.nullable };
+            for (value.entries) |entry| {
+                try entry.revision.validate();
+                const key = try entry.key.decode(scratch.allocator(), s.KVPartition.max_key_bytes);
+                if (key.len == 0 or !std.mem.startsWith(u8, key, prefix)) return error.InvalidKVResponse;
+                if (previous) |prev| if (std.mem.order(u8, prev, key) != .lt) return error.InvalidKVResponse;
+                previous = key;
+                const val_bytes = try entry.encoded.decode(scratch.allocator(), c.fuze.Types.Codec.max_bytes);
+                _ = try c.fuze.Types.Codec.decodeBoundInto(scratch.allocator(), field, val_bytes);
+            }
+            if (value.next) |next| {
+                if (value.entries.len == 0) return error.InvalidKVResponse;
+                const next_key = try next.decode(scratch.allocator(), s.KVPartition.max_key_bytes);
+                if (!std.mem.eql(u8, next_key, previous.?)) return error.InvalidKVResponse;
             }
         },
         .released => {},

@@ -239,6 +239,60 @@ execution attribution remain unchanged. No proof is inferred from the private
 resource reader's credentials. Internal requester continuations may instead use
 their accepted native input subject; its PID must match the result's requester.
 
+### Direct-data retained query profile
+
+`transit_query_direct.retained` and `transit_query_transactional` execute
+retained single-Table, direct-KV and multi-Table `independent_table_snapshots`
+(1–8 sources) Query jobs directly over catalog-declared data owners without
+Station actor turns or native `courier` delivery:
+
+- **Declared storage (`Storage`):** Job control records (`control_kv`), active
+  job discovery links (`active_kv`), staging markers (`staging_kv`) and chunked
+  request/result streams (`payload_stream`) live in catalog-declared `DirectKV`
+  and `DirectStream` partitions. `payload_stream` requires unlimited age
+  retention (`retention.max_age_ms == null`) so cross-principal `StreamRead`
+  openings between requesters and workers never race wall-clock log reclamation;
+  configuring a finite `max_age_ms` rejects before execution.
+- **Chunked upload and permanent tombstones (`Upload`):** Requesters stage
+  canonical `Bundle` JSON chunks (up to 64 KiB per chunk, 256 KiB total) onto
+  `payload_stream` with immediate `.consume` `StreamRead` pins and point-revision-guarded
+  `control_kv` progress (`begin` -> `part` -> `seal` -> `prepare`). Explicit
+  `abandon` and `retire` transition the upload through `drainRetired` to release
+  every part's `StreamRead` pin while retaining a permanent `UploadDescriptor`
+  tombstone so upload IDs can never be reused.
+- **Pin journal and closing-before-release order (`Pin` and `Capture`):** Each
+  Table or direct-KV source carries an original-caller `DirectReadDelegation`
+  bound to `transit.query.direct.retained.pin.v1\0` (refusing
+  `transit.secret_references` KV targets). Admission persists `PinState.acquiring`
+  and a permanent `PinOwnerClaim` in `control_kv` before contacting the Table or
+  KV owner (`exact` or `current` frontier selection) and records the exact
+  acquired snapshot handle and authority IDs in `PinState.acquired` without ever
+  substituting a newer cut on resume. Completing capture, cancellation or
+  execution failure commits `PinState.closing` in `control_kv` strictly before
+  `DirectTableClient.closeOriginalPin` / `DirectKVClient.closeOriginalPin`
+  reconciles remote pin release (`PinState.closed`). After caller credential
+  rotation, an explicit 72-byte `DirectReadDelegation.Closure` settles pending
+  pin closure (`Capture.authorizeCleanup` / `Capture.retryCleanup`) without
+  granting row or value reads. Native Document query sources remain outside this
+  direct-data profile and reject explicitly with `unsupported_document_source`.
+- **Execution, queue activation and disclosure (`Executor` and `Result`):**
+  `transit_query_transactional.Command` enqueues `STE1`-framed `submit`,
+  `cancel`, `authorize_cleanup`, `retry_cleanup` and `retire` commands to a
+  declared `DirectQueue` (`work_queue`). `transit_query_transactional.Executor`
+  (hosted by `transit-query-host` under `role.transactional_query_v1` in `step`,
+  `drain` or `QueueWait`-driven `service` mode) pages active `ActiveHead` jobs
+  before claiming new commands, retains any in-flight `PendingClaim` across
+  transient authority retries, executes bounded 8-row Fuze scan/relational steps
+  into 64 KiB Arrow `payload_stream` segments, delivers `STE1` `.reply`
+  completions directly to the caller's `ReplyTarget` Queue in a single-Queue
+  `DirectTransaction`, and removes the `ActiveHead` link only after pin closure
+  and reply delivery settle. `Result.open` and `Result.page` recheck live source
+  `read_authority` both before and after buffering metadata, empty, row and
+  terminal Arrow pages—zeroing temporary Arrow buffers before returning
+  `AccessDenied` on revocation—and explicit `Capture.retire` / `drainRetired`
+  releases every segment `StreamRead` pin while keeping a permanent `retired`
+  job tombstone.
+
 `UQS1` source declarations start with magic, the 32-byte shared definition,
 resource u64 and source kind u8. KV and Document retain their declared decoder/
 path payloads. A Table payload is a u16 length followed by the complete `TQS1`
