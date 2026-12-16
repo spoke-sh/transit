@@ -576,11 +576,15 @@ Query jobs over `transit_query_direct.retained` and declared `DirectQueue`
 (`work_queue` and optional `ReplyTarget` inbox), `DirectKV` and `DirectStream`
 owners without Station actor turns or native `courier` polling. `Command`
 enqueues `STE1`-framed `submit`, `cancel`, `authorize_cleanup`, `retry_cleanup`
-and `retire` requests. `Executor` scans active `ActiveHead` jobs before claiming
-new `work_queue` items, retains any in-flight `PendingClaim` across transient
-`AuthorityUnavailable` or contention retries so an active lease never reports a
-false idle step, delivers correlated `STE1` `.reply` completions in a
-single-Queue `DirectTransaction`, and unlinks `ActiveHead` only after pin
-closure and reply delivery complete. Native Document query sources remain on the
-Station-backed `UnifiedBehavior` path and reject on the direct-data executor
-with `unsupported_document_source`.
+and `retire` requests. `Executor` pages lexicographically through active 12-byte
+`"QACT"` `ActiveHead` KV entries (`limit: 8` per `KV.scan`) before claiming new
+`work_queue` items, bounds concurrent active jobs to `max_active_slots` (`1..16`,
+default `4`, suppressing new `work_queue` claims when slots are full), parks in
+bounded `waitForWork` (`DirectQueueClient` `.wait`, `1..1000 ms`,
+`idle_max_interval_ms`) when quiescent (`active_slots == 0`), retains any
+in-flight `PendingClaim` across transient `AuthorityUnavailable` or contention
+retries so an active lease never reports a false idle step, delivers correlated
+`STE1` `.reply` completions in a single-Queue `DirectTransaction`, and unlinks
+`ActiveHead` only after pin closure and reply delivery complete. Native Document
+query sources remain on the Station-backed `UnifiedBehavior` path and reject on
+the direct-data executor with `unsupported_document_source`.

@@ -9,6 +9,72 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Server-hosted transactional worker activation, QueueWait and saturation — 2026-12-16
+
+At unchanged shared definition
+`dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`,
+[`StationServices.zig`](../../../apps/transit-cli/server/StationServices.zig) and
+[`StationRole.zig`](../../../apps/transit-cli/server/StationRole.zig) host
+migrated transactional `http_worker`, `grpc_worker` (gRPC unary/streaming plus
+outbound Arrow Flight) and `query_worker` services alongside transactional
+`observe` and `lifecycle` controllers under `transit server` (`external.courier: false`),
+with bounded `QueueWait` wakeups (`1..1000 ms`, `idle_max_interval_ms`),
+bounded active slots (`max_active_slots` `1..16`), paged 28-byte `"HTAC"` /
+`"GRAC"` and 12-byte `"QACT"` `KV.scan` (`limit: 8`) recovery discovery, and
+LRU partition-slot retention in [`DiskWal.zig`](../../../packages/zig/transit-storage/src/DiskWal.zig)
+(`cache_slots = 8`).
+
+The installed two-session proof in
+[`server_activation.zig`](../../../tests/runtime/station/server_activation.zig)
+and [`server_activation.py`](../../../tests/runtime/station/server_activation.py)
+(`just test::server-activation`) passes end to end on local disk:
+
+- **Five-service courier-free composition and quiescent idle scorecard:** Session A
+  starts `transit server` with `external.courier: false` (`courier.seed`,
+  `courier.json` and `courier` process absent) and five `station.file` services
+  (`observer`, `lifecycle`, `http-worker`, `grpc-worker`, `query-worker` with
+  `max_active_slots = 2`, `interval_ms = 25`, `idle_max_interval_ms = 1000`).
+  Over a 3.0-second quiescent window observed through an instrumented keep-alive
+  HTTP proxy and `/proc/<pid>/stat` (`utime + stime`) across `transit`, the
+  embedded node and all five service PIDs, the composition records `0`
+  `/v1/command` mutations, `0` legacy `outputs`/`delivery` queries,
+  `idle_frontier_unchanged = true` across native WAL and all KV/Queue frontiers,
+  `idle_cpu_ms = 420.0`, `idle_pass_deltas = 3` per service (`observer`,
+  `lifecycle`, `http-worker`, `grpc-worker`, `query-worker`), and `29`
+  read/wait supervisor requests total (`/table/v1`: `13` — `queue`: `5`, `kv`:
+  `8`; `/v1/query`: `16` — `authorization`: `6`, `process`: `5`,
+  `capabilities`: `3`, `identity`: `2`).
+- **Immediate `QueueWait` wakeups, delayed visibility and multi-page slot recovery:**
+  While all workers are parked in `1,000 ms` `QueueWait`s, first-work wakeup
+  latencies (`first_work_ms`) measure `55 ms` for HTTPS (`first_work_complete_ms = 19,120 ms`),
+  `50 ms` for TLS gRPC unary (`39,418 ms`), `262 ms` for outbound TLS PyArrow
+  Flight `DoGet` (`81,076 ms`, six Arrow batches / 41 rows replayed secretlessly
+  after peer stop), and `15 ms` for a retained Table+KV Query job (`5,678 ms`).
+  Dedicated `QueueWait` probes measure `106 ms` concurrent `check -> register -> recheck`
+  enqueue wakeup and `334 ms` delayed-visibility (`visible_ms = earliest_ms + 350`)
+  timer-wheel wakeup without extra enqueues or early claims. Enqueuing 12 HTTPS
+  intents behind two gated slow peer slots (`max_active_slots = 2`) suppresses
+  new `QueueWait`s while slots are full, survives `SIGKILL` of `http-worker` and
+  automatic server replacement with a fresh `boot` nonce, and settles all 12
+  intents across multiple 8-entry `"HTAC"` `KV.scan` recovery pages with exact
+  `peer_counts == 1`. Waiter-slot exhaustion (`limits.waiters = 2`), abrupt TCP
+  disconnect mid-`QueueWait` (zero phantom claim), idle worker credential-rotation
+  withdrawal and joined `SIGTERM` shutdown with retained restart all pass.
+- **Reserved control/recovery progress under data-admission saturation:** Session B
+  starts `transit server` (`external.courier: false`) with constrained
+  `storage.requests.data_bytes = 2 MiB` and `storage.admission.data_bytes = 2 MiB`
+  alongside reserved `control_bytes`, records `data_refusals = 6`
+  (`StorageQuota`) under ordinary data saturation, and completes reserved
+  `x-transit-control: table` `Queue` `ACK` + `QueueRead.Release`,
+  `StreamRead.Release`, `Table` and `KV` `pin_status` + `release`, and
+  `DirectTransactionClient.recover` `.settle` operations with
+  `control_refusals = 0` (`control_peak_bytes = 20,630,711`,
+  `saturation_recovery_ok = true`).
+
+These local single-host disk and process-loss schedules do not qualify
+public SDK/ABI replacement, native Document migration, physical power-loss or
+distributed multi-node authority.
+
 ## Bounded atomic Table results and iteration — 2026-11-23
 
 At source `d65f7c656c8e311806132ca894059b43b52051ee`, native applications can

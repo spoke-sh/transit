@@ -8,7 +8,7 @@ and [contribution instructions](AGENTS.md).
 | Boundary | Drivers |
 | --- | --- |
 | Application publication, activation and real binaries | [application/](application/), [callers](application/callers.py), [work-items](application/work_items.py) |
-| Station turns, supervision, quota and lifetime | [station/](station/), [services](station/station_services.py), [lifetime](station/station_lifetime.py) |
+| Station turns, supervision, quota and lifetime | [station/](station/), [services](station/station_services.py), [server activation](station/server_activation.py), [lifetime](station/station_lifetime.py) |
 | Delivery readiness and physical fault schedules | [Readiness](delivery/courier_readiness.py), [Vortex](delivery/vortex.py), [receipt-loss control](delivery/vortex_proxy.py) |
 | Recorded HTTP/gRPC effects and outcomes | [effects/](effects/), [HTTP worker](effects/http_worker.py), [transactional HTTP](effects/http_transactional.py), [gRPC worker](effects/grpc_worker.py), [transactional gRPC](effects/grpc_transactional.py) |
 | Document publication, conflicts, tombstones and retained revisions | [Crash schedule](document/document.py), `just test::document-local` (local WAL/objects), `just test::document` (the native disk owner) |
@@ -90,3 +90,36 @@ additionally runs [flight_transactional.py](../interfaces/flight/flight_transact
 against an independent TLS PyArrow Flight peer (`DoGet`, six batches / 41
 `int64`/null rows) and verifies typed Arrow replay after peer shutdown, secret
 removal and `transit server` `SIGKILL` restart.
+
+## Server-hosted transactional worker activation
+
+`just test server-activation` builds `transit` and
+[server_activation.zig](station/server_activation.zig), then runs
+[server_activation.py](station/server_activation.py) against a real `transit server`
+with `external.courier: false` and a five-service `station.file` manifest
+(`observer`, `lifecycle`, `http-worker`, `grpc-worker` and `query-worker` with
+`max_active_slots = 2`, `interval_ms = 25`, `idle_max_interval_ms = 1000`), an
+instrumented keep-alive HTTP request observer, a real HTTPS/1.1 TLS peer and an
+independent TLS `grpcio` + PyArrow Flight `DoGet` peer. Session A verifies
+courier absence (`courier.seed`, `courier.json` and `courier` child process all
+absent), measures a quiescent 3.0-second idle window (`0` `/v1/command` writes,
+`0` legacy `outputs`/`delivery` polls, `idle_frontier_unchanged: true`, bounded
+`QueueWait` renewals, ~1 Hz `checkAccess` probes and `/proc/<pid>/stat` CPU ms
+across the server tree), measures immediate first-work `QueueWait` wakeups across
+HTTP, gRPC unary, outbound Flight `DoGet` (six Arrow batches / 41 rows, replayed
+secretlessly) and a retained Table+KV Query job, exercises `check -> register -> recheck`
+concurrent enqueue wakeup and delayed `visible_ms` timer-wheel wakeup without
+extra enqueues, saturates `max_active_slots = 2` with 12 enqueued HTTPS intents
+while injecting `SIGKILL` replacement of `http-worker` across multiple 8-entry
+`"HTAC"` `KV.scan` recovery pages (`peer_counts == 1`), verifies Queue
+waiter-slot exhaustion (`limits.waiters = 2` -> 3rd waiter refused with zero
+disturbance to the 2 parked waiters), abrupt TCP disconnect mid-`QueueWait`
+(immediate waiter-slot reclamation and zero phantom claim), idle worker
+credential-rotation withdrawal, and joined `SIGTERM` shutdown with retained
+restart. Session B starts a constrained data-admission `transit server`
+(`storage.requests.data_bytes = 2 MiB`, `storage.admission.data_bytes = 2 MiB`,
+reserved `control_bytes`) and proves reserved `x-transit-control: table`
+recovery settlements (`Queue` `ACK` + `QueueRead.Release`, `StreamRead.Release`,
+`Table` and `KV` `pin_status` + `release` and `DirectTransactionClient.recover`
+`.settle`) complete with `0` control refusals while ordinary data allocations
+receive `StorageQuota` refusals.

@@ -73,9 +73,15 @@ portion in its own disposable disk installation.
 
 Setting `"profile": "transactional_grpc_v1"` in the worker configuration runs
 `transit_station_grpc_transactional.Executor` in `step`, `drain` or `service`
-mode over signed `DirectTableClient` and native authority clients (`transit server`
-with `external.courier: false`), without native actor turns or activation markers.
-`just test::grpc-transactional` exercises all four gRPC shapes, non-OK status
+mode (including continuous `service` loops when `max_steps` is omitted or `0`,
+bounded `max_active_slots` `1..16`, `idle_max_interval_ms` `1..1000 ms`
+`QueueWait` parking and paged 28-byte `"GRAC"` `KV.scan` recovery) over signed
+`DirectTableClient` and native authority clients (`transit server` with
+`external.courier: false`), without native actor turns; the same runtime can also
+be hosted directly inside `transit server` via a `mode: "grpc_worker"` entry in
+`station.file` (hosting unary/streaming gRPC and outbound Arrow Flight).
+`just test::grpc-transactional`, `just test::flight-transactional` and
+`just test::server-activation` exercise all four gRPC shapes and outbound Flight, non-OK status
 observation, pre-commit caller `SIGKILL` rollback, dropped `admit_effect` /
 `observe` / completion-settlement replies, worker principal/generation rotation,
 `transit server` `SIGKILL` replacement, mid-flight `SIGKILL` (`closed_unknown`

@@ -169,12 +169,18 @@ retains indexed target/header checks and preparation records the original bounds
   transaction, and defines `Intent.Completion`
   (`transit.station.http.outcome.v1`) plus redacted `Intent.FailureRecord`
   diagnostics.
-- `Executor` recovers principal-independent active captures and pending `SOR1`
-  tokens across worker key/principal and `generation` replacement, drives
-  committed-Queue effect admission, `Transport.WriteGate` authority checks and
-  private secret resolution, settles `observed`, `closed_unknown`,
-  `not_dispatched` and `cancelled` outcomes, and commits `Model.completed = true`
-  atomically with the execution-fenced `STE1` `.reply` message.
+- `Executor` recovers principal-independent active captures via paged 28-byte
+  `"HTAC"` `KV.scan` discovery (`limit: 8`) and pending `SOR1` tokens across
+  worker key/principal and `generation` replacement, bounds concurrent active
+  work to `max_active_slots` (`1..16`, default `4`), parks in bounded
+  `waitForWork` (`DirectQueueClient` `.wait`, `1..1000 ms`, `idle_max_interval_ms`)
+  when quiescent (`active_slots == 0`, deferring non-matching claims when slots
+  are full), retries optimistic MVCC chunk/completion conflicts across independent
+  exchange slots, drives committed-Queue effect admission, `Transport.WriteGate`
+  authority checks and private secret resolution, settles `observed`,
+  `closed_unknown`, `not_dispatched` and `cancelled` outcomes, and commits
+  `Model.completed = true` atomically with the execution-fenced `STE1` `.reply`
+  message before deleting `"HTAC"`.
 - `Replay` validates complete request and response captures from pinned
   Stream/KV snapshots without network or credential access.
 
@@ -182,4 +188,7 @@ Run `just test::http-transactional` to qualify the installed transactional
 caller, `transit server` (with native `courier` disabled),
 `transit-station-http-worker` (`profile: "transactional_http_v1"`), fault-injecting
 proxy and independent HTTPS peer across caller rollback, lost replies, worker
-rotation, server restart, terminal outcome profiles and offline replay/retirement.
+rotation, server restart, terminal outcome profiles and offline replay/retirement;
+run `just test::server-activation` to qualify `http_worker` co-hosted directly
+under `transit server`'s `station.file` supervisor alongside gRPC/Flight, retained
+Query and Station services.

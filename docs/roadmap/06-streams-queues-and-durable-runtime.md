@@ -8,20 +8,21 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement [E6's server activation and public-removal handoff](#e6-integrate-server-activation-and-hand-off-public-removal)
-atop the completed **Checkpoint 1** foundation (E1 committed-Queue admission,
-E2 transactional capture/holds/retirement `E2.1`–`E2.3`,
-[E3's installed transactional HTTP journey](#e3-qualify-one-installed-transactional-http-journey)),
-[E4's finite RPC, Flight and SOURCE consumer migration](#e4-migrate-finite-rpc-flight-and-source-consumers)
-and [E5's retained Query job migration](#e5-migrate-retained-query-jobs-through-direct-data-owners).
+**Next delivery:** implement Track 2's independent
+[single-WAL Table token/mutation commit (`G.1`)](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
+alongside staged [Unit F public/SDK/Board cutover](#f-cut-over-public-consumers-sdks-and-board-reads-and-remove-legacy-station-paths)
+and the joint [M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md)
+Document integration atop the completed **Checkpoint 1** (`E1`–`E3`) and
+**Checkpoint 2** (`E4`–`E6`) foundations.
 The [execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
 define the review boundaries.
 
 **Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
 baseline, excluding M7 implementation, not a validated completion estimate.
-E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1), E4 and E5 are implemented and qualified on
-local disk; E6, F, G and H remain (7–9 review units).
-Re-estimate E6–F against actual review capacity and the M7 handoff. Subtasks
+E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1), E4, E5 and E6 (Checkpoint 2, 0 E units
+remaining) are implemented and qualified on local disk; F, G and H remain (6–8
+review units).
+Re-estimate F against actual review capacity and the M7 handoff. Subtasks
 below do not imply equal-sized PRs or elapsed-time estimates.
 
 **Completion blockers:** F requires M7's direct Document lifecycle, common-decision
@@ -1205,7 +1206,7 @@ with those contract and sequencing refinements.
 Replace legacy `Station` effect turns and native outbox courier polling while
 preserving every [connector guarantee](../handbook/reference/connectors.md):
 
-- [ ] **Connector workers as transactional Queue consumers (`HTTP`, `gRPC`, `Flight`, `Exchange`):**
+- [x] **Connector workers as transactional Queue consumers (`HTTP`, `gRPC`, `Flight`, `Exchange`):**
    Migrate [`transit-exchange`](../../packages/zig/transit-exchange/README.md),
    [`transit-station-http`](../../packages/zig/transit-station-http/README.md)
    (`transit-station-http-worker`, atop `#465`'s neutral `transit-http`),
@@ -1222,7 +1223,7 @@ preserving every [connector guarantee](../handbook/reference/connectors.md):
    an attempt whose remote outcome is unknown. (Rich MIME/protocol Document
    exchange profiles remain [Milestone 18](18-document-profiles-and-gateway-exchange-lifecycle.md)
    scope.)
-- [ ] **Retained Query consumers and courier polling retirement:**
+- [x] **Retained Query consumers and courier polling retirement:**
    Migrate remaining private `Station` Table/Query capture consumers in
    `transit-query` and `transit-query-host` to `transit-query-direct` and direct
    catalog/result owners, preserving exact source definitions, pins and
@@ -1287,6 +1288,19 @@ M7/M13 handoff, or an explicit scope decision; an unexplained survivor blocks
 closure. Existing accepted work must remain recoverable with its matching build.
 No automatic data reset, reinterpretation or fallback decoder accompanies the
 incompatible cutover.
+
+#### Unit F producer, consumer, symbol, contract and fixture removal inventory
+
+Source-verified at E6 closeout across `packages/zig/`, `apps/`, `contracts/`,
+`examples/`, `launchers/` and `tests/`:
+
+| Disposition | Packages, apps, symbols, contracts and fixtures | Action and gate owner |
+| --- | --- | --- |
+| **Delete in `F`** | Legacy [`transit-station`](../../packages/zig/transit-station/README.md) root modules (`GenServer`, `Turn`, `Frame`, `Waiting`, `Registry`, `Supervisor`, `Controller`, `Metadata`, `BlockRecord`, `Publication*`, `ImmutableIndex`, `Query`, `TableData`, `TableCandidate`, `TablePages`, `TableHead`, `TableHistory`, `TableChanges`, `TableReader`, `TableCreation`, `TableWrite`, `TableStatement`, `TableCleanup`, `TableAlter`); `station_bindings.TableBridge`; legacy [`transit-exchange`](../../packages/zig/transit-exchange/README.md) (`Exchange`, `Worker`, `Client`); legacy `GenServer` drivers in [`transit-station-http`](../../packages/zig/transit-station-http/README.md), [`transit-station-grpc`](../../packages/zig/transit-station-grpc/README.md), [`transit-station-flight`](../../packages/zig/transit-station-flight/README.md) and [`transit-source-import`](../../packages/zig/transit-source-import/README.md); legacy `UnifiedBehavior`, `UnifiedUpload`, `UnifiedCapture`, `UnifiedResult`, `UnifiedClient`, `CapturedTablePin` and `RelationalCapture` in [`transit-query`](../../packages/zig/transit-query/README.md); legacy `unified_source`, `unified_requester`, `finite_service` and `courier` roles in [`transit-query-host`](../../apps/transit-query-host/README.md); `Installation.courier`, `Server.courier` and `external.courier` in [`transit-cli`](../../apps/transit-cli/docs/server.md); legacy `watches` mode in `StationServices`; and superseded native-turn contract sections/fixtures in `STATION_V1`, `STATION_EXCHANGE_V1`, `STATION_HTTP_V1`, `STATION_GRPC_V1`, `TABLE_QUERY_V1` and `UNIFIED_QUERY_V1` | Remove in `F`'s coordinated `Growth.current_definition` replacement once M7 `C4`/`C5`/`C7` satisfies the Document prerequisite; verify fail-closed refusal of pre-cutover definitions |
+| **Migrate in `F`** | Promote `packages/zig/transit-station/src/transactional/` as public `transit-station`; cut over [`transit-station-bindings`](../../packages/zig/transit-station-bindings/README.md) (`station_abi` + port protocol), [`transit-station-host`](../../apps/transit-station-host/README.md), `transit-grpc-bindings`, [`transit-flight`](../../packages/zig/transit-flight/README.md) and [`transit-flight-gateway`](../../apps/transit-flight-gateway/README.md) (moving from `UnifiedClient`/`UnifiedResult` to `transit_query_direct.retained` + `transit_query_transactional.Command`), all 11 SDKs in `spoke-sh/transit-sdks` + [`build/sdk-source.json`](../../build/sdk-source.json), [`transit-board-api`](../../packages/zig/transit-board-api/README.md) / [`transit-board`](../../apps/transit-board/README.md) read-only projections, `Applications.zig` local installer, standalone `transit-station-http-worker` / `transit-station-grpc-worker` / `transit-query-host` default profiles, and runnable examples (`station-ledger`, `station-http`, `station-grpc`, `work-items`, `exchange`, `flight`, `state-query`, `counter`) across `local`, `compose` and `reference` launchers | Cut over under one new `Growth.current_definition`, regenerate schemas/ABIs/signing fixtures via `just check contracts`, and qualify installed SDK, Board and launcher suites |
+| **Joint M7 `C4`/`C5`/`C7` prerequisite** | [`transit-station-document`](../../packages/zig/transit-station-document/README.md), `transit-station-document-worker` (`STATION_DOCUMENT_V1` / `SIX1`), `DirectCatalog` named-resource Document handshake, Document query source adapter in `transit_query_direct.retained` (replacing `unsupported_document_source`), `transit-board-api` Document metadata projection, and `examples/station-document` | Joint integration gate with [M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md) (`DocumentPartition` direct lifecycle + common-decision `DirectTransaction` participant) before `F` deletes legacy `Turn` |
+| **Explicit M13 handoff** | [`transit-serving`](../../packages/zig/transit-serving/README.md) (`/serving/v1` and `/reactive/v1` Station routes), [`transit-station-app`](../../packages/zig/transit-station-app/README.md) (`transit-app`), `transit-serving-client`, `examples/serving`, `examples/declarative-browser`, and Board hosting consolidation | Owned by [Milestone 13](13-declarative-serving-and-reactive-dataflows.md); optional Station call invocation adopts `C`'s transactional call/reply envelope during `F` without widening M6 into generic serving or UI retirement |
+| **Preserve unchanged** | [`transit-catalog`](../../packages/zig/transit-catalog/README.md) (`DirectTableBridge`, `DirectCatalog`, `DirectKV`, `DirectStream`, `DirectQueue`, `DirectTransaction*`), [`transit-data-client`](../../packages/zig/transit-data-client/README.md), [`transit-query-direct`](../../packages/zig/transit-query-direct/README.md), `transit-sql*`, [`transit-storage`](../../packages/zig/transit-storage/README.md), [`transit-http`](../../packages/zig/transit-http/README.md) and [`transit-grpc`](../../packages/zig/transit-grpc/README.md) | Neutral data, query, SQL, storage and transport owners remain free of `Station` imports across and after `F` |
 
 **Exit:** every installed SDK family, runnable example, launcher profile
 (`local`, `compose`, `reference` on Substrate) and read-only Board inspection
@@ -1803,11 +1817,11 @@ observable and recoverable.
 Owners: server roles/provisioning, bounded workers/waiters and installed fixtures.
 Enter after E3–E5's required consumer profiles pass.
 
-- [ ] Host the migrated roles under `transit server`, with bounded Queue WAITs,
+- [x] Host the migrated roles under `transit server`, with bounded Queue WAITs,
   active slots and paged recovery discovery. Prove check/register/recheck wakeups,
   delayed visibility, slot exhaustion, disconnect/cancellation and joined shutdown;
   retain independent control/recovery capacity under data saturation.
-- [ ] Run installed HTTP/RPC/query compositions with native courier disabled,
+- [x] Run installed HTTP/RPC/query compositions with native courier disabled,
   measure idle requests/CPU and first-work latency, and attach the remaining
   producer/consumer/symbol inventory to F. A bounded WAIT renewal is not zero
   idle traffic; the current native courier already uses pending-index waits.
@@ -2414,8 +2428,52 @@ public language SDKs before Unit F:
   `DirectReadDelegation.Closure`, mid-capture cancellation, all four post-buffer
   revocation hooks with zeroed buffers and zero `SafeAllocator` leaks, and
   `StreamRead` pin release on upload/job retirement alongside finite-age
-  `payload_stream` rejection and permanent tombstone enforcement. E6 (server
-  activation integration and the Unit F public-removal handoff) is next.
+  `payload_stream` rejection and permanent tombstone enforcement.
+
+### E6 server activation and Unit F removal handoff
+
+[`StationServices.zig`](../../apps/transit-cli/server/StationServices.zig),
+[`StationRole.zig`](../../apps/transit-cli/server/StationRole.zig),
+[`DiskWal.zig`](../../packages/zig/transit-storage/src/DiskWal.zig) (8-slot LRU
+partition descriptor retention), bounded `QueueWait` / `max_active_slots` / paged
+recovery discovery across
+[`transit_station_http_transactional`](../../packages/zig/transit-station-http/src/transactional/Executor.zig),
+[`transit_station_grpc_transactional`](../../packages/zig/transit-station-grpc/src/transactional/Executor.zig)
+and [`transit_query_transactional`](../../packages/zig/transit-query/src/transactional/Executor.zig),
+and [`just test::server-activation`](../../tests/runtime/station/server_activation.py)
+complete Unit E6 (closing Unit E and **Checkpoint 2**) at unchanged
+`Growth.current_definition`
+(`dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`):
+
+- `transit server` (`external.courier: false`, with zero `courier.seed`,
+  `courier.json` or `courier` child process) supervises `http_worker`,
+  `grpc_worker` (gRPC + outbound Arrow Flight) and `query_worker` alongside
+  transactional `observe` and `lifecycle` services in one `station.file`
+  manifest, verifying PID-scoped native grants, direct catalog object access,
+  readable TLS/credential files and exclusive `{realm}-{pid}-{generation}.activation`
+  markers before startup and probing current access at ~1 Hz while idle.
+- Across a 3.0-second quiescent window over all five hosted services
+  ([qualification ledger](../history/qualification/runtime.md#server-hosted-transactional-worker-activation-queuewait-and-saturation--2026-12-16)),
+  the server records `0` `/v1/command` writes, `0` legacy `outputs`/`delivery`
+  queries, `idle_frontier_unchanged = true`, `idle_cpu_ms = 420.0`, `3`
+  `QueueWait` passes per service (`idle_max_interval_ms = 1000`), and `29`
+  read/wait supervisor requests (`/table/v1`: `13`; `/v1/query`: `16`). First-work
+  `QueueWait` wakeups (`first_work_ms`) measure `55 ms` (HTTP), `50 ms` (gRPC),
+  `262 ms` (outbound PyArrow Flight `DoGet`, six Arrow batches / 41 rows replayed
+  secretlessly) and `15 ms` (retained Table+KV Query), alongside `106 ms`
+  `check -> register -> recheck` enqueue wakeup and `334 ms` delayed-visibility
+  wakeup.
+- Multi-page (`12 > 8`) `"HTAC"` recovery discovery across `max_active_slots = 2`
+  and `SIGKILL` replacement of `http-worker` settles all 12 HTTPS intents with
+  `peer_counts == 1`; Queue waiter-slot exhaustion (`limits.waiters = 2`),
+  abrupt TCP disconnect mid-`QueueWait` (zero phantom claim), idle worker
+  credential-rotation withdrawal and joined `SIGTERM` shutdown with retained
+  restart all pass; and constrained data-admission saturation (`data_refusals = 6`)
+  preserves `control_refusals = 0` across reserved `x-transit-control: table`
+  Queue, Stream, Table, KV and transaction-settlement recovery operations.
+- The source-verified [Unit F removal and handoff inventory](#unit-f-producer-consumer-symbol-contract-and-fixture-removal-inventory)
+  is attached under Unit F; Track 2's independent Unit G (`G.1`) and staged Unit
+  F / M7 `C4`–`C7` integration proceed next.
 
 ### Delivered foundation and remaining gaps
 
