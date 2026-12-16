@@ -1042,6 +1042,29 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     query_transactional_test.has_side_effects = true;
     query_transactional_test.stdio = .inherit;
     b.step("test-query-transactional", "Qualify retained Table, KV and relational query jobs across restarts and faults with courier disabled").dependOn(&query_transactional_test.step);
+    const server_activation_proof = b.addExecutable(.{
+        .name = "transit-server-activation-proof",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/runtime/station/server_activation.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "transit_station_http_transactional", .module = station_http.module("transit_station_http_transactional") },
+                .{ .name = "transit_station_flight_transactional", .module = station_flight.module("transit_station_flight_transactional") },
+                .{ .name = "transit_query_transactional", .module = query.module("transit_query_transactional") },
+            },
+        }),
+    });
+    server_activation_proof.root_module.addAnonymousImport("grpc_descriptor", .{ .root_source_file = b.path("tests/fixtures/grpc/peer.pb") });
+    build_test_step.dependOn(&server_activation_proof.step);
+    const server_activation_test = b.addSystemCommand(&.{ "python3", "-B" });
+    server_activation_test.addFileArg(b.path("tests/runner/launch.py"));
+    server_activation_test.addFileArg(b.path("tests/runtime/station/server_activation.py"));
+    server_activation_test.addArtifactArg(transit_cli);
+    server_activation_test.addArtifactArg(server_activation_proof);
+    server_activation_test.has_side_effects = true;
+    server_activation_test.stdio = .inherit;
+    b.step("test-server-activation", "Qualify server-hosted HTTP, RPC, Flight, Query and Station activation, QueueWait and saturation").dependOn(&server_activation_test.step);
     const operation_module = b.createModule(.{
         .root_source_file = b.path("tests/interfaces/cli/operations/main.zig"),
         .target = target,

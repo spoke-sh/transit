@@ -1004,6 +1004,10 @@ grpc-transactional:
 query-transactional:
     zig build test-query-transactional -Doptimize=ReleaseSafe
 
+# Server-hosted HTTP, RPC, Flight, Query and Station activation, QueueWait, slot saturation and control reserve.
+server-activation:
+    zig build test-server-activation -Doptimize=ReleaseSafe
+
 # Focus the finite work cutoff and bounded closure while the RPC remains active.
 grpc-control:
     zig build test-grpc-worker -Dgrpc-control=true
