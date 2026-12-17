@@ -2444,28 +2444,19 @@ complete Unit E6 (closing Unit E and **Checkpoint 2**) at unchanged
   `courier.json` or `courier` child process) supervises `http_worker`,
   `grpc_worker` (gRPC + outbound Arrow Flight) and `query_worker` alongside
   transactional `observe` and `lifecycle` services in one `station.file`
-  manifest, verifying PID-scoped native grants, direct catalog object access,
-  readable TLS/credential files and exclusive `{realm}-{pid}-{generation}.activation`
-  markers before startup and probing current access at ~1 Hz while idle.
-- Across a 3.0-second quiescent window over all five hosted services
-  ([qualification ledger](../history/qualification/runtime.md#server-hosted-transactional-worker-activation-queuewait-and-saturation--2026-12-16)),
-  the server records `0` `/v1/command` writes, `0` legacy `outputs`/`delivery`
-  queries, `idle_frontier_unchanged = true`, `idle_cpu_ms = 420.0`, `3`
-  `QueueWait` passes per service (`idle_max_interval_ms = 1000`), and `29`
-  read/wait supervisor requests (`/table/v1`: `13`; `/v1/query`: `16`). First-work
-  `QueueWait` wakeups (`first_work_ms`) measure `55 ms` (HTTP), `50 ms` (gRPC),
-  `262 ms` (outbound PyArrow Flight `DoGet`, six Arrow batches / 41 rows replayed
-  secretlessly) and `15 ms` (retained Table+KV Query), alongside `106 ms`
-  `check -> register -> recheck` enqueue wakeup and `334 ms` delayed-visibility
-  wakeup.
-- Multi-page (`12 > 8`) `"HTAC"` recovery discovery across `max_active_slots = 2`
-  and `SIGKILL` replacement of `http-worker` settles all 12 HTTPS intents with
-  `peer_counts == 1`; Queue waiter-slot exhaustion (`limits.waiters = 2`),
-  abrupt TCP disconnect mid-`QueueWait` (zero phantom claim), idle worker
-  credential-rotation withdrawal and joined `SIGTERM` shutdown with retained
-  restart all pass; and constrained data-admission saturation (`data_refusals = 6`)
-  preserves `control_refusals = 0` across reserved `x-transit-control: table`
-  Queue, Stream, Table, KV and transaction-settlement recovery operations.
+  manifest. It checks current native and catalog access and readable TLS and
+  credential files at startup, then probes access periodically.
+- The [installed server proof](../history/qualification/runtime.md#server-hosted-transactional-worker-activation-queuewait-and-saturation--2026-12-16)
+  records idle traffic, CPU use and first-work latency for all five services.
+  The three-second sample shows unchanged observed WAL, KV and Queue positions
+  and no native command writes or legacy delivery polls.
+- Four HTTPS requests exercise two occupied slots and worker loss mid-dispatch.
+  The interrupted request closes as `closed_unknown`. In a separate restart,
+  nine active captures span two `HTAC` pages. The peer sees each request once.
+  The schedule also covers waiter exhaustion, delayed visibility, disconnect,
+  credential rotation, joined shutdown and retained restart. Under ordinary
+  data saturation, reserved Queue, Stream, Table, KV and transaction recovery
+  operations complete with zero control refusals.
 - The source-verified [Unit F removal and handoff inventory](#unit-f-producer-consumer-symbol-contract-and-fixture-removal-inventory)
   is attached under Unit F; Track 2's independent Unit G (`G.1`) and staged Unit
   F / M7 `C4`–`C7` integration proceed next.

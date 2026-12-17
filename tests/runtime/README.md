@@ -99,27 +99,26 @@ removal and `transit server` `SIGKILL` restart.
 with `external.courier: false` and a five-service `station.file` manifest
 (`observer`, `lifecycle`, `http-worker`, `grpc-worker` and `query-worker` with
 `max_active_slots = 2`, `interval_ms = 25`, `idle_max_interval_ms = 1000`), an
-instrumented keep-alive HTTP request observer, a real HTTPS/1.1 TLS peer and an
-independent TLS `grpcio` + PyArrow Flight `DoGet` peer. Session A verifies
-courier absence (`courier.seed`, `courier.json` and `courier` child process all
-absent), measures a quiescent 3.0-second idle window (`0` `/v1/command` writes,
-`0` legacy `outputs`/`delivery` polls, `idle_frontier_unchanged: true`, bounded
-`QueueWait` renewals, ~1 Hz `checkAccess` probes and `/proc/<pid>/stat` CPU ms
-across the server tree), measures immediate first-work `QueueWait` wakeups across
-HTTP, gRPC unary, outbound Flight `DoGet` (six Arrow batches / 41 rows, replayed
-secretlessly) and a retained Table+KV Query job, exercises `check -> register -> recheck`
-concurrent enqueue wakeup and delayed `visible_ms` timer-wheel wakeup without
-extra enqueues, saturates `max_active_slots = 2` with 12 enqueued HTTPS intents
-while injecting `SIGKILL` replacement of `http-worker` across multiple 8-entry
-`"HTAC"` `KV.scan` recovery pages (`peer_counts == 1`), verifies Queue
-waiter-slot exhaustion (`limits.waiters = 2` -> 3rd waiter refused with zero
-disturbance to the 2 parked waiters), abrupt TCP disconnect mid-`QueueWait`
-(immediate waiter-slot reclamation and zero phantom claim), idle worker
-credential-rotation withdrawal, and joined `SIGTERM` shutdown with retained
-restart. Session B starts a constrained data-admission `transit server`
-(`storage.requests.data_bytes = 2 MiB`, `storage.admission.data_bytes = 2 MiB`,
-reserved `control_bytes`) and proves reserved `x-transit-control: table`
-recovery settlements (`Queue` `ACK` + `QueueRead.Release`, `StreamRead.Release`,
-`Table` and `KV` `pin_status` + `release` and `DirectTransactionClient.recover`
-`.settle`) complete with `0` control refusals while ordinary data allocations
-receive `StorageQuota` refusals.
+independent HTTPS peer and TLS `grpcio` and PyArrow Flight peers. The fixture
+verifies that both connectors reject an incompatible directory without
+advancing the metadata KV position.
+
+Session A verifies courier absence and compares native, KV and Queue positions
+around three seconds of idle operation. It counts requests by route and
+operation from server logs, checks service pass counts and measures CPU time
+across the server tree using `/proc/<pid>/stat`. It measures first-work wakeups
+and completion for HTTPS, gRPC unary, Flight `DoGet` (one six-row Arrow batch)
+and a retained Table+KV query. Separate Queue schedules check concurrent
+enqueue, delayed visibility, waiter saturation and disconnect without a claim.
+
+Four HTTPS requests fill two active slots. Killing the worker during dispatch
+must leave exactly one `closed_unknown` outcome. A second replacement opens
+nine prelinked `HTAC` entries across two pages and completes all nine. The
+independent peer must see every request exactly once. The fixture also verifies
+joined shutdown, retained restart and readiness withdrawal on credential rotation.
+
+Session B constrains both `storage.requests.data_bytes` and
+`storage.admission.data_bytes` to 1 MiB. Reserved control operations complete
+Queue ACK and claim-read release, Stream read release, Table and KV pin checks
+and releases, and transaction settlement with zero control refusals while
+ordinary data requests receive `StorageQuota` refusals.
