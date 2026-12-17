@@ -27,8 +27,8 @@ below do not imply equal-sized PRs or elapsed-time estimates.
 
 **Completion blockers:** F requires M7's direct Document lifecycle, common-decision
 participant and consumer replacement. H also requires G's account-wide token
-correctness and inherited synchronous-durability latency targets. E2/E3 can
-proceed before those dependencies complete. Generic serving, richer Document
+correctness and inherited synchronous-durability latency targets. G can
+proceed independently of the Document handoff. Generic serving, richer Document
 profiles, continuous SQL and distributed authority retain their existing later
 owners; no existing M6 acceptance gate is deferred by this plan.
 
@@ -2133,18 +2133,13 @@ claim-read release). PR #475 (`1fab91d7c`) implemented Units C/D's
 behind the internal API boundary. Preserve their source-specific proof limits
 and final integration obligations.
 
-The [connector and captured-query units](#e1e6-connector-and-query-units)
-expands Unit E into six review units: original effect admission, transactional
-capture storage, one installed HTTP journey, remaining effect consumers,
-captured queries and server activation. E1's verified committed Queue effect
-admission and private recovery adapter are implemented for review; capture
-storage and the installed HTTP journey remain pending. Unit G's single-WAL Table token/commit
-composition, `TRUNCATE` and inherited latency targets can proceed independently.
-Unit F's public ABI/11-SDK/example/Board cutover and global legacy delivery/turn
-removal remain jointly gated with M7 C4/C5/C7; Unit H qualifies one final
-revision. The remaining decomposition is 12–14 review units, excluding M7
-implementation, with effort to be re-estimated after E's authority contract.
-M6 remains **In Progress**.
+The original 12–14 review units included capture storage and the installed
+HTTP journey. E1 (`ff62ed8fa`) implemented committed Queue effect admission
+and the private recovery adapter. The
+[E6 activation proof](#e6-server-activation-and-unit-f-removal-handoff) closes
+the [connector and captured-query units](#e1e6-connector-and-query-units).
+M6 remains **In Progress** through the public cutover, independent Table work
+and final qualification listed [below](#delivered-units-and-remaining-effort).
 
 The private Station review of 2026-11-11
 records **Batch 5: one private transactional Station behavior**. The native
@@ -2236,8 +2231,8 @@ SDKs before **Unit F**'s single public consumer cutover.
 
 ### Delivered units and remaining effort
 
-Review units describe the current decomposition. Effort estimates remain open
-until E1 establishes the effect-admission contract and its implementation cost.
+Review units describe the current decomposition. Effort estimates depend on
+review capacity and the joint Document handoff with M7.
 
 | Unit | Track | Deliverable | Review units remaining | Status or entry gate |
 | --- | --- | --- | ---: | --- |
@@ -2245,11 +2240,11 @@ until E1 establishes the effect-admission contract and its implementation cost.
 | **B** | 1 | Shared batching, claim-read release and turn-cost reduction | 0 | Delivered in #471 |
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
-| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 1 | [E1–E5 complete; E6 remains](#e1e6-connector-and-query-units) |
+| **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
 | **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **7–9** | Re-estimate E6–F against M7 handoff |
+| **Total** | | Remaining M6 review scope, excluding M7 implementation | **6–8** | Re-estimate F against the M7 handoff |
 
 ---
 
