@@ -389,7 +389,22 @@ fn isProcessTerminal(self: *const Self, proc: g.Process) bool {
     return false;
 }
 
+/// A prefix scan cannot discover captures in a linked directory. Refuse its
+/// head without decoding or rewriting any progress, even if it appears empty.
+pub fn checkActiveDirectory(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, metadata: d.Definition, outbox: p.StreamQueue.Partition) !void {
+    try outbox.validate();
+    const key = try r.hash("transit.station.grpc.active.head.v1", outbox);
+    const read = (try KV.apply(arena, client, .{ .get = .{ .object = metadata.object, .key = &key } })).value;
+    try r.same(read.interpretation.interpretation, metadata);
+    if (read.value != null) return error.IncompatibleDefinition;
+}
+
 pub fn recoverPendingTokens(self: *Self) !void {
+    {
+        var arena: std.heap.ArenaAllocator = .init(self.allocator);
+        defer arena.deinit();
+        try self.retryCall(checkActiveDirectory, .{ &arena, self.config.client, self.config.metadata, self.config.outbox });
+    }
     var store = Store.init(self.allocator, self.config.client);
     defer store.deinit();
     var holds = Holds.init(self.allocator, self.config.client);

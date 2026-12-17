@@ -919,6 +919,32 @@ fn provisionCatalog(
     _ = flight_pb_path;
     _ = flight_port;
 
+    // Keep incompatible private metadata separate from the live captures.
+    // A worker must reject a linked directory even when no prefixed keys exist.
+    const incompatible = try createKVObject(init, owner_client, &arena, boot.role_query_owner, 430000, "sa_incompatible", Store.spec);
+    inline for (.{ tx_http.Executor, tx_grpc.Executor }, .{ "http", "grpc" }, .{ http_actor.outbox, grpc_actor.outbox }, 0..) |Executor, protocol, outbox, idx| {
+        try Executor.checkActiveDirectory(&arena, owner_client, incompatible, outbox);
+        const key = try p.Json.hashBounded("transit.station." ++ protocol ++ ".active.head.v1", outbox, 4096);
+        const mutation = try KV.prepareMutation(&arena, .{
+            .definition = g.current_definition,
+            .identity = op(owner_client, 430002 + idx),
+            .target = incompatible.object,
+            .action = .insert,
+            .expected_definition = incompatible,
+            .expected_data = null,
+            .intent = undefined,
+        }, Store.spec, &.{.{ .put = .{
+            .key = &key,
+            .value = .{ .value = .{ .atom = .{ .bytes = "opaque" } } },
+            .expect = .absent,
+        } }});
+        _ = try KV.apply(&arena, owner_client, .{ .mutate = mutation });
+        const before = (try KV.apply(&arena, owner_client, .{ .observe = incompatible.object })).definition.position;
+        try t.expectError(error.IncompatibleDefinition, Executor.checkActiveDirectory(&arena, owner_client, incompatible, outbox));
+        const after = (try KV.apply(&arena, owner_client, .{ .observe = incompatible.object })).definition.position;
+        try t.expectEqualDeep(before, after);
+    }
+
     // 5. Retained Query direct storage + Table & KV datasets
     const q_ctrl = try createKVObject(init, owner_client, &arena, boot.role_query_owner, 440000, "sa_query_ctrl", r.control_spec);
     const q_stag = try createKVObject(init, owner_client, &arena, boot.role_query_owner, 440010, "sa_query_stag", r.control_spec);
@@ -2451,7 +2477,7 @@ fn enqueueHttpBatch(
     }
 
     if (prelink_htac) {
-        // Insert all `count` (`12 > 8` single-page `KV.scan` limit) `"HTAC"` records directly into
+        // Insert all `count` (`9 > 8` single-page `KV.scan` limit) `"HTAC"` records directly into
         // `http_metadata` KV so a restarting `http-worker` (`max_active_slots = 2`) must page across
         // multiple 8-entry `"HTAC"` `KV.scan` pages while obeying `max_active_slots = 2`!
         for (intents, 0..) |intent_rec, idx| {

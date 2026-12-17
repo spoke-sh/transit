@@ -358,6 +358,7 @@ fn checkWorkerAccessOnce(
                     .partition = 0,
                 };
                 _ = (try c.DirectKVClient.apply(&arena, table_client, .{ .observe = hw.metadata.object })).definition;
+                try tx_http.Executor.checkActiveDirectory(&arena, table_client, hw.metadata, hw.outbox);
                 _ = (try c.DirectKVClient.apply(&arena, table_client, .{ .observe = hw.staging.object })).definition;
                 _ = try observeStream(&arena, table_client, stream_target);
                 _ = try observeQueue(&arena, table_client, hw.outbox);
@@ -389,6 +390,7 @@ fn checkWorkerAccessOnce(
                     .partition = 0,
                 };
                 _ = (try c.DirectKVClient.apply(&arena, table_client, .{ .observe = gw.metadata.object })).definition;
+                try tx_grpc.Executor.checkActiveDirectory(&arena, table_client, gw.metadata, gw.outbox);
                 _ = (try c.DirectKVClient.apply(&arena, table_client, .{ .observe = gw.staging.object })).definition;
                 _ = try observeStream(&arena, table_client, stream_target);
                 _ = try observeQueue(&arena, table_client, gw.outbox);

@@ -169,7 +169,10 @@ over `transit-grpc` (`executeWithGate`), `transit_exchange_storage` and
   Flight) with `WriteGate` revalidation, settles `observed` (including non-OK gRPC
   statuses), `closed_unknown` (never reconnecting or resending), `not_dispatched`
   and `cancelled`, and atomically commits `Model.completed = true` with the
-  correlated `STE1` `.reply` before deleting `"GRAC"`.
+  correlated `STE1` `.reply`. Original requests remove their `"GRAC"` entry in
+  that transaction. Followups retain it through descendant hold release.
+  A linked directory from a different worker build rejects startup. Resolve
+  pending work with its matching build.
 - `Replay` streams and validates sealed captures from pinned Stream/KV snapshots
   with zero network or secret access. Public `transit_station_grpc` and the
   language SDKs remain unchanged until coordinated consumer cutover.

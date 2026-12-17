@@ -179,8 +179,9 @@ retains indexed target/header checks and preparation records the original bounds
   exchange slots, drives committed-Queue effect admission, `Transport.WriteGate`
   authority checks and private secret resolution, settles `observed`,
   `closed_unknown`, `not_dispatched` and `cancelled` outcomes, and commits
-  `Model.completed = true` atomically with the execution-fenced `STE1` `.reply`
-  message before deleting `"HTAC"`.
+  `Model.completed = true`, the execution-fenced `STE1` `.reply` and removal of
+  the `"HTAC"` entry in one transaction. A linked directory from a different
+  worker build rejects startup. Resolve pending work with its matching build.
 - `Replay` validates complete request and response captures from pinned
   Stream/KV snapshots without network or credential access.
 

@@ -2284,7 +2284,7 @@
       },
       "open_error_set_uses": 4,
       "propagation": {
-        "try": 105,
+        "try": 107,
         "catch": 12
       },
       "imports": [
@@ -43661,7 +43661,7 @@
         "GrpcRequestChanged": 1,
         "GrpcRequestNotGranted": 1,
         "GrpcRequestTooLarge": 1,
-        "IncompatibleDefinition": 1,
+        "IncompatibleDefinition": 2,
         "IncompleteExchange": 1,
         "InvalidActiveSlotBudget": 2,
         "InvalidExchangeAttempt": 2,
@@ -43729,6 +43729,7 @@
         "applyKV()": "<inferred>",
         "applyQueue()": "<inferred>",
         "buildUnlinkChanges()": "<inferred>",
+        "checkActiveDirectory()": "<inferred>",
         "claimAndAdmitOneSlot()": "<inferred>",
         "claimOutboxOne()": "<inferred>",
         "claimOutboxReceipt()": "<inferred>",
@@ -43769,7 +43770,7 @@
       },
       "open_error_set_uses": 12,
       "propagation": {
-        "try": 297,
+        "try": 302,
         "catch": 13
       },
       "imports": [
@@ -44397,7 +44398,7 @@
         "HttpReplayGap": 5,
         "HttpRequestNotGranted": 1,
         "HttpRequestTooLarge": 1,
-        "IncompatibleDefinition": 1,
+        "IncompatibleDefinition": 2,
         "IncompleteExchange": 1,
         "InvalidActiveSlotBudget": 2,
         "InvalidExchangeAttempt": 2,
@@ -44457,6 +44458,7 @@
         "applyKV()": "<inferred>",
         "applyQueue()": "<inferred>",
         "buildUnlinkChanges()": "<inferred>",
+        "checkActiveDirectory()": "<inferred>",
         "claimAndAdmitOneSlot()": "<inferred>",
         "claimOutboxOne()": "<inferred>",
         "claimOutboxReceipt()": "<inferred>",
@@ -44496,7 +44498,7 @@
       },
       "open_error_set_uses": 12,
       "propagation": {
-        "try": 281,
+        "try": 286,
         "catch": 13
       },
       "imports": [

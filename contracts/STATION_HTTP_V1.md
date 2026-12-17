@@ -303,10 +303,18 @@ and the internal transactional Station runner without native `Turn` mutations,
    mutations, journal and inbox `ACK`. Aborting the caller transaction leaves
    zero outbox intent and zero dispatch eligibility.
 3. **Recovery, committed-Queue admission and single-attempt transport:**
-   `Executor` links claimed captures into a principal-independent active-capture
-   KV list (`ActiveHead` / `ActiveNode`) so rotated worker principals and fresh
-   `generation` owners resume in-flight captures before claiming new Queue rows
-   and wait across unexpired leases when pre-`ACK` workers are replaced.
+   `Executor` stores one `ActiveNode` per claimed capture in the metadata KV.
+   The 28-byte key concatenates `HTAC`, the first eight bytes of
+   `Records.hash("transit.station.http.active.prefix.v1", outbox)`
+   and two big-endian `u64` values, the capture principal and operation.
+   Before readiness or token recovery, a value at the former outbox head key
+   rejects activation with `IncompatibleDefinition`. Preserve that installation
+   and resolve its work with the matching build. There is no conversion.
+   Replacement workers scan the outbox prefix in pages of at most eight entries
+   before taking new work. They resume saved captures across principal and
+   generation changes and respect unexpired leases. The executor has 1–16
+   active slots (default 4). It parks in `QueueWait` for up to 1,000 ms only
+   after recovery discovery, with no occupied slot or pending claim.
    `Lifecycle` persists `.pending` (`Admission.Saved`) before calling
    committed-Queue `admit_effect`, recovers lost replies or principal rotations
    through `effect_admission`, settles the scheduling Queue `ACK` only after
@@ -329,7 +337,7 @@ and the internal transactional Station runner without native `Turn` mutations,
 5. **Atomic correlated completion, replay and retirement:** `Lifecycle` leaves
    `Model.completed = false` on `.outcome` (`complete = false`) until
    `Executor.commitCorrelatedCompletion` atomically commits `Model.completed = true`,
-   unlinks the active-capture list entry and appends the execution-fenced `STE1`
+   removes the capture's `HTAC` entry and appends the execution-fenced `STE1`
    `.reply` (`Intent.Completion`, `definition = "transit.station.http.outcome.v1"`)
    to the caller's inbox Queue in one `DirectTransaction` (`PendingCompletionTx`
    recovery). `Replay.readExchange` validates sealed request and response

@@ -761,25 +761,31 @@ rows via `QueueWait` and read `SUC1` and `Actor.Head` entries by exact key
 instead of scanning KV pages. Lifecycle actuators require exactly inspect/admin
 (17), a PID scope matching the same explicit `child` on every watch, KV
 `inspect`/`read` on `supervisor_state`, and KV `inspect`/`read`/`write` on
-`child.control`. Hosted workers require PID-scoped native permissions on their
-declared `worker_pid` (`inspect`/`execute`/`publish`/`send`/`effect` for
-`http_worker` and `grpc_worker`; nonzero `worker_pid` with `inspect`/`send` for
-`query_worker` so correlated replies carry execution provenance), plus direct
-catalog grants on their declared `metadata_kv`/`state_kv`, `staging_kv`,
-`capture_stream`/`payload_stream`, `outbox_queue`/`work_queue` and optional
-`caller_inbox_queue`, readable TLS `ca_file` and credential binding paths, and an
-exclusive `{realm}-{pid}-{generation}.activation` marker in the server's private
-`station/activations/` directory. Registration confers no native or catalog
-rights. The server checks current access before startup and at ~1 Hz while idle
-without advancing `principal_sequence`, and never repairs revoked grants on
-restart.
+`child.control`.
+
+HTTP and gRPC workers bind `caller_pid` and `generation` to the connector's
+native execution and effect grants. Grant direct access to `metadata`, `staging`,
+`stream`, `outbox` and `reply_inbox`. Use absolute paths for the TLS `ca_file`
+and credential files. Startup checks the metadata KV for an incompatible
+capture directory. If the worker reports `IncompatibleDefinition`, preserve
+the installation and resolve pending work with its matching build.
+
+Query workers bind `storage`, `work_queue` and `account`. With a nonzero
+`worker_pid`, supply a nonzero `generation`, current execution rights and an
+absolute `activation_directory`. The worker creates an exclusive
+`{realm}-{pid}-{generation}.activation` marker there. Reusing the same
+activation fails. With `worker_pid = 0`, `generation` must also be zero.
+Registration confers no rights. The server checks access before startup
+and periodically while idle without advancing `principal_sequence`.
+Restart never repairs revoked grants.
 
 An `observe` or `lifecycle` service watches one to four targets.
 `station.max_services` bounds each external deployment group (default 32, maximum
-256); each local application has at most eight services. `interval_ms` defaults to
-100, `idle_max_interval_ms` defaults to `max(interval_ms, 1000)` (accepted range
-`max(interval_ms, 1)` through `1000` ms) to cap each idle `QueueWait` window,
-`request_timeout_ms` defaults to 2000 (1–60000 ms), `lease_ms` defaults to
+256). Each local application has at most eight services. `interval_ms` defaults to
+100 (1–60000 ms). Hosted workers double the idle interval after each empty wait
+up to the greater of `interval_ms` and `idle_max_interval_ms` (default 1000,
+range 0–60000 ms). Each `QueueWait` is capped at 1000 ms. Activity resets the
+interval. `request_timeout_ms` defaults to 2000 (1–60000 ms), `lease_ms` defaults to
 30000 ms for transactional timer, outbox and query-work claims, and worker
 `max_active_slots` defaults to 4 (accepted range `1..16`). On startup and
 post-crash replacement, hosted workers page lexicographically through active
@@ -799,15 +805,12 @@ backlog or that elapsed time cancels an external effect.
 
 External server readiness includes authenticated access and fresh status from
 every declared service. A stopped, stalled or denied service withdraws readiness.
-Temporary unavailability (`AuthorityUnavailable`, wait-lane `Conflict`, or
-data-admission `StorageQuota`) withdraws `ready` with a fresh `observed_ms`
-heartbeat while the live service retries and retains in-flight claims; admission
-pressure does not exhaust the failure budget or replace its sequencer, and
-reserved control/recovery settlement remains independent of saturated data
-admission. Fresh failure heartbeats remain distinct from a stalled process.
-Revoked native permissions or catalog grants cause immediate non-zero service exit
-and terminal server refusal rather than silent restart loops; other transport
-failures retry within bounded budgets before server replacement.
+Idle workers can back off after wait-lane contention without losing readiness.
+Temporary authority failures can withdraw `ready` while the live service
+continues to publish `observed_ms` and retries within its failure budget.
+Reserved control and recovery operations retain separate capacity under data
+saturation. A failed access check prevents the affected service from continuing
+under revoked grants.
 Local application `status.services` reports each principal, mode, readiness,
 completed scan passes and blocking error. These are process observations, not
 proof that a timer closed or a supervisor retry completed; inspect the owning
