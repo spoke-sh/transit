@@ -5,8 +5,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from performance.load.installed import Recorder, admission_refusal, integers, settle
+from performance.load.installed import DRIVERS, Recorder, admission_refusal, digest, integers, settle
 from performance.load.report import OWNER_COUNTERS, UNAVAILABLE, compare, inventory, summarize
+from runner.paths import TESTS
 
 
 def campaign():
@@ -28,6 +29,12 @@ def campaign():
 
 
 class InstalledReportTest(unittest.TestCase):
+    def test_manifest_drivers_are_available_in_this_checkout(self):
+        self.assertIn('performance/load/report.py', DRIVERS)
+        for path in DRIVERS:
+            with self.subTest(path=path):
+                self.assertEqual(len(digest(TESTS / path)), 64)
+
     def attributed(self):
         records = campaign()
         records[1]['attribution'] = True
