@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'packages/zig/transit-query/api/workspace.schema.json'
 
 
-sys.path.insert(0, str(ROOT / "bindings"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from schema_types import declarations_at
 
 

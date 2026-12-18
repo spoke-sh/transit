@@ -28,8 +28,7 @@ from runner.capture import directory, provenance
 from runner.paths import ROOT
 
 DRIVERS = ('performance/load/installed.py', 'performance/load/report.py',
-           'performance/console/console_latency.py',
-           'performance/sdk/report.py', 'performance/console/resources.py',
+           'performance/console/console_latency.py', 'performance/console/resources.py',
            'harness/local_installation.py', 'harness/sql_placement.py', 'harness/processes.py',
            'harness/phases.py', 'harness/services.py', 'interfaces/installation/server.py',
            'interfaces/sql_sessions/local.py', 'interfaces/sql_sessions/native.py',

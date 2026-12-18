@@ -1860,7 +1860,10 @@
         "AuthorityTransportDenied": 4,
         "ChildExited": 8,
         "ConfigurationUnavailable": 1,
+        "ConnectionResetByPeer": 1,
+        "EndOfStream": 2,
         "FileNotFound": 4,
+        "HttpConnectionClosing": 1,
         "InstallationIdentityMismatch": 3,
         "InstallationInUse": 1,
         "InstallationSyncFailed": 1,
@@ -1871,6 +1874,7 @@
         "MissingStationManifest": 1,
         "NoSpaceLeft": 1,
         "ProcessUnavailable": 1,
+        "ReadFailed": 1,
         "RestartBudgetExhausted": 1,
         "RoleReadinessTimeout": 1,
         "ServerStopped": 9,
@@ -1878,7 +1882,8 @@
         "StorageIdentityMismatch": 1,
         "UnsafeBoardPrincipal": 2,
         "UnsafeControllerPrincipal": 1,
-        "UnsafeCourierPrincipal": 1
+        "UnsafeCourierPrincipal": 1,
+        "WriteFailed": 1
       },
       "outcomes": {
         "Role": [
@@ -1902,6 +1907,7 @@
         "cycle()": "<inferred>",
         "externalCycle()": "<inferred>",
         "externalHealth()": "<inferred>",
+        "externalHealthOnce()": "<inferred>",
         "launch()": "<inferred>",
         "node()": "<inferred>",
         "provision()": "<inferred>",
@@ -1913,10 +1919,10 @@
         "supervise()": "<inferred>",
         "worker()": "<inferred>"
       },
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 3,
       "propagation": {
         "try": 129,
-        "catch": 18
+        "catch": 19
       },
       "imports": [
         "../Diagnostic.zig",
@@ -2218,39 +2224,86 @@
     },
     "apps/transit-cli/server/StationRole.zig": {
       "errors": {
-        "AuthorityTransportDenied": 1,
-        "AuthorityUnavailable": 1,
+        "AuthorityTransportDenied": 5,
+        "AuthorityUnavailable": 8,
+        "Conflict": 2,
+        "ConnectionResetByPeer": 1,
+        "EndOfStream": 2,
         "ExpectedConfig": 1,
         "FileNotFound": 1,
+        "FreshOwnershipRequired": 1,
+        "GrpcExplicitTrustRequired": 1,
+        "HttpConnectionClosing": 1,
+        "HttpExplicitTrustRequired": 1,
+        "InstallationRecordTooLarge": 1,
         "InvalidClock": 1,
-        "InvalidConfiguration": 1
+        "InvalidConfiguration": 4,
+        "InvalidController": 23,
+        "PathAlreadyExists": 1,
+        "ReadFailed": 1,
+        "StaleActivation": 2,
+        "StaleGeneration": 2,
+        "WorkerFaultPaused": 3,
+        "WriteFailed": 1
       },
-      "outcomes": {},
+      "outcomes": {
+        "Mode": [
+          "observe",
+          "lifecycle",
+          "http_worker",
+          "grpc_worker",
+          "query_worker"
+        ],
+        "Worker": [
+          "http",
+          "grpc",
+          "query"
+        ],
+        "WorkerRuntime": [
+          "http",
+          "grpc",
+          "query"
+        ]
+      },
       "error_sets": {},
       "error_returns": {
         "Gate.stopped()": "anyerror",
+        "WorkerRuntime.stepOnce()": "<inferred>",
+        "WorkerRuntime.waitForWork()": "<inferred>",
         "advance()": "<inferred>",
+        "checkWorkerAccess()": "<inferred>",
+        "checkWorkerAccessOnce()": "<inferred>",
         "main()": "<inferred>",
-        "run()": "<inferred>"
+        "observeQueue()": "<inferred>",
+        "observeStream()": "<inferred>",
+        "run()": "<inferred>",
+        "runWorker()": "<inferred>",
+        "validateWorker()": "<inferred>",
+        "verifyReadableFile()": "<inferred>",
+        "writeStatus()": "<inferred>"
       },
-      "open_error_set_uses": 1,
+      "open_error_set_uses": 4,
       "propagation": {
-        "try": 15,
-        "catch": 3
+        "try": 107,
+        "catch": 12
       },
       "imports": [
         "Files.zig",
         "station_transaction_internal",
         "std",
-        "transit_query"
+        "transit_query",
+        "transit_query_transactional",
+        "transit_station_grpc_transactional",
+        "transit_station_http_transactional"
       ]
     },
     "apps/transit-cli/server/StationServices.zig": {
       "errors": {
+        "AuthorityUnavailable": 1,
         "DuplicateStationService": 1,
         "FileNotFound": 2,
-        "InvalidController": 4,
-        "InvalidStationManifest": 2,
+        "InvalidController": 8,
+        "InvalidStationManifest": 3,
         "InvalidWatch": 5,
         "MissingStationManifest": 1,
         "ServerStopped": 1,
@@ -2269,12 +2322,14 @@
         "Group.joinStops()": "<inferred>",
         "checkAccess()": "<inferred>",
         "external()": "<inferred>",
+        "legacyMode()": "<inferred>",
+        "txMode()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 39,
-        "catch": 2
+        "try": 44,
+        "catch": 5
       },
       "imports": [
         "../RuntimeRole.zig",
@@ -2285,7 +2340,9 @@
         "StationRole.zig",
         "station_transaction_internal",
         "std",
-        "transit_query"
+        "transit_query",
+        "transit_query_transactional",
+        "transit_station_http_transactional"
       ]
     },
     "apps/transit-cli/server/Tables.zig": {
@@ -2451,6 +2508,7 @@
     },
     "apps/transit-station-grpc-worker/main.zig": {
       "errors": {
+        "Conflict": 1,
         "ExchangeNotFound": 2,
         "ExpectedConfiguration": 1,
         "ExpiredReconciliation": 6,
@@ -2522,7 +2580,7 @@
       "open_error_set_uses": 2,
       "propagation": {
         "try": 133,
-        "catch": 13
+        "catch": 15
       },
       "imports": [
         "std",
@@ -2562,6 +2620,7 @@
     "apps/transit-station-http-worker/main.zig": {
       "errors": {
         "AmbiguousHttpRedirect": 1,
+        "Conflict": 1,
         "DuplicateHttpCredential": 2,
         "ExchangeClosed": 1,
         "ExchangeNotFound": 2,
@@ -2639,7 +2698,7 @@
       "open_error_set_uses": 3,
       "propagation": {
         "try": 134,
-        "catch": 15
+        "catch": 17
       },
       "imports": [
         "std",
@@ -29571,13 +29630,16 @@
     },
     "packages/zig/transit-query/src/transactional/Executor.zig": {
       "errors": {
+        "AuthorityUnavailable": 6,
+        "InvalidActiveSlotBudget": 1,
         "InvalidQueueCommand": 2,
         "InvalidReadDelegation": 1,
         "MissingActivation": 1,
         "QueryAlreadyTerminal": 1,
         "QueryNotFound": 1,
         "QueryReplyUnresolved": 1,
-        "QueueClaimUnavailable": 1,
+        "QueryStepBudget": 1,
+        "QueueClaimUnavailable": 2,
         "StaleActivation": 2,
         "TransactionAborted": 1
       },
@@ -29592,19 +29654,27 @@
       "error_returns": {
         "PendingClaim.fromClaimed()": "<inferred>",
         "applyCommand()": "<inferred>",
+        "applyKV()": "<inferred>",
+        "applyQueue()": "<inferred>",
         "claimOneCommand()": "<inferred>",
         "deliverReplyIfNeeded()": "<inferred>",
         "dynamicOpId()": "<inferred>",
+        "fillRecoverySlots()": "<inferred>",
+        "initChecked()": "<inferred>",
+        "loadClaimedCommand()": "<inferred>",
         "recordAdmissionFailure()": "<inferred>",
         "settleAndReleaseClaim()": "<inferred>",
+        "sleepRetry()": "<inferred>",
         "step()": "<inferred>",
+        "stepAttempt()": "<inferred>",
+        "validateConfig()": "<inferred>",
         "verifyWorkerFence()": "<inferred>",
         "waitForWork()": "<inferred>"
       },
-      "open_error_set_uses": 0,
+      "open_error_set_uses": 7,
       "propagation": {
-        "try": 81,
-        "catch": 2
+        "try": 92,
+        "catch": 6
       },
       "imports": [
         "Command.zig",
@@ -43509,10 +43579,11 @@
     },
     "packages/zig/transit-station-grpc/src/transactional/Capture.zig": {
       "errors": {
-        "AuthorityUnavailable": 6,
-        "CaptureWorkBudget": 4,
+        "AuthorityTransportDenied": 1,
+        "AuthorityUnavailable": 7,
+        "CaptureWorkBudget": 5,
         "Conflict": 2,
-        "ExchangePublicationAborted": 2,
+        "ExchangePublicationAborted": 5,
         "ExchangeStillOpen": 1,
         "ExchangeUnavailable": 3,
         "ExpiredReconciliation": 1,
@@ -43524,7 +43595,7 @@
         "GrpcRequestTooLarge": 1,
         "IncompleteExchange": 1,
         "InjectedCaptureFailure": 1,
-        "InvalidExchangeHead": 2,
+        "InvalidExchangeHead": 5,
         "InvalidGrpcCapture": 6,
         "WrongExchangeProtocol": 1
       },
@@ -43536,18 +43607,22 @@
         "ResponseSink.finish()": "<inferred>",
         "ResponseSink.sealResponse()": "<inferred>",
         "loadParentPolicy()": "<inferred>",
+        "nextStoreRetryBase()": "<inferred>",
+        "observeStreamWithRetry()": "<inferred>",
         "prepareRequest()": "<inferred>",
         "releaseFollowupHold()": "<inferred>",
         "requestWitness()": "<inferred>",
         "responseWitness()": "<inferred>",
         "runHoldStep()": "<inferred>",
         "runStoreStep()": "<inferred>",
+        "sleepTransient()": "<inferred>",
+        "snapshotWithRetry()": "<inferred>",
         "trustDigest()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 7,
       "propagation": {
-        "try": 87,
-        "catch": 5
+        "try": 95,
+        "catch": 8
       },
       "imports": [
         "root.zig",
@@ -43558,16 +43633,17 @@
       "errors": {
         "ActorIdentityConflict": 2,
         "ActorInputUnavailable": 1,
-        "AuthorityUnavailable": 3,
+        "AuthorityUnavailable": 10,
         "CaptureWorkBudget": 15,
-        "Conflict": 2,
+        "Conflict": 5,
         "DuplicateGrpcCredential": 1,
         "EffectSourceConflict": 3,
         "ExchangeClosed": 2,
         "ExchangePublicationAborted": 2,
         "ExchangePublicationUnresolved": 3,
+        "ExchangeReadUnresolved": 2,
         "ExchangeRetired": 2,
-        "ExchangeUnavailable": 4,
+        "ExchangeUnavailable": 8,
         "ExpiredReconciliation": 4,
         "FileNotFound": 1,
         "GrpcBudgetExceeded": 1,
@@ -43585,11 +43661,13 @@
         "GrpcRequestChanged": 1,
         "GrpcRequestNotGranted": 1,
         "GrpcRequestTooLarge": 1,
+        "IncompatibleDefinition": 2,
         "IncompleteExchange": 1,
+        "InvalidActiveSlotBudget": 2,
         "InvalidExchangeAttempt": 2,
         "InvalidExchangeLineage": 2,
         "InvalidExchangeOutcome": 2,
-        "InvalidExchangeProgress": 10,
+        "InvalidExchangeProgress": 9,
         "InvalidGrpcBatch": 1,
         "InvalidGrpcCapture": 7,
         "InvalidGrpcCredential": 1,
@@ -43606,10 +43684,12 @@
         "NonCanonicalGrpcPolicy": 1,
         "NonCanonicalGrpcRequest": 1,
         "ProcessTerminated": 1,
-        "QueueClaimTimeout": 1,
+        "QueryExpired": 1,
+        "QueueClaimTimeout": 2,
+        "QueueClaimUnavailable": 2,
         "Rejected": 5,
         "StaleGeneration": 1,
-        "TransactionAborted": 1
+        "TransactionAborted": 2
       },
       "outcomes": {
         "Fault": [
@@ -43645,36 +43725,53 @@
       "error_returns": {
         "GateContext.check()": "<inferred>",
         "ObservedWitness.validate()": "<inferred>",
+        "admitNode()": "<inferred>",
+        "applyKV()": "<inferred>",
+        "applyQueue()": "<inferred>",
         "buildUnlinkChanges()": "<inferred>",
+        "checkActiveDirectory()": "<inferred>",
+        "claimAndAdmitOneSlot()": "<inferred>",
         "claimOutboxOne()": "<inferred>",
+        "claimOutboxReceipt()": "<inferred>",
         "commitCorrelatedCompletion()": "<inferred>",
+        "deferNonMatchingClaim()": "<inferred>",
         "dynamicOpId()": "<inferred>",
+        "executeAndCompleteNode()": "<inferred>",
         "extractSealedResponseCompletion()": "<inferred>",
+        "fillRecoverySlots()": "<inferred>",
+        "initChecked()": "<inferred>",
         "linkActive()": "<inferred>",
+        "listActiveCaptures()": "<inferred>",
         "loadCapturedRequest()": "<inferred>",
+        "loadClaimedRow()": "<inferred>",
         "maybeReleaseFollowupHold()": "<inferred>",
         "nextNativeSequence()": "<inferred>",
         "openPinnedReader()": "<inferred>",
-        "processNode()": "<inferred>",
         "queryEffect()": "<inferred>",
         "queryProcess()": "<inferred>",
-        "readActiveHead()": "<inferred>",
         "readActiveNode()": "<inferred>",
+        "readNextPage()": "<inferred>",
         "recoverPendingTokens()": "<inferred>",
+        "refreshClaimBeforeAdmission()": "<inferred>",
+        "releaseClaimReadOnly()": "<inferred>",
         "runLifecycleStage()": "<inferred>",
-        "settleAndReleaseClaim()": "<inferred>",
+        "settleOutboxClaimOrReclaim()": "<inferred>",
+        "sleepRetry()": "<inferred>",
         "stepOnce()": "<inferred>",
         "stepOnceAttempt()": "<inferred>",
         "submitNative()": "<inferred>",
         "unlinkActiveDirect()": "<inferred>",
         "updateActiveNode()": "<inferred>",
         "validateCapturedRequest()": "<inferred>",
-        "waitClaimOutboxForCapture()": "<inferred>"
+        "validateConfig()": "<inferred>",
+        "waitClaimOutboxForCapture()": "<inferred>",
+        "waitClaimOutboxReceipt()": "<inferred>",
+        "waitForWork()": "<inferred>"
       },
-      "open_error_set_uses": 3,
+      "open_error_set_uses": 12,
       "propagation": {
-        "try": 238,
-        "catch": 6
+        "try": 302,
+        "catch": 13
       },
       "imports": [
         "root.zig",
@@ -43692,9 +43789,10 @@
         "GrpcCredentialReferenceRequired": 1,
         "GrpcCredentialRequiresTls": 1,
         "GrpcRequestNotGranted": 5,
-        "IncompatibleDefinition": 5,
+        "IncompatibleDefinition": 4,
         "InvalidCorrelation": 1,
         "InvalidExchangeLineage": 1,
+        "InvalidExchangeProgress": 1,
         "InvalidExchangeWitness": 2,
         "InvalidGrpcCredential": 2,
         "InvalidGrpcIntent": 2,
@@ -43716,7 +43814,6 @@
       },
       "error_sets": {},
       "error_returns": {
-        "ActiveHead.validate()": "<inferred>",
         "ActiveNode.validate()": "<inferred>",
         "Completion.decodeOwned()": "<inferred>",
         "Completion.encodeAlloc()": "<inferred>",
@@ -43732,9 +43829,10 @@
         "Secrets.toPolicyCredentials()": "<inferred>",
         "Secrets.validateGranted()": "<inferred>",
         "Secrets.validateMetadataReferences()": "<inferred>",
-        "activeHeadKey()": "<inferred>",
         "activeNodeKey()": "<inferred>",
-        "emitInTurn()": "<inferred>"
+        "activePrefix()": "<inferred>",
+        "emitInTurn()": "<inferred>",
+        "parseActiveNodeKey()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
@@ -44234,14 +44332,15 @@
     },
     "packages/zig/transit-station-http/src/transactional/Capture.zig": {
       "errors": {
-        "AuthorityUnavailable": 6,
-        "CaptureWorkBudget": 2,
-        "ExchangePublicationAborted": 2,
+        "AuthorityTransportDenied": 1,
+        "AuthorityUnavailable": 7,
+        "CaptureWorkBudget": 3,
+        "ExchangePublicationAborted": 5,
         "HttpCaptureIncomplete": 1,
         "HttpExplicitTrustRequired": 1,
         "HttpRequestTooLarge": 1,
         "InjectedCaptureFailure": 1,
-        "InvalidExchangeHead": 2,
+        "InvalidExchangeHead": 5,
         "InvalidHttpBodyLength": 1,
         "WrongExchangeProtocol": 1
       },
@@ -44252,17 +44351,21 @@
         "ResponseSink.emitComplete()": "<inferred>",
         "ResponseSink.emitSegment()": "<inferred>",
         "ResponseSink.sealResponse()": "<inferred>",
+        "nextStoreRetryBase()": "<inferred>",
+        "observeStreamWithRetry()": "<inferred>",
         "prepareRequest()": "<inferred>",
         "requestWitness()": "<inferred>",
         "responseWitness()": "<inferred>",
         "runHoldStep()": "<inferred>",
         "runStoreStep()": "<inferred>",
+        "sleepTransient()": "<inferred>",
+        "snapshotWithRetry()": "<inferred>",
         "trustDigest()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 7,
       "propagation": {
-        "try": 52,
-        "catch": 4
+        "try": 60,
+        "catch": 7
       },
       "imports": [
         "root.zig",
@@ -44273,16 +44376,17 @@
       "errors": {
         "ActorIdentityConflict": 2,
         "ActorInputUnavailable": 1,
-        "AuthorityUnavailable": 3,
+        "AuthorityUnavailable": 10,
         "CaptureWorkBudget": 15,
-        "Conflict": 2,
+        "Conflict": 5,
         "DuplicateHttpCredential": 1,
         "EffectSourceConflict": 3,
         "ExchangeClosed": 2,
         "ExchangePublicationAborted": 2,
         "ExchangePublicationUnresolved": 3,
+        "ExchangeReadUnresolved": 2,
         "ExchangeRetired": 2,
-        "ExchangeUnavailable": 3,
+        "ExchangeUnavailable": 7,
         "ExpiredReconciliation": 4,
         "FileNotFound": 1,
         "HttpCredentialCapacity": 1,
@@ -44294,10 +44398,12 @@
         "HttpReplayGap": 5,
         "HttpRequestNotGranted": 1,
         "HttpRequestTooLarge": 1,
+        "IncompatibleDefinition": 2,
         "IncompleteExchange": 1,
+        "InvalidActiveSlotBudget": 2,
         "InvalidExchangeAttempt": 2,
         "InvalidExchangeOutcome": 2,
-        "InvalidExchangeProgress": 10,
+        "InvalidExchangeProgress": 9,
         "InvalidHttpAuthority": 1,
         "InvalidHttpBinding": 1,
         "InvalidHttpBodyLength": 2,
@@ -44310,10 +44416,12 @@
         "InvalidHttpSecret": 1,
         "InvalidHttpTarget": 1,
         "ProcessTerminated": 1,
-        "QueueClaimTimeout": 1,
+        "QueryExpired": 1,
+        "QueueClaimTimeout": 2,
+        "QueueClaimUnavailable": 2,
         "Rejected": 5,
         "StaleGeneration": 1,
-        "TransactionAborted": 1,
+        "TransactionAborted": 2,
         "UnsupportedHttpMethod": 1
       },
       "outcomes": {
@@ -44346,35 +44454,52 @@
       "error_returns": {
         "GateContext.check()": "<inferred>",
         "ObservedWitness.validate()": "<inferred>",
+        "admitNode()": "<inferred>",
+        "applyKV()": "<inferred>",
+        "applyQueue()": "<inferred>",
         "buildUnlinkChanges()": "<inferred>",
+        "checkActiveDirectory()": "<inferred>",
+        "claimAndAdmitOneSlot()": "<inferred>",
         "claimOutboxOne()": "<inferred>",
+        "claimOutboxReceipt()": "<inferred>",
         "commitCorrelatedCompletion()": "<inferred>",
+        "deferNonMatchingClaim()": "<inferred>",
         "dynamicOpId()": "<inferred>",
+        "executeAndCompleteNode()": "<inferred>",
         "extractSealedResponseStatus()": "<inferred>",
+        "fillRecoverySlots()": "<inferred>",
+        "initChecked()": "<inferred>",
         "linkActive()": "<inferred>",
+        "listActiveCaptures()": "<inferred>",
         "loadCapturedRequest()": "<inferred>",
+        "loadClaimedRow()": "<inferred>",
         "nextNativeSequence()": "<inferred>",
         "openPinnedReader()": "<inferred>",
-        "processNode()": "<inferred>",
         "queryEffect()": "<inferred>",
         "queryProcess()": "<inferred>",
-        "readActiveHead()": "<inferred>",
         "readActiveNode()": "<inferred>",
+        "readNextPage()": "<inferred>",
         "recoverPendingTokens()": "<inferred>",
+        "refreshClaimBeforeAdmission()": "<inferred>",
+        "releaseClaimReadOnly()": "<inferred>",
         "runLifecycleStage()": "<inferred>",
-        "settleAndReleaseClaim()": "<inferred>",
+        "settleOutboxClaimOrReclaim()": "<inferred>",
+        "sleepRetry()": "<inferred>",
         "stepOnce()": "<inferred>",
         "stepOnceAttempt()": "<inferred>",
         "submitNative()": "<inferred>",
         "unlinkActiveDirect()": "<inferred>",
         "updateActiveNode()": "<inferred>",
         "validateCapturedRequest()": "<inferred>",
-        "waitClaimOutboxForCapture()": "<inferred>"
+        "validateConfig()": "<inferred>",
+        "waitClaimOutboxForCapture()": "<inferred>",
+        "waitClaimOutboxReceipt()": "<inferred>",
+        "waitForWork()": "<inferred>"
       },
-      "open_error_set_uses": 3,
+      "open_error_set_uses": 12,
       "propagation": {
-        "try": 223,
-        "catch": 6
+        "try": 286,
+        "catch": 13
       },
       "imports": [
         "root.zig",
@@ -44395,8 +44520,9 @@
         "HttpExplicitTrustRequired": 1,
         "HttpRequestNotGranted": 4,
         "HttpRequestTooLarge": 1,
-        "IncompatibleDefinition": 6,
+        "IncompatibleDefinition": 5,
         "InvalidCorrelation": 1,
+        "InvalidExchangeProgress": 1,
         "InvalidExchangeWitness": 2,
         "InvalidHttpCapture": 1,
         "InvalidHttpCredential": 2,
@@ -44421,7 +44547,6 @@
       },
       "error_sets": {},
       "error_returns": {
-        "ActiveHead.validate()": "<inferred>",
         "ActiveNode.validate()": "<inferred>",
         "Completion.decodeOwned()": "<inferred>",
         "Completion.encodeAlloc()": "<inferred>",
@@ -44437,9 +44562,10 @@
         "Secrets.resolve()": "<inferred>",
         "Secrets.validateGranted()": "<inferred>",
         "Secrets.validateHeaderReferences()": "<inferred>",
-        "activeHeadKey()": "<inferred>",
         "activeNodeKey()": "<inferred>",
-        "emitInTurn()": "<inferred>"
+        "activePrefix()": "<inferred>",
+        "emitInTurn()": "<inferred>",
+        "parseActiveNodeKey()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
@@ -46237,7 +46363,8 @@
     },
     "packages/zig/transit-station/src/transactional/Observer.zig": {
       "errors": {
-        "AuthorityUnavailable": 2,
+        "AuthorityUnavailable": 4,
+        "Conflict": 1,
         "InvalidAuthorityResponse": 2,
         "InvalidQueueWait": 1,
         "InvalidTimerObserver": 1,
@@ -46399,10 +46526,11 @@
         "ActorProgressUnresolved": 8,
         "ActorSavepointUnsupported": 1,
         "ActorStatementRefused": 4,
-        "AuthorityUnavailable": 8,
+        "AuthorityTransportDenied": 1,
+        "AuthorityUnavailable": 6,
         "HandlerStopped": 1,
         "InvalidQueueReadRelease": 1,
-        "TransactionConflict": 7,
+        "TransactionConflict": 5,
         "TurnCapacity": 2,
         "UnexpectedReplySource": 1,
         "UnexpectedTimeoutSource": 1,
@@ -46445,6 +46573,7 @@
         "Journal.save()": "<inferred>",
         "Journal.transaction()": "<inferred>",
         "Reader.get()": "<inferred>",
+        "Reader.readWithRetry()": "<inferred>",
         "Reader.row()": "<inferred>",
         "Reader.table()": "<inferred>",
         "abortConflict()": "<inferred>",
@@ -46469,12 +46598,13 @@
         "recover()": "<inferred>",
         "releaseClaimRead()": "<inferred>",
         "retryBlocked()": "<inferred>",
-        "save()": "<inferred>"
+        "save()": "<inferred>",
+        "sleepTransient()": "<inferred>"
       },
-      "open_error_set_uses": 6,
+      "open_error_set_uses": 10,
       "propagation": {
-        "try": 121,
-        "catch": 13
+        "try": 129,
+        "catch": 12
       },
       "imports": [
         "Actor.zig",
@@ -46491,14 +46621,19 @@
       "errors": {
         "ActorIdentityConflict": 4,
         "ActorProgressUnresolved": 2,
-        "AuthorityUnavailable": 4,
+        "AuthorityUnavailable": 6,
+        "ConnectionResetByPeer": 1,
+        "EndOfStream": 2,
+        "HttpConnectionClosing": 1,
         "InvalidAuthorityResponse": 1,
         "InvalidChild": 1,
         "InvalidController": 2,
         "InvalidWatch": 11,
         "ObserverProgressUnresolved": 2,
+        "ReadFailed": 1,
         "TurnCapacity": 1,
-        "UnsafeControllerPrincipal": 3
+        "UnsafeControllerPrincipal": 3,
+        "WriteFailed": 1
       },
       "outcomes": {
         "Mode": [
@@ -46521,6 +46656,7 @@
         "loadActorHead()": "<inferred>",
         "loadSupervisorChild()": "<inferred>",
         "observeChildOperation()": "<inferred>",
+        "queryNative()": "<inferred>",
         "step()": "<inferred>",
         "stepLifecycle()": "<inferred>",
         "stepObserveChild()": "<inferred>",
@@ -46530,10 +46666,10 @@
         "validateWatches()": "<inferred>",
         "view()": "<inferred>"
       },
-      "open_error_set_uses": 4,
+      "open_error_set_uses": 6,
       "propagation": {
-        "try": 67,
-        "catch": 2
+        "try": 70,
+        "catch": 3
       },
       "imports": [
         "Actor.zig",

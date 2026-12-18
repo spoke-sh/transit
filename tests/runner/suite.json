@@ -181,6 +181,7 @@
       "test::grpc-transactional",
       "test::http-worker",
       "test::http-transactional",
+      "test::server-activation",
       "examples::http",
       "examples::grpc"
     ]

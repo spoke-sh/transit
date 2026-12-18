@@ -157,14 +157,22 @@ over `transit-grpc` (`executeWithGate`), `transit_exchange_storage` and
 - `Intent` commits `Intent.Record` and `Wait.Record` atomically inside the
   caller's `DirectTransaction` and validates versioned secret bindings without
   storing secret values or local secret paths in transcripts or diagnostics.
-- `Executor` recovers active captures across worker principal/generation rotation
-  and server `SIGKILL` replacement with native `courier` disabled, coordinates
+- `Executor` recovers active captures via paged 28-byte `"GRAC"` `KV.scan`
+  discovery (`limit: 8`) across worker principal/generation rotation
+  and server `SIGKILL` replacement with native `courier` disabled, bounds
+  concurrent active slots to `max_active_slots` (`1..16`, default `4`), parks in
+  bounded `waitForWork` (`DirectQueueClient` `.wait`, `1..1000 ms`,
+  `idle_max_interval_ms`) when quiescent (`active_slots == 0`), retries optimistic
+  MVCC chunk/completion conflicts across independent exchange slots, coordinates
   committed-Queue `admit_effect` before `ACK` and separate `QueueRead.Release`,
-  executes single-attempt HTTP/2 RPCs across all four shapes with `WriteGate`
-  revalidation, settles `observed` (including non-OK gRPC statuses),
-  `closed_unknown` (never reconnecting or resending), `not_dispatched` and
-  `cancelled`, and atomically commits `Model.completed = true` with the
-  correlated `STE1` `.reply`.
+  executes single-attempt HTTP/2 RPCs across all four shapes (and outbound Arrow
+  Flight) with `WriteGate` revalidation, settles `observed` (including non-OK gRPC
+  statuses), `closed_unknown` (never reconnecting or resending), `not_dispatched`
+  and `cancelled`, and atomically commits `Model.completed = true` with the
+  correlated `STE1` `.reply`. Original requests remove their `"GRAC"` entry in
+  that transaction. Followups retain it through descendant hold release.
+  A linked directory from a different worker build rejects startup. Resolve
+  pending work with its matching build.
 - `Replay` streams and validates sealed captures from pinned Stream/KV snapshots
   with zero network or secret access. Public `transit_station_grpc` and the
   language SDKs remain unchanged until coordinated consumer cutover.

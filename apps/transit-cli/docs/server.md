@@ -704,11 +704,12 @@ requires its own captured-view and maintenance qualification.
 
 ## Station services
 
-`transit server` hosts declared Station timer observers and lifecycle actuators as
-private child processes. These use the public client and Station controller
-library; the native node, SQL and storage owners do not execute Station handlers.
+`transit server` hosts declared Station timer observers, lifecycle actuators, and
+private transactional HTTP, gRPC and retained Query workers as
+private child processes. These use the public client, Station controller
+library and private transactional executor modules; the native node, SQL and storage owners do not execute Station handlers.
 The server owns process startup, current-access checks, bounded restart and joined
-shutdown. Station's durable wait and supervisor records remain the source of work.
+shutdown. Station's durable wait, supervisor and Queue/KV records remain the source of work.
 See [names, waits and supervision](../../../packages/zig/transit-station/docs/services.md)
 for mailbox ordering, retry limits and retirement semantics.
 
@@ -743,39 +744,73 @@ or removing it rejects on restart. There is no live topology update, reassignmen
 of an accepted observer, or inference of watches from all application state.
 Keep the referenced private seed files available across restarts.
 
-Each service has a unique name and nonzero dedicated principal, and declares
-either native `watches` or `transactional` data-plane targets (never both). For
-native `watches`, observers require exactly inspect/send permissions (20), each
-watched resource needs an explicit inspect/read grant (3) with its writer
-matching `pid`, and scoped lifecycle identities also need an association from the
-child to the supervisor resource. For `transactional` targets, observers require
-realm inspect (or inspect/send) plus Queue `inspect`/`read`/`acquire`/`settle` on
-declared `timers` Queues, Queue `inspect`/`append` on target inboxes, and KV
-`inspect`/`read` on watched `supervisor_state` and `child.control` objects; they
-claim visible `TimerTicket` rows via `QueueWait` and read `SUC1` and `Actor.Head`
-entries by exact key instead of scanning KV pages. Lifecycle actuators require
-exactly inspect/admin (17), a PID scope matching the same explicit `child` on
-every watch, KV `inspect`/`read` on `supervisor_state`, and KV
-`inspect`/`read`/`write` on `child.control`. Registration confers no native or
-catalog rights. The server checks current access while idle without advancing
-`principal_sequence` and never repairs revoked grants on restart.
+Each service has a unique name and nonzero dedicated principal. `observe` and
+`lifecycle` services declare either native `watches` or `transactional` data-plane
+targets (never both or `worker`); `http_worker`, `grpc_worker` and `query_worker`
+services exist only in external `station.file` deployments and declare a matching
+`worker` union (`http`, `grpc` or `query`) with neither `watches` nor
+`transactional`. For native `watches`, observers require exactly inspect/send
+permissions (20), each watched resource needs an explicit inspect/read grant (3)
+with its writer matching `pid`, and scoped lifecycle identities also need an
+association from the child to the supervisor resource. For `transactional`
+targets, observers require realm inspect (or inspect/send) plus Queue
+`inspect`/`read`/`acquire`/`settle` on declared `timers` Queues, Queue
+`inspect`/`append` on target inboxes, and KV `inspect`/`read` on watched
+`supervisor_state` and `child.control` objects; they claim visible `TimerTicket`
+rows via `QueueWait` and read `SUC1` and `Actor.Head` entries by exact key
+instead of scanning KV pages. Lifecycle actuators require exactly inspect/admin
+(17), a PID scope matching the same explicit `child` on every watch, KV
+`inspect`/`read` on `supervisor_state`, and KV `inspect`/`read`/`write` on
+`child.control`.
 
-A service watches one to four targets. `station.max_services` bounds each
-external deployment group (default 32, maximum 256); each local application has
-at most eight services. `interval_ms` defaults to 100, `request_timeout_ms` to
-2000 (each accepts 1–60000 ms), and `lease_ms` defaults to 30000 ms for
-transactional timer claims. Reads are bounded and the controller retains a bounded
-observation cache and one exact pending signed request. Transport uncertainty
-retries that request; after process loss, reconciliation inspects original durable
-work. It does not promise exactly one observation message, an empty backlog, or
-that elapsed time cancels an external effect.
+HTTP and gRPC workers bind `caller_pid` and `generation` to the connector's
+native execution and effect grants. Grant direct access to `metadata`, `staging`,
+`stream`, `outbox` and `reply_inbox`. Use absolute paths for the TLS `ca_file`
+and credential files. Startup checks the metadata KV for an incompatible
+capture directory. If the worker reports `IncompatibleDefinition`, preserve
+the installation and resolve pending work with its matching build.
+
+Query workers bind `storage`, `work_queue` and `account`. With a nonzero
+`worker_pid`, supply a nonzero `generation`, current execution rights and an
+absolute `activation_directory`. The worker creates an exclusive
+`{realm}-{pid}-{generation}.activation` marker there. Reusing the same
+activation fails. With `worker_pid = 0`, `generation` must also be zero.
+Registration confers no rights. The server checks access before startup
+and periodically while idle without advancing `principal_sequence`.
+Restart never repairs revoked grants.
+
+An `observe` or `lifecycle` service watches one to four targets.
+`station.max_services` bounds each external deployment group (default 32, maximum
+256). Each local application has at most eight services. `interval_ms` defaults to
+100 (1–60000 ms). Hosted workers double the idle interval after each empty wait
+up to the greater of `interval_ms` and `idle_max_interval_ms` (default 1000,
+range 0–60000 ms). Each `QueueWait` is capped at 1000 ms. Activity resets the
+interval. `request_timeout_ms` defaults to 2000 (1–60000 ms), `lease_ms` defaults to
+30000 ms for transactional timer, outbox and query-work claims, and worker
+`max_active_slots` defaults to 4 (accepted range `1..16`). On startup and
+post-crash replacement, hosted workers page lexicographically through active
+28-byte `"HTAC"` / `"GRAC"` or 12-byte `"QACT"` KV markers (`limit: 8` per
+`KV.scan` page) so recovery completes even when durable in-flight obligations
+exceed `max_active_slots`, then bound newly claimed Queue items to at most
+`max_active_slots` concurrent active slots (suppressing new `QueueWait` claims
+while slots are full). When quiescent with zero active work, transactional
+observers and hosted workers park in bounded `QueueWait`s without polling or
+emitting empty Queue claim mutations; concurrent enqueues and elapsed delayed
+visibility wake parked waiters immediately, and `SIGTERM`/`SIGINT` joins all
+children cleanly after the active `QueueWait` boundary. Reads are bounded and each
+controller or worker retains bounded workspaces and saved pending operations.
+Transport uncertainty retries the saved operation; after process loss,
+reconciliation inspects original durable work. It does not promise an empty
+backlog or that elapsed time cancels an external effect.
 
 External server readiness includes authenticated access and fresh status from
 every declared service. A stopped, stalled or denied service withdraws readiness.
-Temporary unavailability withdraws readiness while the live service retries;
-admission pressure does not exhaust the failure budget or replace its sequencer.
-Fresh failure heartbeats remain distinct from a stalled process. Other transport
-failures have two retries before process exit and bounded server replacement.
+Idle workers can back off after wait-lane contention without losing readiness.
+Temporary authority failures can withdraw `ready` while the live service
+continues to publish `observed_ms` and retries within its failure budget.
+Reserved control and recovery operations retain separate capacity under data
+saturation. A failed access check prevents the affected service from continuing
+under revoked grants.
 Local application `status.services` reports each principal, mode, readiness,
 completed scan passes and blocking error. These are process observations, not
 proof that a timer closed or a supervisor retry completed; inspect the owning

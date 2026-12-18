@@ -13,6 +13,7 @@ const TransactionalConfig = struct {
     work_queue: p.StreamQueue.Partition,
     account: [32]u8,
     lease_ms: u64 = 30000,
+    max_active_slots: u8 = 4,
     adapter_budget: usize = tx_query.retained.Records.adapter_memory_bytes,
     fault: tx_query.retained.Capture.StepFault = .none,
 };
@@ -291,7 +292,8 @@ fn transactionalWorker(
     const tx_cfg = config.role.transactional_query_v1;
     try tx_cfg.storage.validate();
     try tx_cfg.work_queue.validate();
-    if (tx_cfg.adapter_budget == 0 or tx_cfg.adapter_budget > tx_query.retained.Records.adapter_memory_bytes)
+    if (tx_cfg.adapter_budget == 0 or tx_cfg.adapter_budget > tx_query.retained.Records.adapter_memory_bytes or
+        tx_cfg.lease_ms == 0 or tx_cfg.max_active_slots == 0 or tx_cfg.max_active_slots > tx_query.Executor.max_slots)
         return error.InvalidConfiguration;
 
     const arrow_workspace = try init.gpa.alloc(u8, q.fuze.LogicalArrow.working_bytes);
@@ -322,6 +324,7 @@ fn transactionalWorker(
         .worker_pid = config.pid,
         .generation = config.generation,
         .lease_ms = tx_cfg.lease_ms,
+        .max_active_slots = tx_cfg.max_active_slots,
         .adapter_budget = tx_cfg.adapter_budget,
         .arrow_workspace = arrow_workspace,
         .cancellation = &cancellation,
@@ -391,6 +394,7 @@ fn transactionalWorker(
             if ((transient and tx_cfg.mode == .service) or
                 ((contended or err == error.AuthorityUnavailable) and tx_cfg.mode == .drain))
             {
+                executor.resetRecovery();
                 try init.io.sleep(.fromMilliseconds(config.interval_ms), .awake);
                 continue;
             }
@@ -418,15 +422,20 @@ fn transactionalWorker(
             .service => switch (step_out) {
                 .idle => {
                     const wait_ms = @min(q.wire.WaitHint.max_ms, idle_ms);
-                    executor.waitForWork(wait_ms) catch |err| {
+                    const woke = executor.waitForWork(wait_ms) catch |err| blk: {
                         if (!q.wire.Client.unavailable(err) and
                             !wire.contended(err) and
                             !direct_tables.service.contended(err) and
                             err != error.Conflict)
                             return err;
                         try init.io.sleep(.fromMilliseconds(config.interval_ms), .awake);
+                        break :blk false;
                     };
-                    idle_ms = @min(@max(config.interval_ms, config.idle_max_interval_ms), idle_ms * 2);
+                    if (woke) {
+                        idle_ms = config.interval_ms;
+                    } else {
+                        idle_ms = @min(@max(config.interval_ms, config.idle_max_interval_ms), idle_ms * 2);
+                    }
                 },
                 .job_stepped => |js| {
                     if (js.status == .paused_fault) return;

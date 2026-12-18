@@ -167,8 +167,9 @@ def retention(caller, endpoint, profile, root, restart):
         time.sleep(.1)
     # The service creates the authorized cut. Drain its ordinary bounded mark
     # steps with the exclusive disk owner, then let the service establish the
-    # real-time fence and perform the sweep. Preserve the same overall deadline.
-    restart(maintenance=True, mark_seconds=max(1, deadline - time.monotonic()))
+    # real-time fence and perform the sweep without overwriting the completed
+    # checkpoint with a second unassisted cut before observation.
+    restart(flush_only=True, mark_seconds=max(1, deadline - time.monotonic()))
     while True:
         if checkpoint.exists():
             encoded = checkpoint.read_bytes()
@@ -365,7 +366,7 @@ def lifecycle_gc(caller, endpoint, profile, root, restart):
     while not checkpoint.exists():
         assert time.monotonic() < deadline, "Lifecycle collection did not start"
         time.sleep(.1)
-    restart(maintenance=True, lifecycle_mark_seconds=max(1, deadline - time.monotonic()))
+    restart(flush_only=True, lifecycle_mark_seconds=max(1, deadline - time.monotonic()))
     while True:
         if checkpoint.exists():
             encoded = checkpoint.read_bytes()

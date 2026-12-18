@@ -269,8 +269,17 @@ The private `transit_station_grpc_transactional` and
    outbox Queue atomically with the caller's KV/Table state mutations, journal
    and inbox `ACK`. Pre-commit caller interruption leaves zero outbox intent.
 3. **Recovery, committed-Queue admission and single-attempt HTTP/2 transport:**
-   `Executor` links claimed captures into a principal-independent active-capture
-   KV list (`ActiveHead` / `ActiveNode`), persists `.pending` (`Admission.Saved`)
+   `Executor` stores one `ActiveNode` per claimed capture in the metadata KV.
+   The 28-byte key concatenates `GRAC`, the first eight bytes of
+   `Records.hash("transit.station.grpc.active.prefix.v1", outbox)`
+   and two big-endian `u64` values, the capture principal and operation.
+   Before readiness or token recovery, a value at the former outbox head key
+   rejects activation with `IncompatibleDefinition`. Preserve that installation
+   and resolve its work with the matching build. There is no conversion.
+   Replacement workers scan the outbox prefix in pages of at most eight entries
+   before taking new work. The executor has 1–16 active slots (default 4).
+   It parks in `QueueWait` for up to 1,000 ms only after recovery discovery,
+   with no occupied slot or pending claim. It persists `.pending` (`Admission.Saved`)
    before calling committed-Queue `admit_effect`, recovers lost replies or
    worker principal/generation rotations through `effect_admission`, settles the
    scheduling Queue `ACK` only after `Model.admitted` commits, and releases the
@@ -294,9 +303,10 @@ The private `transit_station_grpc_transactional` and
 5. **Atomic correlated completion, descendant release, Flight replay and
    retirement:** `Executor.commitCorrelatedCompletion` atomically commits
    `Model.completed = true` and appends the execution-fenced `STE1` `.reply`
-   (`Intent.Completion`) to the caller's inbox Queue in one `DirectTransaction`;
-   completed followup children release their `.descendant` hold on the root
-   exchange before unlinking from `ActiveHead` so root `Retirement` remains
+   (`Intent.Completion`) to the caller's inbox Queue in one `DirectTransaction`.
+   For an original request the same transaction removes its `GRAC` entry.
+   Completed followup children release their `.descendant` hold on the root
+   exchange before removing their `GRAC` entry so root `Retirement` remains
    blocked by `ExchangeDependency` until the child settles. `Replay.readExchange`
    and `transit_station_flight_transactional.Replay` (`Stream` + bounded Arrow
    IPC reconstruction) verify complete directional coverage from pinned

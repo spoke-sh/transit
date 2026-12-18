@@ -93,12 +93,17 @@ request expiry; making it a required lifetime dependency would prevent that work
 
 `just test::unified-query` runs the signed KV/Table/Document recovery fixtures;
 `-Dunified-source=kv`, `table` or `document` selects one case.
-`just test::query-transactional` qualifies `transactional_query_v1` over a real
-`transit server` with `external.courier = false`, exercising single-Table,
-direct-KV (`raw_kv` and `typed_kv`) and multi-Table `independent_table_snapshots`
-jobs, RENAME/ALTER/DROP/name-reuse schema retention, dropped pin/release HTTP
-replies, worker/requester credential rotation with `DirectReadDelegation.Closure`,
-mid-capture cancellation, post-buffer revocation and `StreamRead` pin retirement.
+`just test::query-transactional` qualifies `transactional_query_v1`
+(`idle_max_interval_ms` `1..1000 ms` `QueueWait`, `max_active_slots` `1..16`,
+paged 12-byte `"QACT"` recovery discovery) over a real `transit server` with
+`external.courier = false`, exercising single-Table, direct-KV (`raw_kv` and
+`typed_kv`) and multi-Table `independent_table_snapshots` jobs,
+RENAME/ALTER/DROP/name-reuse schema retention, dropped pin/release HTTP replies,
+worker/requester credential rotation with `DirectReadDelegation.Closure`,
+mid-capture cancellation, post-buffer revocation and `StreamRead` pin retirement;
+`just test::server-activation` additionally qualifies `query_worker` co-hosted
+under `transit server`'s `station.file` supervisor alongside HTTP, gRPC/Flight
+and Station services.
 The [evidence ledger](../../docs/history/qualification/runtime.md#m18-qualification) distinguishes passed
 profiles from work still in progress. These fixtures use owned temporary services
 and leave existing launcher deployments alone.

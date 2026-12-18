@@ -68,7 +68,7 @@ newer binding. Name removal does not itself delete the old process or its histor
 
 ## Supervision and time
 
-Declared observers and lifecycle actuators run as [server-owned Station services](../../../apps/transit-cli/docs/server.md#station-services), with separate current grants and bounded process recovery. Station supervision expresses logical child/lifecycle intent. Runtime providers
+Declared observers, lifecycle actuators, and private transactional HTTP, gRPC and retained Query workers run as [server-owned Station services](../../../apps/transit-cli/docs/server.md#station-services), with separate current grants, bounded active slots, paged active-work recovery, `QueueWait` idle parking and bounded process recovery. Station supervision expresses logical child/lifecycle intent. Runtime providers
 and local supervisors reconcile physical execution. A restart can replace a
 worker for an eligible PID; retirement requires a new PID and explicit bootstrap.
 Supervisor state cannot grant a child missing permissions or revive expired work.
@@ -76,7 +76,7 @@ Supervisor state cannot grant a child missing permissions or revive expired work
 Timers provide recorded scheduling input. Deadline enforcement cannot rely only
 on a timer being delivered to a sleeping mailbox. Suspension must fit the
 process's required recovery-resource lifetime. Capacity shortage is a blocked
-condition, not permission to expire a child or discard its accepted messages.
+condition, not permission to expire a child or discard its accepted messages; reserved control and recovery operations remain independent of ordinary data-plane admission saturation.
 
 The [Station package](../../../packages/zig/transit-station/README.md),
 [Station wire contract](../../../contracts/STATION_V1.md) and

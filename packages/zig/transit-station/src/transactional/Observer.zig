@@ -164,16 +164,27 @@ pub fn ticketAckOperation(connection: c.DirectTableProtocol.Connection, source: 
 }
 
 fn applyQueue(output: *std.heap.ArenaAllocator, caller: c.DirectTableClient, action: c.DirectQueueClient.Action) !c.DirectQueueClient.Result {
-    var last_err: anyerror = error.AuthorityUnavailable;
-    for (0..4) |_| {
-        return c.DirectQueueClient.apply(output, caller, action) catch |err| {
-            if (err != error.AuthorityUnavailable) return err;
-            if (caller.service.last_rejection != .AuthorityUnavailable) return err;
-            last_err = err;
-            continue;
+    for (0..256) |_| {
+        var last_err: anyerror = error.AuthorityUnavailable;
+        const res = blk: {
+            for (0..8) |attempt| {
+                break :blk c.DirectQueueClient.apply(output, caller, action) catch |err| {
+                    if (err != error.AuthorityUnavailable) return err;
+                    const rej = caller.service.last_rejection orelse return err;
+                    if (rej != .AuthorityUnavailable and (action == .wait or (rej != .HttpCapacity and rej != .ControlCapacity))) return err;
+                    last_err = err;
+                    if (attempt > 0 and caller.service.local == null) {
+                        try caller.service.http.io.sleep(.fromMilliseconds(25), .awake);
+                    }
+                    continue;
+                };
+            }
+            return last_err;
         };
+        if (res == .recovering) continue;
+        return res;
     }
-    return last_err;
+    return error.AuthorityUnavailable;
 }
 
 pub fn step(self: *Self, wait_ms: ?u32) !Result {
@@ -191,23 +202,27 @@ pub fn step(self: *Self, wait_ms: ?u32) !Result {
     const caller = self.tableClient();
     const claim_receipt = blk: {
         if (wait_ms) |ms| {
-            const waited = try applyQueue(&self.output, caller, .{ .wait = .{ .claim = claim_req, .milliseconds = ms } });
-            switch (waited) {
-                .timed_out => return .idle,
-                .operation => |maybe_op| {
-                    const found = maybe_op orelse return error.ObserverProgressUnresolved;
-                    if (found != .claim) return error.ObserverProgressUnresolved;
-                    if (found.claim.rows == 0) return .idle;
-                    break :blk found.claim;
-                },
-                else => return error.ObserverProgressUnresolved,
+            if (applyQueue(&self.output, caller, .{ .wait = .{ .claim = claim_req, .milliseconds = ms } })) |waited| {
+                switch (waited) {
+                    .timed_out, .recovering => return .idle,
+                    .operation => |maybe_op| {
+                        const found = maybe_op orelse return error.ObserverProgressUnresolved;
+                        if (found != .claim) return error.ObserverProgressUnresolved;
+                        if (found.claim.rows == 0) return .idle;
+                        break :blk found.claim;
+                    },
+                    else => return error.ObserverProgressUnresolved,
+                }
+            } else |wait_err| {
+                const capacity_refusal = (wait_err == error.AuthorityUnavailable or wait_err == error.Conflict) and
+                    (caller.service.last_rejection == .ControlCapacity or caller.service.last_rejection == .HttpCapacity);
+                if (!capacity_refusal) return wait_err;
             }
-        } else {
-            const found = (try applyQueue(&self.output, caller, .{ .mutate = .{ .work = .{ .claim = claim_req } } })).operation orelse return error.ObserverProgressUnresolved;
-            if (found != .claim) return error.ObserverProgressUnresolved;
-            if (found.claim.rows == 0) return .idle;
-            break :blk found.claim;
         }
+        const found = (try applyQueue(&self.output, caller, .{ .mutate = .{ .work = .{ .claim = claim_req } } })).operation orelse return error.ObserverProgressUnresolved;
+        if (found != .claim) return error.ObserverProgressUnresolved;
+        if (found.claim.rows == 0) return .idle;
+        break :blk found.claim;
     };
     try self.point(.claimed);
 

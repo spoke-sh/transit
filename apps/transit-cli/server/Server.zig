@@ -87,7 +87,7 @@ fn launch(init: std.process.Init, options: @import("../Options.zig").Options, di
     defer signals.close();
     var wire = q.wire.Client.init(init.gpa, init.io, try Provider.url(init.arena.allocator(), config.ports.node));
     defer wire.deinit();
-    wire.timeout_ms = 2000;
+    wire.timeout_ms = if (config.external) |external| external.request_timeout_ms else 2000;
     var installation: Installation = .{ .init = init, .config = config, .record = record, .record_path = record_path, .wire = &wire, .root = try q.wire.readKey(init.gpa, init.io, try std.fs.path.join(init.arena.allocator(), &.{ config.installation, "root.seed" })), .caller_key = try q.wire.readKey(init.gpa, init.io, try std.fs.path.join(init.arena.allocator(), &.{ config.installation, "caller.seed" })) };
     installation.startup = startup;
     defer {
@@ -473,25 +473,48 @@ fn externalCycle(self: *Self, allocator: std.mem.Allocator) !void {
         if (!self.allAlive()) return error.ChildExited;
         const services_ready = self.externalHealth(station) catch |err| {
             std.Io.Dir.cwd().deleteFile(self.init.io, readiness) catch |failure| if (failure != error.FileNotFound) return failure;
-            if (!q.wire.Client.unavailable(err) or err == error.AuthorityTransportDenied) return err;
-            if (installation.wire.last_rejection != .HttpCapacity and installation.wire.last_rejection != .ControlCapacity) {
+            const contended = installation.wire.contended(err);
+            if ((!q.wire.Client.unavailable(err) and !contended) or err == error.AuthorityTransportDenied) return err;
+            if (!isKeepAliveClose(err) and !contended and installation.wire.last_rejection != .HttpCapacity and installation.wire.last_rejection != .ControlCapacity) {
                 if (unavailable == 2) return err;
                 unavailable += 1;
             }
             try self.init.io.sleep(.fromMilliseconds(1000), .awake);
             continue;
         };
+        unavailable = 0;
         if (!services_ready) {
             std.Io.Dir.cwd().deleteFile(self.init.io, readiness) catch |err| if (err != error.FileNotFound) return err;
             try self.init.io.sleep(.fromMilliseconds(1000), .awake);
             continue;
         }
-        unavailable = 0;
         _ = try Files.jsonIfChanged(self.init.io, self.init.gpa, readiness, true);
         try self.init.io.sleep(.fromMilliseconds(1000), .awake);
     }
 }
+fn isKeepAliveClose(err: anyerror) bool {
+    return switch (err) {
+        error.HttpConnectionClosing,
+        error.EndOfStream,
+        error.ConnectionResetByPeer,
+        error.ReadFailed,
+        error.WriteFailed,
+        => true,
+        else => false,
+    };
+}
 fn externalHealth(self: *Self, station: ?*StationServices.Group) !bool {
+    var last_err: anyerror = error.EndOfStream;
+    for (0..2) |_| {
+        return self.externalHealthOnce(station) catch |err| {
+            if (!isKeepAliveClose(err)) return err;
+            last_err = err;
+            continue;
+        };
+    }
+    return last_err;
+}
+fn externalHealthOnce(self: *Self, station: ?*StationServices.Group) !bool {
     self.active_role = .node;
     _ = try self.installation.query(.{ .capabilities = {} });
     if (Installation.courierEnabled(self.installation.config)) {

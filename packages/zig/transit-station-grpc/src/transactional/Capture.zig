@@ -53,54 +53,165 @@ pub fn opFor(client: c.DirectTableClient, id: u64) d.Operation {
     return .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = id };
 }
 
-pub fn runStoreStep(store: *Store, req: Store.Request) !void {
-    const k = blk: {
+fn isTransient(client: c.DirectTableClient, err: anyerror) bool {
+    return err == error.AuthorityUnavailable or
+        client.service.contended(err) or
+        client.authority.contended(err) or
+        (c.client.Client.unavailable(err) and err != error.AuthorityTransportDenied);
+}
+
+fn sleepTransient(client: c.DirectTableClient, attempt: usize) !void {
+    if (client.service.local == null) {
+        const ms: u32 = @min(@as(u32, 200), 25 + @as(u32, @intCast(attempt)) * 15);
+        try client.service.http.io.sleep(.fromMilliseconds(ms), .awake);
+    }
+}
+
+fn observeStreamWithRetry(arena: *std.heap.ArenaAllocator, client: c.DirectTableClient, target: p.StreamQueue.Partition) !p.StreamQueue.Cut {
+    for (0..256) |_| {
         var last_err: anyerror = error.AuthorityUnavailable;
-        for (0..6) |_| {
-            break :blk store.stage(req) catch |err| {
-                if (err != error.AuthorityUnavailable) return err;
-                last_err = err;
-                try store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
-                continue;
-            };
-        } else return last_err;
-    };
-    for (0..128) |_| {
-        const res = store.step(k) catch |err| {
-            if (err == error.AuthorityUnavailable) {
-                try store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
-                continue;
+        const res = blk: {
+            for (0..64) |attempt| {
+                break :blk c.DirectStreamClient.apply(arena, client, .{ .observe = target }) catch |err| {
+                    if (!isTransient(client, err)) return err;
+                    last_err = err;
+                    try sleepTransient(client, attempt);
+                    continue;
+                };
             }
-            return err;
+            return last_err;
         };
-        switch (res) {
-            .pending => {},
-            .complete => return,
-            .aborted => return error.ExchangePublicationAborted,
-        }
+        if (res == .recovering) continue;
+        return res.cut;
     }
     return error.CaptureWorkBudget;
+}
+
+fn snapshotWithRetry(store: *Store, original: r.Original) !?Store.Snapshot {
+    var last_err: anyerror = error.AuthorityUnavailable;
+    for (0..64) |attempt| {
+        return store.snapshot(original) catch |err| {
+            if (!isTransient(store.client, err)) return err;
+            last_err = err;
+            try sleepTransient(store.client, attempt);
+            continue;
+        };
+    }
+    return last_err;
+}
+
+fn nextStoreRetryBase(store: *Store) !u64 {
+    var bytes: [4]u8 = undefined;
+    try store.client.service.http.io.randomSecure(&bytes);
+    const rand32: u64 = std.mem.readInt(u32, &bytes, .little);
+    return (@as(u64, 3) << 48) | (rand32 << 8);
+}
+
+pub fn runStoreStep(store: *Store, initial_req: Store.Request) !void {
+    var req = initial_req;
+    for (0..16) |conflict_attempt| {
+        const k = blk: {
+            var last_err: anyerror = error.AuthorityUnavailable;
+            for (0..64) |attempt| {
+                break :blk store.stage(req) catch |err| {
+                    if (!isTransient(store.client, err)) return err;
+                    last_err = err;
+                    try sleepTransient(store.client, attempt);
+                    continue;
+                };
+            } else return last_err;
+        };
+        var aborted = false;
+        for (0..128) |_| {
+            const res = step_blk: {
+                var step_err: anyerror = error.AuthorityUnavailable;
+                for (0..64) |attempt| {
+                    break :step_blk store.step(k) catch |err| {
+                        if (!isTransient(store.client, err)) return err;
+                        step_err = err;
+                        try sleepTransient(store.client, attempt);
+                        continue;
+                    };
+                }
+                return step_err;
+            };
+            switch (res) {
+                .pending => {},
+                .complete => return,
+                .aborted => {
+                    _ = store.step(k) catch {};
+                    aborted = true;
+                    break;
+                },
+            }
+        }
+        if (!aborted) return error.CaptureWorkBudget;
+        if (conflict_attempt == 15) return error.ExchangePublicationAborted;
+
+        try sleepTransient(store.client, conflict_attempt);
+        const snap = try snapshotWithRetry(store, req.original);
+        switch (req.work) {
+            .create, .create_lifecycle => {
+                if (snap != null) return;
+                req.before = null;
+            },
+            .append => |*prepared| {
+                const cur = snap orelse return error.InvalidExchangeHead;
+                const dir_chunks = if (prepared.direction == .request) cur.head.request.chunks else cur.head.response.chunks;
+                if (dir_chunks > prepared.ordinal) return;
+                if (dir_chunks != prepared.ordinal) return error.ExchangePublicationAborted;
+                req.before = cur;
+            },
+            .append_staged => |*value| {
+                const cur = snap orelse return error.InvalidExchangeHead;
+                const dir_chunks = if (value.prepared.direction == .request) cur.head.request.chunks else cur.head.response.chunks;
+                if (dir_chunks > value.prepared.ordinal) return;
+                if (dir_chunks != value.prepared.ordinal) return error.ExchangePublicationAborted;
+                req.before = cur;
+            },
+            .seal => |direction| {
+                const cur = snap orelse return error.InvalidExchangeHead;
+                const sealed = if (direction == .request) cur.head.request_seal != null else cur.head.response_seal != null;
+                if (sealed) return;
+                req.before = cur;
+            },
+        }
+        const retry_base = try nextStoreRetryBase(store);
+        req.base = retry_base;
+        req.key = try Store.key(store.client.connection, req.key.account, opFor(store.client, retry_base));
+        switch (req.work) {
+            .append => |*prepared| prepared.append = opFor(store.client, retry_base + 4),
+            .append_staged => |*value| value.prepared.append = opFor(store.client, retry_base + 4),
+            else => {},
+        }
+    }
+    return error.ExchangePublicationAborted;
 }
 
 pub fn runHoldStep(holds: *Holds, req: Holds.Request) !void {
     const k = blk: {
         var last_err: anyerror = error.AuthorityUnavailable;
-        for (0..6) |_| {
+        for (0..64) |attempt| {
             break :blk holds.stage(req) catch |err| {
-                if (err != error.AuthorityUnavailable) return err;
+                if (!isTransient(holds.store.client, err)) return err;
                 last_err = err;
-                try holds.store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
+                try sleepTransient(holds.store.client, attempt);
                 continue;
             };
         } else return last_err;
     };
     for (0..64) |_| {
-        const res = holds.step(k) catch |err| {
-            if (err == error.AuthorityUnavailable) {
-                try holds.store.client.service.http.io.sleep(.fromMilliseconds(50), .awake);
-                continue;
+        const res = step_blk: {
+            var step_err: anyerror = error.AuthorityUnavailable;
+            for (0..64) |attempt| {
+                break :step_blk holds.step(k) catch |err| {
+                    if (!isTransient(holds.store.client, err)) return err;
+                    step_err = err;
+                    try sleepTransient(holds.store.client, attempt);
+                    continue;
+                };
             }
-            return err;
+            return step_err;
         };
         switch (res) {
             .pending => {},
@@ -320,7 +431,7 @@ pub fn prepareRequest(allocator: std.mem.Allocator, opts: PrepareOptions) !Inten
             );
         }
         const root_first = try store.descriptor(fw.root, .request, 0, null);
-        const root_cut = (try c.DirectStreamClient.apply(&arena, opts.client, .{ .observe = fw.root.stream })).cut;
+        const root_cut = try observeStreamWithRetry(&arena, opts.client, fw.root.stream);
         const descendant_token = opFor(opts.client, cur_base + 31);
         const lineage: r.Lineage = .{
             .root = fw.root.capture,
@@ -483,7 +594,7 @@ pub fn prepareRequest(allocator: std.mem.Allocator, opts: PrepareOptions) !Inten
     }
 
     const first_desc = try store.descriptor(opts.original, .request, 0, null);
-    const stream_cut = (try c.DirectStreamClient.apply(&arena, opts.client, .{ .observe = opts.original.stream })).cut;
+    const stream_cut = try observeStreamWithRetry(&arena, opts.client, opts.original.stream);
     const hold_token = opFor(opts.client, cur_base + 31);
     const cur_state = (try store.stateSnapshot(opts.original)).?.state.model;
     if (cur_state.caller_holds == 0) {
@@ -567,7 +678,7 @@ pub const ResponseSink = struct {
         }
         var scratch: std.heap.ArenaAllocator = .init(self.allocator);
         defer scratch.deinit();
-        const snap = (try self.store.snapshot(self.original)) orelse return error.InvalidExchangeHead;
+        const snap = (try snapshotWithRetry(self.store, self.original)) orelse return error.InvalidExchangeHead;
         const base = self.next_base;
         self.next_base += 32;
         try runStoreStep(self.store, .{
@@ -680,7 +791,7 @@ pub const ResponseSink = struct {
         const comp = self.completion orelse return error.GrpcCaptureIncomplete;
         var scratch: std.heap.ArenaAllocator = .init(self.allocator);
         defer scratch.deinit();
-        var snap = (try self.store.snapshot(self.original)) orelse return error.InvalidExchangeHead;
+        var snap = (try snapshotWithRetry(self.store, self.original)) orelse return error.InvalidExchangeHead;
         if (snap.head.response_seal == null) {
             const witness = try responseWitness(self.original, comp);
             const base = self.next_base;
@@ -696,7 +807,7 @@ pub const ResponseSink = struct {
                 .work = .{ .seal = .response },
                 .bytes = try c.DirectTableProtocol.Binary.encode(scratch.allocator(), &witness),
             });
-            snap = (try self.store.snapshot(self.original)).?;
+            snap = (try snapshotWithRetry(self.store, self.original)).?;
         }
         return snap.head.response_seal.?;
     }

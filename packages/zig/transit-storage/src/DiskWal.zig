@@ -27,6 +27,7 @@ const State = struct {
     latest: ?Cursor = null,
     read_start: ?Cursor = null,
     read_next: ?Cursor = null,
+    last_access: u64 = 0,
 };
 const Segment = struct { first: u64, bytes: u64 };
 const Cursor = struct { lsn: u64, segment: u64, offset: u64 };
@@ -47,7 +48,7 @@ dir: std.Io.Dir,
 lock: std.Io.File,
 options: Options,
 cache: [cache_slots]?State = @splat(null),
-replace: usize = 0,
+access_seq: u64 = 0,
 poisoned: bool = false,
 syncs: u64 = 0,
 recovered_frames: u64 = 0,
@@ -373,7 +374,11 @@ fn recover(self: *Self, state: *State) !void {
 
 fn load(self: *Self, id: u64) !*State {
     try self.usable();
-    for (&self.cache) |*slot| if (slot.*) |*state| if (state.partition == id) return state;
+    for (&self.cache) |*slot| if (slot.*) |*state| if (state.partition == id) {
+        self.access_seq +|= 1;
+        state.last_access = self.access_seq;
+        return state;
+    };
     return self.loadCold(id) catch |err| {
         // An interrupted observation publishes no descriptor or disk change.
         // Recovery's truncation path separately poisons an uncertain mutation.
@@ -389,8 +394,16 @@ fn loadCold(self: *Self, id: u64) !*State {
         break :blk State{ .partition = id };
     };
     try self.recover(&state);
-    const index = self.replace;
-    self.replace = (index + 1) % self.cache.len;
+    self.access_seq +|= 1;
+    state.last_access = self.access_seq;
+    var index: usize = 0;
+    for (self.cache, 0..) |slot, i| {
+        if (slot == null) {
+            index = i;
+            break;
+        }
+        if (slot.?.last_access < self.cache[index].?.last_access) index = i;
+    }
     self.cache[index] = state;
     return &self.cache[index].?;
 }

@@ -139,10 +139,13 @@ default.
 
 The private [transactional HTTP connector](../../../packages/zig/transit-station-http/README.md#private-transactional-http-module)
 and [HTTP worker transactional profile](../../../apps/transit-station-http-worker/README.md#private-transactional-http-profile)
-compose that storage adapter, committed Queue effect admission, single-attempt
+compose that storage adapter, committed Queue effect admission, bounded active
+slots (`max_active_slots`, `1..16`), paged `"HTAC"` recovery discovery, `QueueWait`
+idle wakeups (`1..1000 ms`), single-attempt
 HTTP/TLS transport with `WriteGate` revalidation and private secret resolution,
-and atomic execution-fenced correlated replies against external-worker server
-deployments with embedded native `courier` disabled. See the
+and atomic execution-fenced correlated replies—either as standalone worker daemons
+or hosted directly under [server-owned Station services](../../../apps/transit-cli/docs/server.md#station-services)
+with embedded native `courier` disabled. See the
 [private transactional HTTP contract](../../../contracts/STATION_HTTP_V1.md#private-transactional-http-profile)
 for exact request/intent commitment, recovery across worker rotation and server
 replacement, `observed` / `closed_unknown` / `not_dispatched` / `cancelled`
@@ -151,12 +154,16 @@ boundaries and offline replay.
 The private [transactional gRPC connector](../../../packages/zig/transit-station-grpc/README.md#private-transactional-grpc-module),
 [gRPC worker transactional profile](../../../apps/transit-station-grpc-worker/README.md#private-transactional-grpc-profile)
 and [transactional outbound Flight replay module](../../../packages/zig/transit-station-flight/README.md#private-transactional-flight-module)
-compose the same capture storage and committed-Queue effect admission across all
+compose the same capture storage, committed-Queue effect admission, bounded active
+slots (`max_active_slots`, `1..16`), paged `"GRAC"` recovery discovery and
+`QueueWait` idle wakeups across all
 four RPC shapes, post-connect HTTP/2 `WriteGate` revalidation, non-OK RPC status
 observation, explicit idempotent `.retry` followups with `.descendant` holds
 blocking premature root retirement, and network-free / secretless protobuf and
-Arrow `DoGet` replay against external-worker server deployments with embedded
-native `courier` disabled. See the
+Arrow `DoGet` replay—either standalone or co-hosted with transactional HTTP,
+retained Query and Station observer/lifecycle services in external-worker server
+deployments with embedded native `courier` disabled. Reserved control and recovery
+operations remain independent of saturated data admission. See the
 [private transactional gRPC and Flight contract](../../../contracts/STATION_GRPC_V1.md#private-transactional-grpc-and-flight-profile).
 Public language SDKs and the public finite connector interfaces remain on the
 native-turn Exchange profile until coordinated public consumer cutover.

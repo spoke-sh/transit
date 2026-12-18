@@ -1042,3 +1042,27 @@ test "disk recovery exceeds the former 64 MiB whole-partition ceiling" {
     defer batch.deinit();
     try t.expectEqualSlices(u8, payload, batch.frames[0].payload);
 }
+
+test "disk WAL LRU cache retains hot authority and catalog partitions across cold probes" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try open(tmp.dir);
+    defer wal.deinit();
+    for (0..32) |lsn| _ = try wal.log().append(0, lsn, 1, 1, .row_delta, "native");
+    for (0..32) |lsn| _ = try wal.log().append(1, lsn, 1, 1, .row_delta, "catalog");
+    for (2..22) |partition| _ = try wal.log().append(partition, 0, 1, 1, .row_delta, "cold");
+
+    _ = try wal.log().tail(0);
+    _ = try wal.log().tail(1);
+    const recovered_before = wal.disk.?.recovered_frames;
+
+    // Interleaving hot partitions 0 and 1 with 20 rotating cold partitions must
+    // never evict or cold-replay partitions 0 and 1 (32 frames each).
+    for (2..22) |cold_partition| {
+        try t.expectEqual(@as(u64, 32), try wal.log().tail(0));
+        try t.expectEqual(@as(u64, 32), try wal.log().tail(1));
+        try t.expectEqual(@as(u64, 1), try wal.log().tail(cold_partition));
+    }
+    const replayed_delta = wal.disk.?.recovered_frames - recovered_before;
+    try t.expect(replayed_delta <= 20);
+}
