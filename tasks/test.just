@@ -169,8 +169,17 @@ local-data-collection:
     zig build test-local-data-collection-faults -Doptimize=ReleaseSafe
 
 # Real direct Table HTTP owner, typed caller, disk restart and uncertain replies.
+[positional-arguments]
 direct-table-service *args:
-    zig build test-direct-table-service -Doptimize=ReleaseSafe -- {{args}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ $# -eq 1 && $1 == token-contention ]]; then
+        exec zig build test-direct-token-contention -Doptimize=ReleaseSafe
+    fi
+    zig build test-direct-table-service -Doptimize=ReleaseSafe -- "$@"
+    if [[ $# -eq 0 ]]; then
+        zig build test-direct-token-contention -Doptimize=ReleaseSafe
+    fi
 
 # Automatic Table flushing on physical disk, with original and new retained cuts.
 direct-table-maintenance:

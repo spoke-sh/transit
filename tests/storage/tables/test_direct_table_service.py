@@ -8,7 +8,44 @@ import sys
 import threading
 import unittest
 
+from storage.tables import token_contention as contention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
+
+
+class TokenContentionEvidence(unittest.TestCase):
+    def test_race_requires_contention_publication_and_exactly_one_winner(self):
+        before = {(1, 0): None, (2, 0): None}
+        race = [line.split() for line in (
+            "acquired 720001", "slot 720001 0", "attempt 2 1 row_delta", "paused",
+            "blocked 720002", "append 2 2 row_delta", "exit 720001 1 2",
+            "acquired 720002", "slot 720002 0", "exit 720002 1 2")]
+        lost = [dict(position=dict(partition=2, next_lsn=2))]
+        self.assertEqual(contention.check_race("aq", race, before, lost), (2, 1))
+        for broken in (race[:4] + race[5:], race[:4] + [race[5], race[4]] + race[6:],
+                       race[:5] + race[6:], race + [race[5]],
+                       race + [["append", "1", "2", "catalog_ddl"]],
+                       race[:-1] + [["exit", "720002", "1", "1"]]):
+            with self.subTest(broken=broken), self.assertRaises(AssertionError):
+                contention.check_race("aq", broken, before, lost)
+        for replies in ([], lost * 2, [dict(position=dict(partition=3, next_lsn=2))]):
+            with self.subTest(replies=replies), self.assertRaises(AssertionError):
+                contention.check_race("aq", race, before, replies)
+
+    def test_history_holes_duplicates_and_account_drift(self):
+        entries = [dict(intent={"table": {}}, key=dict(account=[61]), budget=dict(bytes=512))] * 9
+        pages = [(61, False, None, list(range(1, 9)), 8), (61, False, 8, [9], None),
+                 (61, True, None, [1], None), (62, False, None, [1], None), (62, True, None, [], None)]
+        contention.check_pages(pages, entries)
+        for broken in (pages[1:], pages[:1] + pages, pages[:1] + [(61, False, 8, [8], None)] + pages[2:]):
+            with self.assertRaises(AssertionError):
+                contention.check_pages(broken, entries)
+        usage = "usage 61 9 4608 1 0".split()
+        contention.check_usage([usage], entries, 1)
+        for field in range(1, 6):
+            broken = usage.copy()
+            broken[field] = str(int(broken[field]) + 1)
+            with self.assertRaises(AssertionError):
+                contention.check_usage([broken], entries, 1)
 
 
 class ApplicationFaultSelection(unittest.TestCase):

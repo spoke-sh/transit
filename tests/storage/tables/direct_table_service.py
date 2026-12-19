@@ -219,9 +219,11 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("token-contention", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
+    if mode == "token-contention":
+        assert len(artifacts) == 1 and artifacts[0] in ("aq", "qa", "ab", "ba")
+    elif mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
         assert len(artifacts) in (0, 1)
     else:
         assert len(artifacts) == (2 if mode in ("abi", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node") else 1 if mode in ("log-baseline", "managed-board", "managed-board-browser") else 0)
@@ -247,7 +249,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("token-contention", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
@@ -327,6 +329,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         board_fault = {"next": None, "accepted": []}
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
+        from storage.tables import token_contention
+        contention = token_contention.ReplyFault() if mode == "token-contention" else None
         from storage import exchange_capture
         exchange_faults = (exchange_capture.Faults(root) if mode == "exchange-storage"
                            else exchange_capture.LifecycleFaults(root) if mode == "exchange-lifecycle"
@@ -445,6 +449,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     connection.request("POST", self.path, body, headers)
                     response = connection.getresponse()
                     data = response.read()
+                    if contention is not None and response.status == 200 and contention.observe(envelope, data):
+                        self.close_connection = True
+                        return
                     if exchange_faults is not None and response.status == 200:
                         data = exchange_faults.transform(envelope, data)
                     exchange_phase = exchange_faults.select(envelope, data) if exchange_faults is not None and response.status == 200 else None
@@ -861,6 +868,15 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
+            if contention is not None:
+                def replace_node():
+                    nonlocal authority
+                    authority.kill()
+                    assert authority.wait(timeout=15) == -signal.SIGKILL
+                    authority = None
+                    authority = start()
+                token_contention.exercise(node, caller, url, endpoint, profile, root, artifacts[0], contention, replace_node)
+                return
             if mode in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
                 assert len(artifacts) == 1
                 def exchange_restart(maintenance=False, inspect=False, mark_seconds=None,
@@ -1661,6 +1677,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
 def main_with_callers(peers=None):
     # Hold the same nine live boundaries in a fresh installation; completed
     # fault-schedule journals are unrelated to this reachability proof.
+    if sys.argv[3:] == ["token-contention"]:
+        for order in ("aq", "qa", "ab", "ba"):
+            run(sys.argv[1], sys.argv[2], "token-contention", order)
+        return
     if len(sys.argv) > 3 and sys.argv[3] == "exchange-storage":
         run(sys.argv[1], sys.argv[2], "exchange-retention", *sys.argv[4:])
         run(sys.argv[1], sys.argv[2], "exchange-lifecycle-gc", *sys.argv[4:])
