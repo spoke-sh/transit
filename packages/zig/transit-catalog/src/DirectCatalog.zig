@@ -241,6 +241,9 @@ pub fn recover(self: *Self) !void {
 /// Discover the latest complete client checkpoint through stable object IDs,
 /// including retired Tables. Every local count must be covered. Each Table
 /// independently verifies its checkpoint and suffix before contributing a root.
+/// A prepared transaction can be present at restart. Read the public root
+/// through the transaction control path without opening private rows or
+/// requiring participant settlement to precede Catalog recovery.
 fn recoverTableTokens(self: *Self) !void {
     var count: u64 = 0;
     var after: ?s.TreeStore.pages.Key = null;
@@ -251,7 +254,7 @@ fn recoverTableTokens(self: *Self) !void {
             const target = try r.fromValue(r.Entry, self.allocator, item.value);
             try self.validateEntry(target, item.key);
             if (target.seed == null or target.seed.?.kind != .table) continue;
-            var view = try self.open(self.allocator, target, false);
+            var view = try self.openTransaction(self.allocator, target, false, true);
             defer view.deinit();
             const local = view.table.root.client_index orelse continue;
             count = try std.math.add(u64, count, local.local_count);
@@ -268,7 +271,7 @@ fn recoverTableTokens(self: *Self) !void {
             const item = slot orelse break;
             const target = try r.fromValue(r.Entry, self.allocator, item.value);
             if (target.seed == null or target.seed.?.kind != .table) continue;
-            var view = try self.open(self.allocator, target, false);
+            var view = try self.openTransaction(self.allocator, target, false, true);
             defer view.deinit();
             try Joined.checkOwner(&self.store, target.partition, view.table.root.client_index);
         }
@@ -8078,7 +8081,7 @@ pub fn listBranches(self: *Self, request: @FieldType(c.DirectBranch.Request, "li
         if (item.key.len != 8) return error.InvalidBranchState;
         last = std.mem.readInt(u64, item.key.data[0..8], .big);
         const progress = try self.store.branchByDigest(item.value);
-        if (progress.id() != last) return error.InvalidBranchState;
+        if (progress.receipt.position.next_lsn != last) return error.InvalidBranchState;
         const intent = progress.receipt.binding.intent.branch;
         if (intent.connection.principal != policy.subject.principal() or intent.namespace != request.namespace) continue;
         const state = (try self.branchStatus(progress)).state;

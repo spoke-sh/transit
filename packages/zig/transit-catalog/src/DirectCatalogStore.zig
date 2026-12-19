@@ -1107,10 +1107,12 @@ fn queueTransferTransition(self: *Self, before: r.Root, record: r.Record) !void 
         if (pending != null or !control.cleanup_complete or control.decision == null) return error.InvalidDirectCatalogTransition;
     }
 }
+// Branch identity is Catalog-wide and follows the acceptance position.
+// Account operation IDs can coincide for two different branch owners.
 pub fn branchById(self: *Self, id: u64) !?c.DirectClientToken.Progress {
     const value = try self.tree().get(self.root.branches, try r.idKey(id)) orelse return null;
     const progress = try self.branchByDigest(value);
-    if (progress.id() != id or progress.receipt.binding.intent != .branch) return error.InvalidBranchState;
+    if (progress.receipt.position.next_lsn != id or progress.receipt.binding.intent != .branch) return error.InvalidBranchState;
     return progress;
 }
 fn branchIndices(self: *Self, next: *r.Root, progress: c.DirectClientToken.Progress) !void {
@@ -1122,7 +1124,7 @@ fn branchIndices(self: *Self, next: *r.Root, progress: c.DirectClientToken.Progr
         if (try self.tree().get(next.branch_names, name) != null) return error.BranchNameConflict;
         if (try self.tree().get(next.branch_owners, try r.operationKey(intent.identity())) != null) return error.DataIdentityConflict;
         const digest = try pages.Value.init(&try progress.receipt.binding.key.digest());
-        next.branches = try self.tree().put(next.branches, try r.idKey(progress.id()), digest);
+        next.branches = try self.tree().put(next.branches, try r.idKey(state.branch.branch), digest);
         next.branch_owners = try self.tree().put(next.branch_owners, try r.operationKey(intent.identity()), digest);
         next.branch_names = try self.tree().put(next.branch_names, name, digest);
     } else if (state.phase == .cancelled or state.phase == .retired) {
@@ -1146,10 +1148,10 @@ fn branchTransition(self: *Self, before: r.Root, record: r.Record) !void {
         if (!std.meta.eql(before.branches, record.root.branches) or !std.meta.eql(before.branch_owners, record.root.branch_owners)) return error.InvalidDirectCatalogTransition;
         if (state.phase != .cancelled and state.phase != .retired and !std.meta.eql(before.branch_names, record.root.branch_names)) return error.InvalidDirectCatalogTransition;
     } else {
-        if (state.phase != .admitted or try self.tree().get(before.branch_names, name) != null or try self.tree().get(before.branch_owners, owner) != null or try self.tree().get(before.branches, try r.idKey(progress.id())) != null) return error.InvalidDirectCatalogTransition;
+        if (state.phase != .admitted or try self.tree().get(before.branch_names, name) != null or try self.tree().get(before.branch_owners, owner) != null or try self.tree().get(before.branches, try r.idKey(state.branch.branch)) != null) return error.InvalidDirectCatalogTransition;
     }
     const expected = try pages.Value.init(&try progress.receipt.binding.key.digest());
-    if (!std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branches, try r.idKey(progress.id()))) or !std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branch_owners, owner))) return error.InvalidDirectCatalogTransition;
+    if (!std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branches, try r.idKey(state.branch.branch))) or !std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branch_owners, owner))) return error.InvalidDirectCatalogTransition;
     const named = try self.tree().get(record.root.branch_names, name);
     if (state.phase == .cancelled or state.phase == .retired) {
         if (named != null) return error.InvalidDirectCatalogTransition;
