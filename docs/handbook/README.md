@@ -37,15 +37,18 @@ their interface; execution mechanisms and custom applications have their own
 sections. Existing page routes
 stay stable when their navigation location changes. Internals has a navbar entry
 beside CLI, SQL and SDKs and its own compact sidebar for nine scientific
-accounts, the overview, standard and template. SDKs has its own sidebar with foundations and installation guides for each language,
-read directly from `sdks/<language>/README.md`. Detailed API links retain their
-component owners. All sections share the same site and search index.
+accounts, the overview, standard and template. The SDK sidebar includes
+foundations and installation guides for each language. All sections share the
+same site and search index.
 
-The handbook stages the SDK commit in `build/sdk-source.json` into the ignored
-`handbook-sdk-input/` directory. For offline builds, set `TRANSIT_DOCS_SDK_SOURCE`
-to a local Git checkout containing that commit. Set `TRANSIT_DOCS_SDK_REVISION`
-to a full SHA to preview another candidate. SDK routes, search, excerpts and
-source links all use the selected revision.
+The site reads tracked Markdown in `sdk-guides/`. The SDK repository owns the
+originals. To refresh the guides, update `build/sdk-source.json` and the matching
+pinned links, then run `python3 -B tasks/handbook_sdks.py ../transit-sdks` from
+the Transit root. The local mirror must contain that commit. The refresh checks
+relative link targets, compares the published SDK excerpts with the actual
+examples and records digests in `sources.json`. Review and commit those outputs
+together. Builds verify the digests and need only this repository. SDK source
+links retain the original revision. The local examples are checked directly.
 
 The [SQL reference](reference/sql.md) indexes every statement in the
 checked query/extension grammar, its historical-read fragment and the separate

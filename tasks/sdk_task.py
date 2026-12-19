@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from handbook_sdks import ROOT, pinned_revision, prepare
+from sdk_checkout import ROOT, pinned_revision, prepare
 
 
 def run(recipe, arguments):

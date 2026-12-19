@@ -4,7 +4,9 @@ import path from "node:path";
 import { pages, handbookPages, sdkPages } from "../catalog";
 import { pageContent, resolveLink } from "./content";
 import { object, readSpecification, renderSpecification, specifications } from "./specs";
-import { physicalSource, sdkRevision } from "./source";
+import { createHash } from "node:crypto";
+import snapshot from "../sdk-guides/sources.json";
+import pin from "../../../build/sdk-source.json";
 import { downloads } from "./downloads";
 import { statements } from "../src/stories";
 
@@ -59,10 +61,9 @@ describe("documentation ownership and navigation", () => {
     }
     // Downloads are public too, including description fields not rendered as tables.
     for (const entry of downloads)
-      expect(
-        readFileSync(path.join(root, physicalSource(entry.source)), "utf8"),
-        entry.source,
-      ).not.toMatch(deliveryReference);
+      expect(readFileSync(path.join(root, entry.source), "utf8"), entry.source).not.toMatch(
+        deliveryReference,
+      );
   });
   it("publishes every guide, reference and Internals page without route collisions", () => {
     for (const directory of ["guides", "reference", "internals"]) {
@@ -78,7 +79,7 @@ describe("documentation ownership and navigation", () => {
       }
     }
     for (const entry of pages) {
-      expect(existsSync(path.join(root, physicalSource(entry.source))), entry.source).toBe(true);
+      expect(existsSync(path.join(root, entry.source)), entry.source).toBe(true);
       expect(
         entry.source,
         "Planning and archived records stay with their repository owners",
@@ -88,36 +89,18 @@ describe("documentation ownership and navigation", () => {
     expect(new Set(pages.map((entry) => entry.source)).size).toBe(pages.length);
   });
   it("publishes SDK language owners and resolves links inside prefixed hosting", () => {
-    const languages = readdirSync(path.join(root, physicalSource("sdks")), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => `sdks/${entry.name}/README.md`);
-    for (const source of languages) {
-      expect(
-        sdkPages.some((entry) => entry.source === source),
-        source,
-      ).toBe(true);
-    }
-    expect(
-      resolveLink(
-        root,
-        "docs/handbook/reference/sdks.md",
-        "../../../sdks/zig/README.md",
-        "/handbook/",
-      ),
-    ).toBe("/handbook/sdks/zig");
-    if (sdkRevision) {
-      expect(resolveLink(root, "sdks/zig/README.md", "../../README.md", "/handbook/")).toBe(
-        `https://github.com/spoke-sh/transit-sdks/blob/${sdkRevision}/README.md`,
+    expect(snapshot.revision).toBe(pin.revision);
+    const guides = sdkPages.filter((page) => page.route.startsWith("sdks/"));
+    expect(guides.length).toBe(Object.keys(snapshot.guides).length);
+    for (const [language, digest] of Object.entries(snapshot.guides)) {
+      const source = `docs/handbook/sdk-guides/${language}.md`;
+      expect(createHash("sha256").update(pageContent(root, source)).digest("hex")).toBe(digest);
+      const page = guides.find((entry) => entry.source === source);
+      expect(page).toBeDefined();
+      const url = `https://github.com/spoke-sh/transit-sdks/blob/${snapshot.revision}/sdks/${language}/README.md`;
+      expect(resolveLink(root, "docs/handbook/reference/sdks.md", url, "/handbook/")).toBe(
+        `/handbook/${page!.route}`,
       );
-    } else {
-      expect(
-        resolveLink(
-          root,
-          "sdks/python/README.md",
-          "../../docs/handbook/reference/callers.md",
-          "/handbook/",
-        ),
-      ).toBe("/handbook/reference/callers");
     }
   });
   it("keeps page/anchor links inside a mounted site and unselected owners in source", () => {
@@ -226,9 +209,15 @@ describe("executable workload excerpts", () => {
       );
       return lines.map((line) => line.slice(indent)).join("\n");
     };
+    const external = new Map(Object.entries(snapshot.excerpts));
     for (const [, source, excerpt] of excerpts) {
+      if (source!.startsWith("examples/station-sdk/")) {
+        expect(createHash("sha256").update(excerpt!).digest("hex")).toBe(external.get(source!));
+        external.delete(source!);
+        continue;
+      }
       expect(source!.startsWith("examples/")).toBe(true);
-      const owner = readFileSync(path.join(root, physicalSource(source!)), "utf8").split("\n");
+      const owner = readFileSync(path.join(root, source!), "utf8").split("\n");
       const lines = excerpt!.split("\n");
       expect(
         owner.some(
@@ -237,6 +226,7 @@ describe("executable workload excerpts", () => {
         `Published excerpt differs from ${source}`,
       ).toBe(true);
     }
+    expect(external.size).toBe(0);
   });
 });
 

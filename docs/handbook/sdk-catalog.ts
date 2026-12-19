@@ -1,6 +1,6 @@
 import type { Section } from "./catalog";
 
-// The handbook reads language guides from their SDK owners, without copies.
+// The handbook publishes the tracked guides at their existing language routes.
 export const sdkSections: Section[] = [
   {
     label: "SDK foundations",
@@ -25,17 +25,25 @@ export const sdkSections: Section[] = [
   {
     label: "Languages",
     pages: [
-      { source: "sdks/zig/README.md", route: "sdks/zig", label: "Zig" },
-      { source: "sdks/python/README.md", route: "sdks/python", label: "Python" },
-      { source: "sdks/ts/README.md", route: "sdks/typescript", label: "TypeScript / Node.js" },
-      { source: "sdks/rust/README.md", route: "sdks/rust", label: "Rust" },
-      { source: "sdks/go/README.md", route: "sdks/go", label: "Go" },
-      { source: "sdks/ruby/README.md", route: "sdks/ruby", label: "Ruby" },
-      { source: "sdks/c/README.md", route: "sdks/c", label: "C" },
-      { source: "sdks/cpp/README.md", route: "sdks/cpp", label: "C++" },
-      { source: "sdks/java/README.md", route: "sdks/java", label: "Java" },
-      { source: "sdks/dotnet/README.md", route: "sdks/dotnet", label: ".NET" },
-      { source: "sdks/beam/README.md", route: "sdks/beam", label: "Erlang and Elixir" },
+      { source: "docs/handbook/sdk-guides/zig.md", route: "sdks/zig", label: "Zig" },
+      { source: "docs/handbook/sdk-guides/python.md", route: "sdks/python", label: "Python" },
+      {
+        source: "docs/handbook/sdk-guides/ts.md",
+        route: "sdks/typescript",
+        label: "TypeScript / Node.js",
+      },
+      { source: "docs/handbook/sdk-guides/rust.md", route: "sdks/rust", label: "Rust" },
+      { source: "docs/handbook/sdk-guides/go.md", route: "sdks/go", label: "Go" },
+      { source: "docs/handbook/sdk-guides/ruby.md", route: "sdks/ruby", label: "Ruby" },
+      { source: "docs/handbook/sdk-guides/c.md", route: "sdks/c", label: "C" },
+      { source: "docs/handbook/sdk-guides/cpp.md", route: "sdks/cpp", label: "C++" },
+      { source: "docs/handbook/sdk-guides/java.md", route: "sdks/java", label: "Java" },
+      { source: "docs/handbook/sdk-guides/dotnet.md", route: "sdks/dotnet", label: ".NET" },
+      {
+        source: "docs/handbook/sdk-guides/beam.md",
+        route: "sdks/beam",
+        label: "Erlang and Elixir",
+      },
     ],
   },
 ];
