@@ -9,6 +9,63 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed account token contention — 2026-12-19
+
+Can a second signed request take a token between the first caller's final
+absence check and its append? At
+[`29b49f64b`](https://github.com/spoke-sh/transit/commit/29b49f64b8769c917dca33489ab639d053065a74),
+`nix develop --command just test::direct-table-service token-contention`
+ran the [direct token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+on a fresh local disk installation per order. The [test executable](../../../tests/storage/local/token_contention_node.zig)
+used the node's regular signed HTTP route and local store. It paused a
+guarded append, observed the rival's failed attempt to acquire the same
+directory lock, then let both requests finish through normal locking.
+The rival entered only after publication and received `Conflict`.
+
+The [driver](../../../tests/storage/tables/token_contention.py) checked the
+WAL headers and payload digests independently of the append callbacks. Each
+case started with one pending and one settled Catalog operation plus a
+terminal Table receipt. The driver withheld the successful reply before the
+caller saw an ID. Two readers observed the same winner through different
+residents. After `SIGKILL`, the [caller](../../../tests/catalog/tables/direct_token_contention.zig)
+looked up the saved token first, recovered account operation 4 and compared
+the original reference and counts with the live observation. Both the
+original request and another preparation of that request returned the same
+receipt. Revocation denied disclosure until access was restored.
+
+| First request | Rival | Table decisions | Catalog binds | New decisions on retry |
+| --- | --- | ---: | ---: | ---: |
+| Insert A | Enqueue | 1 | 0 | 0 |
+| Enqueue | Insert A | 0 | 1 | 0 |
+| Insert A | Insert B | 1 | 0 | 0 |
+| Insert B | Insert A | 1 | 0 | 0 |
+
+Both Tables started at local position 2. A Table win preserved the Catalog
+position, changed one row and added no pending entry or settlement. A Queue
+win initially created only pending work. Executing the recovered intent
+added one Queue entry and settlement added one Catalog record. The previous
+Table snapshots stayed empty. After more interleaved writes the first
+account had 17 operations across three pages, with 10 pending across two
+pages. A second account used the same token independently. Live and reopened
+charges matched the submitted budgets. The [checker tests](../../../tests/storage/tables/test_direct_table_service.py)
+also rejected missing contention, wrong or extra decisions, lost or duplicate
+entries and incorrect account totals.
+
+The clean formal lane passed at the same revision. Earlier Debug trials
+hit a node startup stack limit and exposed two fixture mistakes. The
+initial check expected the winning row before admission, and the probe
+assumed every `bind` held Queue work. The corrected ReleaseSafe test used
+the normal stack limit and definition
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+The local record `.cache/contention/29b49f64b8/contention.log` (SHA-256
+`d0d5afbb7331f252db7aa6b42a9daa24067c625449eff520f392932f5bafb407`) contains
+source and executable hashes, events, charges and page cursors. Each Table
+win recorded 48 successful file syncs and 11 immutable puts. The Queue bind recorded 30 syncs and five puts.
+These counts include work between the pre-race lookup and the first
+post-race observation. They measure calls at the file and object interfaces.
+Physical device operations, power loss, interruption inside an append,
+distributed writers and latency remain outside this result.
+
 ## Table decision recovery — 2026-12-19
 
 Can an unobserved Table decision lose its account token to another owner?
