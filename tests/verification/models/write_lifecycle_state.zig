@@ -1,5 +1,5 @@
 //! Selected lifecycle counterexamples against the real TablePartition owner
-//! and WriteTokens counterexamples against DirectCatalog.clientToken.
+//! and token/routing traces against DirectCatalog and Queue owners.
 //! Proposed TRUNCATE/combined SQL acceptance and physical power loss have
 //! separate owners; this adapter does not simulate them.
 const std = @import("std");
@@ -11,7 +11,52 @@ const a = c.TableAuthority;
 const d = p.DataLifecycle;
 const D = c.DirectCatalog;
 const P = s.TablePartition;
-const Event = enum { Init, Freeze, Accept, Commit, Retry, Cancel, Observe, LaterInsert, Crash, Recover, Fence, Execution, Inspection, LoseReply, Cleanup, TokenConflict, TokenIsolation, Submit1, Submit2, LoseReply1, LoseReply2, Rebind };
+const Event = enum {
+    Init,
+    Freeze,
+    Accept,
+    Commit,
+    Retry,
+    Cancel,
+    Observe,
+    LaterInsert,
+    Crash,
+    Recover,
+    Fence,
+    Execution,
+    Inspection,
+    LoseReply,
+    Cleanup,
+    TokenConflict,
+    TokenIsolation,
+    Submit1,
+    Submit2,
+    LoseReply1,
+    LoseReply2,
+    Rebind,
+    RouteSame,
+    RouteTables,
+    RouteQueue,
+    RouteAccounts,
+    RoutePolicy,
+    RouteDistinct,
+    RouteQuota,
+    Stage1,
+    Stage2,
+    Admit1,
+    Admit2,
+    Duplicate1,
+    Duplicate2,
+    Commit1,
+    Commit2,
+    Inspect,
+    Revoke,
+    Respond,
+    Replace,
+    RebuildCatalog,
+    LoseBinding1,
+    LoseBinding2,
+};
 const columns = [_]f.TableSchema.Column{
     .{ .id = 1, .name = "id", .type = .int64, .nullable = false },
     .{ .id = 2, .name = "value", .type = .int64, .nullable = false },
@@ -132,7 +177,7 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
                 var current: Access = .{ .epoch = epoch };
                 _ = try table.checkpoint(.{ .partition = 17, .next_lsn = table.root.next_lsn }, current.guard());
             },
-            .TokenConflict, .TokenIsolation, .Submit1, .Submit2, .LoseReply1, .LoseReply2, .Rebind => return error.UnmappedWriteLifecycleAction,
+            else => return error.UnmappedWriteLifecycleAction,
         }
         // An uncertain append poisons the owner. Reconstruct it before the
         // oracle reads; this extra recovery is recorded in the model guide.
@@ -174,24 +219,28 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
 const cat_scope: d.Scope = .{ .realm = 1, .resource = 3, .catalog = 1 };
 const cat_profile: a.Profile = .{ .database_domain = 1, .schema_domain = 2, .table_domain = 3, .stream_domain = 31, .queue_domain = 32, .kv_domain = 33, .connection_domain = 34, .source_domain = 35, .sink_domain = 36, .database = 4, .initial_schema = 1, .initial_schema_authority = 5 };
 const CatAccess = struct {
-    const Context = struct { requested: p.Authorization.Guard };
-    fn make(_: *anyopaque, allocator: std.mem.Allocator, requested: p.Authorization.Guard, prerequisite: ?p.Authorization.Guard) !P.Guard {
+    allowed: bool = true,
+    epoch: u64 = 1,
+    const Context = struct { access: *CatAccess, requested: p.Authorization.Guard };
+    fn make(raw: *anyopaque, allocator: std.mem.Allocator, requested: p.Authorization.Guard, prerequisite: ?p.Authorization.Guard) !P.Guard {
         if (prerequisite != null) return error.CatalogDenied;
         try requested.validate();
         const result = try allocator.create(Context);
-        result.* = .{ .requested = requested };
+        result.* = .{ .access = @ptrCast(@alignCast(raw)), .requested = requested };
         return .{ .context = result, .acquire = acquire, .release = release };
     }
-    fn acquire(_: *anyopaque) !P.Guard.Fence {
-        return .{ .writer_epoch = 1, .policy_epoch = 1 };
+    fn acquire(raw: *anyopaque) !P.Guard.Fence {
+        const ctx: *Context = @ptrCast(@alignCast(raw));
+        if (!ctx.access.allowed) return error.CatalogDenied;
+        return .{ .writer_epoch = ctx.access.epoch, .policy_epoch = 1 };
     }
     fn release(_: *anyopaque) void {}
     fn registered(_: *anyopaque, kind: a.Kind, id: u64) !?p.Authorization.Object {
         const native: u64 = switch (kind) {
             .database => cat_profile.database,
             .schema => if (id == 1) cat_profile.initial_schema_authority else 20000 + id,
-            .table => 100 + id,
-            .stream, .queue, .kv, .connection, .source, .sink => return null,
+            .table, .queue => 100 + id,
+            .stream, .kv, .connection, .source, .sink => return null,
         };
         return .{
             .reference = a.reference(native),
@@ -203,8 +252,8 @@ const CatAccess = struct {
             .parent = switch (kind) {
                 .database => null,
                 .schema => a.reference(cat_profile.database),
-                .table => a.reference(cat_profile.initial_schema_authority),
-                .stream, .queue, .kv, .connection, .source, .sink => return null,
+                .table, .queue => a.reference(cat_profile.initial_schema_authority),
+                .stream, .kv, .connection, .source, .sink => return null,
             },
             .revision = 1,
         };
@@ -247,7 +296,13 @@ fn renameCatTable(allocator: std.mem.Allocator, catalog: *D, access: *CatAccess,
     _ = try catalog.settle(req.binding, access.policy());
 }
 
-fn makeRowTokenBinding(allocator: std.mem.Allocator, catalog: *D, access: *CatAccess, name: []const u8, operation: u64, account: u8, token: u8, fingerprint: u8) !c.DirectClientToken.Binding {
+const RowProposal = struct {
+    account: u8 = 1,
+    token: u8 = 1,
+    fingerprint: u8 = 1,
+    primary_key: i64 = 101,
+};
+fn makeRowTokenBinding(allocator: std.mem.Allocator, catalog: *D, access: *CatAccess, name: []const u8, operation: u64, proposal: RowProposal) !c.DirectClientToken.Binding {
     var view = (try catalog.resolve(allocator, 1, try a.Name.init(name), access.policy())).?;
     defer view.deinit();
     var arena = std.heap.ArenaAllocator.init(allocator);
@@ -267,7 +322,7 @@ fn makeRowTokenBinding(allocator: std.mem.Allocator, catalog: *D, access: *CatAc
         .intent = @splat(0),
     };
     const cells = [_]f.Types.Values.Cell{
-        .{ .value = .{ .atom = .{ .signed = @intCast(operation) } } },
+        .{ .value = .{ .atom = .{ .signed = proposal.primary_key } } },
         .{ .value = .{ .atom = .{ .signed = 1 } } },
     };
     const row: f.TableRow.Row = .{ .identity = try c.DirectTableProtocol.Rows.insertIdentity(orig_binding.identity, 0), .cells = &cells };
@@ -284,8 +339,8 @@ fn makeRowTokenBinding(allocator: std.mem.Allocator, catalog: *D, access: *CatAc
     var intent = try c.DirectTableIntent.create(allocator, connection, .{ .rows = work });
     defer intent.deinit();
     return .{
-        .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(account), .token = @splat(token) },
-        .fingerprint = @splat(fingerprint),
+        .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(proposal.account), .token = @splat(proposal.token) },
+        .fingerprint = @splat(proposal.fingerprint),
         .intent = .{ .table = try c.DirectTableIntentStore.stage(catalog.data_objects, &intent, 1) },
     };
 }
@@ -302,11 +357,11 @@ fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const E
     try createCatTable(allocator, &catalog, &access, 1, 10, "table_1");
     try createCatTable(allocator, &catalog, &access, 2, 11, "table_2");
 
-    const b1 = try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 101, 1, 1, 1);
+    const b1 = try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 101, .{});
     const b2 = if (isolation)
-        try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, 2, 1, 1)
+        try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, .{ .account = 2 })
     else
-        try makeRowTokenBinding(allocator, &catalog, &access, "table_2", 102, 1, 1, 2);
+        try makeRowTokenBinding(allocator, &catalog, &access, "table_2", 102, .{ .primary_key = 102, .fingerprint = 2 });
 
     var replies: [2]u64 = .{ 0, 0 };
     var target1: u64 = 0;
@@ -361,6 +416,301 @@ fn replayTokens(allocator: std.mem.Allocator, isolation: bool, events: []const E
     try out.writeByte('\n');
 }
 
+// Direct Queue fixture for a real competing workload binding. The same Catalog,
+// WAL and object store own both proposals, including after reconstruction.
+fn makeEnqueue(allocator: std.mem.Allocator, catalog: *D, access: *CatAccess) !c.DirectClientToken.Binding {
+    const intent: c.DirectLog.Intent = .{ .kind = .queue, .namespace = 1, .name = try .init("jobs"), .action = .{ .create = .{
+        .owner = 0,
+        .schema = .{ .object = 10, .revision = 1, .next_column = 2, .columns = columns[0..1], .primary_key = &.{} },
+        .configuration = .{
+            .partitioning = .{ .count = 1, .key_column = null, .hash = .sha256_64 },
+            .retention = .{ .max_age_ms = null },
+            .policy = .{ .queue = .{ .ordering = .unordered, .key_column = null, .lease_ms = 100, .maximum_lease_ms = 1000, .maximum_attempts = 5, .backoff = .{ .initial_ms = 10, .maximum_ms = 1000, .multiplier = 2 }, .dead_letter = null } },
+        },
+        .limits = .{ .append_rows = 128, .append_bytes = 1024 * 1024, .claim_rows = 16, .read_rows = 128, .read_bytes = 1024 * 1024, .active_leases = 64, .waiters = 64, .timer_steps = 64 },
+    } } };
+    const request: c.DirectLog.Request = .{ .intent = intent, .binding = .{
+        .definition = p.Growth.current_definition,
+        .identity = .{ .scope = cat_scope, .principal = 1, .operation = 12 },
+        .target = .{ .scope = cat_scope, .branch = 1, .object = 10 },
+        .action = .create,
+        .expected_definition = null,
+        .expected_data = null,
+        .intent = try intent.digest(allocator),
+    } };
+    const policy = access.policy();
+    _ = try catalog.admitLog(request, policy);
+    const definition = (try catalog.logOperation(request.binding, .execute, policy)).operation.resulting.?;
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = cat_scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
+    const identity: d.Operation = .{ .scope = cat_scope, .principal = 1, .operation = 102 };
+    var bytes: [8192]u8 = undefined;
+    const payload = try s.LogBatch.encode(intent.action.create.schema, identity, .queue, &.{.{ .cells = &.{.{ .value = .{ .atom = .{ .signed = 42 } } }} }}, &bytes);
+    const encoded = try c.DirectTableProtocol.Binary.encode(allocator, payload);
+    defer allocator.free(encoded.base64);
+    const append: p.StreamQueue.Append = .{
+        .target = .{ .definition = p.Growth.current_definition, .interpretation = definition.stored.declaration.interpretation, .partition = 0 },
+        .operation = identity,
+        .kind = .queue,
+        .producer = null,
+        .rows = 1,
+        .payload = s.LogBatch.content(payload),
+    };
+    const wire = try c.DirectTableProtocol.Binary.encode(allocator, try intent.action.create.schema.encode(&bytes));
+    defer allocator.free(wire.base64);
+    var saved = try c.DirectWorkloadIntent.create(allocator, connection, .{ .declaration = definition, .schema = wire }, .{ .queue = .{ .work = .{ .enqueue = append }, .payload = encoded } });
+    defer saved.deinit();
+    const reference = try saved.reference(@splat(1));
+    try reference.record.requireSame(try c.DirectRecord.store(catalog.data_objects, reference.record.scope, c.DirectWorkloadIntent.format, saved.bytes));
+    return .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(1), .token = @splat(1) }, .fingerprint = @splat(2), .intent = .{ .workload = reference }, .budget = .{ .bytes = try reference.reservationBytes() } };
+}
+
+fn now(_: *anyopaque) !?s.LogTime.Sample {
+    return .exact(100);
+}
+fn queue(allocator: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.DirectQueue.Request) !c.DirectQueue.Result {
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    var cached: ?c.DirectQueue.Cached = null;
+    defer if (cached) |*value| value.deinit();
+    return c.DirectQueue.apply(scratch.allocator(), allocator, catalog, &cached, .{
+        .resident_pages = 1,
+        .batch_bytes = 8192,
+        .key_bytes = 256,
+        .tail = .{ .slots = 1, .borrow_slots = 2, .slot_bytes = 8192, .resident_bytes = 16384 },
+    }, .{ .clock = .{ .context = catalog, .read = now } }, request, policy);
+}
+fn inspectQueue(_: *anyopaque, allocator: std.mem.Allocator, catalog: *D, policy: D.Policy, work: c.DirectWorkloadIntent.Work) !c.DirectWorkloadIntent.Reader.Result {
+    return .{ .queue = try queue(allocator, catalog, policy, .{ .operation = work.queue.work }) };
+}
+
+fn checkCommitted(result: P.OperationState) !void {
+    if (result != .committed or result.committed.outcome.matched != 1 or result.committed.outcome.affected != 1) return error.WrongOriginalCounts;
+}
+
+// Inspect the stored winner, never the proposed operation, even if the two
+// requests have identical SQL. A retry must preserve its data receipt.
+fn executeOriginal(allocator: std.mem.Allocator, catalog: *D, policy: D.Policy, receipt: c.DirectClientToken.Receipt) !void {
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    switch (receipt.binding.intent) {
+        .table => |reference| {
+            const before = try catalog.rowStatus(reference.binding, policy);
+            const terminal = try catalog.applySavedRows(scratch.allocator(), reference, policy);
+            try checkCommitted(terminal);
+            if (before == .committed and !std.meta.eql(before, terminal)) return error.ChangedOriginalOutcome;
+        },
+        .workload => |reference| {
+            var frozen = try c.DirectWorkloadIntent.load(allocator, catalog.data_objects, reference);
+            defer frozen.deinit();
+            const mutation = frozen.parsed.value.work.queue;
+            const result = try queue(allocator, catalog, policy, .{ .mutate = mutation });
+            if (result != .operation or result.operation == null or result.operation.? != .enqueue) return error.MissingEnqueue;
+            const accepted = result.operation.?.enqueue;
+            if (accepted.first != 0 or accepted.next != 1 or !std.meta.eql(accepted.append, mutation.work.enqueue)) return error.WrongEnqueue;
+        },
+        else => return error.UnexpectedOwner,
+    }
+}
+
+const RoutingResult = struct {
+    replies: [2]u64 = @splat(0),
+    refusal: []const u8 = "none",
+    keys: [2][2]i64 = @splat(@splat(0)),
+    enqueued: u64 = 0,
+    history: [2]u64 = @splat(0),
+    charged: [2]u64 = @splat(0),
+};
+
+fn settleAccount(allocator: std.mem.Allocator, catalog: *D, policy: D.Policy, key: c.DirectClientToken.Key, result: *RoutingResult, used: *usize) !void {
+    const scope = key.scope();
+    const list = (try catalog.clientProgress(.{ .list = .{ .scope = scope, .after = null, .pending = true } }, policy)).page;
+    if (list.next != null) return error.UnexpectedPage;
+    for (list.entries) |entry| {
+        const state = entry orelse break;
+        const receipt = (try catalog.clientToken(.{ .lookup = state.receipt.binding.key }, policy)) orelse return error.MissingWinner;
+        if (!std.meta.eql(receipt, state.receipt)) return error.ChangedReference;
+        try executeOriginal(allocator, catalog, policy, receipt);
+        _ = try catalog.clientProgressWithWorkloads(.{ .update = .{
+            .key = receipt.binding.key,
+            .expected = state.revision,
+            .pending = false,
+            .cancel = state.cancel,
+            .record = null,
+        } }, policy, .{ .context = catalog, .inspect = inspectQueue });
+    }
+    const after = (try catalog.clientProgress(.{ .list = .{ .scope = scope, .after = null, .pending = true } }, policy)).page;
+    if (after.next != null or after.entries[0] != null) return error.StillPending;
+    const usage = try catalog.store.clientUsage(catalog.store.root, key);
+    var cursor: ?u64 = null;
+    var charged: u64 = 0;
+    var count: u64 = 0;
+    // Resume after every ID, including the last. Never assume consecutive IDs.
+    while (true) {
+        const page = (try catalog.clientProgress(.{ .list = .{ .scope = scope, .after = cursor, .pending = false } }, policy)).page;
+        const state = page.entries[0] orelse break;
+        if (used.* >= result.history.len or state.pending or state.id() <= (cursor orelse 0)) return error.UnexpectedHistory;
+        const by_id = (try catalog.clientProgress(.{ .operation = .{ .scope = scope, .id = state.id() } }, policy)).state;
+        const by_token = try catalog.clientToken(.{ .lookup = state.receipt.binding.key }, policy);
+        if (!std.meta.eql(by_id.?, state) or !std.meta.eql(by_token.?, state.receipt)) return error.ChangedReference;
+        result.history[used.*] = state.receipt.binding.intent.identity().operation;
+        used.* += 1;
+        count += 1;
+        charged += state.receipt.binding.budget.bytes;
+        cursor = state.id();
+    }
+    if (usage) |actual| {
+        if (actual.operations != count or actual.pending != 0 or actual.bytes != charged) return error.UsageMismatch;
+        result.charged[key.account[0] - 1] = actual.operations;
+    } else if (count != 0) return error.MissingAccount;
+}
+
+fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Event, out: *std.Io.Writer) !void {
+    var wal = s.LocalWal.LocalWal.initMemory(allocator);
+    defer wal.deinit();
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(allocator);
+    defer objects.deinit();
+    var catalog = try initCatalog(allocator, &wal, &objects);
+    defer catalog.deinit();
+    var access: CatAccess = .{};
+    const policy = access.policy();
+    try catalog.initialize(policy);
+    try createCatTable(allocator, &catalog, &access, 1, 10, "table_1");
+    try createCatTable(allocator, &catalog, &access, 2, 11, "table_2");
+    // Both proposals are frozen before the race. Staging events release them
+    // for admission. No scheduling order is inferred from wall time.
+    var bindings = [_]c.DirectClientToken.Binding{
+        try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 101, .{}),
+        switch (mode) {
+            .RouteQueue => try makeEnqueue(allocator, &catalog, &access),
+            .RouteSame, .RoutePolicy => try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, .{}),
+            .RouteAccounts => try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 102, .{ .account = 2, .primary_key = 102, .fingerprint = 2 }),
+            .RouteTables, .RouteQuota, .RouteDistinct => try makeRowTokenBinding(allocator, &catalog, &access, "table_2", 102, .{
+                .token = if (mode == .RouteTables) 1 else 2,
+                .primary_key = 102,
+                .fingerprint = 2,
+            }),
+            else => return error.UnknownRoute,
+        },
+    };
+    if (mode == .RouteQuota) for (&bindings) |*item| {
+        item.budget.limits.operations = 1;
+    };
+    var staged: [2]bool = @splat(false);
+    var result: RoutingResult = .{};
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    var buffered: ?c.DirectClientToken.Receipt = null;
+    for (events, 0..) |event, step| {
+        _ = scratch.reset(.retain_capacity);
+        switch (event) {
+            .Init => if (step != 0) return error.UnexpectedInit,
+            .Stage1, .Stage2 => staged[@intFromBool(event == .Stage2)] = true,
+            .Admit1, .Admit2, .Duplicate1, .Duplicate2 => {
+                const index = @intFromBool(event == .Admit2 or event == .Duplicate2);
+                if (!staged[index]) return error.Unstaged;
+                const proposal = bindings[index];
+                const receipt = catalog.clientToken(.{ .bind = proposal }, policy) catch |err| switch (err) {
+                    error.ClientTokenConflict, error.ClientTokenCapacity, error.StaleWriterEpoch => {
+                        result.refusal = @errorName(err);
+                        continue;
+                    },
+                    else => return err,
+                };
+                result.replies[index] = receipt.?.binding.intent.identity().operation;
+            },
+            .LoseBinding1, .LoseBinding2 => {
+                const index = @intFromBool(event == .LoseBinding2);
+                if (!staged[index]) return error.Unstaged;
+                catalog.store.lose_reply = true;
+                defer catalog.store.lose_reply = false;
+                if (catalog.clientToken(.{ .bind = bindings[index] }, policy)) |_| return error.ExpectedLostReply else |err| {
+                    if (err != error.LostAcknowledgement) return err;
+                }
+            },
+            .Commit1, .Commit2, .Retry => {
+                const key = bindings[@intFromBool(event == .Commit2)].key;
+                const receipt = (try catalog.clientToken(.{ .lookup = key }, policy)).?;
+                if (event == .Commit1 and step + 1 < events.len and events[step + 1] == .LoseReply) {
+                    catalog.lose_table_reply = true;
+                    defer catalog.lose_table_reply = false;
+                    if (catalog.applySavedRows(scratch.allocator(), receipt.binding.intent.table, policy)) |_| return error.ExpectedLostReply else |err| if (err != error.LostAcknowledgement) return err;
+                } else try executeOriginal(allocator, &catalog, policy, receipt);
+            },
+            .LoseReply => {
+                // Check the durable result before any retry can create it.
+                try catalog.recover();
+                try checkCommitted(try catalog.rowStatus(bindings[0].intent.table.binding, policy));
+            },
+            .Replace => {
+                buffered = null;
+                try wal.fenceEpochs(1, 2, 1);
+            },
+            .RebuildCatalog => {
+                try catalog.recover();
+                if (step == 0) return error.MissingRecoveryCause;
+                const prior = events[step - 1];
+                if (prior == .LoseBinding1 or prior == .LoseBinding2) {
+                    const original = bindings[@intFromBool(prior == .LoseBinding2)];
+                    const receipt = (try catalog.clientToken(.{ .lookup = original.key }, policy)) orelse return error.MissingWinner;
+                    if (!std.meta.eql(original, receipt.binding)) return error.ChangedReference;
+                }
+            },
+            .LaterInsert => {
+                const later = try makeRowTokenBinding(allocator, &catalog, &access, "table_1", 103, .{ .primary_key = 103, .token = 3, .fingerprint = 3 });
+                try checkCommitted(try catalog.applySavedRows(scratch.allocator(), later.intent.table, policy));
+            },
+            .Cancel => try checkCommitted(try catalog.cancelRows(bindings[0].intent.table.binding, policy)),
+            .Inspect => buffered = try catalog.clientToken(.{ .lookup = bindings[0].key }, policy),
+            .Revoke => access.allowed = false,
+            .Respond => {
+                const receipt = buffered orelse return error.Unbuffered;
+                if (catalog.clientToken(.{ .lookup = receipt.binding.key }, policy)) |_| return error.UnauthorizedDisclosure else |err| {
+                    if (err != error.CatalogDenied) return err;
+                    result.refusal = @errorName(err);
+                }
+            },
+            else => return error.UnmappedRoutingAction,
+        }
+    }
+    // Reopen from WAL without a live owner's caches or scheduling state.
+    // Use a current authorized inspector for the independent final audit.
+    var recovered = try initCatalog(allocator, &wal, &objects);
+    defer recovered.deinit();
+    var auditor: CatAccess = .{ .epoch = 2 };
+    var used: usize = 0;
+    try settleAccount(allocator, &recovered, auditor.policy(), bindings[0].key, &result, &used);
+    if (mode == .RouteAccounts) try settleAccount(allocator, &recovered, auditor.policy(), bindings[1].key, &result, &used);
+    for ([_][]const u8{ "table_1", "table_2" }, 0..) |name, index| {
+        var view = (try recovered.resolve(allocator, 1, try a.Name.init(name), auditor.policy())).?;
+        defer view.deinit();
+        var count: usize = 0;
+        var after: ?s.TreeStore.pages.Key = null;
+        while (true) {
+            const page = try view.table.scan(view.table.root, after);
+            for (page.entries) |slot| if (slot) |entry| {
+                var row = try view.table.readRow(allocator, view.table.root, entry.key, entry.value);
+                defer row.deinit();
+                const cells = row.row().cells;
+                if (cells[1].value.atom.signed != 1 or count >= result.keys[index].len) return error.UnexpectedRow;
+                result.keys[index][count] = @intCast(cells[0].value.atom.signed);
+                count += 1;
+            };
+            after = page.next orelse break;
+        }
+        if (count != view.table.root.live_rows) return error.UnexpectedRowCount;
+        std.mem.sort(i64, result.keys[index][0..count], {}, std.sort.asc(i64));
+    }
+    if (mode == .RouteQueue) {
+        var saved = try c.DirectWorkloadIntent.load(allocator, recovered.data_objects, bindings[1].intent.workload);
+        defer saved.deinit();
+        const observed = try queue(allocator, &recovered, auditor.policy(), .{ .observe = saved.parsed.value.work.target() });
+        if (observed != .cut) return error.MissingQueueCut;
+        result.enqueued = observed.cut.next;
+    }
+    try std.json.Stringify.value(result, .{}, out);
+    try out.writeByte('\n');
+}
+
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len != 2) return error.ExpectedTracePath;
@@ -373,10 +723,11 @@ pub fn main(init: std.process.Init) !void {
     var output = std.Io.File.stdout().writerStreaming(init.io, &output_buffer);
     for (traces.value) |events| {
         if (events.len > 128) return error.TraceTooLong;
-        if (events.len > 0 and (events[0] == .TokenConflict or events[0] == .TokenIsolation)) {
-            try replayTokens(init.gpa, events[0] == .TokenIsolation, events[1..], &output.interface);
-        } else {
-            try replay(init.gpa, events, &output.interface);
+        if (events.len == 0) return error.EmptyTrace;
+        switch (events[0]) {
+            .TokenConflict, .TokenIsolation => try replayTokens(init.gpa, events[0] == .TokenIsolation, events[1..], &output.interface),
+            .RouteSame, .RouteTables, .RouteQueue, .RouteAccounts, .RouteDistinct, .RouteQuota, .RoutePolicy => try replayRouting(init.gpa, events[0], events[1..], &output.interface),
+            else => try replay(init.gpa, events, &output.interface),
         }
     }
     try output.interface.flush();

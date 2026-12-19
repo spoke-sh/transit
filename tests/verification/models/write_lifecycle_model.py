@@ -28,13 +28,13 @@ TOKEN_GUARDS = {"CheckScope": "AccountTokenUnique", "CheckFingerprint": "Fingerp
                 "CheckAccount": "AccountIsolation"}
 
 
-def counterexample(code, output, expected):
+def counterexample(code, output, expected, allowed=ACTIONS):
     violation = re.search(r"Error: Invariant (\w+) is violated\.", output)
     states = [int(n) for n in re.findall(r"^State (\d+): ", output, re.M)]
     actions = re.findall(r'^/\\ last = "([^"]+)"$', output, re.M)
     if (code != 12 or not violation or violation[1] != expected or len(actions) < 2 or
             actions[0] != "Init" or states != list(range(1, len(actions) + 1)) or
-            not set(actions) <= ACTIONS or "Finished in " not in output):
+            not set(actions) <= allowed or "Finished in " not in output):
         raise AssertionError(f"missing complete {expected} counterexample: {output[-4000:]}")
     return actions
 
@@ -93,6 +93,109 @@ def runner_controls():
         raise AssertionError("incomplete exploration accepted")
 
 
+# Check the split installation and the candidate separately. Only the latter
+# has a missing Table suffix or allocates IDs across different log owners.
+ROUTING_PROFILES = ("same", "tables", "queue", "accounts", "distinct", "history", "quota", "policy")
+ROUTING_GUARDS = (
+    ("tables", "CheckScope", "UniqueWinner"),
+    ("queue", "CheckScope", "UniqueWinner"),
+    ("tables", "CheckFingerprint", "FingerprintConflict"),
+    ("same", "CheckOriginal", "OriginalOnly"),
+    ("same", "CheckCounts", "TruthfulCounts"),
+    ("policy", "CheckFence", "Fenced"),
+    ("policy", "CheckDisclosure", "CurrentRights"),
+    ("policy", "CheckStable", "StableOutcome"),
+    ("quota", "CheckQuota", "Quota"),
+    ("distinct", "CheckOrder", "OrderedHistory"),
+    ("tables", "CheckReady", "IndexComplete"),
+    ("queue", "CheckSerialization", "UniqueWinner"),
+)
+CANDIDATE_ONLY = {"CheckOrder", "CheckReady", "CheckSerialization"}
+ROUTING_ACTIONS = {"Init", "Replace", "RebuildA", "RebuildB", "RebuildCatalog",
+                   "Inspect", "Revoke", "Respond", "Denied", "Cancel", "LoseReply",
+                   "LaterInsert", "Retry"} | {
+    f"{action}{i}" for action in ("Stage", "Select", "Admit", "Duplicate", "Conflict", "Commit", "Settle")
+    for i in range(1, 4)}
+
+
+def routing_checks(destination, seconds, evidence):
+    traces = {}
+    for combined in (False, True):
+        path = "combined" if combined else "split"
+        for scenario in (*ROUTING_PROFILES, "fair"):
+            name = f"routing-{path}-{scenario}"
+            config = configure("WriteRouting", Scenario="queue" if scenario == "fair" else scenario,
+                               Combined=combined)
+            if scenario == "fair":
+                config = config.replace("SPECIFICATION Spec", "SPECIFICATION FairSpec") + "\nPROPERTY Recovered\n"
+            code, output = run_tlc("WriteRouting", config, destination / name, seconds)
+            generated, distinct = complete(code, output)
+            evidence["checks"].append({"name": name, "status": "exhausted",
+                                       "generated": generated, "distinct": distinct})
+
+    for scenario, guard, invariant in ROUTING_GUARDS:
+        name = f"routing-{scenario}-{guard}"
+        local = destination / name
+        combined = guard in CANDIDATE_ONLY
+        config = configure("WriteRouting", Scenario=scenario, Combined=combined, **{guard: False})
+        code, output = run_tlc("WriteRouting", config, local, seconds)
+        actions = counterexample(code, output, invariant, ROUTING_ACTIONS)
+        (local / "counterexample.json").write_text(json.dumps({
+            "violation": invariant, "actions": actions, "combined": combined,
+            "owner": "candidate only" if combined else "split"
+        }, indent=2) + "\n")
+        evidence["checks"].append({"name": name, "status": "detected", "invariant": invariant})
+        if not combined:
+            traces[(scenario, guard)] = actions
+    return traces
+
+
+def replay_routing(binary, traces, destination, seconds):
+    # Fixed fixture data-operation IDs. SQL operation IDs are independently
+    # checked for stable lookup and order by the adapter, never guessed as LSNs.
+    first = {"replies": [101, 0], "refusal": "none", "keys": [[101, 0], [0, 0]],
+             "enqueued": 0, "history": [101, 0], "charged": [1, 0]}
+    conflict = first | {"refusal": "ClientTokenConflict"}
+    expected = {
+        "CheckScope": conflict, "CheckFingerprint": conflict,
+        "CheckOriginal": first | {"replies": [101, 101]},
+        "CheckCounts": first | {"keys": [[101, 103], [0, 0]]},
+        "CheckFence": first | {"replies": [0, 0], "keys": [[0, 0], [0, 0]], "history": [0, 0],
+                                "charged": [0, 0], "refusal": "StaleWriterEpoch"},
+        "CheckDisclosure": first | {"refusal": "CatalogDenied"},
+        "CheckStable": first,
+        "CheckQuota": first | {"refusal": "ClientTokenCapacity"},
+    }
+    cases = [([f"Route{scenario.capitalize()}", *events], expected[guard])
+             for (scenario, guard), events in traces.items()]
+
+    # The shortest TLC violations admit caller 1 first. Also force the reverse
+    # order, lose the Catalog reply and recover before the rival submits.
+    reverse = ["Init", "Stage1", "Stage2", "LoseBinding2", "RebuildCatalog",
+               "Admit1", "Admit2", "Commit2"]
+    second = conflict | {"replies": [0, 102], "history": [102, 0]}
+    both = first | {"replies": [101, 102], "history": [101, 102]}
+    cases.extend([
+        (["RouteTables", *reverse], second | {"keys": [[0, 0], [102, 0]]}),
+        (["RouteQueue", *reverse], second | {"keys": [[0, 0], [0, 0]], "enqueued": 1}),
+        (["RouteSame", *reverse], second | {"replies": [102, 102], "refusal": "none"}),
+        (["RouteAccounts", *reverse], both | {"keys": [[101, 102], [0, 0]], "charged": [1, 1]}),
+        (["RouteDistinct", *reverse], both | {"keys": [[101, 0], [102, 0]], "charged": [2, 0],
+                                               "history": [102, 101]}),
+        (["RouteQueue", "Init", "Stage1", "Stage2", "LoseBinding1", "RebuildCatalog",
+          "Admit2", "Admit1", "Commit1", "LoseReply", "Retry"], conflict),
+    ])
+    directory = destination / "routing-replay"
+    directory.mkdir()
+    actual = run_traces(binary, [events for events, _ in cases], directory, seconds)
+    (directory / "replay-results.json").write_text(json.dumps(actual, indent=2) + "\n")
+    for (events, oracle), result in zip(cases, actual, strict=True):
+        if result != oracle:
+            raise AssertionError(f"routing replay {events}: {result} != {oracle}")
+    return {"split_counterexamples": len(traces), "additional_histories": len(cases) - len(traces),
+            "candidate_only": sorted(CANDIDATE_ONLY)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", help="built TablePartition trace adapter")
@@ -108,9 +211,13 @@ def main():
     destination.mkdir(parents=True)
     sources = [MODELS / name for name in ("WriteLifecycle.tla", "WriteLifecycle.cfg",
                "WriteTokens.tla", "WriteTokens.cfg", "write_lifecycle_model.py", "tlc_support.py", "write_lifecycle_state.zig")]
+    sources += [MODELS / name for name in ("WriteRouting.tla", "WriteRouting.cfg")]
+    sources += [ROOT / "packages/zig/transit-catalog/src" / name for name in
+                ("DirectCatalog.zig", "DirectCatalogStore.zig", "DirectClientToken.zig",
+                 "DirectQueue.zig", "DirectWorkloadIntent.zig")]
     sources += [ROOT / "packages/zig/transit-storage/src" / name for name in
                 ("TablePartition.zig", "LocalWal.zig", "TableDmlIntent.zig")]
-    evidence = {"version": 1, "status": "inconclusive", "conditional_liveness": ["EligibleProgress", "LearnableOutcome"],
+    evidence = {"version": 1, "status": "inconclusive", "conditional_liveness": ["EligibleProgress", "LearnableOutcome", "Recovered"],
                 "implementation_replay": False, "tool": str(Path(shutil.which("tlc")).resolve()),
                 "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)),
@@ -118,6 +225,8 @@ def main():
                 "checks": []}
     traces = {}
     try:
+        routing = routing_checks(destination, args.seconds, evidence)
+        replay = replay_routing(args.binary, routing, destination, args.seconds)
         profiles = [(kind, variant, path) for path in ("split", "combined")
                     for kind in ("insert", "update", "delete", "truncate")
                     for variant in (("normal", "noop", "empty", "invalid") if kind == "update"
@@ -190,12 +299,14 @@ def main():
                 if actual[field] != value:
                     raise AssertionError(f"{guard} token replay {events}: {actual} != {expected_tokens[guard]}")
         (destination / "replay-results.json").write_text(json.dumps(replayed, indent=2) + "\n")
-        evidence["implementation_replay"] = {"selected_lifecycle_counterexamples": len(traces),
+        evidence["implementation_replay"] = {"routing": replay, "selected_lifecycle_counterexamples": len(traces),
                                               "tokens": len(token_traces), "truncate": False, "finite_edge_correspondence": False}
         evidence["binary_sha256"] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
+        evidence["config_sha256"] = {cfg.parent.name: hashlib.sha256(cfg.read_bytes()).hexdigest()
+                                     for cfg in sorted(destination.glob("*/model.cfg"))}
         evidence["status"] = "passed"
-        print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles)} finite profiles exhausted; "
-              f"{len(GUARDS) + len(TOKEN_GUARDS)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
+        print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles) + 2 * len(ROUTING_PROFILES)} finite profiles exhausted; "
+              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(ROUTING_GUARDS)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
         print(f"Evidence: {destination.relative_to(ROOT)}")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
