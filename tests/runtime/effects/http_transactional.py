@@ -289,12 +289,54 @@ def main():
         drop_once = set()
         dropped_counts = {}
         proxy_failures = []
+        provisioning = threading.Event()
+        setup_retries = {}
+        recovered_receipt = threading.Event()
 
         class TransitProxyHandler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def log_message(self, *_):
                 pass
+
+            def forward(self, body, headers):
+                # Never restart provisioning or allocate a new sequence after
+                # an uncertain reply. Worker fault traffic passes through once.
+                setup = provisioning.is_set() and self.path in ("/v1/query", "/v1/command", "/table/v1")
+                receipt = None
+                for attempt in range(3):
+                    conn = HTTPConnection("127.0.0.1", node_port, timeout=30)
+                    try:
+                        conn.request("POST", self.path, body, headers)
+                        resp = conn.getresponse()
+                        data = resp.read()
+                    finally:
+                        conn.close()
+
+                    assert SECRET_VALUE not in data, "Secret leaked in Transit response"
+                    assert COOKIE_SECRET not in data, "Cookie secret leaked in Transit response"
+                    if not setup:
+                        return resp, data
+                    if (self.path == "/v1/command" and attempt == 0
+                            and resp.status == 200 and not recovered_receipt.is_set()):
+                        # Exercise the same retry path after acceptance. Keep
+                        # the first receipt solely as the independent oracle.
+                        receipt = json.loads(data)
+                        refusal = {"err": "AuthorityUnavailable"}
+                    elif resp.status == 503 and attempt < 2:
+                        refusal = json.loads(data)
+                    else:
+                        break
+                    if refusal not in ({"err": "HttpCapacity"}, {"err": "ControlCapacity"}, {"err": "AuthorityUnavailable"}):
+                        break
+                    reason = "injected_after_acceptance" if receipt is not None and attempt == 0 else refusal["err"]
+                    setup_retries[reason] = setup_retries.get(reason, 0) + 1
+                    time.sleep(.05)
+
+                if receipt is not None:
+                    assert resp.status == 200 and json.loads(data) == receipt and receipt["position"] > 0
+                    recovered_receipt.set()
+                return resp, data
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", "0"))
@@ -312,16 +354,7 @@ def main():
                         if h_name in self.headers:
                             headers[h_name] = self.headers[h_name]
 
-                    conn = HTTPConnection("127.0.0.1", node_port, timeout=30)
-                    try:
-                        conn.request("POST", self.path, body, headers)
-                        resp = conn.getresponse()
-                        data = resp.read()
-                    finally:
-                        conn.close()
-
-                    assert SECRET_VALUE not in data, "Secret leaked in Transit response"
-                    assert COOKIE_SECRET not in data, "Cookie secret leaked in Transit response"
+                    resp, data = self.forward(body, headers)
 
                     matched_drop = None
                     if resp.status == 200:
@@ -424,7 +457,12 @@ def main():
 
         # Phase 2: Restart transit server with external.table_file attached and courier=false.
         native_url = start_server(with_table=True)
-        helper("provision-objects", proxy_url, str(boot_json), str(state_json))
+        provisioning.set()
+        try:
+            helper("provision-objects", proxy_url, str(boot_json), str(state_json))
+        finally:
+            provisioning.clear()
+        assert recovered_receipt.is_set(), "Provisioning did not recover the original command receipt"
 
         # ------------------------------------------------------------------
         # Journey 0: Pre-commit caller SIGKILL at .staged rolls back >4 writes, >256B & outbox!
@@ -675,6 +713,8 @@ def main():
                     "source": provenance(ROOT),
                     "binaries": [identity(cli_src), identity(worker_bin), identity(helper_bin)],
                     "courier_disabled": True,
+                    "provisioning_retries": setup_retries,
+                    "provisioning_receipt_recovered": recovered_receipt.is_set(),
                     "peer_counts": peer_counts,
                     "dropped_replies_recovered": dropped_counts,
                     "journeys": ["rollback", "observed", "closed_unknown", "not_dispatched", "cancelled"],
