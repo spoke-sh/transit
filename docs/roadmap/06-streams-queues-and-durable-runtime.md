@@ -8,13 +8,13 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [G.1a — account-wide routing and recovery](#g1a-prove-account-wide-routing-and-recovery) (proposed).
+**Next delivery:** review the [G.1a routing decision](#g1a-prove-account-wide-routing-and-recovery)
+before [G.1b implementation](#g1b-commit-eligible-table-work-in-one-wal-decision).
 
-Two clients submit the same token to different Tables or to a Table and a Queue.
-After a lost reply and restart, the caller must find one original operation and
-its exact outcome. Model that race and replay it against the current owners
-before deciding whether one Table WAL decision can preserve that guarantee.
-Keep the installed write path and durability barriers unchanged in this review.
+The joint model and concrete replay cover the first review. The next change
+must preserve the original outcome after a lost reply and restart while
+reducing eligible Table writes to a single durable decision. Public Station
+staging can proceed independently.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -27,7 +27,7 @@ including the synchronous-durability latency targets and deployment proofs.
 **Planning review target:** 2026-12-21 (proposed).
 
 The earlier December 11 target preceded E6. Assess the
-[eight proposed reviews](#execution-checkpoints) against available capacity,
+[remaining reviews](#execution-checkpoints) against available capacity,
 the operation ID design and M7's integration forecast. A completion date
 depends on the routing decision, Document handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1173,7 +1173,7 @@ The earlier proofs retain their original revisions and limits.
 
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
-| G.1a — token routing and recovery | Existing token and write models | Joint model, concrete race traces and a decision on whether one WAL can preserve account history |
+| G.1a — token routing and recovery | [Model and replay completed](#g1a-prove-account-wide-routing-and-recovery) | Review the proposed account sequence and fenced recovery before changing stored semantics |
 | G.1b — Table commit | G.1a design accepted | One decision per eligible write, exact restart recovery, authoritative counts and measured WAL appends |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
@@ -1182,7 +1182,7 @@ The earlier proofs retain their original revisions and limits.
 | F.3 — public activation | F.2 and joint M7 C4/C5/C7 integration | One compatible runtime and consumer set, with every legacy dependency accounted for |
 | H — final qualification | Both tracks complete | All acceptance rows, performance campaigns and external deployment proofs on one frozen source pair |
 
-With one implementation stream, start with G.1a. If the design holds, carry it
+With one implementation stream, review G.1a and carry the accepted design
 through G.1b, G.2 and G.3. If the design needs revision, advance F.1 while the
 authority question is resolved. F.1 and F.2 can also proceed in parallel with G.
 Rebuild staged consumers after each incompatible contract change. Reserve
@@ -1326,77 +1326,62 @@ Coordinate Track 2 with [M3](03-live-storage-and-sql-cutover.md),
 
 #### G.1a Prove account-wide routing and recovery
 
-**First proposed PR.** Decide whether a single local Table append can own
-the token, row mutation and outcome while every other operation in the account
-can still find the winner. Deliver a finite model, concrete regression traces
-and a written decision here. Keep the installed format, SQL syntax, current
-definition, publication barriers and performance claims unchanged.
+The [joint routing model](../../tests/verification/models/README.md#account-wide-token-routing)
+and [selected replay](../history/qualification/verification.md#account-wide-token-routing--2026-12-19)
+support a **conditional design for G.1b**. Keep admission under one fenced
+local Catalog authority. Give each account an ordered operation ID shared
+across Table and Catalog decisions. Record the ID in the owner's durable
+decision. Complete index recovery before serving history or accepting a rival.
+The installed write path stays unchanged in G.1a.
 
-Today [`DatabaseRuntime`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
-binds the frozen intent through `DirectClientToken.bind`, issues `commit_saved`
-to the Table and settles pending work through `DirectClientToken.update`.
-The first and last decisions are in the Catalog WAL.
-[`Progress.id()`](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
-uses the Catalog receipt's `position.next_lsn`. Two Table logs can both
-produce the same local number. Substituting either number directly could
-overwrite history or cause a paged reader to skip a late entry.
+- [x] **Identify the current boundary.** [`DatabaseRuntime`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
+  binds the frozen intent, invokes `commit_saved` and settles pending work.
+  The first and last decisions use the Catalog WAL. Both
+  [`Progress.id()`](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
+  and SQL admission use the Catalog receipt's `position.next_lsn`. A Table
+  position cannot supply this identity across owners.
+- [x] **Exercise split and candidate decisions.** The
+  [TLA+ model](../../tests/verification/models/WriteRouting.tla) interleaves
+  staging, winner selection, durable publication, lost replies, replacement
+  and interrupted rebuild. The controls expose collisions from partition-local
+  IDs, lost winners from missing recovery pages and double acceptance if Queue
+  admission ignores an outstanding Table claim.
+- [x] **Replay the shared schedules.** The
+  [driver](../../tests/verification/models/write_lifecycle_model.py) exercises
+  the [production owners](../../tests/verification/models/write_lifecycle_state.zig)
+  through both admission orders, same-token conflicts, independent accounts,
+  refused quota, fencing, late cancellation and revocation. The three candidate
+  controls remain model-only. [SQL-WRITE-02](../../tests/verification/invariants.json)
+  and [the formal lane](../../tests/runner/suite.json) own the regression.
 
-- [ ] **Freeze the contract and example histories.** Trace the
-  [SQL operation index](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery)
-  through the [signed token owner](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
-  and [paged indexes](../../packages/zig/transit-catalog/src/DirectCatalogStore.zig).
-  Preserve the Catalog and authenticated principal scope of `(account, token)`.
-  A change of role, route or object kind cannot create another winner.
-  Freeze the fingerprint, original reference, object and definition, data
-  basis, SQL operation ID, data operation ID, outcome, counts and quota charge.
-  Keep Catalog and Table positions separately typed.
-- [ ] **Test one candidate design.** Route every competing admission through
-  the same fenced local Catalog authority. Serialize winner selection and
-  account ordering through durable decision or reconciliation of an uncertain
-  append. Model an account sequence shared by Table and Catalog decisions,
-  stored with the winning record. Explore rebuilding the paged directory from
-  a checkpoint and retained per-partition WAL suffixes, including dropped or
-  renamed objects. Require a complete partition inventory, bounded recovery
-  pages, protected roots and a readiness check before admitting a competitor,
-  publishing a history page or reporting absence. Show how a rebuild resumes
-  without an unbounded resident token map or a second synchronous decision.
-- [ ] **Compose the existing models.** Extend the
-  [write lifecycle suite](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
-  with a small joint TLA+ model and configurations. Start with an empty
-  directory, two callers, two Table partitions and two authority epochs.
-  Use separate profiles for a competing Queue operation, a third Catalog
-  operation and variations in account, token and fingerprint equality.
-  Interleave staging, admission, decision, index publication, lost
-  replies, takeover, restart, retry and observation. Check both today's split
-  path and the proposed combined path. Preserve the existing exploration bounds
-  and keep conditional progress under fair scheduling and eventual authority
-  separate from safety.
-- [ ] **Replay counterexamples.** Extend
-  [the TLC driver](../../tests/verification/models/write_lifecycle_model.py)
-  and [Zig adapter](../../tests/verification/models/write_lifecycle_state.zig).
-  Remove each guard independently in the model and require its specific
-  violation. Replay the corresponding inputs against the current Catalog,
-  Table and workload owners with independent expected outcomes. Record where
-  a proposed crash point has no installed equivalent. Register the new
-  inputs in [the suite](../../tests/runner/suite.json) and
-  [invariant catalog](../../tests/verification/invariants.json).
+**Proposed decision and recovery protocol for G.1b**
 
-| Schedule | Required observation | Negative control |
-| --- | --- | --- |
-| Concurrent identical writes, lost reply, later insert, reconnect | One operation and one mutation. Retry returns the original counts and preserves the later row | Dispatch the losing proposal |
-| Same token on two Tables or on a Table and Queue, in either order | One winner, one fingerprint conflict and no losing row or enqueue | Deduplicate per partition or object kind |
-| Two distinct tokens at equal local log positions, interleaved with a Catalog operation | Stable distinct SQL IDs, complete paged history and exact quota usage after restart | Reuse a Table LSN as the SQL ID |
-| Decision durable, index absent, owner replaced during recovery | Recover the original receipt before reuse. Missing evidence keeps the account unavailable | Admit from an incomplete index |
-| Stale activation or revoked access after buffering | Fence stale execution and deny unauthorized disclosure | Skip the execution fence or disclosure recheck |
-| Cancellation races with a durable commit and lost reply | Preserve the committed outcome and release pending capacity once | Overwrite an existing terminal decision |
+| Required input | Durable source and check |
+| --- | --- |
+| Winner and scope | Preserve the [signed key](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings) scoped by Catalog, authenticated principal, account and token. Store the full connection, request fingerprint and frozen intent reference with the decision. Recheck current execution and disclosure rights separately. A route or role change cannot create another winner. |
+| Order and lookup | Allocate the next account ID under the same fence for every route, including DDL, Queue, configuration and transaction commands. Recover the high-water mark from the last complete index plus retained decisions. Keep SQL ID, data-operation ID and typed owner position distinct. Migrate both direct receipt readers and [SQL status/history](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery) together. |
+| Table result | The selected partition's single record must bind the account ID and token to the original data operation, stable object, exact definition and basis, mutation or rejection, terminal outcome and matched/changed counts. Keep immutable dependencies durable before publication. A retry after a later write returns those original counts. |
+| Charges and progress | Retain accepted budgets, cancellation and settlement evidence. Derive token, ordered operation, pending and usage indexes together. Charge an operation once, leave a joined terminal write out of pending and preserve every unresolved split operation. Test exhaustion without blocking original recovery. |
+| Inventory and retention | Keep a paged inventory of every owner that can hold a receipt, including dropped and renamed objects. Protect the last complete index, per-owner replay positions, newer WAL records and immutable references through [the storage graph](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig). Allow trim only after a replacement checkpoint durably covers them. |
 
-**Decision to enter G.1b.** Require exhausted finite profiles, each expected
-counterexample, concrete replay for the existing path and a reviewed mapping
-from every recovery input to retained evidence. Include quota exhaustion,
-same-token isolation across accounts, cancellation and pending enumeration.
-If uniqueness, ordered discovery or recovery needs another synchronous WAL
-decision, publish the failing trace, keep the current path and leave G.1 open
-for an explicit architecture decision. A model pass alone cannot remove a sync.
+Serialize the last absence check, quota check and ID assignment through the
+owner's durable decision and publication to the live index. An uncertain append
+blocks new admissions for that account until reconciliation. Resolve only the
+original request. An abandoned volatile claim confers no execution right.
+On takeover, fence the old writer first. Load the last complete checkpoint,
+scan each retained suffix in bounded pages and build a private paged index.
+Restart an interrupted build from the complete checkpoint. Check identities,
+ordering, duplicate charges and missing evidence before publishing the rebuilt
+index. If coverage is uncertain, withhold admission, history and absence claims.
+Foreground success must require no second synchronous Catalog decision.
+
+**Gate for implementation.** The finite model assumes complete, durable owner
+records and checks an empty starting checkpoint. Before activating the format,
+G.1b must prove a nonempty checkpoint, retention through DROP and trim,
+ambiguous append recovery, bounded restart and actual lock ordering under
+process loss. If a required owner cannot participate in the fence or a second
+synchronous decision is necessary, retain the split path and revisit G.1.
+No durability barrier is removed by the model.
 
 #### G.1b Commit eligible Table work in one WAL decision
 
@@ -2340,8 +2325,9 @@ SDKs before **Unit F**'s single public consumer cutover.
 
 The previous estimate of 6–8 reviews grouped G.1 design and implementation.
 The [proposed sequence](#execution-checkpoints) separates those decisions
-and groups F into three reviews. Effort depends on review capacity and the
-joint Document handoff with M7.
+and groups F into three reviews. G.1a has executed model and replay evidence.
+Seven implementation reviews remain subject to the G.1a design review,
+available capacity and the joint Document handoff with M7.
 
 | Unit | Track | Deliverable | Review units remaining | Status or entry gate |
 | --- | --- | --- | ---: | --- |
@@ -2351,9 +2337,9 @@ joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 4 | G.1a, G.1b, G.2 and G.3, coordinated with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | G.1b after G.1a review, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Proposed M6 review scope, excluding M7 implementation | **8** | Re-estimate F against the M7 handoff |
+| **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
 ---
 

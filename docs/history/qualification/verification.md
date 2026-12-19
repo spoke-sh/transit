@@ -9,6 +9,50 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Account-wide token routing — 2026-12-19
+
+Can two operations win the same account token if a Table records its own
+decision while a Queue still goes through Catalog admission? At clean source
+[`90b28ee78`](https://github.com/spoke-sh/transit/commit/90b28ee78678fc348731dd10d64faced577d260a),
+`nix develop --command just test::write-lifecycle-model` passed all 41 finite
+safety profiles, three conditional progress runs and 27 named negative controls
+across the write lifecycle, token and [joint routing](../../../tests/verification/models/README.md#account-wide-token-routing)
+models. The installed [token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+retained its separate Catalog acceptance and settlement decisions.
+
+TLC 1.7.4 used one worker, seed 1, fingerprint 0, a 512 MiB heap and a
+60-second limit per process. The following totals sum independent searches
+of the routing model only. Every search exhausted its queue.
+
+| Decision path | Safety profiles | Generated states | Distinct states | Separate fair Queue run, generated / distinct |
+| --- | ---: | ---: | ---: | ---: |
+| Split | 8 | 35,999 | 16,900 | 402 / 210 |
+| Candidate combined Table | 8 | 41,323 | 14,410 | 786 / 334 |
+
+All 12 routing controls violated their intended invariant. In the candidate,
+allowing Queue admission between Table selection and append produced two
+winners. Partition-local IDs collided in the account history. Declaring a
+missing owner page empty lost a receipt during reconstruction. Those three
+controls have no installed equivalent.
+
+The Zig adapter replayed nine split-path counterexamples and six additional
+histories, including both Table and Queue winners, against memory-backed
+Catalog, Table and Queue owners. It recovered lost binding and data replies,
+checked the original counts and final keys after a later insert, and compared
+history, token lookup, pending work, account charges and Queue publication.
+The earlier ten row and five token counterexamples also replayed.
+
+Raw evidence under
+`.cache/verification/write-lifecycle-model/20261219T013229-3450651/` includes
+`evidence.json` (SHA-256 `98e4ff7429c88d23a159c9db31b10404c8a218379e327e207e193fcf42f2dbea`),
+source and configuration hashes, TLC logs, traces and `routing-replay/`.
+The adapter SHA-256 was
+`191a4915009446db5c4129bed835310a876f9d797700e5274dd821d3fc0a7a1d`.
+Progress assumes eventual availability, authority and weakly fair execution
+after interruptions stop. These finite schedules leave physical durability,
+nonempty checkpoint recovery, process death, installed SQL, runtime lock
+ordering and performance for separate qualification.
+
 ## Portable release proof helper — 2026-11-02
 
 This check asks whether Board's private authorization-provisioning driver can
