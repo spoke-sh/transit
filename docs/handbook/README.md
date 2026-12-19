@@ -44,7 +44,7 @@ same site and search index.
 The site reads tracked Markdown in `sdk-guides/`. The SDK repository owns the
 originals. To refresh the guides, update `build/sdk-source.json` and the matching
 pinned links, then run `python3 -B tasks/handbook_sdks.py ../transit-sdks` from
-the Transit root. The local mirror must contain that commit. The refresh checks
+the Transit root in the docs shell. The local mirror must contain that commit. The refresh checks
 relative link targets, compares the published SDK excerpts with the actual
 examples and records digests in `sources.json`. Review and commit those outputs
 together. Builds verify the digests and need only this repository. SDK source

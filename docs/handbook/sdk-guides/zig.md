@@ -38,21 +38,21 @@ lifetimes stay explicit in the owning APIs.
 
 ## Exported modules
 
-| Module | API owner |
-| --- | --- |
-| `transit_client` | [Signed operations, scoped sessions and exact recovery](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-client/README.md) |
-| `transit_protocol` | [Public values and canonical contracts](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-protocol/README.md) |
-| `transit_station` | [Behaviors, turns and state helpers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station/README.md) |
-| `transit_station_document` | [Document callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-document/README.md) |
-| `transit_station_http` | [Recorded HTTP callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-http/README.md) |
-| `transit_station_grpc` | [Recorded RPC callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-grpc/README.md) |
-| `transit_query` | [Query preparation, admission and reads](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query/README.md) |
-| `transit_query_direct` | [Finite direct Table queries, relational sessions and retained history readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query-direct/README.md) |
-| `transit_sql_client` | [SQL statement submission, bounded results and transaction attachment](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-sql-client/README.md) |
-| `transit_data_client` | [Shared catalog caller with explicit allocator/I/O and owned operation results](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-data-client/README.md) |
-| `transit_catalog` | [Catalog declarations and callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-catalog/README.md) |
-| `transit_fuze` | [Typed query plans and execution](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-fuze/README.md) |
-| `transit_station_app` | [Application declarations and installation](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-app/README.md) |
+| Module                     | API owner                                                                                                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transit_client`           | [Signed operations, scoped sessions and exact recovery](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-client/README.md)                               |
+| `transit_protocol`         | [Public values and canonical contracts](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-protocol/README.md)                                             |
+| `transit_station`          | [Behaviors, turns and state helpers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station/README.md)                                                 |
+| `transit_station_document` | [Document callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-document/README.md)                                                          |
+| `transit_station_http`     | [Recorded HTTP callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-http/README.md)                                                         |
+| `transit_station_grpc`     | [Recorded RPC callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-grpc/README.md)                                                          |
+| `transit_query`            | [Query preparation, admission and reads](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query/README.md)                                               |
+| `transit_query_direct`     | [Finite direct Table queries, relational sessions and retained history readers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-query-direct/README.md) |
+| `transit_sql_client`       | [SQL statement submission, bounded results and transaction attachment](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-sql-client/README.md)            |
+| `transit_data_client`      | [Shared catalog caller with explicit allocator/I/O and owned operation results](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-data-client/README.md)  |
+| `transit_catalog`          | [Catalog declarations and callers](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-catalog/README.md)                                                   |
+| `transit_fuze`             | [Typed query plans and execution](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-fuze/README.md)                                                       |
+| `transit_station_app`      | [Application declarations and installation](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/packages/zig/transit-station-app/README.md)                                      |
 
 The [work-items application](https://github.com/spoke-sh/transit/blob/f769f960618e53ce10ab3f1c016dc9f489b237e3/examples/work-items/README.md) has a standalone
 manifest consuming this SDK. The root example builds use the same SDK modules.

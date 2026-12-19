@@ -48,8 +48,10 @@ def refresh(mirror):
     output.mkdir(exist_ok=True)
     for language, text in guides.items():
         (output / f'{language}.md').write_text(text)
-    metadata = dict(revision=revision, guides={key: hashlib.sha256(text.encode()).hexdigest()
-                                               for key, text in guides.items()}, excerpts=excerpts)
+    subprocess.run(['vp', 'fmt', '--write', *(f'sdk-guides/{name}.md' for name in guides)],
+                   cwd=HANDBOOK, check=True)
+    digests = {name: hashlib.sha256((output / f'{name}.md').read_bytes()).hexdigest() for name in guides}
+    metadata = dict(revision=revision, guides=digests, excerpts=excerpts)
     (output / 'sources.json').write_text(json.dumps(metadata, indent=2) + '\n')
 
 
