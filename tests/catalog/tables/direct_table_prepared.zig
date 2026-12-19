@@ -22,6 +22,37 @@ fn execute(self: *Self, intent: *const c.DirectTableIntent) !void {
         else => return error.UnexpectedPreparedOutcome,
     }
 }
+// The same signed direct owner must serve ordered state and both retry
+// routes without admitting or settling a second operation.
+fn commitPrepared(self: *Self, intent: *const c.DirectTableIntent, ordinal: u8, expected: u64) !c.DirectClientToken.Key {
+    const client = self.client;
+    const Token = c.DirectClientToken;
+    const binding: Token.Binding = .{
+        .key = .{ .definition = c.protocol.Growth.current_definition, .connection = client.connection, .account = @splat(27), .token = @splat(ordinal) },
+        .fingerprint = @splat(ordinal),
+        .intent = .{ .table = try intent.stage(client, 1) },
+    };
+    const before = try client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
+    defer before.deinit();
+    const saved = try Token.commitTable(client, binding);
+    try t.expectEqual(@as(u64, ordinal), saved.operation_id);
+    try t.expectEqual(before.value.result.lookup.?.position.next_lsn + 1, saved.position.next_lsn);
+    const counts = saved.table_result.?.committed;
+    try t.expectEqual(expected, counts.affected);
+    try t.expectEqual(expected, counts.matched);
+    try t.expectEqualDeep(saved, try Token.commitTable(client, binding));
+    try t.expectEqualDeep(saved, try Token.bind(client, binding));
+    const state = (try Token.operation(client, binding.key.account, saved.operation_id)).?;
+    try t.expectEqualDeep(Token.Progress.initial(saved), state);
+    try t.expect(!state.pending);
+    var changed = binding;
+    changed.fingerprint[0] ^= 1;
+    try t.expectError(error.Conflict, Token.commitTable(client, changed));
+    const after = try client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
+    defer after.deinit();
+    try t.expectEqualDeep(saved.position, after.value.result.lookup.?.position);
+    return binding.key;
+}
 fn ddl(self: *Self, sql: []const u8, operation: u64, object: ?u64) !void {
     var prepared = try c.DirectTablePreparedDdl.prepare(self.allocator, self.client, 1, sql, .transit, null);
     defer prepared.deinit();
@@ -189,7 +220,7 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     defer filler.deinit();
     var filled = try self.bind(&filler, 92010, &.{});
     defer filled.deinit();
-    try self.execute(&filled);
+    _ = try self.commitPrepared(&filled, 2, 16);
     try self.finiteReads();
     try self.read(&select, .{ .signed = 1 }, text, 1);
     try self.read(&select, .{ .signed = 1000 }, null, 0);
@@ -198,15 +229,19 @@ pub fn run(allocator: std.mem.Allocator, client: c.DirectTableClient, admin: any
     try t.expectError(error.ParameterCountMismatch, self.bind(&insert, 92002, &.{}));
     var nulled = try self.bind(&update, 92003, &.{ null, .{ .signed = 1 } });
     defer nulled.deinit();
-    try self.execute(&nulled);
+    _ = try self.commitPrepared(&nulled, 3, 1);
     try self.read(&select, .{ .signed = 1 }, null, 1);
     var changed = try self.bind(&update, 92004, &.{ .{ .bytes = "fresh" }, .{ .signed = 1 } });
     defer changed.deinit();
-    try self.execute(&changed);
+    const changed_key = try self.commitPrepared(&changed, 4, 1);
+    const pending = try c.DirectClientToken.list(client, token_key.account, null, true);
+    try t.expectEqualDeep(token_receipt, pending.entries[0].?.receipt);
+    try t.expect(pending.entries[1] == null and pending.next == null);
     try self.read(&select, .{ .signed = 1 }, "fresh", 1);
     const object = c.TableAuthority.reference(before.value.result.lookup.?.authorization);
     _ = try admin.change(.{ .transfer_object = .{ .object = object, .owner = 0 } });
     try t.expectError(error.AccessDenied, c.DirectClientToken.lookup(client, token_key));
+    try t.expectError(error.AccessDenied, c.DirectClientToken.lookup(client, changed_key));
     try t.expectError(error.AccessDenied, self.read(&select, .{ .signed = 1 }, "fresh", 1));
     _ = try admin.change(.{ .transfer_object = .{ .object = object, .owner = role } });
     try self.read(&select, .{ .signed = 1 }, "fresh", 1);

@@ -2336,7 +2336,7 @@
         "tests/verification/models/write_lifecycle_state.zig",
         "tests/verification/models/write_lifecycle_model.py"
       ],
-      "profile": "Three row slots and one independent INSERT; separate two-submission token profiles; current split acceptance and proposed combined acceptance/TRUNCATE",
+      "profile": "Three row slots and one independent INSERT; separate two-submission token profiles; split and combined acceptance with proposed TRUNCATE",
       "tasks": [
         "test::write-lifecycle-model"
       ],
@@ -2345,7 +2345,7 @@
         "Separate account/token/Table/fingerprint races and name replacement",
         "Removed guards for identity, binding, atomic visibility, counts, durability, authority, retention and terminal stability; lifecycle and token counterexamples replayed against TablePartition and DirectCatalog"
       ],
-      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. TRUNCATE and combined Catalog/Table acceptance are proposals. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
+      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. TRUNCATE is proposed. Combined decisions are abstracted here and exercised separately in SQL-WRITE-02. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
       "model": "tests/verification/models/WriteLifecycle.tla",
       "qualification": "Source/configuration/tool/binary hashes, exhausted state counts, complete counterexamples and replay results are retained under .cache/verification/write-lifecycle-model/ and CI artifacts."
     },
@@ -2354,6 +2354,8 @@
       "claim": "Within a fenced local Catalog and principal, the first account/token binding selects one data operation across Table and Queue admissions and remains discoverable after recovery",
       "owner": "contracts/DIRECT_TABLE_V1.md",
       "implementation": [
+        "apps/transit-node/LocalTableHost.zig",
+        "packages/zig/transit-catalog/src/DirectTableTokens.zig",
         "packages/zig/transit-catalog/src/DirectClientToken.zig",
         "packages/zig/transit-catalog/src/DirectCatalogStore.zig",
         "packages/zig/transit-catalog/src/DirectCatalog.zig",
@@ -2362,15 +2364,19 @@
         "tests/verification/models/write_lifecycle_model.py",
         "tests/verification/models/write_lifecycle_state.zig"
       ],
-      "profile": "Two callers, two Table partitions, alternate Queue or third Catalog operation, two writer epochs, one retained suffix per owner, split installation and proposed combined Table decisions",
+      "profile": "Two callers, two Table partitions, alternate Queue or third Catalog operation, two writer epochs, one retained suffix per owner, split Catalog and combined Table decisions",
       "tasks": [
-        "test::write-lifecycle-model"
+        "test::write-lifecycle-model",
+        "test::catalog",
+        "test::direct-table-service",
+        "test::sql-sessions"
       ],
       "scenarios": [
         "Identical and conflicting tokens, Table and Queue contention, independent accounts, quota exhaustion, stale writer, disclosure after revocation, late cancellation and original counts after later insertion",
-        "Distinct tokens at equal partition positions, interleaved Catalog admission, interrupted rebuild from retained evidence in either order and conditional settlement after replacement stops"
+        "Distinct tokens at equal partition positions, interleaved Catalog admission, interrupted rebuild from retained evidence in either order and conditional settlement after replacement stops",
+        "Process death before and after append and during recovery, disk reopen between competing Table and Queue calls, prepared direct retries, current authorization and installed SQL reply loss on INSERT and DELETE before retry after reinsertion"
       ],
-      "limits": "Finite routing model with assumed durable owner records, complete inventory and serialized admission. The combined decision, account sequence and suffix rebuild are proposals. No disk ordering, installed SQL, general quota arithmetic, distributed authority or implementation refinement claim.",
+      "limits": "Finite routing model with assumed durable owner records, complete inventory and serialized admission. Component disk reopen and installed HTTP response loss have separate checks. No power loss, general quota arithmetic, distributed authority or exhaustive implementation refinement claim.",
       "model": "tests/verification/models/WriteRouting.tla",
       "qualification": "Requires exhausted profiles and named counterexamples. Recovery progress assumes weakly fair repair and execution with eventual availability. Preserve configurations, source identities and raw traces under .cache/verification/write-lifecycle-model/."
     },

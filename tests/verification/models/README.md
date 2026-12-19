@@ -460,9 +460,9 @@ counts and complete rejection from partial publication.
 Twenty safety profiles cover INSERT/UPDATE/DELETE/TRUNCATE under separate
 acceptance and candidate combined acceptance. TRUNCATE is a **proposed** atomic
 empty successor that preserves object/definition identity and advances the data
-frontier even when empty. It has no runtime adapter. Combined acceptance is also
-a proposal: this model does not claim a shared Catalog/Table commit is installed.
-Neither profile changes an executable contract or authorizes removing a sync.
+frontier even when empty. It has no runtime adapter. The combined profile
+abstracts one terminal Table decision. The routing adapter below exercises
+that path for staged inserts. The model alone cannot justify removing a sync.
 
 [WriteTokens.tla](WriteTokens.tla) independently explores two concurrent callers
 with identical versus conflicting requests, separate accounts/tokens, different
@@ -507,7 +507,7 @@ explained in [storage runtime](../../../docs/handbook/internals/storage-runtime.
 [WriteRouting.tla](WriteRouting.tla) and [its configuration](WriteRouting.cfg)
 ask whether a retry can select a second operation when concurrent proposals bind
 the same authenticated Catalog, principal, account and token. The write lifecycle
-task runs eight profiles each for split and candidate combined decisions. Two
+task runs eight profiles each for split and combined decisions. Two
 callers start with no receipts. Profiles select equal requests, conflicting
 Tables, Table versus Queue, distinct accounts, distinct tokens, a third Catalog
 operation, a one-operation quota or cancellation and disclosure races.
@@ -518,7 +518,7 @@ row model covers predicate evaluation and matched versus changed counts.
 The observer records durable decisions in execution order. Recovery sees only
 the records of each scanned owner. Split admission creates a pending Catalog
 entry. A worker commits the original operation and settles it separately.
-The candidate joins the Table effect to its acceptance and allocates the next
+The combined path joins the Table effect to its acceptance and allocates the next
 account ID under the same admission fence used by Catalog operations. Visibility
 of the directory can lag. A competing admission must wait for complete indexing.
 Replacement clears volatile state, fences the prior writer and rebuilds from an
@@ -530,8 +530,8 @@ losing proposal execution, original counts, writer epoch, current disclosure,
 terminal cancellation, quota, ordering, readiness and serialization. Using local positions
 collides across partitions. Treating an unavailable suffix as empty loses a
 durable winner. Allowing Queue admission between Table selection and append
-lets both requests win. These last three controls exercise proposed semantics
-without a corresponding installed crash point.
+lets both requests win. These last three controls mutate the model only.
+They do not inject those faults into a running node.
 Two separate Queue profiles check eventual directory readiness and settlement
 under weak fairness of recovery and execution after interruptions stop.
 Availability of the full inventory and current authority for repair are assumed.
@@ -553,6 +553,19 @@ lookup against ordered history, including continuation after each ID, charged
 operations and bytes, zero pending work, Table keys and values, and the Queue
 append receipt and cut. The [driver](write_lifecycle_model.py) uses fixed
 fixture expectations and retains the routing traces and results separately.
+
+Six additional schedules stage real requests, lose a Table or Catalog
+acknowledgement and reopen the disk-backed owners before a competing request.
+They check both Table and Queue winners, same-fingerprint retries, current
+authority, interleaved account IDs and operation quotas. A separate child
+process blocks in the WAL adapter before append, after durable append and on
+the first Table log read during reconstruction. The driver verifies each stop
+and kills the process. Fresh children verify absence and writer fencing before
+the append, then the original winner and exact charge after it. The Catalog package
+tests cover nonempty checkpoints, missing index pages, retirement and trim.
+The signed direct service checks prepared writes and revocation. The installed
+SQL proxy discards replies to combined inserts and deletes and compares counts
+after reinsertion. Reopening the local adapters does not simulate a power cut.
 
 The model assumes a serialized local decision, atomic durable records and a
 complete retained inventory. Account operations have unit cost. It abstracts
