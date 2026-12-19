@@ -490,7 +490,7 @@ pub const Request = struct {
             inline .kv, .kv_declaration, .document_declaration => |value| value.mutation(),
             .transaction => |value| value.mutation(),
             .record => |value| value != .read,
-            .client_token => |value| value == .bind,
+            .client_token => |value| value != .lookup,
             .client_progress => |value| value.mutation(),
             .initialize, .stage, .admit_saved, .commit_saved, .admit_ddl, .admit_rows, .admit_statement, .pin, .retain_history, .release, .flush => true,
             .operation => |value| value.command != .inspect,

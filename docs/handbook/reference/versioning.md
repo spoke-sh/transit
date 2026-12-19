@@ -110,7 +110,12 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`.
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+
+SQL client receipts require an account operation ID and explicit nullable
+Table outcome. Table roots require the client index field. Preserve the
+original installation and its matching build to recover previously accepted
+work. An incompatible definition rejects before execution.
 
 This definition includes bounded atomic row collections, loop continuation frames
 and cumulative read counters. Earlier application declarations and saved

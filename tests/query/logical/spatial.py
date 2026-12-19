@@ -13,7 +13,7 @@ from runner import capture
 from runner.paths import ROOT
 
 SEED = 0x17002026
-DEFINITION = bytes.fromhex("dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0")
+DEFINITION = bytes.fromhex("b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7")
 
 
 def bits(value):

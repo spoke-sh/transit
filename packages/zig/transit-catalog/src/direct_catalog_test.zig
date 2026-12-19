@@ -13048,3 +13048,123 @@ test "transaction batch execution publishes one workspace commit, replays lost r
         }
     }
 }
+fn stagedInsert(catalog: *D, access: *Access, name: []const u8, ordinal: u8, id: u8) !c.DirectClientToken.Binding {
+    var view = (try catalog.resolve(t.allocator, 1, try .init(name), access.policy())).?;
+    defer view.deinit();
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
+    var scratch: [4096]u8 = undefined;
+    const schema = view.table.declaration.schema.schema;
+    const wire_schema = try c.DirectTableProtocol.Binary.encode(alloc, try schema.encode(&scratch));
+    const binding: p.DataLifecycle.Binding = .{
+        .definition = p.Growth.current_definition,
+        .identity = .{ .scope = scope, .principal = 1, .operation = 100 + @as(u64, ordinal) },
+        .target = view.table.root.interpretation.object,
+        .action = .insert,
+        .expected_definition = view.table.root.interpretation,
+        .expected_data = null,
+        .intent = @splat(0),
+    };
+    const row: c.fuze.TableRow.Row = .{ .identity = try c.DirectTableProtocol.Rows.insertIdentity(binding.identity, 0), .cells = &.{.{ .value = .{ .atom = .{ .signed = id } } }} };
+    var work: c.DirectTableProtocol.Rows = .{
+        .binding = binding,
+        .interpretation = view.table.root.declared(),
+        .schema = wire_schema,
+        .changes = &.{.{ .insert = try c.DirectTableProtocol.Binary.encode(alloc, try row.encode(schema, &scratch)) }},
+        .ingestion = .point,
+    };
+    work.binding.intent = try work.digest(alloc);
+    var intent = try c.DirectTableIntent.create(t.allocator, connection, .{ .rows = work });
+    defer intent.deinit();
+    return .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(9), .token = @splat(ordinal) }, .fingerprint = @splat(ordinal), .intent = .{ .table = try c.DirectTableIntentStore.stage(catalog.data_objects, &intent, 1) } };
+}
+
+test "client token Table decision survives disk reopen, equal partition offsets and mixed paged history" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var access: Access = .{ .exclusive = true };
+    var first: c.DirectClientToken.Binding = undefined;
+    var pending: c.DirectClientToken.Binding = undefined;
+    for (0..3) |restart| {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        if (restart == 0) {
+            try catalog.initialize(access.policy());
+            const create = try creation(7, 1, "events");
+            const ddl = try tokenBinding(objects.objectStore(), 1, 1);
+            const bound = (try catalog.clientToken(.{ .bind = ddl }, access.policy())).?;
+            _ = try catalog.admit(create, access.policy());
+            try finishTableDdl(&catalog, &access, create.binding);
+            _ = try catalog.clientProgress(.{ .update = .{ .key = ddl.key, .expected = bound.position, .pending = false, .cancel = false, .record = null } }, access.policy());
+            const other = try creation(8, 2, "other");
+            _ = try catalog.admit(other, access.policy());
+            try finishTableDdl(&catalog, &access, other.binding);
+            pending = try tokenBinding(objects.objectStore(), 55, 2);
+            _ = try catalog.clientToken(.{ .bind = pending }, access.policy());
+            first = try stagedInsert(&catalog, &access, "events", 3, 3);
+            const before = catalog.store.root;
+            catalog.lose_table_reply = true;
+            try t.expectError(error.LostAcknowledgement, catalog.clientToken(.{ .commit_table = first }, access.policy()));
+            try t.expectEqualDeep(before, catalog.store.root);
+            continue;
+        }
+        const original = (try catalog.clientToken(.{ .lookup = first.key }, access.policy())).?;
+        try t.expectEqual(@as(u64, 3), original.operation_id);
+        try t.expectEqual(@as(u64, 1), original.table_result.?.committed.affected);
+        const frontier = try wal.tailLsn(original.position.partition);
+        try t.expectEqualDeep(original, (try catalog.clientToken(.{ .commit_table = first }, access.policy())).?);
+        try t.expectEqual(frontier, try wal.tailLsn(original.position.partition));
+        var other = pending;
+        other.key = first.key;
+        try t.expectError(error.ClientTokenConflict, catalog.clientToken(.{ .bind = other }, access.policy()));
+        var rival = first;
+        rival.key = pending.key;
+        try t.expectError(error.ClientTokenConflict, catalog.clientToken(.{ .commit_table = rival }, access.policy()));
+        if (restart == 1) {
+            for (4..13) |id| {
+                if (id == 7) {
+                    _ = try catalog.clientToken(.{ .bind = try tokenBinding(objects.objectStore(), 56, 7) }, access.policy());
+                    continue;
+                }
+                const insert = try stagedInsert(&catalog, &access, if (id == 4) "other" else "events", @intCast(id), if (id == 12) 3 else @intCast(id));
+                const before = catalog.store.root;
+                const committed = (try catalog.clientToken(.{ .commit_table = insert }, access.policy())).?;
+                try t.expectEqualDeep(before, catalog.store.root);
+                try t.expectEqual(@as(u64, id), committed.operation_id);
+                if (id == 4) {
+                    try t.expectEqual(original.position.next_lsn, committed.position.next_lsn);
+                    try t.expect(original.position.partition != committed.position.partition);
+                }
+                if (id == 12) try t.expectEqual(.duplicate_key, committed.table_result.?.rejected);
+            }
+        }
+        var after: ?u64 = null;
+        var expected: u64 = 1;
+        while (true) {
+            const page = try catalog.store.clientPage(.{ .scope = first.key.scope(), .after = after, .pending = false });
+            for (page.entries) |item| {
+                const state = item orelse break;
+                try t.expectEqual(expected, state.id());
+                try t.expectEqual(expected == 2 or expected == 7, state.pending);
+                try t.expectEqualDeep(state, (try catalog.store.clientOperation(first.key.scope(), expected)).?);
+                expected += 1;
+            }
+            after = page.next orelse break;
+        }
+        try t.expectEqual(@as(u64, 13), expected);
+        const usage = (try catalog.store.clientUsage(catalog.store.root, first.key)).?;
+        try t.expectEqual(@as(u64, 12), usage.operations);
+        try t.expectEqual(@as(u64, 12 * 4608), usage.bytes);
+        try t.expectEqual(@as(u64, 2), usage.pending);
+        catalog.options.client_token_quota = 12;
+        const refused = try stagedInsert(&catalog, &access, "events", 13, 13);
+        try t.expectError(error.ClientTokenCapacity, catalog.clientToken(.{ .commit_table = refused }, access.policy()));
+        try t.expectEqualDeep(original, (try catalog.clientToken(.{ .commit_table = first }, access.policy())).?);
+    }
+}

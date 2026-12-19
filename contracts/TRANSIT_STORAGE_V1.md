@@ -260,6 +260,26 @@ roots are mandatory; an earlier root cannot default these fields. The mandatory
 `live_rows` is zero. A root missing this field is incompatible, including an empty
 Table root; it cannot acquire an empty directory by default.
 
+The mandatory nullable `client_index` on a Table root carries the latest
+[combined client decision](DIRECT_TABLE_V1.md#durable-client-token-bindings)
+published by that partition. Only a fresh autocommit mutation or statement
+rejection can change it. The index records the exclusive decision LSN,
+partition-local count, Catalog-wide Table decision generation and four
+immutable page references. The directories hold terminal receipts by token
+digest, ordered operation keys, per-account charges and the latest decision
+per contributing partition. The receipt bytes use a little-endian u16 length
+including the prefix and up to 16 KiB total. The token digest addresses the
+first 2048 bytes. Subsequent parts use SHA-256 of
+`transit.table.receipt.part.v1`, a zero byte, the digest and a one-byte part
+number starting at one. These pages are durable before the owning frame.
+
+Maintenance, checkpoint and retirement preserve the index. Cold recovery scans
+the paged stable object inventory, recovers each Table and selects the highest
+generation. The sum of local counts must equal that generation. Check every
+owner cut and ordered receipt against its token and account, including conflicts
+with Catalog decisions. Missing coverage blocks readiness. A resident hint
+includes the Table generation separately from the Catalog LSN.
+
 A declaration object contains `TDECL001` at `0..8`, mandatory shared definition
 bytes at `8..40`, then six little-endian `u64` identities (realm, resource,
 catalog, branch, object, definition revision), a `u64` flags word (bit 0:

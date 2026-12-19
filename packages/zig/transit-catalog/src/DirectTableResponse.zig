@@ -386,7 +386,8 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
                 try value.validate();
                 try command.key().requireSame(value.binding.key);
                 if (command == .bind) try value.binding.retry(command.bind);
-            } else if (command == .bind) return error.InvalidTableResponse;
+                if (command == .commit_table) try value.binding.retry(command.commit_table);
+            } else if (command != .lookup) return error.InvalidTableResponse;
         },
         .storage => |value| try storage(request.connection, request.action.storage.object, request.action.storage.pending_limit, value),
         .flush => |value| {

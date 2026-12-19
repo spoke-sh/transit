@@ -1001,7 +1001,7 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     };
     const is_newly_bound = std.meta.eql(receipt.binding.intent, reference);
     if (newly_bound) |flag| flag.* = is_newly_bound;
-    operation.* = receipt.position.next_lsn;
+    operation.* = receipt.operation_id;
     if (wake) self.notify();
     const state = c.DirectClientToken.Progress.initial(receipt);
     _ = try self.execution.operationFromState(state);
@@ -1379,7 +1379,7 @@ fn bindTransactionFenced(
         }
         return err;
     };
-    operation.* = receipt.position.next_lsn;
+    operation.* = receipt.operation_id;
     var source = try observer.source();
     const state = try self.available(observer, deadline, g.Client.Source.operation, .{ &source, operation.*.? });
     const result = try self.available(observer, deadline, g.TransactionWork.advance, .{ control, state, false });

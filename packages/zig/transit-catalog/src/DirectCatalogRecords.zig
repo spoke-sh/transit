@@ -281,7 +281,7 @@ pub const Record = struct {
             },
             .client_token => |value| {
                 try value.validate();
-                if (position == 0 or !value.receipt.binding.key.connection.matches(self.root.configuration) or value.revision.partition != self.root.configuration.partition or value.revision.next_lsn != self.root.next_lsn) return error.InvalidDirectCatalogHistory;
+                if (value.receipt.table_result != null or position == 0 or !value.receipt.binding.key.connection.matches(self.root.configuration) or value.revision.partition != self.root.configuration.partition or value.revision.next_lsn != self.root.next_lsn) return error.InvalidDirectCatalogHistory;
             },
             .resource => |value| {
                 try value.validate();
