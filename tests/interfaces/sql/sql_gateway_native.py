@@ -44,6 +44,7 @@ def run(node, catalog, gateway):
         capacity_repeats = 0
         foreground_binding = foreground_receipt = foreground_saved = foreground_result = None
         foreground_repeats = 0
+        catalog_winners = {}
         sends = turns = table_calls = 0
         upstream_calls = 0
         failures = []
@@ -84,6 +85,18 @@ def run(node, catalog, gateway):
                 try:
                     request = json.loads(body)
                     saved_request = request.get('action', {}).get('commit_saved') if self.path == '/table/v1' else None
+                    combined = request.get('action', {}).get('client_token', {}).get('commit_table') if self.path == '/table/v1' else None
+                    if combined and armed in ('settlement', 'foreground-before', 'foreground-after'):
+                        # Pending and settlement faults require a split winner.
+                        # Let a signed caller bind the same staged intent first.
+                        # Forward the original combined request unmodified.
+                        path = root/'competing-binding.json'
+                        path.write_text(json.dumps(combined))
+                        try:
+                            winner = call(gateway, 'competing-bind')
+                        finally:
+                            path.unlink()
+                        catalog_winners[armed] = winner['operation']
                     if armed == 'foreground-before' and saved_request:
                         # A storage epoch fence can refuse a private candidate
                         # after the SQL token was accepted, before Table commit.
@@ -105,6 +118,14 @@ def run(node, catalog, gateway):
                         saved = action.get('commit_saved')
                         binding = action.get('client_token', {}).get('bind')
                         settlement = action.get('client_progress', {}).get('update')
+                        if status == 200 and combined:
+                            receipt = json.loads(data)['result']['client_token']
+                            assert receipt['binding'] == combined
+                            if armed in catalog_winners:
+                                assert receipt['table_result'] is None
+                                assert int(receipt['operation_id']) == catalog_winners[armed]
+                            else:
+                                assert receipt['table_result']['committed']['position'] == receipt['position']
                         if status == 200 and binding and armed in ('foreground-before', 'foreground-after'):
                             assert foreground_binding is None, 'Foreground recovery admitted a second SQL token'
                             foreground_binding = binding
@@ -124,17 +145,17 @@ def run(node, catalog, gateway):
                             foreground_result = json.loads(data)['result']
                             armed = None
                             data, status = b'{"err":"Conflict"}', 409
-                        if status == 200 and binding and 'table' in binding['intent']:
+                        if status == 200 and combined:
                             if capacity_armed:
                                 # Acceptance happened, but its response looks
                                 # temporarily unavailable. The runtime may only
                                 # repeat this exact frozen binding and token.
-                                capacity_binding = binding
+                                capacity_binding = combined
                                 capacity_receipt = json.loads(data)['result']['client_token']
                                 capacity_armed = False
                                 status, data = 503, b'{"err":"HttpCapacity"}'
-                            elif capacity_binding is not None and binding['key'] == capacity_binding['key']:
-                                assert binding == capacity_binding
+                            elif capacity_binding is not None and combined['key'] == capacity_binding['key']:
+                                assert combined == capacity_binding
                                 assert json.loads(data)['result']['client_token'] == capacity_receipt
                                 capacity_repeats += 1
                         if status == 200 and operation and committed and operation['binding'] == committed[0]:
@@ -150,7 +171,7 @@ def run(node, catalog, gateway):
                             assert json.loads(data)['result'] == committed[1]
                             recovered = True
                             saved_recoveries += 1
-                        if status == 200 and armed == 'admission' and 'bind' in action.get('client_token', {}):
+                        if status == 200 and armed == 'admission' and (binding or combined):
                             result = json.loads(data)
                             accepted = result['result']['client_token']
                             armed = None
@@ -260,7 +281,7 @@ def run(node, catalog, gateway):
             call(gateway, 'enqueue', 2, sql, fail=True)
             assert armed is None and accepted
             created = call(gateway, 'enqueue', 2, sql)
-            assert created['operation'] == int(accepted['position']['next_lsn'])
+            assert created['operation'] == int(accepted['operation_id'])
             call(gateway, 'enqueue', 2, sql+' ', fail=True)
             assert call(gateway, 'status', created['operation'])['summary'] == 'none'
             assert call(gateway, 'replace')['stale_rejected']
@@ -297,10 +318,11 @@ def run(node, catalog, gateway):
             assert result['pending'] is False, result
             armed = 'admission'
             uncertain = call(gateway, 'runtime-uncertain', 'UPDATE wire_data SET value = 21 WHERE id = 2')
-            assert armed is None and uncertain == dict(uncertain_bind_recovered=True, pending=False), uncertain
+            assert armed is None and uncertain == dict(uncertain_decision_recovered=True, pending=False), uncertain
             armed = 'settlement'
             settled = call(gateway, 'runtime-settlement', 'UPDATE wire_data SET value = 21 WHERE id = 2')
             assert armed is None and settled['pending'] is False, settled
+            assert settled['operation'] == catalog_winners['settlement']
             assert (settled['outcome']['state'], settled['outcome']['matched'], settled['outcome']['changed']) == ('applied', 1, 0), settled
             for boundary, value in (('before', 22), ('after', 21)):
                 foreground_binding = foreground_receipt = foreground_saved = foreground_result = None
@@ -309,7 +331,7 @@ def run(node, catalog, gateway):
                 result = call(gateway, 'runtime-settlement', f'UPDATE wire_data SET value = {value} WHERE id = 2')
                 assert armed is None and foreground_binding and foreground_saved and foreground_result
                 assert foreground_binding['intent']['table'] == foreground_saved
-                assert result['operation'] == int(foreground_receipt['position']['next_lsn'])
+                assert result['operation'] == int(foreground_receipt['operation_id']) == catalog_winners['foreground-'+boundary]
                 assert (result['outcome']['state'], result['outcome']['matched'], result['outcome']['changed']) == ('applied', 1, 1), result
                 assert result['pending'] is False and foreground_repeats >= 1, result
                 assert call(gateway, 'read', 'mysql', 'SELECT value FROM wire_data WHERE id = ?', 2)['rows'] == [[value]]
@@ -363,7 +385,8 @@ def run(node, catalog, gateway):
                                   framing=framing, exact_capacity_retries=capacity_repeats, cleanup_cancelled_and_joined=True,
                                   workload_recovery=workload_recovered, workload_process_deaths=2,
                                   settled_idle_upstream_requests=idle_requests,
-                                  lost_foreground_bind_recovered=True, lost_settlement_reply_recovered=True,
+                                  lost_table_decision_recovered=True, lost_settlement_reply_recovered=True,
+                                  competing_catalog_winners=len(catalog_winners),
                                   foreground_conflicts_recovered_before_and_after_commit=True,
                                   station_sends=sends, station_turns=turns,
                                   table_requests=table_calls, seconds=round(time.monotonic()-started, 3))))

@@ -38,6 +38,8 @@ class Boundary:
         (fixture.root / 'node-proxy.json').write_text(json.dumps([str(wrapper)]))
 
     def pause(self):
+        # The typed SQL fault host first lets a signed Catalog bind win
+        # eligible Table writes. Only the split winner can remain pending.
         self.observed.unlink(missing_ok=True)
         self.blocked.touch(mode=0o600)
 
