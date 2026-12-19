@@ -78,7 +78,7 @@ disclosure from cached data. Local destruction does not release the durable pin.
 
 ### Durable client-token bindings
 
-`client_token` supports `lookup` and `bind` through the signed direct route.
+`client_token` supports `lookup`, `bind` and `commit_table` through the signed direct route.
 `DirectClientToken.Key` requires the current `definition`, exact `connection`, a
 nonzero 32-byte `account` label and a 16-byte `token`. The identity is scoped by
 catalog and authenticated principal, then account and token. Account is a
@@ -99,22 +99,33 @@ descriptors and external-owner records.
 The first accepted binding wins. A concurrent or repeated bind with the same key
 and fingerprint returns the original receipt, even if the proposal has a
 different operation ID or snapshot basis. Dispatch only the returned reference.
-A different fingerprint conflicts. The response is an optional receipt containing
-the original binding, catalog `position` and mandatory nullable `coordination`;
-successful `bind` always returns a
-receipt. `lookup` returns null for absence and never admits or executes data.
-Lookup requires current CONNECT; existing-reference disclosure also requires
-current rights for the original operation, including on exact retries and
-after response buffering.
+A different fingerprint conflicts. Lookup requires current CONNECT and current
+original-operation rights before disclosing a receipt, including after buffering.
+Lookup never dispatches work. It returns null only on observed absence.
 
-Token acceptance is separate from data admission, execution and completion. Its
-position is a catalog WAL position, not the Table commit position. Save the key
-and fingerprint before attempting a bind. After a lost reply, explicitly look up
-the key or repeat the binding attempt. Absence cannot rule out an in-flight
-acceptance. Never dispatch a losing proposal, substitute a fresh token to resolve
-uncertainty, or infer data success from a token receipt. Resume `admit_saved` and
-`operation` using the recovered intent; their outcome and current authorization
-remain authoritative.
+Every receipt requires `binding`, `operation_id`, `position`, nullable
+`coordination` and nullable `table_result`. The positive account operation ID
+increases across owners and roles under the Catalog admission fence. Each new
+binding takes the account's accepted operation count plus one. Exhaustion
+refuses new work. The frozen data operation retains its own identity.
+
+- `bind` accepts a new binding in the Catalog WAL. Its position names that
+  acceptance and `table_result` is null. Execute or resume only the accepted
+  intent. Its data owner establishes completion separately.
+- `commit_table` takes the same binding shape for a fully staged, single-partition
+  Table insert, update or delete. Under exclusive local Catalog access, the
+  owner verifies the saved work and decides the token and DML in one Table WAL
+  append. Its position names that decision. The result is `committed` with
+  the original position, matched, affected and live row counts, or `rejected`
+  with the original statement rejection reason. No pending entry is created.
+  A previously observed data identity cannot acquire a new token this way.
+
+Both commands return an existing winner unchanged, including its original
+decision kind. A successful response always contains a receipt. Save the key
+and fingerprint before attempting either command. After a lost reply look up
+the same key or repeat the exact request. Absence cannot rule out an in-flight
+acceptance. A staged intent alone does not accept work. An uncertain append
+requires owner recovery before competing admission or an absence answer.
 
 The paged directory stores one immutable receipt per token. There is no expiry,
 deletion or replacement operation. `DirectCatalog.Options.client_token_quota`
@@ -398,11 +409,12 @@ there is no inferred partition or default. Retained Catalog history roots the
 accepted selection's index pages, including those exceeding the resident cache.
 
 `client_progress.inspect` selects a token; `operation` selects its immutable
-Catalog acceptance ID within an exact account/connection scope. `list` returns
+account operation ID within an exact connection scope. `list` returns
 at most eight entries and an optional increasing numeric cursor, selecting all
 or pending entries. The original receipt never changes. Each `Progress` has an
-independent Catalog `revision`, `pending`, sticky `cancel` and optional immutable
-record reference. `update` compares the expected revision. An exact repeated
+typed owner `revision`, `pending`, sticky `cancel` and optional immutable
+record reference. A combined Table decision starts settled with its Table
+position as revision and never accepts progress edits. `update` compares the expected revision. An exact repeated
 update returns its existing state, including after a lost reply. A stale changed
 update conflicts; settled work cannot become pending and cancellation cannot be
 cleared. Table, log declaration, workload, name and namespace settlement requires
@@ -769,8 +781,10 @@ lease is an incompatible saved request, not an implicit single-fence form.
 original row-operation state. INSERT/UPDATE/DELETE evaluate their frozen work and
 publish state, indexes and outcome in one Table WAL append. There is no
 intermediate Table admission record. Repeating the exact request returns the
-original outcome; changed work conflicts. Token acceptance and recovery-index
-settlement remain separate Catalog transitions. DDL is excluded from this action.
+original outcome. Changed work conflicts. This action does not bind a token.
+An existing Catalog binding still needs its separate settlement. Use
+[`client_token.commit_table`](#durable-client-token-bindings) to accept a token
+with the terminal DML decision. DDL is excluded from both actions.
 
 Catalog roots require all token, operation, pending and account directories and
 counters. The shared definition rejects superseded layouts before execution;

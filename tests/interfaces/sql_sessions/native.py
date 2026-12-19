@@ -268,6 +268,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     insert_token = list(os.urandom(16))
     if faults is not None:
         before_commit_losses = faults.commit_reply_losses
+        before_split = faults.split_table_writes
         faults.fail_commit_once = True
     inserted = first.execute('INSERT INTO native_sessions VALUES (1, 170141183460469231731687303715884105727)', insert_token)['operation']
     submitted = inserted
@@ -276,6 +277,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     assert inserted['identity'] == submitted['identity'] and inserted['matched'] == inserted['changed'] == 1, inserted
     if faults is not None:
         assert faults.commit_reply_losses == before_commit_losses + 1
+        assert tuple(insert_token) in faults.table_receipts
         print(json.dumps(dict(profile='native_sql_lost_commit_reply', original_commit_reply_lost=True,
                               original_identity_retained=True, matched=1, changed=1)), flush=True)
     one = first.execute('SELECT * FROM native_sessions')['batch']
@@ -296,15 +298,29 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
         outcome = first.execute(sql, token)['operation']
         assert outcome['phase'] == 'terminal' and outcome['outcome'] == 'applied', outcome
         assert (outcome['matched'], outcome['changed']) == (matched, changed), outcome
+        if faults is not None:
+            _, position, result = faults.table_receipts[tuple(token)]
+            saved = result['committed']
+            assert saved['position'] == position
+            assert (saved['matched'], saved['affected']) == (matched, changed)
         return token, outcome
     completed('INSERT INTO native_sessions VALUES (2, 20)', 1, 1)
     completed('UPDATE native_sessions SET value = 21 WHERE id = 2', 1, 1)
     completed('UPDATE native_sessions SET value = 21 WHERE id = 2', 1, 0)
+    if faults is not None:
+        faults.fail_commit_once = True
     deleted_token, deleted = completed('DELETE FROM native_sessions WHERE id = 2', 1, 1)
     completed('DELETE FROM native_sessions WHERE id = 2', 0, 0)
     completed('INSERT INTO native_sessions VALUES (2, 22)', 1, 1)
     original = second.execute('DELETE FROM native_sessions WHERE id = 2', deleted_token)['operation']
     assert original == deleted, (original, deleted)
+    late = second.call(dict(cancel=dict(operation=deleted['identity'])))['operation']
+    assert late == deleted, (late, deleted)
+    if faults is not None:
+        assert faults.commit_reply_losses == before_commit_losses + 2
+        assert faults.split_table_writes == before_split
+        print(json.dumps(dict(profile='native_sql_lost_delete_reply', lost=True, counts_retained=True,
+                              split_binds=0)), flush=True)
     retained = first.execute('SELECT value FROM native_sessions WHERE id = 2')['batch']
     assert retained['complete'] and retained['rows'] == [[(b'\x03' + (22).to_bytes(16, 'little', signed=True)).hex()]], retained
     first.call(dict(close_result=retained['cursor']))

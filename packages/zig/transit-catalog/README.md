@@ -432,10 +432,13 @@ operation implicitly. Leave it null to acquire the epoch before signing.
 `DirectClientToken.bind` records an account/token's original staged Table intent
 in the catalog WAL; `lookup` recovers it after a lost reply. Matching fingerprint
 retries return the first accepted intent under current rights. Binding does not
-admit or execute data. See the
+admit or execute data. For single-partition autocommit DML,
+`DirectClientToken.commitTable` accepts the original token and terminal Table
+result in one partition decision. Both paths share an account operation
+sequence and quota. See the
 [token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
-for identity, quota and uncertainty rules. SQL account recovery uses these
-Catalog records independently of Station.
+for identity, quota and uncertainty rules. SQL account recovery uses both
+receipt owners independently of Station.
 
 ### Protected Document sources
 

@@ -867,6 +867,8 @@ pub fn cancel(self: *Self, observer: *g.Client, id: u64) !void {
     try self.fence(observer);
     var source = try observer.source();
     const state = try source.operation(id);
+    // A late cancel cannot replace an immutable Table decision.
+    if (state.receipt.table_result != null) return;
     defer if (state.receipt.binding.intent == .external) self.notifyExternal() else self.notify();
     if (state.receipt.binding.intent == .transaction_call) {
         _ = try g.TransactionWork.advance(source.direct(state), state, true);
@@ -987,7 +989,15 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     if (acceptance_possible) |flag| flag.* = true;
     // A lost bind response can leave work accepted even without an observed ID.
     errdefer self.notify();
-    const receipt = self.available(observer, deadline, c.DirectClientToken.bind, .{ table.*, binding }) catch |err| {
+    const combined = reference == .table and switch (reference.table.binding.action) {
+        .insert, .update, .delete => true,
+        else => false,
+    };
+    const admission = if (combined)
+        self.available(observer, deadline, c.DirectClientToken.commitTable, .{ table.*, binding })
+    else
+        self.available(observer, deadline, c.DirectClientToken.bind, .{ table.*, binding });
+    const receipt = admission catch |err| {
         // A concurrent first submission may have won after the initial lookup.
         // Reconcile only the same token; never invent a new operation.
         if (observer.transport.contended(err)) {
@@ -1001,9 +1011,14 @@ fn admitWithWake(self: *Self, allocator: std.mem.Allocator, observer: *g.Client,
     };
     const is_newly_bound = std.meta.eql(receipt.binding.intent, reference);
     if (newly_bound) |flag| flag.* = is_newly_bound;
-    operation.* = receipt.position.next_lsn;
-    if (wake) self.notify();
-    const state = c.DirectClientToken.Progress.initial(receipt);
+    operation.* = receipt.operation_id;
+    // A Catalog binding can win between staging and the combined call.
+    // Its progress may already have advanced or settled.
+    const state = if (combined and receipt.table_result == null)
+        (try self.available(observer, deadline, Self.lookupState, .{ observer, nonce, expected_fingerprint })) orelse return error.InvalidTableResponse
+    else
+        c.DirectClientToken.Progress.initial(receipt);
+    if (wake and state.pending) self.notify();
     _ = try self.execution.operationFromState(state);
     if (is_newly_bound and intent == .workload) {
         if (retained_workload) |slot| {
@@ -1100,6 +1115,7 @@ fn requireRoute(state: c.DirectClientToken.Progress, table: *c.DirectTableClient
 }
 fn foreground(self: *Self, observer: *g.Client, table: *c.DirectTableClient, state: c.DirectClientToken.Progress, deadline: Deadline, retained_kv: ?*const c.DirectKVIntent) !?g.Terminal {
     const intent = state.receipt.binding.intent;
+    if (state.receipt.table_result != null) return try g.Terminal.fromTableReceipt(state.receipt);
     if (!state.pending or state.cancel) return null;
     if (intent == .kv and intent.kv.kind != .ddl) {
         try deadline.check(self.io);
@@ -1276,6 +1292,7 @@ pub fn status(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, ta
     try requireRoute(state, table, namespace);
     if (intent == .workload) return g.WorkloadOperations.status(table.*, state);
     if (intent == .transaction_call) return g.TransactionWork.status(table.*, state);
+    if (state.receipt.table_result != null) return self.project(state, try g.Terminal.fromTableReceipt(state.receipt), null);
     const response = try intent.operation(table.*, .inspect, 1);
     defer response.deinit();
     var outcome = try g.Terminal.fromReference(intent, response.value.result);
@@ -1379,7 +1396,7 @@ fn bindTransactionFenced(
         }
         return err;
     };
-    operation.* = receipt.position.next_lsn;
+    operation.* = receipt.operation_id;
     var source = try observer.source();
     const state = try self.available(observer, deadline, g.Client.Source.operation, .{ &source, operation.*.? });
     const result = try self.available(observer, deadline, g.TransactionWork.advance, .{ control, state, false });

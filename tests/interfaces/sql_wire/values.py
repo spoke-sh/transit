@@ -42,18 +42,25 @@ def run(postgres,mysql_options,controls,inventory):
     added = [entry for entry in inventory() if entry['id'] not in existing]
     assert len(added) == 1, added
     operation = added[0]['id']
-    # Settlement observes the original Catalog identity after the client wait.
+    # Observe the account operation independently of the Table WAL position.
     # Its separate bounded deadline neither extends that wait nor resends SQL.
     deadline = time.monotonic()+270
     next_report = 0
     while True:
         status = controls('status',operation)
-        assert status['operation']['receipt']['position']['next_lsn'] == operation, status
+        receipt = status['operation']['receipt']
+        assert receipt['operation_id'] == operation, status
+        assert not status['operation']['pending'] and receipt['table_result'] is not None, status
+        committed = receipt['table_result']['committed']
+        assert committed['position'] == receipt['position'], status
+        assert (committed['matched'], committed['affected']) == (1, 1), status
         if status['terminal'] is not None:
             terminal = status['terminal']
             binding = status['operation']['receipt']['binding']['intent']['table']['binding']
             assert terminal['operation'] == binding['identity']['operation'], status
             assert terminal['state'] == 'applied' and terminal['matched'] == terminal['changed'] == 1, status
+            assert controls('cancel', operation) == status['operation']
+            assert controls('status', operation) == status
             break
         if time.monotonic() >= next_report:
             print(json.dumps(dict(profile='database_wire_large_row',phase='observing',seconds=round(time.monotonic()-started,3),operation=status['operation'])),flush=True)

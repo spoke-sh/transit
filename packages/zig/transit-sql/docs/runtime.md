@@ -1,13 +1,14 @@
 # Database-owned SQL execution
 
 An account fixes its identity, database principal, one Catalog and up to eight
-namespace/role bindings within that Catalog. Catalog positions identify its SQL
-operations; independent catalogs cannot share this operation-number domain.
+namespace/role bindings within that Catalog. A positive account sequence orders
+its SQL operations across Catalog and Table partitions. The owner's position
+identifies the durable record within its own partition.
 SQL operation IDs and underlying data-operation IDs are distinct. The original
 accepted reference binds them; neither is reconstructed from SQL during recovery.
 
 `DatabaseRuntime.admit` validates and stages the complete frozen intent before
-`DirectClientToken.bind` accepts its account, token and request fingerprint.
+admission binds its account, token and request fingerprint.
 The first accepted reference wins. An identical token retry observes that
 reference before preparation; a conflicting fingerprint rejects. A missing
 reply leaves acceptance uncertain and requires inspection of that same token.
@@ -20,7 +21,8 @@ it never submits SQL as new work. Retained quota refusals, changed definitions
 and authorization denial do not enter this availability retry. Exhaustion keeps
 the original uncertainty and recovery identity.
 
-Catalog owns the paged token, operation and pending indexes. Pending enumeration
+Catalog merges two paged operation indexes under one admission fence.
+Combined Table writes have terminal receipts. Only Catalog decisions can be pending. Pending enumeration
 reads eight entries per route and keeps at most 64 candidates for the account's
 eight routes. Terminal history does not determine resident memory. A CAS update
 records cancellation or removes settled work from the pending index. Cancellation
@@ -29,8 +31,8 @@ operation requires its owner's actual terminal observation; cached counts do not
 authorize disclosure or manufacture success.
 
 The account's operation, byte and pending budgets are fixed by its first
-accepted binding. New acceptance checks and charges them in the same Catalog
-WAL transition. A Table operation reserves 4608 bytes of account recovery content;
+accepted binding. Each owner checks the combined usage before acceptance and
+records its own charge in the accepting WAL transition. A Table operation reserves 4608 bytes of account recovery content;
 complete data intent bytes have their separate `intent_bytes` bound and storage
 owner. Stream/Queue workload operations additionally charge their complete frozen
 body to the account's recovery-byte budget; native payload/result storage keeps
@@ -48,21 +50,15 @@ execution and disclosure; changing activation requires exclusive access.
 Current authorization remains independent of this execution fence. A saved
 record, local file or generation number never grants database access.
 
-Single-partition DML uses `commit_saved`: the partition evaluates the complete
-frozen intent and publishes its rows, indexes and outcome in one `TWAL1` append.
-`commit_saved` resolves an original receipt before execution, so ordinary DML
-recovery calls it directly without an additional pre-commit inspection request.
-`DatabaseRuntime.submit` and the synchronous wire execution path attempt that
-same operation in the submitting request, within the existing statement and
-native request budgets. A successful foreground response projects the freshly
-authorized owner outcome directly, without waiting for background enumeration
-or another status RPC. The pending record supplies the original frozen reference
-and current cancellation state. Foreground completion also attempts the Catalog
-pending-index settlement. A failed or lost settlement reply preserves the known
-terminal outcome and schedules recovery of the original token. Per-token
-scheduling claims prevent background execution from racing its foreground owner;
-these bounded in-memory stripes carry no durable authority. Concurrent identical
-tokens still converge through Catalog, and replacement needs no old claim.
+Single-partition autocommit DML uses `DirectClientToken.commitTable`.
+The Table evaluates the frozen intent and publishes the token, rows, indexes
+and terminal outcome in one `TWAL1` append. A rejection retains its reason.
+The caller projects the authorized receipt directly. A retry under the same
+token observes the same result, even after a later change to the row. An
+already accepted Catalog binding retains its original execution path. Its
+pending record supplies the frozen reference to `commit_saved` and tracks
+cancellation and settlement.
+
 Per-table-object scheduling stripes also serialize concurrent foreground DML
 admissions on the same table and refresh `UPDATE`/`DELETE` frontier metadata
 when an earlier writer on that stripe advances the table LSN after preparation.
@@ -105,12 +101,10 @@ Foreground activation failures withdraw readiness and notify the same recovery
 owner. A settled account's health observation is not a cached permission grant;
 foreground execution and buffered disclosure still require current authority.
 
-There is no intermediate Table admission record on this path. Catalog token
-acceptance and pending-index settlement are separate durable decisions; this
-is not a claim that an entire SQL request performs only one network request or
-one WAL append across all owners. DDL and cancelled work retain their explicit
-owner transitions. Lost replies recover the original owner outcome before any
-further execution.
+The single decision counts Table WAL acceptance. Intent staging, durable
+publication of new immutable objects, network requests and physical syncs
+have independent costs. DDL and explicit transactions retain their own
+admission and settlement rules.
 
 Interactive Table transactions use `TransactionWork` and the same Catalog token
 and pending directories. A caller command reserves 37,376 bytes for its frozen

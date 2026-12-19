@@ -67,7 +67,7 @@ fn enqueue(init: std.process.Init, caller: *gateway.Client, config: Config, numb
     defer intent.deinit();
     const reference = try intent.stage(table, config.binding.namespace, caller.execution.configuration.account);
     const receipt = try c.DirectClientToken.bind(table, .{ .key = .{ .definition = native.current_definition, .connection = table.connection, .account = caller.execution.configuration.account, .token = nonce }, .fingerprint = fingerprint, .intent = reference, .budget = caller.execution.configuration.budget(caller.execution.configuration.reservation()) });
-    return receipt.position.next_lsn;
+    return receipt.operation_id;
 }
 fn drain(runtime: *gateway.DatabaseRuntime, caller: *gateway.Client) !void {
     for (0..1000) |_| {
@@ -371,6 +371,17 @@ pub fn main(init: std.process.Init) !void {
     var registry = try execution(config);
     registry.configuration.bindings = &.{config.binding};
     var caller = try client(&wire, registry, config);
+    if (std.mem.eql(u8, mode, "competing-bind")) {
+        // The proxy paused the combined call after staging. A separate signed
+        // caller can win the same token on the ordinary Catalog bind path.
+        const bytes = try support.loadBytes(init, directory, "competing-binding.json", 65536);
+        defer init.gpa.free(bytes);
+        const binding = try p.Json.parseFromSlice(c.DirectClientToken.Binding, init.gpa, bytes);
+        defer binding.deinit();
+        const receipt = try c.DirectClientToken.bind(caller.table(config.binding), binding.value);
+        if (receipt.table_result != null or !std.meta.eql(binding.value, receipt.binding)) return error.MissingCatalogWinner;
+        return support.print(init, .{ .operation = receipt.operation_id });
+    }
     if (std.mem.eql(u8, mode, "source-pin-status")) {
         const sources = try support.load([]const gateway.Configuration.Source, init, directory, "session-sources.json");
         const dir = try std.Io.Dir.cwd().openDir(init.io, directory, .{});
@@ -535,8 +546,8 @@ pub fn main(init: std.process.Init) !void {
         if (std.mem.eql(u8, mode, "runtime-uncertain")) {
             const token: [16]u8 = @splat(91);
             if (runtime.submit(init.gpa, &observer, &table, &statement, &.{}, token, @splat(0), deadline, &operation)) |_| return error.MissingBindFault else |_| {}
-            // No explicit resume/notify: the failed foreground bind must wake
-            // its owner, even when the caller never observed an operation ID.
+            // The combined request lost its reply. Resolve the durable Table
+            // outcome by the original token without an observed operation ID.
             var source = try observer.source();
             while (true) {
                 try deadline.check(init.io);
@@ -544,7 +555,8 @@ pub fn main(init: std.process.Init) !void {
                     if (!state.pending) {
                         const status = try runtime.status(init.gpa, &observer, &table, config.binding.namespace, state.id());
                         if (status.phase != .terminal or status.outcome != .applied or status.matched != 1 or status.changed != 0) return error.OriginalOutcomeMissing;
-                        return support.print(init, .{ .uncertain_bind_recovered = true, .pending = false });
+                        if (state.receipt.table_result == null) return error.MissingTableDecision;
+                        return support.print(init, .{ .uncertain_decision_recovered = true, .pending = false });
                     }
                 }
                 try init.io.sleep(.fromMilliseconds(2), .awake);

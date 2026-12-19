@@ -52,12 +52,13 @@ computation. This section describes autocommit; supported
 accepted-work and recovery boundaries. Automatic cross-build history migration
 is excluded.
 
-The participants are a transient session, a database account recovery worker,
-`DirectCatalog` and the Table partition owner. The session freezes a complete
-intent and stages it before the Catalog binds `(account, client token)` to an
-immutable intent and acceptance LSN. Paged all-operation and pending directories
-bound recovery memory independently of retained history. Compare-and-set progress
-records cancellation and completion without changing the original receipt.
+The session freezes and stages the complete intent. Under the local Catalog
+fence, one account operation ID orders each accepted token across owners.
+Eligible single-partition Table writes accept the binding and terminal result
+in the same decision. Other operations can remain pending after Catalog
+acceptance. Paged directories bound recovery memory, and compare-and-set
+progress preserves the original pending operation through cancellation.
+
 [`DatabaseRuntime`](../../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
 owns recovery outside socket tasks; the [runtime contract](../../../packages/zig/transit-sql/docs/runtime.md)
 describes identities, quotas and generation fencing.
@@ -65,7 +66,8 @@ describes identities, quotas and generation fencing.
 ```mermaid
 flowchart LR
     Socket[Authenticated SQL execution] --> Intent[Stage complete frozen intent]
-    Intent --> Accept[Catalog token acceptance]
+    Intent -->|Single-partition Table DML| Evidence
+    Intent -->|Separate admission| Accept[Catalog token acceptance]
     Accept --> Commit[Inspect or commit original partition operation]
     Commit --> Evidence[Original Table terminal outcome]
     Evidence --> Rights[Current disclosure authorization]
@@ -80,11 +82,12 @@ Losing permission can hide a committed result without undoing it. Dispatching an
 unbound intent, accepting a stale activation or reporting cached unauthorized
 counts would falsify these claims.
 
-A first `commit_saved` DML request commits mutation and terminal outcome in one
-partition WAL append, including a no-op update. Recovery inspects the same
-operation after a lost reply. Catalog token acceptance and progress settlement
-are separate control writes: one data commit does not mean one HTTP request for
-the entire SQL statement or one transaction spanning the Catalog and partition.
+The Table decision retains the original matched and changed counts even for
+a no-op update. The same decision advances the Table token directory without
+advancing the Catalog LSN. Each resident therefore checks the Table generation
+as well. A lost reply can be resolved by token before the caller knows the
+operation ID. One WAL decision can require multiple network requests and
+physical syncs.
 
 The protocol cycle has a separate admission boundary. PostgreSQL buffers one
 write execution through a valid Sync and rejects a second execution or write
@@ -256,7 +259,7 @@ flowchart LR
   Native --> Registry
   Registry --> Session[Session: settings, prepared handles, cursor]
   Session --> Read[Authorized Fuze snapshot execution]
-  Session --> Account[Catalog operation history and recovery]
+  Session --> Account[Account operation history and recovery]
   Account --> Catalog[Catalog and Table owner]
   Account --> Query[Captured Query owner]
   Account --> Settings[Configuration owner]

@@ -265,7 +265,7 @@ def run(cli, node, host, board, gateway, *, bundle=None):
                 assert remaining > 0, ('Original SQL operation did not complete', original)
                 observed = json.loads(call([*gateway, 'control', control, 'status', str(original)],
                     timeout=remaining, retry_observation=True))
-                assert observed['operation']['receipt']['position']['next_lsn'] == original, observed
+                assert observed['operation']['receipt']['operation_id'] == original, observed
                 if observed['terminal'] is not None:
                     terminal = observed['terminal']
                     binding = observed['operation']['receipt']['binding']['intent']['table']['binding']
@@ -367,7 +367,7 @@ def run(cli, node, host, board, gateway, *, bundle=None):
 
         # Lose the client response after an operation reaches the durable Catalog.
         # Observe its identity; never submit this SQL a second time.
-        fixture.boundary.pause()
+        fixture.boundary.pause(account='owner')
         before = {e['id'] for e in inventory()}
         lost = subprocess.Popen([*mysql_args(), "INSERT INTO shared_rows (id,label) VALUES (2,'retained')"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:

@@ -28,6 +28,12 @@ const Boundary = struct {
                 .operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .namespace_operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .commit_saved => |value| try self.block(invocation, value.binding),
+                .client_token => |value| if (value == .commit_table) {
+                    self.compete(invocation, &request) catch |err| {
+                        std.debug.print("Competing Catalog bind failed: {s}\n", .{@errorName(err)});
+                        return err;
+                    };
+                },
                 .client_progress => |value| if (value == .update) {
                     if (value.update.record) |record| if (record.format == 0x53514131) {
                         if (try self.dropActivation(invocation, request)) return;
@@ -37,6 +43,41 @@ const Boundary = struct {
             }
         }
         return self.endpoint.invoke(self.endpoint.context, invocation);
+    }
+    // A combined Table decision has no pending interval. For schedules which
+    // need one, submit an independent signed Catalog bind for the same staged
+    // intent before forwarding the unmodified SQL request. The normal owner
+    // must discover this winner and use its split execution and recovery path.
+    noinline fn compete(self: *@This(), invocation: *real.LocalEndpoint.Invocation, request: *const c.DirectTableProtocol.Request) !void {
+        const directory = try std.Io.Dir.cwd().openDir(self.io, self.directory, .{});
+        defer directory.close(self.io);
+        // The bounded reader needs room to observe EOF after the account.
+        const account = directory.readFileAlloc(self.io, "block-execute", self.allocator, .limited("local".len + 1)) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        defer self.allocator.free(account);
+        if (!std.mem.eql(u8, account, "local") and !std.mem.eql(u8, account, "owner")) return error.InvalidFaultAccount;
+        const owner = try std.fmt.allocPrint(self.allocator, "{s}/../installation/sql/accounts/{s}/table.seed", .{ self.directory, account });
+        defer self.allocator.free(owner);
+        var rival: c.DirectTableClient = .{
+            .allocator = invocation.allocator,
+            .authority = invocation.client,
+            .service = invocation.client,
+            .connection = request.connection,
+            .key = try g.wire.readKey(self.allocator, self.io, owner),
+            .credential_epoch = request.proof.claim.credential_epoch,
+            .lease = request.lease,
+        };
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&rival.key));
+        var nonce: [16]u8 = undefined;
+        try self.io.randomSecure(&nonce);
+        const binding = request.action.client_token.commit_table;
+        const bind = try rival.signed(.{ .client_token = .{ .bind = binding } }, nonce);
+        const response = try real.LocalEndpoint.call(self.endpoint, invocation.client, invocation.allocator, c.DirectTableProtocol.Response, invocation.path, bind, invocation.deadline);
+        try c.DirectTableClient.validateResponseRef(invocation.allocator, &bind, &response);
+        const receipt = response.result.client_token orelse return error.MissingCatalogWinner;
+        if (receipt.table_result != null or !std.meta.eql(receipt.binding, binding)) return error.MissingCatalogWinner;
     }
     // The SQL owner invokes this endpoint directly; an HTTP proxy cannot
     // interrupt activation. Capture the real committed result before withholding

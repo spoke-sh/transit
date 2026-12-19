@@ -8,12 +8,23 @@ const s = c.storage;
 const r = @import("DirectCatalogRecords.zig");
 const pages = s.TreeStore.pages;
 const Self = @This();
+const Joined = @import("DirectTableTokens.zig");
 const header_bytes = 40;
 
 /// Process-local evidence from this owner's validated immutable log prefix.
 /// This value owns all its fields. It is not a persisted checkpoint, a caller
 /// snapshot, or authorization to skip initial recovery after owner replacement.
-pub const RecoveryState = struct { root: r.Root, chain: [32]u8 };
+pub const RecoveryState = struct {
+    root: r.Root,
+    chain: [32]u8,
+    table_tokens: ?Joined.Index = null,
+    reconcile: bool = false,
+
+    pub fn newerThan(self: RecoveryState, other: RecoveryState) bool {
+        return self.reconcile or other.reconcile or self.root.next_lsn > other.root.next_lsn or
+            Joined.generation(self.table_tokens) > Joined.generation(other.table_tokens);
+    }
+};
 const CachedToken = struct { partition: u64, lsn: u64, state: c.DirectClientToken.Progress };
 const CachedLog = struct { partition: u64, lsn: u64, log: c.DirectLog.Operation };
 
@@ -22,6 +33,7 @@ log: s.TransitLog.Log,
 objects: s.TransitObjectStore.ObjectStore,
 index: s.TreeStore,
 root: r.Root,
+table_tokens: ?Joined.Index = null,
 chain: [32]u8 = @splat(0),
 recovery_required: bool = true,
 lose_reply: bool = false,
@@ -54,7 +66,7 @@ pub fn recover(self: *Self) !void {
 
 pub fn recoveryState(self: *Self) !RecoveryState {
     try self.ready();
-    return .{ .root = self.root, .chain = self.chain };
+    return .{ .root = self.root, .chain = self.chain, .table_tokens = self.table_tokens };
 }
 
 pub fn recoverSince(self: *Self, prior: ?RecoveryState) !void {
@@ -121,6 +133,7 @@ fn recoverSinceOptions(self: *Self, prior: ?RecoveryState, retain_cache: bool) !
     };
     self.root = next;
     self.chain = chain;
+    self.table_tokens = if (prior) |known| known.table_tokens else null;
     self.recovery_required = false;
 }
 
@@ -131,7 +144,11 @@ pub fn refresh(self: *Self) !void {
 pub fn refreshSince(self: *Self, prior: ?RecoveryState) !void {
     try self.ready();
     const current = try self.recoveryState();
-    const basis = if (prior) |known| (if (std.meta.eql(known.root.configuration, current.root.configuration) and known.root.next_lsn > current.root.next_lsn) known else current) else current;
+    if (prior) |known| {
+        if (known.reconcile or !std.meta.eql(known.root.configuration, self.root.configuration)) return error.CatalogRecoveryRequired;
+        if (Joined.generation(known.table_tokens) > Joined.generation(self.table_tokens)) self.table_tokens = known.table_tokens;
+    }
+    const basis = if (prior) |known| (if (known.newerThan(current)) known else current) else current;
     if (try self.log.tail(self.root.configuration.partition) != self.root.next_lsn)
         try self.recoverSinceOptions(basis, true);
 }
@@ -388,20 +405,23 @@ pub fn clientTokenIdentity(self: *Self, key: c.DirectClientToken.Key) !?c.Direct
     try key.validate();
     if (!key.connection.matches(self.root.configuration)) return error.DataIdentityConflict;
     const digest = try key.digest();
-    const value = try self.tree().get(self.root.client_tokens, try pages.Key.init(&digest)) orelse return null;
+    const value = try self.tree().get(self.root.client_tokens, try pages.Key.init(&digest)) orelse return Joined.lookup(self, digest);
     const state = try self.tokenRecord(self.root, value);
     if (!std.mem.eql(u8, &digest, &try state.receipt.binding.key.digest())) return error.DataIdentityConflict;
     return state;
 }
 pub fn clientTokenState(self: *Self, key: c.DirectClientToken.Key) !?c.DirectClientToken.Progress {
     try self.ready();
-    return self.clientTokenAt(self.root, key);
+    if (try self.clientTokenAt(self.root, key)) |state| return state;
+    const state = try Joined.lookup(self, try key.digest()) orelse return null;
+    try key.requireSame(state.receipt.binding.key);
+    return state;
 }
 /// Internal graph/publication resolution. The caller enforces the published
 /// destination's policy; this does not expose original-token discovery publicly.
 pub fn clientTokenDigest(self: *Self, digest: [32]u8) !?c.DirectClientToken.Progress {
     try self.ready();
-    const value = try self.tree().get(self.root.client_tokens, try pages.Key.init(&digest)) orelse return null;
+    const value = try self.tree().get(self.root.client_tokens, try pages.Key.init(&digest)) orelse return Joined.lookup(self, digest);
     const state = try self.tokenRecord(self.root, value);
     if (!std.mem.eql(u8, &digest, &try state.receipt.binding.key.digest())) return error.DataIdentityConflict;
     return state;
@@ -438,8 +458,13 @@ fn clientTokenAt(self: *Self, basis: r.Root, key: c.DirectClientToken.Key) !?c.D
 }
 pub fn clientOperation(self: *Self, scope: c.DirectRecord.Scope, id: u64) !?c.DirectClientToken.Progress {
     try self.ready();
-    const value = try self.tree().get(self.root.client_operations, try c.DirectClientToken.accountKey(scope, id)) orelse return null;
-    const state = try self.tokenFromIndexValue(self.root, value);
+    const key = try c.DirectClientToken.accountKey(scope, id);
+    const state = if (try self.tree().get(self.root.client_operations, key)) |value|
+        try self.tokenFromIndexValue(self.root, value)
+    else if (self.table_tokens) |index|
+        try Joined.byValue(self, try self.tree().get(index.operations, key) orelse return null)
+    else
+        return null;
     if (state.id() != id or !std.meta.eql(state.receipt.binding.key.scope(), scope)) return error.DataIdentityConflict;
     return state;
 }
@@ -448,23 +473,53 @@ pub fn clientPage(self: *Self, selection: c.DirectClientToken.Selection) !c.Dire
     var result: c.DirectClientToken.Page = .{};
     const after = try c.DirectClientToken.accountKey(selection.scope, selection.after orelse 0);
     const prefix = try c.DirectClientToken.accountPrefix(selection.scope);
-    const page = try self.tree().scan(if (selection.pending) self.root.client_pending else self.root.client_operations, after);
-    var count: usize = 0;
-    for (page.entries) |slot| {
-        const entry = slot orelse break;
+    // Both sources are ordered by the same account key. Read at most one
+    // page from each and resume strictly after the last disclosed ID.
+    const catalog = try self.tree().scan(if (selection.pending) self.root.client_pending else self.root.client_operations, after);
+    const tables = if (!selection.pending and self.table_tokens != null)
+        try self.tree().scan(self.table_tokens.?.operations, after)
+    else
+        pages.Slice{};
+    var a: usize = 0;
+    var b: usize = 0;
+    for (&result.entries) |*slot| {
+        const left = catalog.entries[a];
+        const right = tables.entries[b];
+        if (left == null and right == null) break;
+        const order = if (left == null) std.math.Order.gt else if (right == null) std.math.Order.lt else std.mem.order(u8, left.?.key.slice(), right.?.key.slice());
+        if (order == .eq) return error.InvalidClientToken;
+        const entry = if (order == .lt) left.? else right.?;
         if (entry.key.len != 32) return error.InvalidClientToken;
         if (!std.mem.eql(u8, entry.key.data[0..24], &prefix)) break;
-        const state = try self.tokenFromIndexValue(self.root, entry.value);
+        const state = if (order == .lt) try self.tokenFromIndexValue(self.root, entry.value) else try Joined.byValue(self, entry.value);
         if (!std.meta.eql(state.receipt.binding.key.scope(), selection.scope) or
             state.id() != std.mem.readInt(u64, entry.key.data[24..32], .big) or
             (selection.pending and !state.pending)) return error.InvalidClientToken;
-        result.entries[count] = state;
-        count += 1;
+        slot.* = state;
+        if (order == .lt) a += 1 else b += 1;
     }
-    if (count == result.entries.len and page.next != null) result.next = result.entries[count - 1].?.id();
+    if (a + b == result.entries.len and (catalog.next != null or tables.next != null or
+        (a < catalog.entries.len and catalog.entries[a] != null) or (b < tables.entries.len and tables.entries[b] != null)))
+        result.next = result.entries[a + b - 1].?.id();
     return result;
 }
+
+pub fn totalTokens(self: *Self) !u64 {
+    return std.math.add(u64, self.root.client_token_count, Joined.generation(self.table_tokens));
+}
+
 pub fn clientUsage(self: *Self, basis: r.Root, key: c.DirectClientToken.Key) !?c.DirectClientToken.Usage {
+    const catalog = try self.catalogUsage(basis, key);
+    const tables = try Joined.usage(self, key) orelse return catalog;
+    var total = catalog orelse return tables;
+    if (!std.meta.eql(total.limits, tables.limits)) return error.ClientBudgetConflict;
+    total.operations = try std.math.add(u64, total.operations, tables.operations);
+    total.bytes = try std.math.add(u64, total.bytes, tables.bytes);
+    if (total.operations > total.limits.operations or total.bytes > total.limits.bytes) return error.ClientTokenCapacity;
+    return total;
+}
+
+fn catalogUsage(self: *Self, basis: r.Root, key: c.DirectClientToken.Key) !?c.DirectClientToken.Usage {
     const value = try self.tree().get(basis.client_accounts, try c.DirectClientToken.usageKey(key)) orelse return null;
     return try r.fromValue(c.DirectClientToken.Usage, self.allocator, value);
 }
@@ -487,7 +542,7 @@ pub fn clientIndices(self: *Self, next: *r.Root, state: c.DirectClientToken.Prog
             }
         }
     }
-    const usage = (try self.clientUsage(self.root, key)) orelse c.DirectClientToken.Usage.initial(state.receipt.binding.budget.limits);
+    const usage = (try self.catalogUsage(self.root, key)) orelse c.DirectClientToken.Usage.initial(state.receipt.binding.budget.limits);
     const updated = try usage.transition(prior, state);
     if (prior == null or !std.meta.eql(updated, usage)) {
         next.client_accounts = try self.tree().put(next.client_accounts, try c.DirectClientToken.usageKey(key), try r.pageValue(updated));
@@ -591,8 +646,8 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
     unchanged.client_pending = before.client_pending;
     unchanged.client_accounts = before.client_accounts;
     if (prior == null and accepted.receipt.coordination != null) unchanged.next_partition = before.next_partition;
-    const usage = (try self.clientUsage(before, key)) orelse c.DirectClientToken.Usage.initial(accepted.receipt.binding.budget.limits);
-    const after_usage = try self.clientUsage(record.root, key) orelse return error.InvalidDirectCatalogTransition;
+    const usage = (try self.catalogUsage(before, key)) orelse c.DirectClientToken.Usage.initial(accepted.receipt.binding.budget.limits);
+    const after_usage = try self.catalogUsage(record.root, key) orelse return error.InvalidDirectCatalogTransition;
     if (!std.meta.eql(try usage.transition(prior, accepted), after_usage)) return error.InvalidDirectCatalogTransition;
     if (!std.meta.eql(unchanged, before)) return error.InvalidDirectCatalogTransition;
     const expected = before.next_lsn;
@@ -601,6 +656,7 @@ fn clientTokenTransition(self: *Self, before: r.Root, record: r.Record) !void {
     if (value.len != 8 or std.mem.readInt(u64, value.data[0..8], .little) != expected) return error.InvalidDirectCatalogTransition;
     const ordered = try c.DirectClientToken.accountKey(key.scope(), accepted.id());
     const digest_value = try pages.Value.init(&digest);
+    if (prior == null and try self.tree().get(before.client_operations, ordered) != null) return error.InvalidDirectCatalogTransition;
     if (prior != null and !std.meta.eql(record.root.client_operations, before.client_operations)) return error.InvalidDirectCatalogTransition;
     if (!std.meta.eql(digest_value, try self.tree().get(record.root.client_operations, ordered) orelse return error.InvalidDirectCatalogTransition)) return error.InvalidDirectCatalogTransition;
     if (prior != null and prior.?.pending == accepted.pending and !std.meta.eql(record.root.client_pending, before.client_pending)) return error.InvalidDirectCatalogTransition;
@@ -1051,10 +1107,12 @@ fn queueTransferTransition(self: *Self, before: r.Root, record: r.Record) !void 
         if (pending != null or !control.cleanup_complete or control.decision == null) return error.InvalidDirectCatalogTransition;
     }
 }
+// Branch identity is Catalog-wide and follows the acceptance position.
+// Account operation IDs can coincide for two different branch owners.
 pub fn branchById(self: *Self, id: u64) !?c.DirectClientToken.Progress {
     const value = try self.tree().get(self.root.branches, try r.idKey(id)) orelse return null;
     const progress = try self.branchByDigest(value);
-    if (progress.id() != id or progress.receipt.binding.intent != .branch) return error.InvalidBranchState;
+    if (progress.receipt.position.next_lsn != id or progress.receipt.binding.intent != .branch) return error.InvalidBranchState;
     return progress;
 }
 fn branchIndices(self: *Self, next: *r.Root, progress: c.DirectClientToken.Progress) !void {
@@ -1066,7 +1124,7 @@ fn branchIndices(self: *Self, next: *r.Root, progress: c.DirectClientToken.Progr
         if (try self.tree().get(next.branch_names, name) != null) return error.BranchNameConflict;
         if (try self.tree().get(next.branch_owners, try r.operationKey(intent.identity())) != null) return error.DataIdentityConflict;
         const digest = try pages.Value.init(&try progress.receipt.binding.key.digest());
-        next.branches = try self.tree().put(next.branches, try r.idKey(progress.id()), digest);
+        next.branches = try self.tree().put(next.branches, try r.idKey(state.branch.branch), digest);
         next.branch_owners = try self.tree().put(next.branch_owners, try r.operationKey(intent.identity()), digest);
         next.branch_names = try self.tree().put(next.branch_names, name, digest);
     } else if (state.phase == .cancelled or state.phase == .retired) {
@@ -1090,10 +1148,10 @@ fn branchTransition(self: *Self, before: r.Root, record: r.Record) !void {
         if (!std.meta.eql(before.branches, record.root.branches) or !std.meta.eql(before.branch_owners, record.root.branch_owners)) return error.InvalidDirectCatalogTransition;
         if (state.phase != .cancelled and state.phase != .retired and !std.meta.eql(before.branch_names, record.root.branch_names)) return error.InvalidDirectCatalogTransition;
     } else {
-        if (state.phase != .admitted or try self.tree().get(before.branch_names, name) != null or try self.tree().get(before.branch_owners, owner) != null or try self.tree().get(before.branches, try r.idKey(progress.id())) != null) return error.InvalidDirectCatalogTransition;
+        if (state.phase != .admitted or try self.tree().get(before.branch_names, name) != null or try self.tree().get(before.branch_owners, owner) != null or try self.tree().get(before.branches, try r.idKey(state.branch.branch)) != null) return error.InvalidDirectCatalogTransition;
     }
     const expected = try pages.Value.init(&try progress.receipt.binding.key.digest());
-    if (!std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branches, try r.idKey(progress.id()))) or !std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branch_owners, owner))) return error.InvalidDirectCatalogTransition;
+    if (!std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branches, try r.idKey(state.branch.branch))) or !std.meta.eql(@as(?pages.Value, expected), try self.tree().get(record.root.branch_owners, owner))) return error.InvalidDirectCatalogTransition;
     const named = try self.tree().get(record.root.branch_names, name);
     if (state.phase == .cancelled or state.phase == .retired) {
         if (named != null) return error.InvalidDirectCatalogTransition;

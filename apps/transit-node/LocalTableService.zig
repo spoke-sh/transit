@@ -177,7 +177,10 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         resident.catalog.options.stream_recoveries = self.options.stream_recoveries;
         resident.catalog.options.queue_recovery = self.options.queue_recovery;
         resident.catalog.options.queue_recoveries = self.options.queue_recoveries;
-        try resident.catalog.store.refreshSince(if (self.recovery_state) |prior| prior.* else null);
+        if (resident.catalog.store.recovery_required or (self.recovery_state != null and self.recovery_state.?.reconcile))
+            try resident.catalog.recover()
+        else
+            try resident.catalog.store.refreshSince(if (self.recovery_state) |prior| prior.* else null);
         break :blk &resident.catalog;
     } else blk: {
         request_catalog = try self.openRequestCatalog(arena.child_allocator, control, data);
@@ -198,7 +201,9 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     // Preserve fully accepted progress even when final disclosure is denied.
     // An uncertain append leaves recovery required and cannot advance this hint.
     defer if (self.recovery_state) |prior| {
-        if (catalog.recoveryState()) |known| prior.* = known else |_| {}
+        if (catalog.recoveryState()) |known| prior.* = known else |_| {
+            if (request.action == .client_token and request.action.client_token == .commit_table) prior.reconcile = true;
+        }
     };
     if (request.lease) |lease| try catalog.requireClientLease(lease, policy.policy());
     const execution: c.DirectTableDispatch.Execution = .{ .context = self, .connection = request.connection, .capture_read = executeCaptureRead, .ddl = executeDdl, .namespace = executeNamespace, .resource = executeResource, .log = executeLog, .descriptor = executeDescriptor, .source = executeSource, .stream = executeStream, .queue = executeQueue };

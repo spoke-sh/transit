@@ -1,6 +1,6 @@
 //! Selected lifecycle counterexamples against the real TablePartition owner
 //! and token/routing traces against DirectCatalog and Queue owners.
-//! Proposed TRUNCATE/combined SQL acceptance and physical power loss have
+//! Proposed TRUNCATE, installed SQL and physical power loss have
 //! separate owners; this adapter does not simulate them.
 const std = @import("std");
 const c = @import("transit_catalog");
@@ -34,6 +34,7 @@ const Event = enum {
     LoseReply1,
     LoseReply2,
     Rebind,
+    Joined,
     RouteSame,
     RouteTables,
     RouteQueue,
@@ -264,8 +265,12 @@ const CatAccess = struct {
 };
 
 fn initCatalog(allocator: std.mem.Allocator, wal: *s.LocalWal.LocalWal, objects: *s.LocalSegmentStore.LocalSegmentStore) !D {
+    return openCatalog(allocator, wal.log(), wal.log(), objects);
+}
+
+fn openCatalog(allocator: std.mem.Allocator, control: s.TransitLog.Log, data: s.TransitLog.Log, objects: *s.LocalSegmentStore.LocalSegmentStore) !D {
     const cfg: D.Configuration = .{ .scope = cat_scope, .branch = 1, .partition = 1, .audience = 3, .authority = cat_profile, .database_name = try a.Name.init("main"), .initial_schema_name = try a.Name.init("public") };
-    var catalog = try D.init(allocator, cfg, wal.log(), objects.objectStore(), wal.log(), objects.objectStore(), .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } });
+    var catalog = try D.init(allocator, cfg, control, objects.objectStore(), data, objects.objectStore(), .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } });
     errdefer catalog.deinit();
     try catalog.recover();
     return catalog;
@@ -564,13 +569,23 @@ fn settleAccount(allocator: std.mem.Allocator, catalog: *D, policy: D.Policy, ke
     } else if (count != 0) return error.MissingAccount;
 }
 
-fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Event, out: *std.Io.Writer) !void {
-    var wal = s.LocalWal.LocalWal.initMemory(allocator);
-    defer wal.deinit();
-    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(allocator);
-    defer objects.deinit();
+const Disk = struct { io: std.Io, dir: std.Io.Dir };
+
+fn proposalRequest(proposal: c.DirectClientToken.Binding, joined: bool) c.DirectClientToken.Request {
+    if (joined and proposal.intent == .table) return .{ .commit_table = proposal };
+    return .{ .bind = proposal };
+}
+
+fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Event, disk: ?Disk, out: *std.Io.Writer) !void {
+    var wal = if (disk) |fs| try s.LocalWal.LocalWal.openDiskWithOptions(allocator, fs.io, fs.dir, "wal", .{}) else s.LocalWal.LocalWal.initMemory(allocator);
+    var wal_live = true;
+    defer if (wal_live) wal.deinit();
+    var objects = if (disk) |fs| try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(allocator, fs.io, fs.dir, "objects") else s.LocalSegmentStore.LocalSegmentStore.initMemory(allocator);
+    var objects_live = true;
+    defer if (objects_live) objects.deinit();
     var catalog = try initCatalog(allocator, &wal, &objects);
-    defer catalog.deinit();
+    var catalog_live = true;
+    defer if (catalog_live) catalog.deinit();
     var access: CatAccess = .{};
     const policy = access.policy();
     try catalog.initialize(policy);
@@ -609,7 +624,7 @@ fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Even
                 const index = @intFromBool(event == .Admit2 or event == .Duplicate2);
                 if (!staged[index]) return error.Unstaged;
                 const proposal = bindings[index];
-                const receipt = catalog.clientToken(.{ .bind = proposal }, policy) catch |err| switch (err) {
+                const receipt = catalog.clientToken(proposalRequest(proposal, disk != null), policy) catch |err| switch (err) {
                     error.ClientTokenConflict, error.ClientTokenCapacity, error.StaleWriterEpoch => {
                         result.refusal = @errorName(err);
                         continue;
@@ -621,16 +636,23 @@ fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Even
             .LoseBinding1, .LoseBinding2 => {
                 const index = @intFromBool(event == .LoseBinding2);
                 if (!staged[index]) return error.Unstaged;
-                catalog.store.lose_reply = true;
+                const request = proposalRequest(bindings[index], disk != null);
+                catalog.store.lose_reply = request == .bind;
+                catalog.lose_table_reply = request == .commit_table;
                 defer catalog.store.lose_reply = false;
-                if (catalog.clientToken(.{ .bind = bindings[index] }, policy)) |_| return error.ExpectedLostReply else |err| {
+                defer catalog.lose_table_reply = false;
+                if (catalog.clientToken(request, policy)) |_| return error.ExpectedLostReply else |err| {
                     if (err != error.LostAcknowledgement) return err;
                 }
             },
             .Commit1, .Commit2, .Retry => {
                 const key = bindings[@intFromBool(event == .Commit2)].key;
                 const receipt = (try catalog.clientToken(.{ .lookup = key }, policy)).?;
-                if (event == .Commit1 and step + 1 < events.len and events[step + 1] == .LoseReply) {
+                if (receipt.table_result) |result_value| {
+                    const original = try catalog.clientToken(.{ .commit_table = receipt.binding }, policy);
+                    if (!std.meta.eql(receipt, original.?) or result_value != .committed or result_value.committed.matched != 1 or result_value.committed.affected != 1)
+                        return error.ChangedOriginalOutcome;
+                } else if (event == .Commit1 and step + 1 < events.len and events[step + 1] == .LoseReply) {
                     catalog.lose_table_reply = true;
                     defer catalog.lose_table_reply = false;
                     if (catalog.applySavedRows(scratch.allocator(), receipt.binding.intent.table, policy)) |_| return error.ExpectedLostReply else |err| if (err != error.LostAcknowledgement) return err;
@@ -646,7 +668,20 @@ fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Even
                 try wal.fenceEpochs(1, 2, 1);
             },
             .RebuildCatalog => {
-                try catalog.recover();
+                if (disk) |fs| {
+                    catalog.deinit();
+                    catalog_live = false;
+                    objects.deinit();
+                    objects_live = false;
+                    wal.deinit();
+                    wal_live = false;
+                    wal = try s.LocalWal.LocalWal.openDiskWithOptions(allocator, fs.io, fs.dir, "wal", .{});
+                    wal_live = true;
+                    objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(allocator, fs.io, fs.dir, "objects");
+                    objects_live = true;
+                    catalog = try initCatalog(allocator, &wal, &objects);
+                    catalog_live = true;
+                } else try catalog.recover();
                 if (step == 0) return error.MissingRecoveryCause;
                 const prior = events[step - 1];
                 if (prior == .LoseBinding1 or prior == .LoseBinding2) {
@@ -711,8 +746,137 @@ fn replayRouting(allocator: std.mem.Allocator, mode: Event, events: []const Even
     try out.writeByte('\n');
 }
 
+// Only this test adapter can stop between the physical WAL append and
+// publishing the in-memory index. The parent kills the blocked child.
+const Stop = enum { seed, before, absent, durable, rebuild, verify };
+const CrashLog = struct {
+    io: std.Io,
+    underlying: s.TransitLog.Log,
+    point: Stop,
+
+    fn log(self: *@This()) s.TransitLog.Log {
+        return .{ .context = self, .vtable = &.{ .append = append, .read = read, .tail = tail, .trim = trim, .fence = fence } };
+    }
+    fn cast(raw: *anyopaque) *@This() {
+        return @ptrCast(@alignCast(raw));
+    }
+    fn stop(self: *@This()) !noreturn {
+        try std.Io.File.stdout().writeStreamingAll(self.io, @tagName(self.point));
+        while (true) try self.io.sleep(.fromSeconds(1), .awake);
+    }
+    fn append(raw: *anyopaque, partition: u64, expected: ?u64, writer: u64, policy: u64, kind: s.TransitLog.FrameKind, bytes: []const u8) !s.TransitLog.AppendReceipt {
+        const self = cast(raw);
+        if (self.point == .before) try self.stop();
+        const result = try self.underlying.append(partition, expected, writer, policy, kind, bytes);
+        if (self.point == .durable) try self.stop();
+        return result;
+    }
+    fn read(raw: *anyopaque, allocator: std.mem.Allocator, partition: u64, from: u64, count: usize) !s.TransitLog.Log.OwnedBatch {
+        const self = cast(raw);
+        if (self.point == .rebuild) try self.stop();
+        return self.underlying.read(allocator, partition, from, count);
+    }
+    fn tail(raw: *anyopaque, partition: u64) !u64 {
+        return cast(raw).underlying.tail(partition);
+    }
+    fn trim(raw: *anyopaque, partition: u64, until: u64) !void {
+        return cast(raw).underlying.trim(partition, until);
+    }
+    fn fence(raw: *anyopaque, partition: u64, writer: u64, policy: u64) !void {
+        return cast(raw).underlying.fence(partition, writer, policy);
+    }
+};
+const Original = struct {
+    binding: c.DirectClientToken.Binding,
+    rival: c.DirectClientToken.Binding,
+    catalog_tail: u64,
+    table_tail: u64,
+    partition: u64,
+};
+fn crashStep(init: std.process.Init, path: []const u8, step: []const u8) !void {
+    const point = std.meta.stringToEnum(Stop, step) orelse return error.UnknownCrash;
+    const io = init.io;
+    const allocator = init.gpa;
+    var dir = try std.Io.Dir.cwd().openDir(io, path, .{});
+    defer dir.close(io);
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(allocator, io, dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(allocator, io, dir, "objects");
+    defer objects.deinit();
+    var trap: CrashLog = .{ .io = io, .point = point, .underlying = wal.log() };
+    var catalog = try openCatalog(allocator, wal.log(), trap.log(), &objects);
+    defer catalog.deinit();
+    var access: CatAccess = .{};
+    const policy = access.policy();
+    if (point == .seed) {
+        try catalog.initialize(policy);
+        try createCatTable(allocator, &catalog, &access, 1, 10, "events");
+        // Recover through a nonempty Table checkpoint with both pending
+        // and settled split Catalog work already charged to the same account.
+        const settled = try makeRowTokenBinding(allocator, &catalog, &access, "events", 71, .{ .token = 71, .primary_key = 71 });
+        const accepted = (try catalog.clientToken(.{ .bind = settled }, policy)).?;
+        try executeOriginal(allocator, &catalog, policy, accepted);
+        _ = try catalog.clientProgress(.{ .update = .{ .key = settled.key, .expected = accepted.position, .pending = false, .cancel = false, .record = null } }, policy);
+        const pending = try makeRowTokenBinding(allocator, &catalog, &access, "events", 72, .{ .token = 72, .primary_key = 72 });
+        _ = try catalog.clientToken(.{ .bind = pending }, policy);
+        const prior = try makeRowTokenBinding(allocator, &catalog, &access, "events", 73, .{ .token = 73, .primary_key = 73 });
+        _ = try catalog.clientToken(.{ .commit_table = prior }, policy);
+        {
+            var view = (try catalog.resolve(allocator, 1, try a.Name.init("events"), policy)).?;
+            defer view.deinit();
+            var guard: Access = .{};
+            _ = try view.table.checkpoint(.{ .partition = view.table.root.partition, .next_lsn = view.table.root.next_lsn }, guard.guard());
+        }
+        const proposed = try makeRowTokenBinding(allocator, &catalog, &access, "events", 101, .{});
+        const rival = try makeEnqueue(allocator, &catalog, &access);
+        var view = (try catalog.resolve(allocator, 1, try a.Name.init("events"), policy)).?;
+        defer view.deinit();
+        const partition = view.table.root.partition;
+        const original: Original = .{ .binding = proposed, .rival = rival, .catalog_tail = try wal.tailLsn(1), .table_tail = try wal.tailLsn(partition), .partition = partition };
+        const data = try std.json.Stringify.valueAlloc(init.arena.allocator(), original, .{});
+        try dir.writeFile(io, .{ .sub_path = "original.json", .data = data });
+        return;
+    }
+    const data = try dir.readFileAlloc(io, "original.json", allocator, .limited(65536));
+    defer allocator.free(data);
+    const parsed = try std.json.parseFromSlice(Original, allocator, data, .{});
+    defer parsed.deinit();
+    const original = parsed.value;
+    const key = original.binding.key;
+    if (try wal.tailLsn(1) != original.catalog_tail) return error.UnexpectedCatalogDecision;
+    if (point == .rebuild) return error.ExpectedInterruption;
+    const list = try catalog.store.clientPage(.{ .scope = key.scope(), .after = null, .pending = true });
+    if (list.entries[0].?.id() != 2 or list.entries[1] != null or list.next != null) return error.ChangedPending;
+    const from_disk = try catalog.clientToken(.{ .lookup = key }, policy);
+    if (point == .verify) {
+        const receipt = from_disk orelse return error.MissingWinner;
+        if (!std.meta.eql(receipt.binding, original.binding) or receipt.operation_id != 4 or
+            receipt.position.partition != original.partition or receipt.position.next_lsn != original.table_tail + 1)
+            return error.ChangedWinner;
+        try checkCommitted(try catalog.rowStatus(original.binding.intent.table.binding, policy));
+        if (catalog.clientToken(.{ .bind = original.rival }, policy)) |_| return error.RivalAccepted else |err| if (err != error.ClientTokenConflict) return err;
+        const retry = (try catalog.clientToken(.{ .commit_table = original.binding }, policy)).?;
+        const charge = (try catalog.store.clientUsage(catalog.store.root, key)).?;
+        if (!std.meta.eql(retry, receipt) or charge.operations != 4 or charge.pending != 1 or charge.bytes != 4 * original.binding.budget.bytes or
+            try wal.tailLsn(1) != original.catalog_tail or try wal.tailLsn(original.partition) != original.table_tail + 1)
+            return error.DuplicateDecision;
+        return;
+    }
+    if (from_disk != null or try wal.tailLsn(original.partition) != original.table_tail) return error.PrematureAcceptance;
+    if (point == .absent) {
+        try wal.fenceEpochs(1, 2, 1);
+        try wal.fenceEpochs(original.partition, 2, 1);
+        if (catalog.clientToken(.{ .commit_table = original.binding }, policy)) |_| return error.StaleWriterAccepted else |err| if (err != error.StaleWriterEpoch) return err;
+        return;
+    }
+    if (point == .durable) access.epoch = 2;
+    _ = try catalog.clientToken(.{ .commit_table = original.binding }, policy);
+    return error.ExpectedInterruption;
+}
+
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 4 and std.mem.eql(u8, args[1], "crash")) return crashStep(init, args[2], args[3]);
     if (args.len != 2) return error.ExpectedTracePath;
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.gpa, .limited(1024 * 1024));
     defer init.gpa.free(bytes);
@@ -721,12 +885,24 @@ pub fn main(init: std.process.Init) !void {
     if (traces.value.len > 128) return error.TooManyTraces;
     var output_buffer: [8192]u8 = undefined;
     var output = std.Io.File.stdout().writerStreaming(init.io, &output_buffer);
-    for (traces.value) |events| {
+    for (traces.value, 0..) |events, ordinal| {
         if (events.len > 128) return error.TraceTooLong;
         if (events.len == 0) return error.EmptyTrace;
         switch (events[0]) {
             .TokenConflict, .TokenIsolation => try replayTokens(init.gpa, events[0] == .TokenIsolation, events[1..], &output.interface),
-            .RouteSame, .RouteTables, .RouteQueue, .RouteAccounts, .RouteDistinct, .RouteQuota, .RoutePolicy => try replayRouting(init.gpa, events[0], events[1..], &output.interface),
+            .RouteSame, .RouteTables, .RouteQueue, .RouteAccounts, .RouteDistinct, .RouteQuota, .RoutePolicy => try replayRouting(init.gpa, events[0], events[1..], null, &output.interface),
+            .Joined => {
+                if (events.len < 3) return error.EmptyTrace;
+                const dir_name = try std.fmt.allocPrint(init.arena.allocator(), "{s}.disk-{d}", .{ args[1], ordinal });
+                const cwd = std.Io.Dir.cwd();
+                try cwd.createDir(init.io, dir_name, .default_dir);
+                {
+                    var dir = try cwd.openDir(init.io, dir_name, .{});
+                    defer dir.close(init.io);
+                    try replayRouting(init.gpa, events[1], events[2..], .{ .io = init.io, .dir = dir }, &output.interface);
+                }
+                try cwd.deleteTree(init.io, dir_name);
+            },
             else => try replay(init.gpa, events, &output.interface),
         }
     }

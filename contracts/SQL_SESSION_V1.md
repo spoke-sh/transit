@@ -125,8 +125,8 @@ accepts SQL directly or a prepared handle, and typed bound parameters. Native
 mutations require an admission token and SQL text so retries remain meaningful
 after a session disappears. INSERT, UPDATE and DELETE attempt foreground
 completion within the request's existing budgets. An `operation` response may
-already be terminal with verified owner counts; Catalog pending-index settlement
-can finish separately. Interrupted execution retains the same accepted operation
+already be terminal with verified owner counts. Single-partition autocommit
+Table DML accepts the token and terminal result together. Interrupted execution retains the same accepted operation
 for recovery. Status reads do not execute pending work. The client can retain preparation for reads without
 making it durable. Adapter-specific admission restrictions remain in the wire
 adapters; the native codec preserves Fuze logical types.
@@ -463,6 +463,15 @@ parameter encodings and execution mode. The Catalog binding fixes the signing
 principal and role; changing the binding does not inherit an existing operation.
 Concurrent identical tokens bind to one operation. Different content conflicts.
 SQL text equivalence is never inferred.
+
+Each positive operation ID orders accepted work within the account across
+Catalog and Table decisions. The WAL position remains specific to the owner.
+For fully staged single-partition autocommit INSERT, UPDATE and DELETE,
+[`client_token.commit_table`](DIRECT_TABLE_V1.md#durable-client-token-bindings)
+publishes the token and terminal outcome together. A successful retry returns
+the original counts even after intervening writes. A duplicate key can be a
+recorded terminal refusal. Invalid input or denial before acceptance creates
+no receipt. A lost response requires reconciliation by the original token.
 
 Admission has distinct observations:
 

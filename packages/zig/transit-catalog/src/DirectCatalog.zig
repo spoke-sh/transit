@@ -10,6 +10,7 @@ const a = c.TableAuthority;
 const s = c.storage;
 const r = @import("DirectCatalogRecords.zig");
 const Store = @import("DirectCatalogStore.zig");
+const Joined = @import("DirectTableTokens.zig");
 const IntentStore = @import("DirectCatalogIntent.zig");
 const N = c.DirectNamespace;
 const Dependency = c.DirectDependency;
@@ -233,6 +234,50 @@ pub fn recover(self: *Self) !void {
     self.verified_queue_bindings = @splat(null);
     self.verified_workload_intents = @splat(null);
     try self.store.recover();
+    errdefer self.store.recovery_required = true;
+    try self.recoverTableTokens();
+}
+
+/// Discover the latest complete client checkpoint through stable object IDs,
+/// including retired Tables. Every local count must be covered. Each Table
+/// independently verifies its checkpoint and suffix before contributing a root.
+/// A prepared transaction can be present at restart. Read the public root
+/// through the transaction control path without opening private rows or
+/// requiring participant settlement to precede Catalog recovery.
+fn recoverTableTokens(self: *Self) !void {
+    var count: u64 = 0;
+    var after: ?s.TreeStore.pages.Key = null;
+    while (true) {
+        const page = try self.store.tree().scan(self.store.root.objects, after);
+        for (page.entries) |slot| {
+            const item = slot orelse break;
+            const target = try r.fromValue(r.Entry, self.allocator, item.value);
+            try self.validateEntry(target, item.key);
+            if (target.seed == null or target.seed.?.kind != .table) continue;
+            var view = try self.openTransaction(self.allocator, target, false, true);
+            defer view.deinit();
+            const local = view.table.root.client_index orelse continue;
+            count = try std.math.add(u64, count, local.local_count);
+            if (local.generation > Joined.generation(self.store.table_tokens)) self.store.table_tokens = local;
+        }
+        after = page.next orelse break;
+    }
+    if (count != Joined.generation(self.store.table_tokens)) return error.CatalogHistoryMissing;
+    if (count == 0) return;
+    after = null;
+    while (true) {
+        const page = try self.store.tree().scan(self.store.root.objects, after);
+        for (page.entries) |slot| {
+            const item = slot orelse break;
+            const target = try r.fromValue(r.Entry, self.allocator, item.value);
+            if (target.seed == null or target.seed.?.kind != .table) continue;
+            var view = try self.openTransaction(self.allocator, target, false, true);
+            defer view.deinit();
+            try Joined.checkOwner(&self.store, target.partition, view.table.root.client_index);
+        }
+        after = page.next orelse break;
+    }
+    try Joined.verify(&self.store);
 }
 
 pub fn rememberVerifiedRecord(self: *Self, reference: c.DirectRecord.Reference) void {
@@ -458,6 +503,7 @@ pub fn loadWorkloadIntent(self: *Self, allocator: std.mem.Allocator, reference: 
 /// Reuse only a prefix validated by this same live owner and immutable log.
 /// A new owner starts with recover(); current policy is always checked separately.
 pub fn recoverSince(self: *Self, prior: RecoveryState) !void {
+    if (prior.reconcile) return self.recover();
     try self.store.recoverSince(prior);
 }
 
@@ -2043,8 +2089,26 @@ pub fn requireClientLease(self: *Self, lease: c.DirectClientToken.Lease, policy:
 }
 
 pub fn clientToken(self: *Self, request: c.DirectClientToken.Request, policy: Policy) !?c.DirectClientToken.Receipt {
+    if (request == .commit_table) return try self.commitClientTable(request.commit_table, policy);
     return self.clientTokenSelected(request, policy, false, .none);
 }
+fn commitClientTable(self: *Self, binding: c.DirectClientToken.Binding, policy: Policy) !c.DirectClientToken.Receipt {
+    const request: c.DirectClientToken.Request = .{ .commit_table = binding };
+    try request.validate();
+    if (try self.clientTokenSelected(.{ .lookup = binding.key }, policy, false, .none)) |prior| {
+        try prior.binding.retry(binding);
+        return prior;
+    }
+    var publication: Joined = .{ .store = &self.store, .binding = binding };
+    var batch: s.TreeStore.Batch = .{};
+    try self.store.index.beginBatch(self.options.index_work_bytes, &batch);
+    defer self.store.index.end();
+    var arena = std.heap.ArenaAllocator.init(self.allocator);
+    defer arena.deinit();
+    _ = try self.commitSavedRows(arena.allocator(), binding.intent.table, policy, &publication);
+    return publication.accepted orelse error.InvalidClientToken;
+}
+
 fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy: Policy, server_selection: bool, reservation: union(enum) { none, original, capture: struct { descriptor: c.DirectSourceCapture.Descriptor, guard: P.Guard }, source: struct { descriptor: c.DirectDocumentSource.Descriptor, guard: P.Guard } }) !?c.DirectClientToken.Receipt {
     try self.requireInitialized();
     try request.validate();
@@ -2075,10 +2139,10 @@ fn clientTokenSelected(self: *Self, request: c.DirectClientToken.Request, policy
     const admitted_guard = if (reservation == .capture) reservation.capture.guard else if (reservation == .source) reservation.source.guard else if (reference == .branch) try self.branchGuard(arena.allocator(), reference.branch, policy, true) else try self.intentGuard(arena.allocator(), reference, policy);
     const current = try executionGuard(arena.allocator(), policy, admitted_guard, if (reference == .transaction) reference.transaction.begin.execution else null, false);
     try check(current);
-    if (self.store.root.client_token_count >= self.options.client_token_quota) return error.ClientTokenCapacity;
+    if (try self.store.totalTokens() >= self.options.client_token_quota) return error.ClientTokenCapacity;
     const usage = (try self.store.clientUsage(self.store.root, key)) orelse c.DirectClientToken.Usage.initial(binding.budget.limits);
     const coordination: ?u64 = if (reference == .transaction) self.store.root.next_partition else null;
-    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
+    const receipt: c.DirectClientToken.Receipt = .{ .binding = binding, .operation_id = try std.math.add(u64, usage.operations, 1), .table_result = null, .position = .{ .partition = self.config().partition, .next_lsn = try std.math.add(u64, self.store.root.next_lsn, 1) }, .coordination = coordination };
     try receipt.validate();
     const reserved = try usage.transition(null, c.DirectClientToken.Progress.initial(receipt));
     if (reference == .transaction) try reserved.transactions.requireWithin(self.options.transaction_account_limits);
@@ -2244,6 +2308,11 @@ pub fn clientProgressWithWorkloads(self: *Self, request: c.DirectClientToken.Pro
     var observed_row_state: ?P.OperationState = null;
     const current = try self.intentGuardWithRowState(arena.allocator(), state.receipt.binding.intent, policy, if (request == .update and !request.update.pending) &observed_row_state else null);
     if (observed_row_state == null) try check(current);
+    if (state.receipt.table_result != null and request.mutation()) {
+        if (request == .update and !request.update.pending and !request.update.cancel and request.update.record == null and
+            std.meta.eql(request.update.expected, state.revision)) return .{ .state = state };
+        return error.ClientOperationConflict;
+    }
     if (request == .retain_original or request == .attach_original or request == .close_original)
         return .{ .state = try self.originalControl(arena.allocator(), state, request, policy, current) };
     if (state.original) |owned_state| if (request.mutation() and owned_state.phase != .retained and owned_state.phase != .attached and !(owned_state.phase == .closed and request == .advance)) return error.OwnedRecordOperationRequired;
@@ -2541,7 +2610,7 @@ pub fn captureInspect(self: *Self, lookup: Capture.Lookup, policy: Policy, autho
     const state = (switch (lookup) {
         .key => |key| try self.store.clientTokenState(key),
         .operation => |value| blk: {
-            if (value.id < 2) return error.InvalidClientToken;
+            if (value.id == 0 or value.id > p.max_counter) return error.InvalidClientToken;
             break :blk try self.store.clientOperation(value.scope, value.id);
         },
     }) orelse {
@@ -2987,7 +3056,7 @@ pub fn documentSourceInspect(self: *Self, lookup: Source.Lookup, policy: Policy,
     const state = (switch (lookup) {
         .key => |key| try self.store.clientTokenState(key),
         .operation => |value| blk: {
-            if (value.id < 2) return error.InvalidClientToken;
+            if (value.id == 0 or value.id > p.max_counter) return error.InvalidClientToken;
             break :blk try self.store.clientOperation(value.scope, value.id);
         },
     }) orelse {
@@ -3145,7 +3214,7 @@ pub fn documentSourceClose(self: *Self, control: Source.Control, policy: Policy,
 
 pub fn captureList(self: *Self, selection: Capture.Selection, cursor: ?Capture.Cursor, policy: Policy, authority: Capture.Authority) !Capture.Page {
     try selection.validate();
-    if (cursor) |value| if (!std.meta.eql(selection, value.selection) or value.after < 2) return error.InvalidSourceCaptureCursor;
+    if (cursor) |value| if (!std.meta.eql(selection, value.selection) or value.after == 0 or value.after > p.max_counter) return error.InvalidSourceCaptureCursor;
     var scratch: std.heap.ArenaAllocator = .init(self.allocator);
     defer scratch.deinit();
     const current = try self.captureGuard(scratch.allocator(), selection.scope, null, policy, authority);
@@ -3182,7 +3251,7 @@ pub fn captureList(self: *Self, selection: Capture.Selection, cursor: ?Capture.C
 
 pub fn documentSourceList(self: *Self, selection: Source.Selection, cursor: ?Source.Cursor, policy: Policy, authority: Source.Authority) !Source.Page {
     try selection.validate();
-    if (cursor) |value| if (!std.meta.eql(selection, value.selection) or value.after < 2) return error.InvalidDocumentSourceCursor;
+    if (cursor) |value| if (!std.meta.eql(selection, value.selection) or value.after == 0 or value.after > p.max_counter) return error.InvalidDocumentSourceCursor;
     var scratch: std.heap.ArenaAllocator = .init(self.allocator);
     defer scratch.deinit();
     const current = try self.sourceGuard(scratch.allocator(), selection.scope, selection.target, .inspect, policy, authority);
@@ -7253,6 +7322,10 @@ pub fn applyRows(self: *Self, request: s.TableDmlIntent.Request, policy: Policy)
     return self.rowOperation(request.binding, .commit, request, policy);
 }
 pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, policy: Policy) !P.OperationState {
+    return self.commitSavedRows(allocator, reference, policy, null);
+}
+
+fn commitSavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.DirectTableIntent.Reference, policy: Policy, publication: ?*Joined) !P.OperationState {
     if (reference.binding.action != .insert and reference.binding.action != .update and reference.binding.action != .delete) return error.UnsupportedTableAction;
     try self.requireInitialized();
     try self.original(policy, reference.binding);
@@ -7287,9 +7360,24 @@ pub fn applySavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.Di
         current = try policy.make_guard(policy.context, arena.allocator(), required, request.binding.prerequisite);
         try check(current);
     }
+    if (publication) |client| try client.reserve(self.options.client_token_quota);
     try self.claimDataBinding(request.binding);
     if (try view.table.operationState(request.binding, current) == .not_observed and try self.pendingWithView(target.object, &view, current)) return error.CatalogObjectBusy;
     view.table.lose_reply = self.lose_table_reply;
+    if (publication) |client| {
+        const result = view.table.commitClient(request, current, .{ .context = client, .prepare = Joined.prepare }) catch |err| {
+            // An append can be durable even when the storage adapter lost
+            // its acknowledgement. No rival may observe an older directory.
+            if (view.table.recovery_required) self.store.recovery_required = true;
+            if (client.candidate) |index| if (std.meta.eql(view.table.root.client_index, @as(?Joined.Index, index))) {
+                self.store.table_tokens = index;
+            };
+            return err;
+        };
+        self.store.table_tokens = client.candidate.?;
+        try check(current);
+        return result;
+    }
     return view.table.commit(request, current);
 }
 
@@ -7993,7 +8081,7 @@ pub fn listBranches(self: *Self, request: @FieldType(c.DirectBranch.Request, "li
         if (item.key.len != 8) return error.InvalidBranchState;
         last = std.mem.readInt(u64, item.key.data[0..8], .big);
         const progress = try self.store.branchByDigest(item.value);
-        if (progress.id() != last) return error.InvalidBranchState;
+        if (progress.receipt.position.next_lsn != last) return error.InvalidBranchState;
         const intent = progress.receipt.binding.intent.branch;
         if (intent.connection.principal != policy.subject.principal() or intent.namespace != request.namespace) continue;
         const state = (try self.branchStatus(progress)).state;

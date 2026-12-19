@@ -8,7 +8,26 @@ const pages = @import("TreeStore.zig").pages;
 pub const max_metadata_bytes = 16 * 1024;
 pub const header_bytes = 44;
 
+/// A Table decision publishes one complete, immutable client directory. The
+/// adapter owns its page contents. Local coverage survives physical maintenance
+/// and retirement, even after the original WAL frame has been archived.
+pub const ClientIndex = struct {
+    generation: u64,
+    local_count: u64,
+    next_lsn: u64,
+    tokens: pages.Reference,
+    operations: pages.Reference,
+    accounts: pages.Reference,
+    owners: pages.Reference,
+
+    pub fn validate(self: ClientIndex, through: u64) !void {
+        if (self.local_count == 0 or self.local_count > self.generation or self.local_count >= self.next_lsn or
+            self.next_lsn > through) return error.InvalidTableHistory;
+    }
+};
+
 pub const Root = struct {
+    client_index: ?ClientIndex,
     kind: Declaration.Kind,
     interpretation: d.Definition,
     declaration: d.Content,
@@ -62,6 +81,10 @@ pub const Root = struct {
 
     pub fn validate(self: Root) !void {
         try self.declared().validate();
+        if (self.client_index) |clients| {
+            if (self.kind != .table) return error.InvalidTableHistory;
+            try clients.validate(self.next_lsn);
+        }
         try self.archive.validate(self.next_lsn);
         try self.maintenance.validate(self);
         if (self.transaction) |reference| try reference.validate();

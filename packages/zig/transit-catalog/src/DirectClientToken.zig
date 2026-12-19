@@ -150,7 +150,7 @@ pub const Usage = struct {
         } else {
             next.operations = try std.math.add(u64, next.operations, 1);
             next.bytes = try std.math.add(u64, next.bytes, budget.bytes);
-            next.pending = try std.math.add(u64, next.pending, 1);
+            if (after.pending) next.pending = try std.math.add(u64, next.pending, 1);
             if (after.receipt.binding.intent == .transaction)
                 next.transactions = try next.transactions.transition(after.receipt.binding.intent.transaction.begin, true);
         }
@@ -198,7 +198,16 @@ pub const Binding = struct {
     }
 };
 
+pub const TableResult = union(enum) {
+    committed: c.storage.TablePartition.Outcome,
+    rejected: @FieldType(c.storage.TablePartition.Operation, "reason"),
+};
+
 pub const Receipt = struct {
+    /// Ordered within the principal's account across all durable owners.
+    operation_id: u64,
+    /// Present exactly when this receipt and terminal DML share a Table record.
+    table_result: ?TableResult,
     binding: Binding,
     position: p.DataLifecycle.Position,
     /// Catalog-reserved transaction decision partition, never a commit LSN.
@@ -207,7 +216,19 @@ pub const Receipt = struct {
     pub fn validate(self: Receipt) !void {
         try self.binding.validate();
         try self.position.validate();
-        if (self.position.next_lsn < 2) return error.InvalidClientToken;
+        if (self.position.next_lsn < 2 or self.operation_id == 0 or self.operation_id > p.max_counter) return error.InvalidClientToken;
+        if (self.table_result) |result| {
+            try requireDml(self.binding);
+            switch (result) {
+                .committed => |value| {
+                    if (!std.meta.eql(value.position, self.position) or value.affected > value.matched) return error.InvalidClientToken;
+                    if (self.binding.intent.table.binding.expected_data) |cut| {
+                        if (cut.partition != self.position.partition or cut.next_lsn >= self.position.next_lsn) return error.InvalidClientToken;
+                    }
+                },
+                .rejected => |reason| if (reason == .none) return error.InvalidClientToken,
+            }
+        }
         if ((self.binding.intent == .transaction) != (self.coordination != null)) return error.InvalidClientToken;
         if (self.coordination) |partition| {
             if (partition <= self.position.partition or partition == std.math.maxInt(u64)) return error.InvalidClientToken;
@@ -232,10 +253,11 @@ pub const Progress = struct {
     /// Mandatory capture owner; generic progress cannot replace it.
     capture: ?c.DirectSourceCapture.State,
     pub fn initial(receipt: Receipt) Progress {
-        return .{ .receipt = receipt, .revision = receipt.position, .pending = true, .cancel = false, .record = null, .staged = null, .source = null, .capture = null, .original = if (receipt.binding.intent == .external and receipt.binding.intent.external.record.format == c.DirectOwnedRecord.format) .initial() else null };
+        return .{ .receipt = receipt, .revision = receipt.position, .pending = receipt.table_result == null, .cancel = false, .record = null, .staged = null, .source = null, .capture = null, .original = if (receipt.binding.intent == .external and receipt.binding.intent.external.record.format == c.DirectOwnedRecord.format) .initial() else null };
     }
     pub fn validate(self: Progress) !void {
         try self.receipt.validate();
+        if (self.receipt.table_result != null and !std.meta.eql(self, initial(self.receipt))) return error.InvalidClientToken;
         try self.revision.validate();
         if (self.revision.partition != self.receipt.position.partition or self.revision.next_lsn < self.receipt.position.next_lsn) return error.InvalidClientToken;
         if (self.record) |value| {
@@ -284,7 +306,7 @@ pub const Progress = struct {
             try std.math.add(u64, try std.math.add(u64, try std.math.add(u64, current_bytes, staged_bytes), original_bytes), 512) > self.receipt.binding.budget.bytes) return error.ClientTokenBudget;
     }
     pub fn id(self: Progress) u64 {
-        return self.receipt.position.next_lsn;
+        return self.receipt.operation_id;
     }
 };
 pub const Update = struct {
@@ -335,7 +357,7 @@ pub const ProgressRequest = union(enum) {
         switch (self) {
             .inspect => |value| try value.validate(),
             inline .update, .advance, .stage_original, .retain_original, .attach_original, .close_original => |value| try value.validate(),
-            .operation => |value| if (value.id < 2) return error.InvalidClientToken,
+            .operation => |value| if (value.id == 0 or value.id > p.max_counter) return error.InvalidClientToken,
             .list => {},
         }
     }
@@ -379,16 +401,26 @@ pub fn update(client: c.DirectTableClient, value: Update) !Progress {
     defer response.deinit();
     return response.value.result.client_progress.state orelse error.InvalidTableResponse;
 }
+fn requireDml(binding: Binding) !void {
+    if (binding.intent != .table) return error.InvalidClientToken;
+    switch (binding.intent.table.binding.action) {
+        .insert, .update, .delete => {},
+        else => return error.InvalidClientToken,
+    }
+}
+
 pub const Request = union(enum) {
+    commit_table: Binding,
     lookup: Key,
     bind: Binding,
     pub fn key(self: Request) Key {
         return switch (self) {
             .lookup => |value| value,
-            .bind => |value| value.key,
+            .bind, .commit_table => |value| value.key,
         };
     }
     pub fn validate(self: Request) !void {
+        if (self == .commit_table) try requireDml(self.commit_table);
         switch (self) {
             inline else => |value| try value.validate(),
         }
@@ -403,6 +435,12 @@ pub fn lookup(client: c.DirectTableClient, key: Key) !?Receipt {
 }
 /// Save the key before calling. A missing reply requires lookup or the same
 /// binding attempt; dispatch only the reference in the returned receipt.
+pub fn commitTable(client: c.DirectTableClient, binding: Binding) !Receipt {
+    const response = try client.call(.{ .client_token = .{ .commit_table = binding } });
+    defer response.deinit();
+    return response.value.result.client_token orelse error.InvalidTableResponse;
+}
+
 pub fn bind(client: c.DirectTableClient, binding: Binding) !Receipt {
     const response = try client.call(.{ .client_token = .{ .bind = binding } });
     defer response.deinit();
@@ -432,7 +470,7 @@ test "direct client token signing and key identity match independent fixtures" {
     changed.action = .{ .client_token = .{ .lookup = binding.key } };
     try t.expect(!changed.transport().mutation);
 
-    const response: w.Response = .{ .definition = p.Growth.current_definition, .context = fixture.request.proof.claim.context, .policy_revision = 1, .subject = .{ .principal = 4, .login_role = 4, .role = 4, .credential_epoch = 1, .audience = 5, .context = fixture.request.proof.claim.context }, .result = .{ .client_token = .{ .binding = binding, .coordination = null, .position = .{ .partition = 1, .next_lsn = 2 } } } };
+    const response: w.Response = .{ .definition = p.Growth.current_definition, .context = fixture.request.proof.claim.context, .policy_revision = 1, .subject = .{ .principal = 4, .login_role = 4, .role = 4, .credential_epoch = 1, .audience = 5, .context = fixture.request.proof.claim.context }, .result = .{ .client_token = .{ .binding = binding, .operation_id = 1, .table_result = null, .coordination = null, .position = .{ .partition = 1, .next_lsn = 2 } } } };
     try c.DirectTableClient.validateResponse(t.allocator, fixture.request, response);
     var damaged = response;
     damaged.result.client_token = null;

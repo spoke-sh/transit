@@ -324,6 +324,7 @@ recovery_archive: ?Archive.Coverage = null,
 recovery_work: RecoveryWork = .{},
 /// Failure injection at the durable append/reply boundary.
 lose_reply: bool = false,
+client_publication: ?ClientPublication = null,
 /// Private evaluation reuses the Table mutation engine but never appends to
 /// the accepted Table log. Only TableWorkspace constructs this mode.
 workspace: bool = false,
@@ -344,12 +345,29 @@ pub fn init(allocator: std.mem.Allocator, partition: u64, definition: Declaratio
 }
 
 fn emptyRoot(stored: Declaration.Stored, partition: u64) Root {
-    return .{ .kind = stored.kind, .interpretation = stored.interpretation, .declaration = stored.content, .schema_fingerprint = stored.schema_fingerprint, .retired = stored.retired, .next_segment = 1, .partition = partition, .operations = null, .pending = null, .identities = null, .ordered_rows = null, .physical_schemas = null, .column_origins = null, .definitions = null, .archive = .empty, .recovery = null, .history_floor = 0, .history_pins = null, .maintenance = .empty, .transaction = null };
+    return .{ .client_index = null, .kind = stored.kind, .interpretation = stored.interpretation, .declaration = stored.content, .schema_fingerprint = stored.schema_fingerprint, .retired = stored.retired, .next_segment = 1, .partition = partition, .operations = null, .pending = null, .identities = null, .ordered_rows = null, .physical_schemas = null, .column_origins = null, .definitions = null, .archive = .empty, .recovery = null, .history_floor = 0, .history_pins = null, .maintenance = .empty, .transaction = null };
 }
 
 fn requireTransition(before: Root, record: r.Record, operation: ?Operation) !void {
     const after = record.root;
     if (before.kind != after.kind) return error.DataKindMismatch;
+    if (!std.meta.eql(before.client_index, after.client_index)) {
+        const clients = after.client_index orelse return error.InvalidTableHistory;
+        const local: u64 = if (before.client_index) |old| old.local_count else 0;
+        if (clients.local_count != try std.math.add(u64, local, 1) or clients.next_lsn != after.next_lsn or
+            (before.client_index != null and clients.generation <= before.client_index.?.generation)) return error.InvalidTableHistory;
+        switch (record.action) {
+            .mutation => |value| {
+                if (value.transaction != null or operation != null) return error.InvalidTableHistory;
+                switch (value.binding.action) {
+                    .insert, .update, .delete => {},
+                    else => return error.InvalidTableHistory,
+                }
+            },
+            .operation => |value| if (value.phase != .rejected) return error.InvalidTableHistory,
+            else => return error.InvalidTableHistory,
+        }
+    }
     if (!std.meta.eql(after.maintenance, try @import("TableMaintenanceState.zig").transition(before, after, record.action))) return error.InvalidTableMaintenance;
     const defines = (record.action == .declaration and !after.retired) or
         (record.action == .mutation and record.action.mutation.binding.action == .create);
@@ -897,6 +915,21 @@ fn expectedIntentContent(self: *Self, allocator: std.mem.Allocator, request: Dml
 /// Commit one complete frozen single-partition request with one data WAL
 /// append. Original request acceptance/recovery may already belong to Catalog;
 /// no intermediate Table admission record is required for this atomic path.
+pub const ClientPublication = struct {
+    context: *anyopaque,
+    prepare: *const fn (*anyopaque, *const r.Record) anyerror!r.ClientIndex,
+};
+
+/// The client identity may only join a fresh decision. A pre-existing data
+/// operation cannot retroactively accept a second token or a new account ID.
+pub fn commitClient(self: *Self, request: Dml.Request, guard: Guard, publication: ClientPublication) !OperationState {
+    if (self.workspace or self.client_publication != null or self.root.kind != .table) return error.UnsupportedTableAction;
+    if (try self.operationState(request.binding, guard) != .not_observed) return error.DataIdentityConflict;
+    self.client_publication = publication;
+    defer self.client_publication = null;
+    return self.commit(request, guard);
+}
+
 pub fn commit(self: *Self, request: Dml.Request, guard: Guard) !OperationState {
     try self.ready();
     try request.validate();
@@ -1642,6 +1675,9 @@ fn validateTransition(self: *Self, allocator: std.mem.Allocator, transition: f.T
 
 fn publish(self: *Self, proposed: r.Record, row_bytes: []const u8, guard: Guard) !void {
     var record = proposed;
+    if (self.client_publication) |publication| {
+        record.root.client_index = try publication.prepare(publication.context, &record);
+    }
     record.root.maintenance = try @import("TableMaintenanceState.zig").transition(self.root, record.root, record.action);
     try record.validate(self.root.next_lsn);
     try requireTransition(self.root, record, try self.operationTransition(self.root, record));

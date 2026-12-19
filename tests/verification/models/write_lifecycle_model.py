@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
+import signal
 import subprocess
 import time
 
@@ -185,6 +187,19 @@ def replay_routing(binary, traces, destination, seconds):
         (["RouteQueue", "Init", "Stage1", "Stage2", "LoseBinding1", "RebuildCatalog",
           "Admit2", "Admit1", "Commit1", "LoseReply", "Retry"], conflict),
     ])
+    # Commit the Table token and mutation together on physical disk. Lose
+    # the reply, close all owners and reopen before releasing the competitor.
+    forward = ["Init", "Stage1", "Stage2", "LoseBinding1", "RebuildCatalog",
+               "Admit2", "Admit1", "Commit1"]
+    disk_cases = [
+        (["Joined", "RouteQueue", *forward], conflict),
+        (["Joined", "RouteQueue", *reverse], second | {"keys": [[0, 0], [0, 0]], "enqueued": 1}),
+        (["Joined", "RouteDistinct", *forward], both | {"keys": [[101, 0], [102, 0]], "charged": [2, 0]}),
+        (["Joined", "RouteQuota", *forward], first | {"refusal": "ClientTokenCapacity"}),
+        (["Joined", "RouteSame", *forward], first | {"replies": [101, 101]}),
+        (["Joined", "RoutePolicy", *forward, "Inspect", "Revoke", "Respond"], first | {"replies": [101, 101], "refusal": "CatalogDenied"}),
+    ]
+    cases.extend(disk_cases)
     directory = destination / "routing-replay"
     directory.mkdir()
     actual = run_traces(binary, [events for events, _ in cases], directory, seconds)
@@ -192,8 +207,33 @@ def replay_routing(binary, traces, destination, seconds):
     for (events, oracle), result in zip(cases, actual, strict=True):
         if result != oracle:
             raise AssertionError(f"routing replay {events}: {result} != {oracle}")
-    return {"split_counterexamples": len(traces), "additional_histories": len(cases) - len(traces),
+    return {"split_counterexamples": len(traces), "additional_histories": len(cases) - len(traces) - len(disk_cases), "disk_histories": len(disk_cases),
             "candidate_only": sorted(CANDIDATE_ONLY)}
+
+
+def process_loss(binary, destination, seconds):
+    directory = destination / "process-loss"
+    directory.mkdir()
+    killed = []
+    for step in ("seed", "before", "absent", "durable", "rebuild", "verify"):
+        command = [binary, "crash", directory, step]
+        if step in ("seed", "absent", "verify"):
+            subprocess.run(command, timeout=seconds, check=True)
+            continue
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as child:
+            try:
+                if not select.select([child.stdout], [], [], seconds)[0]:
+                    raise TimeoutError(f"no WAL interruption at {step}")
+                if os.read(child.stdout.fileno(), 64) != step.encode():
+                    raise AssertionError(f"wrong or missing WAL interruption at {step}")
+            finally:
+                child.kill()
+                child.wait(timeout=seconds)
+            if child.returncode != -signal.SIGKILL:
+                raise AssertionError(f"writer survived {step} or exited on its own")
+        killed.append(step)
+    shutil.rmtree(directory)
+    return killed
 
 
 def main():
@@ -227,6 +267,7 @@ def main():
     try:
         routing = routing_checks(destination, args.seconds, evidence)
         replay = replay_routing(args.binary, routing, destination, args.seconds)
+        replay["process_kills"] = process_loss(args.binary, destination, args.seconds)
         profiles = [(kind, variant, path) for path in ("split", "combined")
                     for kind in ("insert", "update", "delete", "truncate")
                     for variant in (("normal", "noop", "empty", "invalid") if kind == "update"
@@ -306,7 +347,7 @@ def main():
                                      for cfg in sorted(destination.glob("*/model.cfg"))}
         evidence["status"] = "passed"
         print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles) + 2 * len(ROUTING_PROFILES)} finite profiles exhausted; "
-              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(ROUTING_GUARDS)} negative controls detected. TRUNCATE and combined acceptance are proposals.")
+              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(ROUTING_GUARDS)} negative controls detected. Combined Table receipts replayed on disk. TRUNCATE remains a proposal.")
         print(f"Evidence: {destination.relative_to(ROOT)}")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")

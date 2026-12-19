@@ -180,6 +180,30 @@ fn base(binding: d.Binding) !Self {
         .insert, .update, .delete => .dml,
     }, .identity = try g.IntentReference.bindingDigest(binding), .resource = binding.identity.scope.resource, .principal = binding.identity.principal, .operation = binding.identity.operation, .object = binding.target.object, .state = .applied };
 }
+/// A signed, currently authorized joined receipt supplies both the original
+/// binding and terminal evidence, including after a later schema change.
+pub fn fromTableReceipt(receipt: c.DirectClientToken.Receipt) !Self {
+    try receipt.validate();
+    const result = receipt.table_result orelse return error.MissingGatewayTerminal;
+    const binding = receipt.binding.intent.table.binding;
+    var value = try base(binding);
+    switch (result) {
+        .committed => |outcome| {
+            value.partition = outcome.position.partition;
+            value.next_lsn = outcome.position.next_lsn;
+            value.resulting_revision = (binding.expected_definition orelse return error.InvalidGatewayTerminal).revision;
+            value.matched = outcome.matched;
+            value.changed = outcome.affected;
+        },
+        .rejected => |reason| {
+            value.state = .rejected;
+            value.reason = @backingInt(reason);
+        },
+    }
+    try value.validate();
+    return value;
+}
+
 pub fn fromResult(binding: d.Binding, result: w.Result) !?Self {
     var value = try base(binding);
     if ((value.kind == .ddl and result != .ddl) or (value.kind == .dml and result != .rows)) return error.InvalidGatewayTerminal;

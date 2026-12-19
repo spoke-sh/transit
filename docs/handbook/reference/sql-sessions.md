@@ -2,7 +2,7 @@
 
 The console, PostgreSQL and MySQL adapters execute through one server-managed
 SQL service. Each connection opens its own logical session; accounts share a
-fenced runtime and Catalog-owned operation history. Two consoles can use the same
+fenced runtime and account operation history. Two consoles can use the same
 installation without sharing a client recovery lock or private signing keys.
 
 Start with the [console guide](../../../apps/transit-cli/docs/console.md) for local
@@ -91,7 +91,7 @@ still applies to every protected request.
 ## Durable work and recovery
 
 Mutations and explicitly captured queries carry a caller-generated 128-bit
-admission token. The account Catalog history binds that token to the exact SQL, parameters,
+admission token. The account history binds that token to the exact SQL, parameters,
 execution mode and database/source context. Reusing it with identical content
 observes the original operation; different content conflicts. SQL equivalence
 is not inferred.
@@ -102,10 +102,16 @@ cannot tell a caller whether admission succeeded. Resending SQL with a new token
 can create another operation. Session closure, cancelling a wait, or resetting
 prepared handles does not roll back an accepted mutation.
 
-The service attempts foreground completion and pending-accounting settlement for
-ordinary Table writes. If a bind, commit or settlement reply is lost, recovery
-continues the original accepted operation under current rights. Startup discovers
-pending work in bounded pages; settled recovery workers park until notified.
+A fully staged single-partition autocommit `INSERT`, `UPDATE` or `DELETE`
+records the token and terminal outcome in the same Table decision. The
+operation ID orders the account's history across owners. It is independent
+of the underlying data operation and log position. If a `DELETE` reply is
+lost and another caller reinserts the key, retrying the original token returns
+the saved counts and leaves the new row intact. A late cancellation preserves
+the decision. Current rights are required to inspect it.
+
+Other commands can retain pending work. Startup discovers pending work in
+bounded pages and resumes the original operation under current rights.
 Temporary unavailability or denial preserves the recovery obligation. A terminal
 result can be known while failed bookkeeping or transaction cleanup remains
 pending. Native session expiry follows its lease deadline and does not cancel
