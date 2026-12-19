@@ -88,7 +88,7 @@ class Selection(unittest.TestCase):
     def fixture(self, root):
         runner = root / "tests/runner"
         runner.mkdir(parents=True)
-        for name in ("ci.py", "ci_select.py", "capture.py"):
+        for name in ("ci.py", "ci_select.py", "capture.py", "physical_disk.py"):
             shutil.copy2(ROOT / "tests/runner" / name, runner / name)
         suite = copy.deepcopy(SUITE)
         suite["selection"]["mode"] = "enabled"

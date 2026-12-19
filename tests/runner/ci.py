@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 from capture import directory, provenance, run, write_json
+from physical_disk import admission
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = json.loads((ROOT / "tests/runner/suite.json").read_text())
@@ -120,8 +121,16 @@ def main():
                           "started_unix": time.time()}
                 checkpoint()
                 try:
-                    process = run(["just", task], cwd=ROOT, log=log, result=result,
-                                  env=os.environ | {"CI_FEEDBACK_TASK": task})
+                    # Native Zig tests and SDK builds in separate checkouts can
+                    # bypass our Python fixture launcher. Admit one task at a
+                    # time so a waiting measurement can run between them.
+                    shared = lane in SUITE["tiers"].get("sdks", []) or task in SUITE.get("shared_disk_tasks", [])
+                    waiting = time.monotonic()
+                    with admission("shared" if shared else None):
+                        if shared:
+                            result["disk_wait_seconds"] = round(time.monotonic() - waiting, 3)
+                        process = run(["just", task], cwd=ROOT, log=log, result=result,
+                                      env=os.environ | {"CI_FEEDBACK_TASK": task})
                     code = process.returncode
                 except BaseException:
                     code = 130

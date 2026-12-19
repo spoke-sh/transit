@@ -1,5 +1,8 @@
 {
   "version": 1,
+  "shared_disk_tasks": [
+    "test::local-catalog"
+  ],
   "lanes": {
     "formal": [
       "test::sql-rewrites",

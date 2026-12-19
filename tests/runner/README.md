@@ -10,6 +10,7 @@ checks. Semantic oracles and runtime fixtures stay with their test domains.
 | [checks.py](checks.py) | Execute the inventory, propagate child failures and retain stage timings |
 | [capture.py](capture.py) | Stream diagnostics, preserve automatic run artifacts and verify their identity/completion |
 | [launch.py](launch.py), [paths.py](paths.py) | Explicit Python test import root and shared repository coordinates |
+| [physical_disk.py](physical_disk.py) | Coordinate disk-backed proofs across local checkouts |
 | [layout.json](layout.json), [layout.py](layout.py), [test_layout.py](test_layout.py) | Domain owners, explicit migration exceptions and real file-layout regression controls |
 | [suite.json](suite.json) | Required lanes, environments, task nesting and focused/external owners |
 | [task_coverage.py](task_coverage.py), [test_task_coverage.py](test_task_coverage.py) | Check task registration and required coverage against real Just recipes |
@@ -48,6 +49,31 @@ owner (`harness.services`, `runner.paths`) and use `runner.paths.ROOT` for
 repository coordinates. Avoid per-file parent-depth calculations and `sys.path`
 edits in domain drivers. The import root affects this interpreter only; child
 SDK consumers resolve their installed packages independently.
+
+### Concurrent local disk proofs
+
+Clean clones have different build outputs but can share the same physical
+`/var/tmp` journal. Concurrent synchronous writes can consume the SQL and
+installation deadlines. The launcher takes an exclusive advisory lock before
+running the console gate, installed performance scenarios, server logging,
+single-executable startup and both Managed Tables drivers. The console gate holds it through all five fresh
+installations. Rechecking saved transcripts takes no lock.
+
+Other installation, local storage, direct Table and growing-service drivers
+participate in shared mode. They can run together. The lane runner also takes
+shared access per SDK task and for the native Zig tasks in
+`suite.json`'s `shared_disk_tasks`. These run outside the Python launcher.
+An exclusive waiter blocks new arrivals while existing shared tasks finish.
+Waits are reported on stderr and count toward lane wall time. Fixture clocks,
+durability, request deadlines and measurement budgets stay unchanged. The
+kernel releases the lock when the owning process closes its descriptor or
+exits. Leave the private `/var/tmp/transit-proof-disk-<uid>` directory in place
+so waiters and new arrivals always use the same inode.
+
+This coordinates participating runners under the same user on a shared
+filesystem. Independent builds, older checkouts, other users and direct
+invocations outside these runners can still interfere. Run latency comparisons
+on an otherwise idle host.
 
 The fast import audit reads tracked and non-ignored Python sources without
 executing them. It checks explicit local imports, namespace modules, relative
