@@ -8,33 +8,29 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** implement Track 2's independent
-[single-WAL Table token/mutation commit (`G.1`)](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
-alongside staged [Unit F public/SDK/Board cutover](#f-cut-over-public-consumers-sdks-and-board-reads-and-remove-legacy-station-paths)
-and the joint [M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md)
-Document integration atop the completed **Checkpoint 1** (`E1`–`E3`) and
-**Checkpoint 2** (`E4`–`E6`) foundations.
-The [execution checkpoints](#execution-checkpoints) and [E1–E6 units](#e1e6-connector-and-query-units)
-define the review boundaries.
+**Next delivery:** [G.1a — account-wide routing and recovery](#g1a-prove-account-wide-routing-and-recovery) (proposed).
 
-**Remaining effort:** the inherited 12–14 review-unit decomposition is a planning
-baseline, excluding M7 implementation, not a validated completion estimate.
-E1, E2 (`E2.1`–`E2.3`), E3 (Checkpoint 1), E4, E5 and E6 (Checkpoint 2, 0 E units
-remaining) are implemented and qualified on local disk; F, G and H remain (6–8
-review units).
-Re-estimate F against actual review capacity and the M7 handoff. Subtasks
-below do not imply equal-sized PRs or elapsed-time estimates.
+Two clients submit the same token to different Tables or to a Table and a Queue.
+After a lost reply and restart, the caller must find one original operation and
+its exact outcome. Model that race and replay it against the current owners
+before deciding whether one Table WAL decision can preserve that guarantee.
+Keep the installed write path and durability barriers unchanged in this review.
 
-**Completion blockers:** F requires M7's direct Document lifecycle, common-decision
-participant and consumer replacement. H also requires G's account-wide token
-correctness and inherited synchronous-durability latency targets. G can
-proceed independently of the Document handoff. Generic serving, richer Document
-profiles, continuous SQL and distributed authority retain their existing later
-owners; no existing M6 acceptance gate is deferred by this plan.
+The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
+leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
+can proceed now. [F](#f-cut-over-public-consumers-sdks-and-board-reads-and-remove-legacy-station-paths)
+can stage the public Station replacement now, with activation gated by
+[M7's Document lifecycle, participant and consumers](07-document-storage-and-station-decoupling.md#first-delivery-unit).
+[H](#h-qualify-one-final-revision-and-close-milestone-6) requires both,
+including the synchronous-durability latency targets and deployment proofs.
 
-**Planning review target:** 2026-12-11. Set or revise the completion forecast
-after reviewing the next delivery unit, its blockers and the remaining acceptance
-work. No implementation completion date is asserted by this documentation review.
+**Planning review target:** 2026-12-21 (proposed).
+
+The earlier December 11 target preceded E6. Assess the
+[eight proposed reviews](#execution-checkpoints) against available capacity,
+the operation ID design and M7's integration forecast. A completion date
+depends on the routing decision, Document handoff and measurement capacity.
+If these remain unresolved, record the blockers and next review date.
 
 ## Design
 
@@ -1031,17 +1027,16 @@ flowchart LR
   F --> H
 ```
 
-Solid arrows show M6's internal ordering; dashed arrows show external milestone
-boundaries. **Recommended immediate execution order:** with A–D implemented,
-execute E1–E3's original effect/capture/HTTP checkpoint, then E4–E6. Run G's
-contract and Table implementation work independently when capacity permits.
-Integrate F with M7 before H's final qualification.
+Solid arrows show M6's internal ordering. Dashed arrows show external milestone
+boundaries. A–E supply the internal foundation. M7 gates F activation. M8
+coordinates ingress costs with G while M6 retains the write and latency gates.
 
 #### Key decisions for review
 
 | Decision | Recommendation | Consequence if changed |
 | --- | --- | --- |
-| Immediate Track 1 priority | E1 original effect admission, then E2 capture and E3 installed HTTP | A Queue payload or execution-origin tuple cannot replace native effect authority; settle that boundary before migrating transports |
+| First review | Run G.1a before changing any durable record | An account-wide token can race across owners even when each partition deduplicates correctly |
+| Immediate Track 1 priority | Stage one installed non-Document Station caller through the shared ABI and host | Exposes ownership, recovery and revocation gaps before migrating all consumers |
 | Service hosting boundary | Reuse `transit server`'s `#460` Station service supervisor and `#465` `transit-http` | Avoids inventing new controller/courier daemons while keeping kernel/SQL packages free of `Station` |
 | Serving & Board scope | Keep `/serving/v1`, `/reactive/v1`, `transit-station-app` UI retirement and Board hosting in M13 | M6 updates Board's read-only Station/Queue/effect metadata projections without blocking on M13's full frontend cutover |
 | M7 Document dependency | Stage non-Document `F` migrations early; hold final `GenServer`/`Turn` deletion for M7 `C4`/`C5`/`C7` | Preserves the single-writable-engine rule; closing M6 earlier would require an explicit roadmap split moving `transit-station-document` consumer cutover solely to M7 |
@@ -1049,7 +1044,7 @@ Integrate F with M7 before H's final qualification.
 
 ### Scope and delivery boundary
 
-This slice covers the shared Exchange lifecycle, HTTP/gRPC/Flight connector
+Unit E covers the shared Exchange lifecycle, HTTP/gRPC/Flight connector
 workers, sealed SOURCE import, non-Document captured query progress and the
 server's corresponding activation paths. It does not implement DocumentPartition,
 generic serving, continuous SQL, automatic SOURCE polling, interactive outbound
@@ -1169,39 +1164,37 @@ remains the service host; add no controller or courier executable.
 
 ### Execution checkpoints
 
-Planning basis: source inspection at `fc55876b0` (2026-12-05), including the
-merged roadmap cleanup. This inspection adds no executed runtime evidence.
-A/B and internal C/D remain delivered at their recorded sources. E1's
-[`Effect.Saved`](../../packages/zig/transit-station/src/transactional/Effect.zig)
-and installed admission contract exist; persistence, scheduling ACK, capture and
-network dispatch remain consumer obligations. Current Exchange still imports
-Station Publication, and retained Query activation still uses `GenServer`.
+This proposal uses [`21fa4c155`](https://github.com/spoke-sh/transit/commit/21fa4c15537f98a7bf2a8240b980bf161dc41cb6)
+as its planning basis. The [HTTP journey](#e3-installed-transactional-http-checkpoint)
+and [server activation](#e6-server-activation-and-unit-f-removal-handoff)
+completed checkpoints 1 and 2 for the recorded local profiles. Checkpoint 3
+is one public replacement in F. Checkpoint 4 requires both F and G before H.
+The earlier proofs retain their original revisions and limits.
 
-| Checkpoint | Ordered delivery | Observable stop condition |
+| Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
-| 1. One recoverable HTTP effect | E1 evidence review → E2.1 contract → E2.2 storage/read → E2.3 recovery/holds → E3 | Real transactional caller, installed worker and independent HTTP peer establish exact state/intent/capture and original recovery, including unknown outcomes. Review this before widening connector scope. |
-| 2. Complete internal consumer migration | E4 and E5 after their shared E2/E3 prerequisites → E6 | HTTP, finite RPC/Flight, SOURCE import and non-Document captured Query compositions run without native courier delivery; remaining public/Document users have explicit F/M7 handoffs. |
-| 3. One public replacement | F preparation may overlap checkpoint 2; activation waits for E6 and the joint M7 C4/C5/C7 handoff | Matching runtime/SDK builds, examples and Board reads use the replacement; no supported dual writable engine or unexplained legacy dependency remains. |
-| 4. Milestone closure | G contract/implementation/measurement can proceed independently; F + G → H | One frozen runtime revision and pinned SDK revision satisfy every acceptance gate, including unchanged latency and deployment obligations. |
+| G.1a — token routing and recovery | Existing token and write models | Joint model, concrete race traces and a decision on whether one WAL can preserve account history |
+| G.1b — Table commit | G.1a design accepted | One decision per eligible write, exact restart recovery, authoritative counts and measured WAL appends |
+| G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
+| G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
+| F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
+| F.2 — remaining consumers | F.1 fixes the shared caller contract | Installed SDKs, examples, launchers and read-only Board paths exercise the staged replacement. Track Document consumers through F.3 |
+| F.3 — public activation | F.2 and joint M7 C4/C5/C7 integration | One compatible runtime and consumer set, with every legacy dependency accounted for |
+| H — final qualification | Both tracks complete | All acceptance rows, performance campaigns and external deployment proofs on one frozen source pair |
 
-Start G.1's account-wide identity/routing review and the M7 handoff inventory
-early when capacity permits; neither should first be discovered during H. With
-one implementation stream, finish checkpoint 1 before expanding E4/E5, then
-schedule G explicitly rather than leaving it as unassigned background work.
-At the existing December 11 planning review, record completed exits, remaining
-review sizes, available capacity and the M7 dependency forecast. If those inputs
-are insufficient, name the specific blocker and next review date instead of
-asserting a completion date. Review the forecast again at each checkpoint.
+With one implementation stream, start with G.1a. If the design holds, carry it
+through G.1b, G.2 and G.3. If the design needs revision, advance F.1 while the
+authority question is resolved. F.1 and F.2 can also proceed in parallel with G.
+Rebuild staged consumers after each incompatible contract change. Reserve
+isolated measurement windows for G.3 and H. Review counts exclude M7's own work
+and describe decisions that can be reviewed separately, independent of PR size.
 
 ### E Migrate connectors, retained Query consumers and courier polling
 
-The [E1–E6 delivery units](#e1e6-connector-and-query-units)
-is the execution owner for E. Its six units put authenticated original effect
-admission and transactional capture before adapters. The current native courier
-already uses pending-index notifications and bounded waits. Remove native
-courier dependence from migrated compositions here; remove the global legacy
-service only with F/M7's final consumer cutover. The scope below is retained,
-with those contract and sequencing refinements.
+The [E1–E6 delivery units](#e1e6-connector-and-query-units) put authenticated
+original effect admission and transactional capture before adapters. The
+migrated compositions run without native courier delivery. Remove the global
+legacy service only with F/M7's final consumer cutover.
 
 Replace legacy `Station` effect turns and native outbox courier polling while
 preserving every [connector guarantee](../handbook/reference/connectors.md):
@@ -1240,19 +1233,22 @@ courier loops.
 
 ### F Cut over public consumers, SDKs and Board reads and remove legacy Station paths
 
-Execute one coordinated pre-1.0 current-v1 hard cutover across the public
-framework, language bindings, examples and read-only inspection:
+Stage F.1 and F.2 against the private transactional implementation. Publish
+the whole replacement in F.3 through one coordinated current-v1 cutover.
 
-- [ ] **External Document prerequisite ([M7 `C4`/`C5`/`C7`](07-document-storage-and-station-decoupling.md)):**
-   Before deleting `transit-station-document` (`transit-station-document-worker`)
-   and legacy `GenServer`/`Turn`, require M7's `DocumentPartition` direct
-   lifecycle, common-decision `DirectTransaction` participant (`C5`, including
-   common cuts, prepare/finalize, savepoints and original recovery) and Document
-   consumer replacement (`C7`). Non-Document SDK/host/example adapters can be
-   built and tested in staging branches while M7 `C5` finishes, so `F`'s final
-   activation lands as one clean replacement with no dual writable Station
-   engines.
-- [ ] **Public `Station`, C ABI/port, host and 11-SDK migration:**
+- [ ] **F.1 — Exercise one installed non-Document behavior.** Specify shared
+   fixtures for declaration identity, activation generation, original claim,
+   bounded handler input/output ownership, cancellation and settlement in
+   [the binding and port](../../packages/zig/transit-station-bindings/README.md).
+   Drive the [transactional runner](../../packages/zig/transit-station/README.md#private-transactional-behavior-composition)
+   through [the host](../../apps/transit-station-host/README.md) with one
+   installed caller. Extend the [replacement schedule](../../tests/runtime/station/transactional.py)
+   to interrupt a turn before and after its decision. Check the exact Table/KV
+   state, one journal entry, one reply and the original Queue ACK on commit.
+   A proved abort publishes none of these. Fence the old activation, recover
+   an uncertain decision before retry, and release the original payload read
+   after inspection. Recovery must invoke no handler or external dispatch.
+- [ ] **F.2 — Migrate the public Station API, C ABI/port, host and 11 SDKs.**
    Promote the transactional `Station` behavior/call/timer/supervision API as
    the public `transit-station` interface above `transit-data-client` (keeping
    the private fault-injection harness test-only). Update
@@ -1267,13 +1263,27 @@ framework, language bindings, examples and read-only inspection:
    Prepare runtime and SDK changes against the same contract definition, then
    update the exact revision in [`build/sdk-source.json`](../../build/sdk-source.json)
    with installed-consumer evidence. Runtime apps/packages must not import the
-   SDK repository. Staged migration is preparation; public activation still
-   requires the complete compatible consumer set.
-- [ ] **Read-only Board inspection and legacy code deletion:**
+   SDK repository. Record the installed package, contract definition, recovery
+   fixture and result for each consumer. Keep Document-dependent rows open
+   until F.3.
+- [ ] **F.2 — Prove read-only inspection.**
    Update `transit-board-api` and `transit-board` to project declared actor
    definitions, activation generations, Queue counts/leases/retries/DLQ, Stream
    consumer lag and transactional turn/effect outcomes through authorized public
    reads without claiming, `ACK`ing or decoding opaque application payloads.
+   Revoke access after buffering a page and check that neither the page nor
+   terminal counts leak. Verify inspection leaves the Queue and Stream unchanged.
+- [ ] **F.3 — Integrate the [M7 handoff](07-document-storage-and-station-decoupling.md#first-delivery-unit).**
+   The [protected source component](../handbook/reference/documents.md#protected-source-staging-component)
+   still needs installed integration and candidate attachment. Require C4
+   signed lifecycle and original recovery, then C5 common cuts, savepoints and
+   prepare/decision/finalize faults across Table, Document, Queue ACK and Stream
+   append. Integrate C7 callers with F.2 and exercise replacement of the real
+   Document behavior. Require all four effects or none and zero handler replay.
+- [ ] **F.3 — Activate one replacement and remove legacy owners.**
+   Reconcile the [removal inventory](#unit-f-producer-consumer-symbol-contract-and-fixture-removal-inventory)
+   against the staged build, including `transit-station-document-worker` and
+   every remaining native courier producer and consumer.
    Delete superseded `GenServer`, `Turn`, `Publication*`, `ImmutableIndex`,
    `BlockRecord`, `TableCreation`/`TableWrite`/`TableStatement`/`TableReader`/`TableData`/`TablePages`
    and `station_bindings.TableBridge` (preserving `transit-catalog`'s
@@ -1310,40 +1320,128 @@ definitions reject before execution.
 
 ### G Finish single-WAL Table commit composition, TRUNCATE and latency
 
-Run **Track 2** in parallel with `A`–`F` across `DirectCatalog`,
-`DirectClientToken`, `TablePartition` and `DatabaseRuntime`, coordinated with
-[Milestone 3](03-live-storage-and-sql-cutover.md),
-[Milestone 8](08-gateway-architecture-and-protocol-ingress.md) and
-[issue #211](https://github.com/spoke-sh/transit/issues/211):
+Coordinate Track 2 with [M3](03-live-storage-and-sql-cutover.md),
+[M8](08-gateway-architecture-and-protocol-ingress.md) and
+[issue #211](https://github.com/spoke-sh/transit/issues/211).
 
-- [ ] **Account-wide single-WAL Table token and mutation commit (`G.1`):**
-   Today `DatabaseRuntime` executes three separate WAL writes per foreground
-   autocommit Table DML statement (`DirectClientToken.bind` in Catalog WAL →
-   `commit_saved` in `TablePartition` WAL → `DirectClientToken.update` in
-   Catalog WAL). Model and enforce account-wide `(AccountId, ClientToken)`
-   uniqueness and routing across partitions, object kinds, reconnects and
-   statement types first; then commit eligible single-partition token identity,
-   row mutation and authoritative outcome together in **one `TablePartition`
-   `TWAL1` decision**, reconstructing secondary Catalog pending/token indexes
-   only from sufficient accepted evidence while keeping non-joining DDL and
-   configuration on their explicit Catalog boundaries.
-   First review a finite routing/identity model and concrete recovery traces for
-   the same token submitted concurrently to different Tables and object kinds.
-   A partition-local uniqueness check alone cannot meet the account-wide
-   contract. Freeze the eligible fast-path profile and how its receipt is found
-   after restart before changing the WAL layout; if the common authority cannot
-   fit the one-WAL target, resolve that design conflict explicitly.
+#### G.1a Prove account-wide routing and recovery
+
+**First proposed PR.** Decide whether a single local Table append can own
+the token, row mutation and outcome while every other operation in the account
+can still find the winner. Deliver a finite model, concrete regression traces
+and a written decision here. Keep the installed format, SQL syntax, current
+definition, publication barriers and performance claims unchanged.
+
+Today [`DatabaseRuntime`](../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
+binds the frozen intent through `DirectClientToken.bind`, issues `commit_saved`
+to the Table and settles pending work through `DirectClientToken.update`.
+The first and last decisions are in the Catalog WAL.
+[`Progress.id()`](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
+uses the Catalog receipt's `position.next_lsn`. Two Table logs can both
+produce the same local number. Substituting either number directly could
+overwrite history or cause a paged reader to skip a late entry.
+
+- [ ] **Freeze the contract and example histories.** Trace the
+  [SQL operation index](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery)
+  through the [signed token owner](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+  and [paged indexes](../../packages/zig/transit-catalog/src/DirectCatalogStore.zig).
+  Preserve the Catalog and authenticated principal scope of `(account, token)`.
+  A change of role, route or object kind cannot create another winner.
+  Freeze the fingerprint, original reference, object and definition, data
+  basis, SQL operation ID, data operation ID, outcome, counts and quota charge.
+  Keep Catalog and Table positions separately typed.
+- [ ] **Test one candidate design.** Route every competing admission through
+  the same fenced local Catalog authority. Serialize winner selection and
+  account ordering through durable decision or reconciliation of an uncertain
+  append. Model an account sequence shared by Table and Catalog decisions,
+  stored with the winning record. Explore rebuilding the paged directory from
+  a checkpoint and retained per-partition WAL suffixes, including dropped or
+  renamed objects. Require a complete partition inventory, bounded recovery
+  pages, protected roots and a readiness check before admitting a competitor,
+  publishing a history page or reporting absence. Show how a rebuild resumes
+  without an unbounded resident token map or a second synchronous decision.
+- [ ] **Compose the existing models.** Extend the
+  [write lifecycle suite](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
+  with a small joint TLA+ model and configurations. Start with an empty
+  directory, two callers, two Table partitions and two authority epochs.
+  Use separate profiles for a competing Queue operation, a third Catalog
+  operation and variations in account, token and fingerprint equality.
+  Interleave staging, admission, decision, index publication, lost
+  replies, takeover, restart, retry and observation. Check both today's split
+  path and the proposed combined path. Preserve the existing exploration bounds
+  and keep conditional progress under fair scheduling and eventual authority
+  separate from safety.
+- [ ] **Replay counterexamples.** Extend
+  [the TLC driver](../../tests/verification/models/write_lifecycle_model.py)
+  and [Zig adapter](../../tests/verification/models/write_lifecycle_state.zig).
+  Remove each guard independently in the model and require its specific
+  violation. Replay the corresponding inputs against the current Catalog,
+  Table and workload owners with independent expected outcomes. Record where
+  a proposed crash point has no installed equivalent. Register the new
+  inputs in [the suite](../../tests/runner/suite.json) and
+  [invariant catalog](../../tests/verification/invariants.json).
+
+| Schedule | Required observation | Negative control |
+| --- | --- | --- |
+| Concurrent identical writes, lost reply, later insert, reconnect | One operation and one mutation. Retry returns the original counts and preserves the later row | Dispatch the losing proposal |
+| Same token on two Tables or on a Table and Queue, in either order | One winner, one fingerprint conflict and no losing row or enqueue | Deduplicate per partition or object kind |
+| Two distinct tokens at equal local log positions, interleaved with a Catalog operation | Stable distinct SQL IDs, complete paged history and exact quota usage after restart | Reuse a Table LSN as the SQL ID |
+| Decision durable, index absent, owner replaced during recovery | Recover the original receipt before reuse. Missing evidence keeps the account unavailable | Admit from an incomplete index |
+| Stale activation or revoked access after buffering | Fence stale execution and deny unauthorized disclosure | Skip the execution fence or disclosure recheck |
+| Cancellation races with a durable commit and lost reply | Preserve the committed outcome and release pending capacity once | Overwrite an existing terminal decision |
+
+**Decision to enter G.1b.** Require exhausted finite profiles, each expected
+counterexample, concrete replay for the existing path and a reviewed mapping
+from every recovery input to retained evidence. Include quota exhaustion,
+same-token isolation across accounts, cancellation and pending enumeration.
+If uniqueness, ordered discovery or recovery needs another synchronous WAL
+decision, publish the failing trace, keep the current path and leave G.1 open
+for an explicit architecture decision. A model pass alone cannot remove a sync.
+
+#### G.1b Commit eligible Table work in one WAL decision
+
+- [ ] Restrict the first implementation to fully staged, single-partition
+  autocommit `INSERT`, `UPDATE` and `DELETE` under one fenced local authority.
+  Keep DDL, configuration, other object kinds and explicit M5 transactions
+  on their existing decision paths while enforcing the shared token rule.
+  Resolve any uncertain attempt by its original identity before further work.
+- [ ] Specify the approved receipt, operation ordering and reconstruction in
+  the direct, SQL and [storage contracts](../../contracts/TRANSIT_STORAGE_V1.md).
+  Replace `Growth.current_definition` for the incompatible change, regenerate
+  consumers and rejection fixtures together, and retain matching-build
+  recovery for accepted work.
+- [ ] Implement the decision in [`TablePartition`](../../packages/zig/transit-storage/src/TablePartition.zig)
+  with one `TWAL1` record binding token, frozen work, mutation and authoritative
+  result. Update Catalog ownership, [retained roots](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig),
+  bounded index reconstruction and SQL foreground/background recovery together.
+  Charge the original once and never recompile it during recovery.
+- [ ] Extend [disk reopen](../../packages/zig/transit-storage/src/table_statement_test.zig)
+  and [installed SQL](../../tests/interfaces/sql_sessions/transactions.py)
+  tests with process loss before and after durable append, before index
+  publication, during rebuild and after reply loss. Repeat through checkpoint,
+  collection and name reuse. Verify rows, old snapshots, exact counts,
+  operation pages, current grants and quota totals against independent fixtures.
+  Count WAL decisions per owner and physical syncs separately. Require one
+  Table decision with no foreground Catalog bind or settlement append for
+  eligible successful writes. Preserve first-publication durability and run
+  the publication negative controls for every changed barrier.
+
+#### G.2 and G.3 Complete Table commands and measure latency
+
 - [ ] **Executable `TRUNCATE TABLE` (`G.2`):**
    Implement the [modeled `TRUNCATE` contract](#proposed-truncate-contract-for-implementation)
    across grammar, `transit-sql`, `DirectCatalog`, `TablePartition`,
-   `SQL_RESULTS_V1` and all four SQL callers under a coordinated
-   `Growth.current_definition` cutover: publish a frozen empty Table successor
+   `SQL_RESULTS_V1` and the native SQL, console, PostgreSQL and MySQL callers
+   under a coordinated `Growth.current_definition` cutover.
+   Publish a frozen empty Table successor
    preserving object ID, schema, grants, retained historical cuts and original
    token receipts, returning authoritative removed-row matched/changed counts
    (`0` on an already empty Table while still advancing the logical frontier)
    without `DROP`/recreate or physical expiry authorization. Prove empty Tables,
    concurrent writers, historical `AS OF` snapshots and retry after a subsequent
-   `INSERT`.
+   `INSERT` through the original native token. Preserve the
+   [gateway's lost-reply semantics](../../contracts/SQL_GATEWAY_V1.md)
+   without transparent SQL resubmission.
 - [ ] **Read-after-write refinement and matched `19 ms` / `10–20 ms` latency qualification (`G.3`):**
    Eliminate remaining redundant cohosted control/cut overhead while preserving
    `#356`/`#359` snapshot capture, policy-epoch fencing and first-publication
@@ -1830,11 +1928,8 @@ Enter after E3–E5's required consumer profiles pass.
 remain supported until F/M7 replaces their complete compatible set; E6 alone
 does not remove the global legacy courier or complete M6.
 
-**First implementation review series:** accept E1's existing evidence, then E2.1,
-E2.2/E2.3 and E3. Keep each change independently reviewable, with its own contract,
-failure proofs and public-owner updates. Split E2 storage from lifetime integration
-if needed, but do not start dispatch or claim connector completion before both
-pass. E4–E6 establish the internal basis for F.
+The E1–E3 sequence established the first HTTP checkpoint. E4–E6 established
+the internal basis for F. The public cutover still depends on M7.
 
 ```mermaid
 flowchart LR
@@ -1876,6 +1971,13 @@ Require executable proof through real SQL and typed callers in the
   `Ledger`, `GenServer`), reducing local 1-row `INSERT` coordination from 16
   native turns to 1 partition commit and `SELECT` to 1 snapshot-cut batch read
   while preserving exact duplicate-token idempotency and lost-reply recovery.
+- [ ] **Account-wide decision recovery.** Repeat the
+  [G.1a races](#g1a-prove-account-wide-routing-and-recovery) through installed
+  callers on the combined path. Compare token lookup, operation-ID lookup
+  and full paged history after process death against an independent record
+  of both clients' inputs and the committed rows or Queue entries. Require the
+  same winner, exact counts, one quota charge and no missing or duplicate
+  operations. Verify that unavailable recovery evidence blocks new admission.
 - [ ] **Stream correctness and watermark recovery:** Exercise `CREATE STREAM`,
   `PRODUCE INTO` (single, batch and idempotent-producer sequences), positional and
   consumer-group `CONSUME ... FROM` across `TWAL1`-only tails, `.tseg` flush
@@ -1999,18 +2101,22 @@ whitespace checks establish no runtime guarantee.
 
 Freeze **one committed runtime `HEAD` revision** and the exact SDK revision in
 [`build/sdk-source.json`](../../build/sdk-source.json), with matching
-`Growth.current_definition` and ReleaseSafe/Debug artifacts. Runtime-local lanes
-and the pinned SDK delegation must agree on that source set; unioning passes
-from earlier commits cannot close the milestone:
+`Growth.current_definition` and ReleaseSafe/Debug artifacts. Record both source
+hashes, the definition, artifact identities and run links for each result.
+Requalify any affected result when the frozen pair changes.
 
 - [ ] **Execute the complete clean-lane and external deployment matrix:**
-   Pass all 13 clean lanes in [`suite.json`](../../tests/runner/suite.json)
-   (`formal`, `core`, `storage-query`, `installation-ui`, `launchers`,
-   `sdks-conformance`, `sdks-scripting`, `sdks-systems`, `sdks-managed`,
-   `browser`, `interfaces-sql`, `interfaces-relational`,
-   `interfaces-connectors`), plus the external Compose, Kubernetes/Substrate
-   reference placement and pinned MinIO object-tier collection/recovery suites
-   and every row in the [Batch 9 acceptance matrix](#batch-9--qualify-one-revision-and-promote-supported-behavior).
+   Account for [all 13 clean lanes](../../tests/runner/suite.json).
+   Transit owns `formal`, `core`, `storage-query`, `installation-ui`, `launchers`,
+   `browser`, `interfaces-sql`, `interfaces-relational` and `interfaces-connectors`.
+   [`transit-sdks`](https://github.com/spoke-sh/transit-sdks) independently
+   qualifies `sdks-conformance`, `sdks-scripting`, `sdks-systems` and
+   `sdks-managed` against the matching runtime. Preserve the explicit local
+   [complete tier](../../tasks/README.md) for cross-repository verification.
+   Keep [nightly and release workflows](../../build/README.md) independent.
+   Run external Compose, Kubernetes/Substrate reference placement and pinned
+   MinIO collection/recovery suites and every row in the
+   [Batch 9 acceptance matrix](#batch-9--qualify-one-revision-and-promote-supported-behavior).
 - [ ] **Run isolated final performance campaigns:**
    Execute `test::log-runtime-baseline` (all six core profiles + cold/group/delay/wait/expiry/offered-load extensions),
    the replacement `test::station-turn-baseline` comparison (both `128 B` and
@@ -2049,11 +2155,12 @@ Implementation PRs add the owning checks below inside `nix develop` (using
 | --- | --- |
 | Shared transaction batching, claim `release` & private runner (`B`) | `just test direct-state-transaction`, `direct-mixed-transaction`, `station-transaction`, `local-data-collection`, standalone Zig SDK build gate, and `test::station-transaction-baseline` / `test::station-turn-baseline` |
 | Stream/Queue baselines & collector pressure (`A`, `E`) | `just test direct-table-service`, `direct-workload-token`, `direct-workload-result`, `direct-queue-transfer`, `direct-automatic-queue-transfer`, `local-native-collection`, `local-data-collection`, `tier-data-collection`, `queue-lease-transaction-model` and `test::log-runtime-baseline` |
-| Station calls, timers, names, supervision & connectors (`C`–`F`) | `just test station`, `server`, `server-faults`, `server-applications`, `server-application-faults`, HTTP/gRPC/Flight connector fault suites, affected `sdks-*` lanes and `launchers::{local,compose,reference}::test-station` |
+| Station calls, timers, names, supervision & connectors (`C`–`F`) | `just test station`, `station-transaction`, `direct-mixed-transaction`, `server-activation`, `server`, `server-faults`, `server-applications`, `server-application-faults`, HTTP/gRPC/Flight connector fault suites, affected `sdks-*` lanes in `transit-sdks` and `launchers::{local,compose,reference}::test-station` |
 | Public wire/ABI/stored definitions (`B`–`G`) | `just check contracts`, foreign/missing-definition rejection tests and all dependent SDK/browser/caller checks |
-| Table token/commit composition, `TRUNCATE` & SQL (`G`) | `just test sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
+| Token routing model and replay (`G.1a`) | `just test::write-lifecycle-model`, `python3 -B tests/runner/launch.py tests/verification/check.py`, `python3 -B tests/runner/test_task_coverage.py`, `just test catalog`, `storage` and `direct-workload-token`. Preserve configuration hashes, state and edge counts, complete failing traces and replay results. Run the affected `formal`, `core` and `storage-query` lanes |
+| Table token/commit implementation, `TRUNCATE` & SQL (`G.1b`–`G.3`) | Repeat G.1a, then `just test local-catalog`, `direct-table-service`, `sql-sessions`, `sql-history`, `sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
 | Board read-only inspection (`F`) | `just transit-board::check` and affected browser inspection proofs |
-| Pre-push & final closure (`A`–`H`) | Affected `just ci clean --lane NAME` gates against committed `HEAD` per PR; all 13 clean lanes plus external Compose, Substrate and MinIO profiles at one frozen revision in `H` |
+| Pre-push & final closure (`A`–`H`) | Run affected `just ci clean --lane NAME` gates against committed `HEAD` per PR. [H](#h-qualify-one-final-revision-and-close-milestone-6) requires the complete matrix across both repositories and external deployments |
 
 Use final PR contents as the validation basis, keep performance runs isolated
 from heavy builds and fault suites, and report incomplete or skipped checks
@@ -2114,7 +2221,7 @@ The comma-separated entries above are separate `just test NAME` invocations.
 Before pushing implementation, run affected committed-HEAD clean lanes:
 `formal`, `core`, `storage-query`, `interfaces-connectors`, `installation-ui`
 and any dependent SQL, SDK, browser or launcher lanes selected by the final diff.
-H requires all 13 lanes and external profiles, not this subset.
+H requires all 13 lanes across both repositories and the external profiles.
 
 Run performance campaigns in isolated measurement windows without concurrent
 builds or fault suites. Preserve failures, original identities, exact counts,
@@ -2231,8 +2338,10 @@ SDKs before **Unit F**'s single public consumer cutover.
 
 ### Delivered units and remaining effort
 
-Review units describe the current decomposition. Effort estimates depend on
-review capacity and the joint Document handoff with M7.
+The previous estimate of 6–8 reviews grouped G.1 design and implementation.
+The [proposed sequence](#execution-checkpoints) separates those decisions
+and groups F into three reviews. Effort depends on review capacity and the
+joint Document handoff with M7.
 
 | Unit | Track | Deliverable | Review units remaining | Status or entry gate |
 | --- | --- | --- | ---: | --- |
@@ -2241,10 +2350,10 @@ review capacity and the joint Document handoff with M7.
 | **C** | 1 | Authenticated transactional calls and replies | 0 | Implemented in #475; internal API |
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
-| **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3–4 | E plus joint M7 C4/C5/C7 integration |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 2–3 | Independent; coordinate with M8 |
+| **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 4 | G.1a, G.1b, G.2 and G.3, coordinated with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
-| **Total** | | Remaining M6 review scope, excluding M7 implementation | **6–8** | Re-estimate F against the M7 handoff |
+| **Total** | | Proposed M6 review scope, excluding M7 implementation | **8** | Re-estimate F against the M7 handoff |
 
 ---
 
@@ -2272,12 +2381,11 @@ case's saved original across node replacement. The PR records executed gates
 and failures; this implementation entry is not a final common-revision or
 milestone qualification claim.
 
-E2 is the next implementation unit. Capture publication, durable pending
-directories and source/capture holds remain consumer obligations; the adapter
-does not save originals, ACK scheduling inputs or dispatch network effects.
-E3's installed transactional HTTP journey, E4–E6, public activation (F), Table
-work (G) and final qualification (H) remain pending. Existing native-turn
-Exchange consumers remain supported. E1 does not complete connector migration.
+At E1, capture publication, durable pending directories and source/capture
+holds remained consumer obligations. The adapter alone could neither save
+originals, ACK scheduling inputs nor dispatch network effects. E2–E6 took up
+these obligations while existing native-turn Exchange consumers stayed
+supported pending F.
 
 ### E2.1 offline records and recovery model
 
