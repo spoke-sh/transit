@@ -8,13 +8,11 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** review the [G.1a routing decision](#g1a-prove-account-wide-routing-and-recovery)
-before [G.1b implementation](#g1b-commit-eligible-table-work-in-one-wal-decision).
-
-The joint model and concrete replay cover the first review. The next change
-must preserve the original outcome after a lost reply and restart while
-reducing eligible Table writes to a single durable decision. Public Station
-staging can proceed independently.
+**Next delivery:** [G.1b — commit eligible Table work in one WAL decision](#g1b-commit-eligible-table-work-in-one-wal-decision).
+After losing an autocommit reply, a caller should recover the original operation
+and counts by token, even after a restart and later writes. Start with one
+`INSERT` on local disk and a competing Queue request. Prove that both see the
+same winner before extending the path to `UPDATE` and `DELETE`.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -28,8 +26,9 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the operation ID design and M7's integration forecast. A completion date
-depends on the routing decision, Document handoff and measurement capacity.
+the [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and M7's integration
+forecast. A completion date depends on recovery feasibility, the Document
+handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
 
 ## Design
@@ -1036,7 +1035,7 @@ coordinates ingress costs with G while M6 retains the write and latency gates.
 
 | Decision | Recommendation | Consequence if changed |
 | --- | --- | --- |
-| First review | Run G.1a before changing any durable record | An account-wide token can race across owners even when each partition deduplicates correctly |
+| Table admission | Review G.1a's account sequence and exclusive local Catalog fence for G.1b | Per-partition deduplication alone allows two owners to accept the same token |
 | Immediate Track 1 priority | Stage one installed non-Document Station caller through the shared ABI and host | Exposes ownership, recovery and revocation gaps before migrating all consumers |
 | Service hosting boundary | Reuse `transit server`'s `#460` Station service supervisor and `#465` `transit-http` | Avoids inventing new controller/courier daemons while keeping kernel/SQL packages free of `Station` |
 | Serving & Board scope | Keep `/serving/v1`, `/reactive/v1`, `transit-station-app` UI retirement and Board hosting in M13 | M6 updates Board's read-only Station/Queue/effect metadata projections without blocking on M13's full frontend cutover |
@@ -1165,8 +1164,10 @@ remains the service host; add no controller or courier executable.
 
 ### Execution checkpoints
 
-This proposal uses [`21fa4c155`](https://github.com/spoke-sh/transit/commit/21fa4c15537f98a7bf2a8240b980bf161dc41cb6)
-as its planning basis. The [HTTP journey](#e3-installed-transactional-http-checkpoint)
+The G.1b plan starts at [`a866c10d3`](https://github.com/spoke-sh/transit/commit/a866c10d3694ee10919f0dbacbe5af618c0a9244)
+after [#500](https://github.com/spoke-sh/transit/pull/500). The earlier plan at
+[`21fa4c155`](https://github.com/spoke-sh/transit/commit/21fa4c15537f98a7bf2a8240b980bf161dc41cb6)
+set out four checkpoints. The [HTTP journey](#e3-installed-transactional-http-checkpoint)
 and [server activation](#e6-server-activation-and-unit-f-removal-handoff)
 completed checkpoints 1 and 2 for the recorded local profiles. Checkpoint 3
 is one public replacement in F. Checkpoint 4 requires both F and G before H.
@@ -1174,8 +1175,8 @@ The earlier proofs retain their original revisions and limits.
 
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
-| G.1a — token routing and recovery | [Model and replay completed](#g1a-prove-account-wide-routing-and-recovery) | Review the proposed account sequence and fenced recovery before changing stored semantics |
-| G.1b — Table commit | G.1a design accepted | One decision per eligible write, exact restart recovery, authoritative counts and measured WAL appends |
+| G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
+| G.1b — Table commit | Review the proposed fence and receipt below | [Disk checkpoint](#first-checkpoint-on-local-disk) followed by [installed recovery and WAL counts](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1183,9 +1184,10 @@ The earlier proofs retain their original revisions and limits.
 | F.3 — public activation | F.2 and joint M7 C4/C5/C7 integration | One compatible runtime and consumer set, with every legacy dependency accounted for |
 | H — final qualification | Both tracks complete | All acceptance rows, performance campaigns and external deployment proofs on one frozen source pair |
 
-With one implementation stream, review G.1a and carry the accepted design
-through G.1b, G.2 and G.3. If the design needs revision, advance F.1 while the
-authority question is resolved. F.1 and F.2 can also proceed in parallel with G.
+Prioritize G.1b because G.2 needs its receipt and retention rules and G.3
+needs the resulting write path. Neither dependency requires M7. If the design
+needs revision, advance F.1 while the authority question is resolved.
+F.1 and F.2 can also proceed in parallel with G.
 Rebuild staged consumers after each incompatible contract change. Reserve
 isolated measurement windows for G.3 and H. Review counts exclude M7's own work
 and describe decisions that can be reviewed separately, independent of PR size.
@@ -1386,31 +1388,98 @@ No durability barrier is removed by the model.
 
 #### G.1b Commit eligible Table work in one WAL decision
 
-- [ ] Restrict the first implementation to fully staged, single-partition
-  autocommit `INSERT`, `UPDATE` and `DELETE` under one fenced local authority.
-  Keep DDL, configuration, other object kinds and explicit M5 transactions
-  on their existing decision paths while enforcing the shared token rule.
-  Resolve any uncertain attempt by its original identity before further work.
-- [ ] Specify the approved receipt, operation ordering and reconstruction in
-  the direct, SQL and [storage contracts](../../contracts/TRANSIT_STORAGE_V1.md).
-  Replace `Growth.current_definition` for the incompatible change, regenerate
-  consumers and rejection fixtures together, and retain matching-build
-  recovery for accepted work.
-- [ ] Implement the decision in [`TablePartition`](../../packages/zig/transit-storage/src/TablePartition.zig)
-  with one `TWAL1` record binding token, frozen work, mutation and authoritative
-  result. Update Catalog ownership, [retained roots](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig),
-  bounded index reconstruction and SQL foreground/background recovery together.
-  Charge the original once and never recompile it during recovery.
-- [ ] Extend [disk reopen](../../packages/zig/transit-storage/src/table_statement_test.zig)
-  and [installed SQL](../../tests/interfaces/sql_sessions/transactions.py)
-  tests with process loss before and after durable append, before index
-  publication, during rebuild and after reply loss. Repeat through checkpoint,
-  collection and name reuse. Verify rows, old snapshots, exact counts,
-  operation pages, current grants and quota totals against independent fixtures.
-  Count WAL decisions per owner and physical syncs separately. Require one
-  Table decision with no foreground Catalog bind or settlement append for
-  eligible successful writes. Preserve first-publication durability and run
-  the publication negative controls for every changed barrier.
+**Decision for review.** Adopt the [G.1a protocol](#g1a-prove-account-wide-routing-and-recovery)
+for fully staged, single-partition autocommit `INSERT`, `UPDATE` and `DELETE`
+under one fenced local Catalog. Give the signed direct service one operation
+that accepts a binding and decides the Table work together. This replaces
+the foreground sequence of Catalog bind, Table `commit_saved` and Catalog
+settlement for eligible writes.
+
+Keep DDL, explicit M5 transactions, configuration and other data kinds on their
+own decision paths. All routes must share the same token check, account sequence
+and quota accounting. Defer `TRUNCATE` to G.2 and latency qualification to G.3.
+The checkpoints below belong to one current-v1 cutover.
+
+##### First checkpoint on local disk
+
+- [ ] **Specify the receipt and fixtures.** Define the change across the
+  [direct](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings),
+  [SQL](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery) and
+  [storage](../../contracts/TRANSIT_STORAGE_V1.md) contracts. Allocate an
+  operation ID within the account independently of the data operation and
+  typed owner position. Audit every use of `receipt.position.next_lsn`.
+  Change history cursors and `Progress.id()` to use the ID. Keep transaction
+  coordination, branch cuts and progress revision checks tied to their owners.
+  Specify pre-admission refusal, uncertain submission and terminal success or
+  rejection separately.
+- [ ] **Record one decision.** Start with a frozen `INSERT` in
+  [TablePartition](../../packages/zig/transit-storage/src/TablePartition.zig).
+  Extend [record validation](../../packages/zig/transit-storage/src/TablePartitionRecord.zig)
+  and [recovery](../../packages/zig/transit-storage/src/TableRecovery.zig)
+  with the G.1a receipt fields. Keep storage independent of SQL and Catalog
+  implementation types. Validate the immutable intent, claim its data identity,
+  fit the encoded record within existing limits and prepare all required pages
+  before the guarded `TWAL1` append. Preserve first-publication barriers. A
+  staged object or an identity claim alone cannot establish token acceptance.
+- [ ] **Make both owners searchable.** Replace the Catalog-only log offset in
+  [DirectCatalogStore](../../packages/zig/transit-catalog/src/DirectCatalogStore.zig)
+  with a typed receipt locator. Recover the account sequence, tokens, ordered
+  operations, pending work and usage from paged checkpoint data and subsequent
+  Catalog and Table decisions. Persist the covered position of each owner
+  with the checkpoint. A later Catalog update must account for each Table
+  decision exactly once. Keep the previous checkpoint and all
+  uncovered decisions reachable through
+  [DirectStorageGraph](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig)
+  until the replacement is durable. Traverse stable owner identities even
+  after rename or DROP.
+- [ ] **Serialize admission across routes.** Reuse
+  [LocalTableHost](../../apps/transit-node/LocalTableHost.zig)'s exclusive
+  directory lock for the combined action and every competing Catalog bind.
+  Acquire it after staging and before selecting a resident. Recheck the
+  winner, current rights, writer epoch, Catalog quota and account budgets
+  before assigning the ID. Hold the fence through append and publication
+  of a shared index generation to control and data residents, even when the
+  Catalog `root.next_lsn` stays unchanged. Release it before sending the
+  response. On ambiguous append or failed publication, block competing
+  admission and absence claims until reconciliation. Withhold Catalog
+  readiness if the affected scope or total charge is unknown.
+- [ ] **Account for terminal decisions.** Update
+  [DirectClientToken](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
+  so a terminal receipt retains its operation and byte charges without a
+  pending entry. Preserve reservations, cancellation and settlement for
+  existing split work. Reject ID exhaustion before append.
+- [ ] **Decide whether to proceed.** Seed a disk checkpoint with pending and
+  settled Catalog work. Race the `INSERT` against a Queue bind for the same
+  token in both orders. Lose the winner's reply, restart from the checkpoint
+  and compare live and recovered lookups with the original inputs and effects.
+  Require one winner, one charge and no extra synchronous Catalog decision for
+  a Table winner. Keep the installed path unchanged if this requires an
+  additional decision or any route can bypass the fence.
+
+##### Complete the shared path and cut over
+
+- [ ] **Cover all eligible outcomes.** Extend the same decision to `UPDATE`,
+  `DELETE`, zero matches, unchanged rows and durable statement rejection.
+  Return the saved counts or rejection reason on retry, including after a
+  later change to the same key. Refuse invalid or unauthorized submissions
+  before acceptance.
+- [ ] **Route direct and SQL callers.** Connect the signed
+  [protocol](../../packages/zig/transit-catalog/src/DirectTableProtocol.zig),
+  dispatch, response and client to the fenced owner. In
+  [DatabaseRuntime](../../packages/zig/transit-sql/src/DatabaseRuntime.zig),
+  dispatch eligible work after staging without a separate Catalog bind.
+  If a prior binding won, use only its original intent and state. Return the
+  recorded terminal result from prepared and ordinary submissions. Resolve
+  uncertainty by the original token and fingerprint even when no ID reached
+  the caller. Never retry via a different route, recompile accepted work or
+  let a background scan repeat a terminal decision.
+- [ ] **Qualify one definition.** Replace
+  `Growth.current_definition`, regenerate schemas, bindings and signing
+  fixtures and migrate affected consumers together. Reject missing or foreign
+  definitions before execution. Run [G.1b acceptance](#g1b-acceptance) against
+  that build and affected SDK checks separately in `transit-sdks`. Document
+  matching-build recovery for accepted work, update the public write and
+  recovery guides and record executed evidence before release.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -1957,13 +2026,9 @@ Require executable proof through real SQL and typed callers in the
   `Ledger`, `GenServer`), reducing local 1-row `INSERT` coordination from 16
   native turns to 1 partition commit and `SELECT` to 1 snapshot-cut batch read
   while preserving exact duplicate-token idempotency and lost-reply recovery.
-- [ ] **Account-wide decision recovery.** Repeat the
-  [G.1a races](#g1a-prove-account-wide-routing-and-recovery) through installed
-  callers on the combined path. Compare token lookup, operation-ID lookup
-  and full paged history after process death against an independent record
-  of both clients' inputs and the committed rows or Queue entries. Require the
-  same winner, exact counts, one quota charge and no missing or duplicate
-  operations. Verify that unavailable recovery evidence blocks new admission.
+- [ ] **Account-wide decision recovery.** Pass [G.1b acceptance](#g1b-acceptance)
+  through installed direct and SQL callers. Retain the original requests,
+  observed effects and per-owner WAL counts alongside the recovery evidence.
 - [ ] **Stream correctness and watermark recovery:** Exercise `CREATE STREAM`,
   `PRODUCE INTO` (single, batch and idempotent-producer sequences), positional and
   consumer-group `CONSUME ... FROM` across `TWAL1`-only tails, `.tseg` flush
@@ -1989,6 +2054,47 @@ Require executable proof through real SQL and typed callers in the
   external `courier` polling. External attempts retain
   their connector-specific unknown-outcome and retry policy; Queue redelivery
   does not establish exactly-once remote effects.
+
+### G.1b acceptance
+
+Compare a test-owned record of both clients' inputs and expected outcomes with
+the committed rows or Queue entries, old snapshots, token and ID lookups, and
+every page of history. Run the [disk tests](../../packages/zig/transit-storage/src/table_statement_test.zig)
+and the [installed direct](../../tests/storage/tables/direct_table_service.py)
+and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
+
+- [ ] **Competing owners.** Pause after the last absence check and submit the
+  same token through the other route. Exercise both Table/Queue orders and two
+  Tables at equal local log positions. Require one winner, an identical retry
+  result and a conflict for changed content. Interleave distinct tokens across
+  more than eight entries. Require strictly increasing operation IDs across
+  pages within each account, exact pending lists and isolation between accounts.
+- [ ] **Process loss.** Kill the writer before append, after durable append
+  but before index publication, and during rebuild. Fence the old writer.
+  Require absence before append and the exact original outcome after durable
+  append. Interrupt the append itself and require reconciliation before retry.
+  Extend the [reply fault](../../tests/interfaces/sql_sessions/faults.py)
+  beyond `commit_saved` and assert it fired on the combined action. Retry a
+  lost `DELETE` after reinserting the key. The new row must survive and the
+  original matched and changed counts must remain unchanged.
+- [ ] **Coverage and retention.** Repeat after a later Catalog append,
+  checkpoint replacement, trim, collection, rename, DROP and name reuse.
+  Remove or corrupt one required owner page or WAL suffix. Require no ready
+  signal, absence answer, partial history or rival admission. Restore the
+  evidence and recover the same winner with more owners than resident slots.
+- [ ] **Authorization and capacity.** Switch control and data residents
+  without moving the Catalog log. Revoke before execution and again after
+  buffering to test disclosure. Race the final Catalog slot across accounts
+  and exhaust account operations, bytes and pending capacity separately.
+  Check exact totals, original retries, late cancellation, preserved M5
+  reservations, peak recovery memory against the configured budget and
+  progress of reserved control work under contention.
+- [ ] **Decision count.** For each eligible terminal write observe one Table
+  WAL decision, zero foreground Catalog bind or settlement appends and zero
+  new decisions on retry. Check that background recovery adds no settlement.
+  Report physical syncs and immutable publications separately. Repeat the
+  publication negative controls for every changed barrier. Record latency
+  separately for [G.3](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 ### Batch 9 — qualify one revision and promote supported behavior
 
@@ -2144,7 +2250,8 @@ Implementation PRs add the owning checks below inside `nix develop` (using
 | Station calls, timers, names, supervision & connectors (`C`–`F`) | `just test station`, `station-transaction`, `direct-mixed-transaction`, `server-activation`, `server`, `server-faults`, `server-applications`, `server-application-faults`, HTTP/gRPC/Flight connector fault suites, affected `sdks-*` lanes in `transit-sdks` and `launchers::{local,compose,reference}::test-station` |
 | Public wire/ABI/stored definitions (`B`–`G`) | `just check contracts`, foreign/missing-definition rejection tests and all dependent SDK/browser/caller checks |
 | Token routing model and replay (`G.1a`) | `just test::write-lifecycle-model`, `python3 -B tests/runner/launch.py tests/verification/check.py`, `python3 -B tests/runner/test_task_coverage.py`, `just test catalog`, `storage` and `direct-workload-token`. Preserve configuration hashes, state and edge counts, complete failing traces and replay results. Run the affected `formal`, `core` and `storage-query` lanes |
-| Table token/commit implementation, `TRUNCATE` & SQL (`G.1b`–`G.3`) | Repeat G.1a, then `just test local-catalog`, `direct-table-service`, `sql-sessions`, `sql-history`, `sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
+| Table decision and recovery (`G.1b`) | Repeat G.1a against the combined implementation. Run `just test wal-model`, `resident-owner-cache-model`, `object-publication-model`, `local-catalog`, `local-data-collection`, `direct-table-service`, `direct-mixed-transaction` and `node-concurrency`. Extend [SQL-WRITE-02](../../tests/verification/invariants.json) with the [installed schedules](#g1b-acceptance) and retain proof that each fault fired |
+| Table commands and SQL (`G.1b`–`G.3`) | Include the Table decision and recovery checks above. Run `just test sql-sessions`, `sql-history`, `sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
 | Board read-only inspection (`F`) | `just transit-board::check` and affected browser inspection proofs |
 | Pre-push & final closure (`A`–`H`) | Run affected `just ci clean --lane NAME` gates against committed `HEAD` per PR. [H](#h-qualify-one-final-revision-and-close-milestone-6) requires the complete matrix across both repositories and external deployments |
 
@@ -2327,7 +2434,7 @@ SDKs before **Unit F**'s single public consumer cutover.
 The previous estimate of 6–8 reviews grouped G.1 design and implementation.
 The [proposed sequence](#execution-checkpoints) separates those decisions
 and groups F into three reviews. G.1a has executed model and replay evidence.
-Seven implementation reviews remain subject to the G.1a design review,
+Seven implementation reviews remain subject to G.1b recovery feasibility,
 available capacity and the joint Document handoff with M7.
 
 | Unit | Track | Deliverable | Review units remaining | Status or entry gate |
@@ -2338,7 +2445,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | G.1b after G.1a review, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and installed cutover, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
