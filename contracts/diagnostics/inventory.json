@@ -5065,7 +5065,7 @@
         "CatalogDefinitionChanged": 2,
         "CatalogDenied": 103,
         "CatalogDependencyOwned": 1,
-        "CatalogHistoryMissing": 2,
+        "CatalogHistoryMissing": 3,
         "CatalogIdentityConflict": 11,
         "CatalogKindMismatch": 19,
         "CatalogNameHashCollision": 3,
@@ -5077,7 +5077,7 @@
         "CatalogObservationChanged": 2,
         "CatalogRegistrationRequired": 13,
         "CheckConstraintViolation": 1,
-        "ClientOperationConflict": 15,
+        "ClientOperationConflict": 16,
         "ClientOperationMissing": 33,
         "ClientOperationPending": 11,
         "ClientTokenBudget": 3,
@@ -5125,7 +5125,7 @@
         "InvalidCatalogCursor": 4,
         "InvalidCatalogDependency": 12,
         "InvalidCatalogDescriptor": 10,
-        "InvalidClientToken": 2,
+        "InvalidClientToken": 3,
         "InvalidDirectCatalogCompletion": 1,
         "InvalidDirectCatalogEntry": 19,
         "InvalidDirectCatalogName": 3,
@@ -5389,6 +5389,8 @@
         "clientToken()": "<inferred>",
         "clientTokenSelected()": "<inferred>",
         "closeDependencies()": "<inferred>",
+        "commitClientTable()": "<inferred>",
+        "commitSavedRows()": "<inferred>",
         "connectorConnection()": "<inferred>",
         "connectorCurrent()": "<inferred>",
         "connectorDependencies()": "<inferred>",
@@ -5572,6 +5574,7 @@
         "recordResource()": "<inferred>",
         "recover()": "<inferred>",
         "recoverSince()": "<inferred>",
+        "recoverTableTokens()": "<inferred>",
         "recoverTransaction()": "<inferred>",
         "recoveryState()": "<inferred>",
         "registration()": "<inferred>",
@@ -5681,13 +5684,14 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3115,
-        "catch": 39
+        "try": 3136,
+        "catch": 40
       },
       "imports": [
         "DirectCatalogIntent.zig",
         "DirectCatalogRecords.zig",
         "DirectCatalogStore.zig",
+        "DirectTableTokens.zig",
         "root.zig",
         "std"
       ]
@@ -6292,17 +6296,19 @@
         "BranchNameConflict": 1,
         "CatalogHistoryMissing": 13,
         "CatalogRecordTooLarge": 1,
-        "CatalogRecoveryRequired": 1,
+        "CatalogRecoveryRequired": 2,
+        "ClientBudgetConflict": 1,
+        "ClientTokenCapacity": 1,
         "ClientTokenConflict": 1,
         "DataIdentityConflict": 22,
         "HistoricalRetentionPending": 2,
         "IncompatibleDefinition": 1,
         "InvalidBranchState": 2,
         "InvalidCatalogDescriptor": 2,
-        "InvalidClientToken": 8,
+        "InvalidClientToken": 9,
         "InvalidDirectCatalogHistory": 8,
         "InvalidDirectCatalogOperation": 18,
-        "InvalidDirectCatalogTransition": 230,
+        "InvalidDirectCatalogTransition": 231,
         "InvalidDocumentSourceTransition": 2,
         "InvalidHistoricalState": 4,
         "InvalidHistoricalTransition": 1,
@@ -6323,6 +6329,7 @@
         "branchById()": "<inferred>",
         "branchIndices()": "<inferred>",
         "branchTransition()": "<inferred>",
+        "catalogUsage()": "<inferred>",
         "clientIndices()": "<inferred>",
         "clientOperation()": "<inferred>",
         "clientPage()": "<inferred>",
@@ -6387,16 +6394,18 @@
         "tableDependencyTransition()": "<inferred>",
         "tokenFromIndexValue()": "<inferred>",
         "tokenRecord()": "<inferred>",
+        "totalTokens()": "<inferred>",
         "transactionRecordTransition()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 443,
+        "try": 456,
         "catch": 1
       },
       "imports": [
         "DirectCatalogIntent.zig",
         "DirectCatalogRecords.zig",
+        "DirectTableTokens.zig",
         "root.zig",
         "std"
       ]
@@ -6443,11 +6452,11 @@
         "ClientTokenConflict": 3,
         "DataIdentityConflict": 4,
         "IncompatibleDefinition": 1,
-        "InvalidClientToken": 18,
+        "InvalidClientToken": 24,
         "InvalidDocumentSourceState": 2,
         "InvalidOwnedRecord": 2,
         "InvalidSourceCaptureState": 2,
-        "InvalidTableResponse": 2,
+        "InvalidTableResponse": 3,
         "TransactionAccountCapacity": 1
       },
       "outcomes": {
@@ -6467,8 +6476,13 @@
           "page"
         ],
         "Request": [
+          "commit_table",
           "lookup",
           "bind"
+        ],
+        "TableResult": [
+          "committed",
+          "rejected"
         ]
       },
       "error_sets": {},
@@ -6494,16 +6508,18 @@
         "accountKey()": "<inferred>",
         "accountPrefix()": "<inferred>",
         "bind()": "<inferred>",
+        "commitTable()": "<inferred>",
         "inspect()": "<inferred>",
         "list()": "<inferred>",
         "lookup()": "<inferred>",
         "operation()": "<inferred>",
+        "requireDml()": "<inferred>",
         "update()": "<inferred>",
         "usageKey()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 63,
+        "try": 66,
         "catch": 0
       },
       "imports": [
@@ -9846,10 +9862,44 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 251,
+        "try": 252,
         "catch": 10
       },
       "imports": [
+        "root.zig",
+        "std"
+      ]
+    },
+    "packages/zig/transit-catalog/src/DirectTableTokens.zig": {
+      "errors": {
+        "CatalogHistoryMissing": 7,
+        "ClientBudgetConflict": 1,
+        "ClientTokenCapacity": 2,
+        "ClientTokenConflict": 1,
+        "InvalidClientToken": 10,
+        "InvalidDirectCatalogHistory": 7
+      },
+      "outcomes": {},
+      "error_sets": {},
+      "error_returns": {
+        "byValue()": "<inferred>",
+        "checkOwner()": "<inferred>",
+        "lookup()": "<inferred>",
+        "partKey()": "<inferred>",
+        "prepare()": "anyerror",
+        "reserve()": "<inferred>",
+        "stage()": "<inferred>",
+        "usage()": "<inferred>",
+        "verify()": "<inferred>"
+      },
+      "open_error_set_uses": 1,
+      "propagation": {
+        "try": 54,
+        "catch": 0
+      },
+      "imports": [
+        "DirectCatalogRecords.zig",
+        "DirectCatalogStore.zig",
         "root.zig",
         "std"
       ]
@@ -22806,7 +22856,7 @@
           "deadline"
         ],
         "Definition": [
-          "dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0"
+          "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
         ],
         "Effect.phase": [
           "pending",
@@ -40119,7 +40169,7 @@
         "InvalidLogPartitioning": 1,
         "InvalidManagedTableRecord": 3,
         "InvalidSqlReadRecovery": 1,
-        "InvalidTableResponse": 1,
+        "InvalidTableResponse": 2,
         "KVRevisionChanged": 2,
         "ManagedTableCleanupPending": 1,
         "ManagedTableInitializationPending": 1,
@@ -40184,7 +40234,7 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 172,
+        "try": 175,
         "catch": 26
       },
       "imports": [
@@ -40629,7 +40679,8 @@
         "BranchOperationRequired": 1,
         "ExternalOperationOwnerRequired": 1,
         "GatewayIdentityConflict": 1,
-        "InvalidGatewayTerminal": 24,
+        "InvalidGatewayTerminal": 25,
+        "MissingGatewayTerminal": 1,
         "TransactionOperationRequired": 1,
         "WorkloadOperationRequired": 1
       },
@@ -40655,13 +40706,14 @@
         "completion()": "<inferred>",
         "fromReference()": "<inferred>",
         "fromResult()": "<inferred>",
+        "fromTableReceipt()": "<inferred>",
         "matches()": "<inferred>",
         "rejectedKV()": "<inferred>",
         "validate()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 41,
+        "try": 44,
         "catch": 0
       },
       "imports": [
@@ -50294,7 +50346,7 @@
       "errors": {
         "BufferTooSmall": 1,
         "CheckConstraintViolation": 1,
-        "DataIdentityConflict": 15,
+        "DataIdentityConflict": 16,
         "DataKindMismatch": 6,
         "DuplicateBatchKey": 3,
         "DuplicatePrimaryKey": 6,
@@ -50308,7 +50360,7 @@
         "InvalidTableCompactionBudget": 1,
         "InvalidTableDeclaration": 1,
         "InvalidTableFlushBudget": 1,
-        "InvalidTableHistory": 50,
+        "InvalidTableHistory": 56,
         "InvalidTableIdentity": 1,
         "InvalidTableInterpretation": 15,
         "InvalidTableKey": 3,
@@ -50366,7 +50418,7 @@
         "TransactionObjectNotSelected": 1,
         "TransactionPrepared": 9,
         "UnknownColumn": 5,
-        "UnsupportedTableAction": 2,
+        "UnsupportedTableAction": 3,
         "UnsupportedTransactionStatement": 1,
         "WriteFailed": 3
       },
@@ -50412,6 +50464,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "ClientPublication.prepare()": "anyerror",
         "CompactionLimits.validate()": "<inferred>",
         "HistoryPoint.cursorSource()": "<inferred>",
         "PageRows.init()": "<inferred>",
@@ -50440,6 +50493,7 @@
         "checkExpectations()": "<inferred>",
         "checkpoint()": "<inferred>",
         "commit()": "<inferred>",
+        "commitClient()": "<inferred>",
         "compact()": "<inferred>",
         "compactBounded()": "<inferred>",
         "compactionCandidate()": "<inferred>",
@@ -50550,9 +50604,9 @@
         "validateTransition()": "<inferred>",
         "writeOperation()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 3,
       "propagation": {
-        "try": 759,
+        "try": 762,
         "catch": 19
       },
       "imports": [
@@ -50584,7 +50638,7 @@
     "packages/zig/transit-storage/src/TablePartitionRecord.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidTableHistory": 10,
+        "InvalidTableHistory": 12,
         "InvalidTableKey": 1,
         "InvalidTableOperation": 2,
         "InvalidTableReceipt": 1,
@@ -50636,6 +50690,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "ClientIndex.validate()": "<inferred>",
         "Locator.decode()": "<inferred>",
         "Locator.encode()": "<inferred>",
         "Locator.scanKey()": "<inferred>",
@@ -50652,7 +50707,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 29,
+        "try": 30,
         "catch": 0
       },
       "imports": [
