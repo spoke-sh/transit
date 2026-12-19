@@ -351,19 +351,22 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 nonlocal growth_sequence, authority
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 envelope = json.loads(body)
-                if exchange_faults is not None:
-                    refusal = exchange_faults.refuse(envelope)
-                    if refusal:
-                        data = json.dumps({"err": refusal}).encode()
-                        self.send_response(503)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Content-Length", str(len(data)))
-                        self.end_headers()
-                        self.wfile.write(data)
-                        return
+                refusal = exchange_faults.refuse(envelope) if exchange_faults is not None else None
                 if computation_inspecting and self.path == "/table/v1":
                     assert len(computation_reads) < 1024
+                    # Refuse the first observation so the Board client must
+                    # handle an unavailable read before checking the result.
+                    if "managed_inspection" in envelope["action"] and "managed_inspection" not in computation_reads:
+                        refusal = "AuthorityUnavailable"
                     computation_reads.extend(envelope["action"])
+                if refusal:
+                    data = json.dumps({"err": refusal}).encode()
+                    self.send_response(503)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 record = envelope.get("action", {}).get("record") if isinstance(envelope.get("action"), dict) else None
                 progress = envelope.get("action", {}).get("client_progress") if isinstance(envelope.get("action"), dict) else None
                 if (mode in ("managed", "managed-board", "managed-board-browser") and progress and "attach_original" in progress
