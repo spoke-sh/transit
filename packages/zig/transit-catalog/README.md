@@ -440,6 +440,12 @@ sequence and quota. See the
 for identity, quota and uncertainty rules. SQL account recovery uses both
 receipt owners independently of Station.
 
+A combined Table write wakes the local SQL host to recheck managed
+computations, including when no later progress update follows the decision.
+The host checks current authority and source positions before scheduling
+work. A wakeup alone establishes neither a committed change nor a completed
+revision. Token lookup and binding alone leave this discovery path idle.
+
 ### Protected Document sources
 
 `DirectDocumentSource` composes the original token and SOR1 owner with a paged

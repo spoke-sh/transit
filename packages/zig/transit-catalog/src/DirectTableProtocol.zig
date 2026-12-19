@@ -452,7 +452,13 @@ pub const Request = struct {
     /// even a refused publication attempt may wake an authorized recheck.
     pub fn publicationHint(self: *const Request) bool {
         return switch (self.action) {
-            .record, .stage, .client_token, .pin, .retain_history, .release, .capture_read => false,
+            .record, .stage, .pin, .retain_history, .release, .capture_read => false,
+            // A combined Table decision can publish rows with no later
+            // operation or progress update to wake managed computations.
+            .client_token => |value| switch (value) {
+                .lookup, .bind => false,
+                .commit_table => true,
+            },
             .kv => |value| switch (value) {
                 .pin, .capture_pin, .release => false,
                 else => value.mutation(),
