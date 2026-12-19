@@ -1855,15 +1855,15 @@ terminal decision. Retained snapshot roots remain valid after logical row remova
 The separate token model captures first-reference wins across Tables; the row
 model captures selection conflicts and original-count recovery after later writes.
 
-Foreground `DatabaseRuntime.submit`/`execute` and background `advance` use the
-same `commit_saved` owner operation for non-cancelled DML. Scheduling that call
-inside the submitting request changes neither the split acceptance/commit model
-nor its original-identity guard. A foreground result is projected only from the
-owner's newly authorized terminal response. Pending accounting can settle later;
-interrupted submission always wakes recovery. Concurrent foreground/background
-attempts resolve the same receipt. The real native-session schedule checks direct
-terminal counts and a deleted operation retried after reinsertion; the lifecycle
-model abstracts scheduling and does not establish that request's latency.
+For staged single-partition autocommit DML, the Table owner publishes the
+[client index](../../../contracts/TRANSIT_STORAGE_V1.md#table-acceptance-records-and-indexes)
+and terminal decision together. The exclusive local Catalog lock prevents a
+competing Queue admission between the final token check and append. Recovery
+selects the latest Table generation across stable object IDs and checks
+coverage before merging history with Catalog decisions. Dropping a name
+cannot remove an account receipt. A lost reply requires inspection of the
+original token under current rights. A pending Catalog binding still follows
+its separate owner dispatch and progress settlement rules.
 
 Atomic durable publication is an explicit assumption of this abstraction. For
 its use in an implementation, every published root must have either durable

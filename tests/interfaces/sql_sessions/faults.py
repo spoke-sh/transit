@@ -24,6 +24,8 @@ class Faults:
         self.transaction_reply_losses = 0
         self.fail_commit_once = False
         self.commit_reply_losses = 0
+        self.table_receipts = {}
+        self.split_table_writes = 0
         self.fail_open = False
         self.fail_once = False
         self.fail_snapshot_once = False
@@ -218,7 +220,18 @@ class Faults:
                     if lose_copy:
                         owner.lose_copy_reply_once = False
                         owner.copy_reply_losses += 1
-                    lose_commit = owner.fail_commit_once and 'commit_saved' in table and status == 200
+                    command = table.get('client_token', {})
+                    split = command.get('bind', {}).get('intent', {}).get('table', {})
+                    if split.get('binding', {}).get('action') in ('insert', 'update', 'delete'):
+                        owner.split_table_writes += 1
+                    combined = 'commit_table' in command and status == 200
+                    if combined:
+                        receipt = json.loads(body)['result']['client_token']
+                        assert receipt['table_result'] is not None
+                        key = tuple(command['commit_table']['key']['token'])
+                        evidence = (receipt['operation_id'], receipt['position'], receipt['table_result'])
+                        assert owner.table_receipts.setdefault(key, evidence) == evidence
+                    lose_commit = owner.fail_commit_once and combined
                     if lose_commit:
                         owner.fail_commit_once = False
                         owner.commit_reply_losses += 1
