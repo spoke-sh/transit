@@ -5,6 +5,7 @@ const std = @import("std");
 const c = @import("transit_catalog");
 const backend = @import("transit_backend_local");
 const Service = @import("LocalTableService.zig");
+const Probe = Service.TokenProbe;
 const LogWaits = @import("LocalLogWaits.zig");
 const w = c.DirectTableProtocol;
 pub const Protocol = w;
@@ -301,8 +302,10 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
     if (parent) |cap| try cap.check(io);
     if (control and request.transport().control == null) return error.InvalidRequest;
     const write = exclusive(request.action);
+    if (Probe != void and write) try Probe.contend(&self.directory, &request.action);
     if (write) try self.directory.lock(io) else try self.directory.lockShared(io);
     defer if (write) self.directory.unlock(io) else self.directory.unlockShared(io);
+    if (Probe != void) Probe.acquired(&request.action);
     if (parent) |cap| try cap.check(io);
     const index = if (write) null else stripe(request.action);
     const mutex = if (index) |slot| &self.tables[slot] else null;
@@ -316,6 +319,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         self.recovery_mutex.lockUncancelable(io);
         defer self.recovery_mutex.unlock(io);
         if (recovered.newerThan(self.recovery)) self.recovery = recovered;
+        if (Probe != void) Probe.published(&request.action, &self.recovery);
     }
     var options = self.options;
     if (write) {
@@ -332,6 +336,8 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
     const slots: []ResidentSlot = if (control) &self.control_residents else &self.residents;
     const resident = try acquireResident(io, slots, &request.action);
     defer resident.mutex.unlock(io);
+    const slot_index = if (Probe != void) (@intFromPtr(resident) - @intFromPtr(slots.ptr)) / @sizeOf(ResidentSlot) else 0;
+    if (Probe != void) try Probe.resident(&request.action, slot_index);
     if (parent) |cap| try cap.check(io);
     if (resident.value) |value| value.probe.begin(false) else resident.value = Service.Resident.create(engine.journal.backend.allocator, self.ownerAdapter(control), self.resident_memory.request(engine.journal.backend.allocator, control), engine.journal.backend, self.configuration, options, recovered) catch |err| return if (err == error.TableResidentCapacity) (if (control) error.ControlCapacity else error.StorageQuota) else err;
     var discard_on_error = true;
@@ -368,6 +374,9 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
             self.executeWriteAttempt(format, &service, attempt_arena, output_allocator, request, can_retry)
         else
             service.executeResultRef(format, attempt_arena, output_allocator, request);
+        if (Probe != void) {
+            if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, slot_index) else |_| {}
+        }
         return outcome catch |err| {
             if ((err == error.AuthorizationChanged or err == error.TransactionAuthorityChanged or err == error.StaleStorageEpoch) and can_retry) {
                 if (options.table_recovery) |slot| slot.* = saved_table_recovery;

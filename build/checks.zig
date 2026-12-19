@@ -1753,6 +1753,26 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const direct_table_service = b.addSystemCommand(&.{ "python3", "-B" });
     direct_table_service.addFileArg(b.path("tests/runner/launch.py"));
     direct_table_service.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
+    const contention_node = b.addExecutable(.{ .name = "transit-token-contention-node", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/storage/local/token_contention_node.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "transit_node", .module = context.node_module },
+            .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
+            .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
+        },
+    }) });
+    const contention = b.addSystemCommand(&.{ "python3", "-B" });
+    contention.addFileArg(b.path("tests/runner/launch.py"));
+    contention.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
+    contention.addArtifactArg(contention_node);
+    contention.addArtifactArg(direct_table_client);
+    contention.addArg("token-contention");
+    contention.has_side_effects = true;
+    contention.stdio = .inherit;
+    b.step("test-direct-token-contention", "Race installed Table and Queue decisions under one account token").dependOn(&contention.step);
     direct_table_service.addArtifactArg(authority_fixture);
     direct_table_service.addArtifactArg(direct_table_client);
     direct_table_service.addPassthruArgs();
