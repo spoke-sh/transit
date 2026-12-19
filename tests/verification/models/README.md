@@ -468,8 +468,8 @@ Neither profile changes an executable contract or authorizes removing a sync.
 with identical versus conflicting requests, separate accounts/tokens, different
 Tables, name replacement and recovery. Five profiles preserve the original
 account/token operation and frozen object. They abstract Catalog storage and
-bound requests, not production cardinality. Separating the token and row models
-controls exploration size; their composition is an unproved obligation.
+bound requests, not production cardinality. The [joint routing model](#account-wide-token-routing) separately checks the
+interaction between admission and publication for a smaller write profile.
 
 Fifteen controls remove original-operation, frozen-basis, atomic-publication,
 count, epoch, execution-right, disclosure, terminal-stability, retention,
@@ -501,6 +501,43 @@ guard mutation or a refinement proof. Physical bytes, quota reservation, schema 
 predicates/cardinality, network/session recovery and combined acceptance remain
 outside this abstraction. The owner mapping and durability obligations are
 explained in [storage runtime](../../../docs/handbook/internals/storage-runtime.md#write-lifecycle-model-boundary).
+
+### Account-wide token routing
+
+[WriteRouting.tla](WriteRouting.tla) and [its configuration](WriteRouting.cfg)
+ask whether a retry can select a second operation when concurrent proposals bind
+the same authenticated Catalog, principal, account and token. The write lifecycle
+task runs eight profiles each for split and candidate combined decisions. Two
+callers start with no receipts. Profiles select equal requests, conflicting
+Tables, Table versus Queue, distinct accounts, distinct tokens, a third Catalog
+operation, a one-operation quota or cancellation and disclosure races.
+A staged caller names one frozen request. Fingerprints abstract request equality.
+A Table effect denotes one inserted row, a Queue effect one enqueue. The separate
+row model covers predicate evaluation and matched versus changed counts.
+
+The observer records durable decisions in execution order. Recovery sees only
+the records of each scanned owner. Split admission creates a pending Catalog
+entry. A worker commits the original operation and settles it separately.
+The candidate joins the Table effect to its acceptance and allocates the next
+account ID under the same admission fence used by Catalog operations. Visibility
+of the directory can lag. A competing admission must wait for complete indexing.
+Replacement clears volatile state, fences the prior writer and rebuilds from an
+empty checkpoint, one finite owner suffix per step in any order. Replacement
+can interrupt partial recovery again. A lost reply can span a later insertion.
+
+Eleven single-guard controls cover scope on two routes, fingerprint conflicts,
+losing proposal execution, original counts, writer epoch, current disclosure,
+terminal cancellation, quota, ordering and readiness. Using local positions
+collides across partitions. Treating an unavailable suffix as empty loses a
+durable winner. These last two controls exercise proposed storage semantics.
+Two separate Queue profiles check eventual directory readiness and settlement
+under weak fairness of recovery and execution after interruptions stop.
+Availability of the full inventory and current authority for repair are assumed.
+
+The model assumes a serialized local decision, atomic durable records and a
+complete retained inventory. Account operations have unit cost. It abstracts
+byte budgets, native log framing, checkpoint publication, concurrent readers
+and real host locks. It cannot justify removing durability barriers.
 
 ## Finite transaction workspace model
 
