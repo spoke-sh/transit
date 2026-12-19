@@ -369,11 +369,11 @@ runtime is implemented.
   severs the remaining `STATION_DOCUMENT_V1`/`SIX1` actor-turn dependency so
   `DOCUMENT` joins `TABLE`, `STREAM` and `QUEUE` in `transit-storage`
   (`DocumentPartition`) before client foundation extraction.
-- [Shared client foundation](09-client-foundation-and-language-apis.md) and
-  [SDK coverage](23-service-and-sdk-coverage.md) expose idiomatic `PRODUCE`,
-  `CONSUME`, `ENQUEUE`, `CLAIM`/`ACK`/`NACK`, `Document` and re-architected
-  `Station` worker APIs across target languages without re-introducing a
-  `Station` dependency into ordinary data clients.
+- [Shared client runtime](09-client-foundation-and-language-apis.md) supplies
+  the direct bindings for [SDK data operations](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/04-data-facets.md).
+  [Service and SDK coverage](23-service-and-sdk-coverage.md) coordinates wider
+  language and Station worker coverage. Ordinary data calls stay independent
+  of Station.
 - [Managed computations and WAL-activated dataflows](14-sql-and-dataflows.md)
   connect declarative `STREAM`s and Table `CHANGES(...)` CDC feeds directly to
   continuous `Fuze` pipelines and materialized views, advancing consumer-group
@@ -649,8 +649,9 @@ Context capacity bounds active I/O, not all application-retained results. Reader
 construction uses an explicit caller allocator and bounded schema/buffer sizes;
 the host bounds the number of idle readers and retained output batches through
 its allocator/resource budget. Do not claim an aggregate process-memory or zero
-steady-state-allocation guarantee from a per-reader bound. Broader managed
-language handle accounting stays with M9.
+steady-state-allocation guarantee from a per-reader bound. M9 owns aggregate
+native handle accounting. [Language clients](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/02-direct-calls-and-recovery.md)
+must also bound their own workers and retained values.
 
 Recheck current authority through the owning read operation before each API
 disclosure, including metadata, absence, an empty terminal batch and repeated

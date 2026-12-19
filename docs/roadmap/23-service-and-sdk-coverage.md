@@ -32,10 +32,12 @@ authorization and loss/error representation; transport convenience cannot
 silently downgrade complete changes to refresh notifications or five-state
 values to ordinary NULLs.
 
-Expand APIs over the earlier [shared client foundation](09-client-foundation-and-language-apis.md)
-and [transaction contract](05-transactions-and-atomic-composition.md). Preserve
-delivered raw-client and console evidence; new data/SQL coverage uses the agreed
-package direction and language-native ownership before extending the matrix.
+Expand service coverage over the [shared client runtime](09-client-foundation-and-language-apis.md)
+and [transaction contract](05-transactions-and-atomic-composition.md).
+The [SDK roadmap](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/README.md)
+owns language APIs, packages and installed consumers. This milestone coordinates
+the service, operation and platform matrix against their tested Transit revisions.
+Preserve delivered raw-client and console evidence.
 No SDK may invent independent transaction recovery or require Station for ordinary
 data use. Qualify each adapter's transaction control, isolation, savepoints,
 provisional statement outcomes and commit uncertainty, or reject unsupported
@@ -386,8 +388,9 @@ adapt them to selected hosts. This milestone's existing native adapter work may
 proceed independently; it must not imply those new access or collaboration
 profiles are already supported. Extend parity only after each owner qualifies it.
 
-[Client foundation](09-client-foundation-and-language-apis.md) owns reusable
-packages, shared runtime infrastructure and the initial idiomatic data APIs.
+[Native bindings](09-client-foundation-and-language-apis.md) and the
+[first installed clients](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/05-installed-qualification.md)
+supply the initial data and SQL journeys.
 [Programming model and mixed composition](36-programming-model.md) owns the
 complete direct/Station/mixed application experience after the capability owners
 land. This milestone's operation/platform promises and delivered slices remain

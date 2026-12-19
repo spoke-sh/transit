@@ -9,6 +9,8 @@ belong to the [handbook](../README.md); executed results belong to
 with outstanding acceptance; `Completed` means the stated scope passed its gates.
 Sequence describes delivery priorities and explicit prerequisites, not dates.
 See [roadmap maintenance](AGENTS.md) for scope, forecasting and closure rules.
+The [SDK roadmap](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/README.md)
+tracks language APIs, packages and installed consumers.
 
 ## Delivery phases
 
@@ -40,7 +42,7 @@ block the M45–M47 release gates.
 | 6 | [Declarative streams, queues and durable runtime architecture](06-streams-queues-and-durable-runtime.md) | In Progress | Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns. |
 | 7 | [Logical document storage, `.tseg` trees and Station decoupling](07-document-storage-and-station-decoupling.md) | In Progress | Give Documents direct storage, lifecycle and transaction owners, then replace their Station persistence path. |
 | 8 | [Gateway architecture, sans-I/O wire protocols and direct-plane ingress](08-gateway-architecture-and-protocol-ingress.md) | In Progress | Provide shared protocol ingress with bounded connection work, inherited deadlines and measured local and remote execution. |
-| 9 | [Shared client foundation and language-native APIs](09-client-foundation-and-language-apis.md) | In Progress | Give installed language clients shared operation ownership, bounded results and exact uncertain-outcome recovery. |
+| 9 | [Shared client runtime and native bindings](09-client-foundation-and-language-apis.md) | In Progress | Expose bounded data and SQL operations through shared Zig clients and a Station-independent ABI and port, preserving original outcomes across caller loss. |
 | 10 | [Standards, collations and historical catalogs](10-standards-and-catalogs.md) | In Progress | Preserve type, collation, constraint and historical catalog interpretation across supported callers. |
 | 11 | [Indexing model, access paths and online maintenance](11-indexing-and-access-paths.md) | Planned | Declare and maintain snapshot-correct indexes, online builds and index-backed constraints. |
 | 12 | [Compiler and runtime integration](12-application-modules-compilation-and-testing.md) | In Progress | Execute, migrate and test transitc-generated programs through compatible ordinary Transit runtime contracts. |
