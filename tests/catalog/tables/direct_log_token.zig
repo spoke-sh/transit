@@ -11,7 +11,7 @@ fn load(init: std.process.Init, path: []const u8) !Saved {
     for (parsed.value.bindings) |binding| try binding.validate();
     return parsed.value;
 }
-fn declaration(init: std.process.Init, client: c.DirectTableClient, role: u64, kind: c.DirectLog.Kind, i: u64) !c.DirectClientToken.Binding {
+pub fn declaration(init: std.process.Init, client: c.DirectTableClient, role: u64, kind: c.DirectLog.Kind, i: u64) !c.DirectClientToken.Binding {
     const object = 644010 + i;
     const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "value", .type = .int64, .nullable = false }};
     const intent: c.DirectLog.Intent = .{ .kind = kind, .namespace = 1, .name = try .init(if (kind == .stream) "token_events" else "token_work"), .action = .{ .create = .{

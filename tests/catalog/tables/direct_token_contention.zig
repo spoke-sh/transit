@@ -1,0 +1,314 @@
+//! Independently signed processes share only their frozen fixture inputs.
+//! The driver never supplies a winning receipt to a restarted caller.
+const std = @import("std");
+const c = @import("transit_catalog");
+const Prepared = @import("fixture_direct_table_prepared");
+const logs = @import("fixture_direct_log_token");
+const p = c.protocol;
+const t = std.testing;
+const T = c.DirectClientToken;
+const Client = c.DirectTableClient;
+const Snapshot = c.DirectTableProtocol.Snapshot;
+const account = 61;
+const other = 62;
+const Self = @This();
+
+init: std.process.Init,
+client: Client,
+dir: std.Io.Dir,
+
+const Saved = struct {
+    seeds: [3]T.Binding,
+    winner: T.Binding,
+    rival: T.Binding,
+    alternate: T.Binding,
+    snapshots: [2]Snapshot,
+};
+
+fn write(self: Self, name: []const u8, value: anytype) !void {
+    const bytes = try p.Json.valueAllocBounded(self.init.arena.allocator(), value, 1024 * 1024);
+    try self.dir.writeFile(self.init.io, .{ .sub_path = name, .data = bytes });
+}
+fn read(self: Self, comptime Value: type, name: []const u8) !Value {
+    const a = self.init.arena.allocator();
+    const bytes = try self.dir.readFileAlloc(self.init.io, name, a, .limited(1024 * 1024));
+    return (try p.Json.parseFromSlice(Value, a, bytes)).value;
+}
+
+fn key(self: Self, namespace: u8, ordinal: u8) T.Key {
+    return .{ .definition = p.Growth.current_definition, .connection = self.client.connection, .account = @splat(namespace), .token = @splat(ordinal) };
+}
+
+fn tableName(owner: u8) []const u8 {
+    return switch (owner) {
+        'a' => "race_a",
+        'b' => "race_b",
+        's' => "seed_rows",
+        else => unreachable,
+    };
+}
+
+fn prepare(self: Self, owner: u8, namespace: u8, ordinal: u8, id: u64) !T.Binding {
+    const a = self.init.gpa;
+    const identity: p.DataLifecycle.Operation = .{ .scope = self.client.connection.scope, .principal = self.client.connection.principal, .operation = id };
+    const token = self.key(namespace, ordinal);
+    // Commit to the logical input. A second preparation may change only the
+    // data-operation identity and the selected basis.
+    var fingerprint: [32]u8 = @splat(ordinal);
+    fingerprint[0] = owner;
+    if (owner != 'q') {
+        var sql: [128]u8 = undefined;
+        var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{tableName(owner)}), .transit, null);
+        defer prepared.deinit();
+        var intent = try prepared.bind(a, self.client, id, &.{.{ .signed = ordinal }}, .point, null);
+        defer intent.deinit();
+        return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .table = try intent.stage(self.client, 1) } };
+    }
+    const lookup = try self.client.call(.{ .log_lookup = .{ .namespace = 1, .name = "token_work" } });
+    defer lookup.deinit();
+    const source = lookup.value.result.log_lookup.?;
+    var declared = try c.DirectLogProtocol.decodeMetadata(a, self.client.connection, source);
+    defer declared.deinit();
+    var bytes: [1024]u8 = undefined;
+    const payload = try c.storage.LogBatch.encode(declared.definition.schema, identity, .queue, &.{.{ .cells = &.{.{ .value = .{ .atom = .{ .signed = ordinal } } }} }}, &bytes);
+    const encoded = try c.DirectTableProtocol.Binary.encode(a, payload);
+    defer a.free(encoded.base64);
+    const enqueue: p.StreamQueue.Append = .{
+        .target = .{ .definition = p.Growth.current_definition, .interpretation = source.declaration.stored.declaration.interpretation, .partition = 0 },
+        .kind = .queue,
+        .operation = identity,
+        .rows = 1,
+        .producer = null,
+        .payload = c.storage.LogBatch.content(payload),
+    };
+    var work = try c.DirectWorkloadIntent.create(a, self.client.connection, source, .{ .queue = .{ .work = .{ .enqueue = enqueue }, .payload = encoded } });
+    defer work.deinit();
+    const frozen = try work.stage(self.client, token.account);
+    return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .workload = frozen }, .budget = .{ .bytes = try frozen.reservationBytes() } };
+}
+
+fn submit(client: Client, binding: T.Binding) !T.Receipt {
+    return if (binding.intent == .table) T.commitTable(client, binding) else T.bind(client, binding);
+}
+
+fn settle(self: Self, binding: T.Binding, first: u64) !void {
+    const state = (try T.inspect(self.client, binding.key)).?;
+    try t.expect(state.pending);
+    try t.expectEqualDeep(binding, state.receipt.binding);
+    const result = try state.receipt.binding.intent.operation(self.client, .execute, 1);
+    defer result.deinit();
+    const receipt = result.value.result.queue.operation.?.enqueue;
+    try t.expectEqualDeep(binding.intent.workload.identity(), receipt.append.operation);
+    try t.expectEqual(first, receipt.first);
+    try t.expectEqual(first + 1, receipt.next);
+    const done = try T.update(self.client, .{ .key = binding.key, .expected = state.revision, .pending = false, .cancel = false, .record = null });
+    try t.expect(!done.pending);
+}
+
+fn seed(self: Self, role: u64, first: u8, second: u8) !void {
+    const client = self.client;
+    (try client.call(.initialize)).deinit();
+    var tables: Prepared = .{ .allocator = self.init.gpa, .client = client };
+    for ("abs", 0..) |owner, i| {
+        var buf: [128]u8 = undefined;
+        try tables.ddl(try std.fmt.bufPrint(&buf, "CREATE TABLE {s} (k BIGINT PRIMARY KEY)", .{tableName(owner)}), 700000 + i, 900 + i);
+    }
+    const ddl = try logs.declaration(self.init, client, role, .queue, 1);
+    (try ddl.intent.admit(client)).deinit();
+    const created = try ddl.intent.operation(client, .execute, 16);
+    defer created.deinit();
+    try t.expectEqual(.complete, created.value.result.log_operation.operation.phase);
+
+    var saved: Saved = undefined;
+    for ("qqs", 0..) |owner, i| {
+        saved.seeds[i] = try self.prepare(owner, account, @intCast(i + 1), 710001 + i);
+        const receipt = try submit(client, saved.seeds[i]);
+        try t.expectEqual(i + 1, receipt.operation_id);
+        if (i == 1) try self.settle(saved.seeds[i], 0);
+    }
+    for ("ab", 0..) |owner, i| {
+        const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = tableName(owner) } });
+        defer lookup.deinit();
+        const before = lookup.value.result.lookup.?;
+        const object = before.interpretation.interpretation.object;
+        const pinned = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 710100 + i }, .expected = before.position } });
+        defer pinned.deinit();
+        saved.snapshots[i] = .{ .object = object, .handle = pinned.value.result.pin };
+    }
+    saved.winner = try self.prepare(first, account, 4, 720001);
+    saved.rival = try self.prepare(second, account, 4, 720002);
+    saved.alternate = try self.prepare(first, account, 4, 720003);
+    try t.expect(try T.lookup(client, saved.winner.key) == null);
+    try self.write("inputs.json", saved);
+}
+
+fn discover(self: Self, saved: *const Saved) !T.Receipt {
+    const found = try T.lookup(self.client, saved.winner.key) orelse return error.WinnerMissing;
+    try t.expectEqualDeep(saved.winner, found.binding);
+    try t.expectEqual(4, found.operation_id);
+    if (saved.winner.intent == .table) {
+        const counts = found.table_result.?.committed;
+        try t.expectEqualDeep(found.position, counts.position);
+        try t.expectEqual(1, counts.matched);
+        try t.expectEqual(1, counts.affected);
+        try t.expectEqual(1, counts.live_rows);
+    } else try t.expect(found.table_result == null);
+    return found;
+}
+
+fn effects(self: Self, saved: *const Saved, accepted: bool, settled: bool) !void {
+    for ("ab", saved.snapshots) |owner, snapshot| {
+        const old = try self.client.call(.{ .scan = .{ .snapshot = snapshot, .after = null, .limits = .{} } });
+        defer old.deinit();
+        try t.expectEqual(0, old.value.result.page.total_rows);
+        try t.expectEqual(0, old.value.result.page.rows.len);
+        const lookup = try self.client.call(.{ .lookup = .{ .namespace = 1, .name = tableName(owner) } });
+        defer lookup.deinit();
+        const current = lookup.value.result.lookup.?;
+        try t.expectEqualDeep(snapshot.object, current.interpretation.interpretation.object);
+        const result = try self.client.call(.{ .observe = .{ .namespace = 1, .interpretation = current.interpretation.interpretation, .rows = .{} } });
+        defer result.deinit();
+        const page = result.value.result.observation.page.?;
+        try t.expect(!page.more);
+        const changed = accepted and saved.winner.fingerprint[0] == owner;
+        try t.expectEqual(@as(usize, @intFromBool(changed)), page.rows.len);
+        if (changed) {
+            const a = self.init.arena.allocator();
+            var schema = try c.fuze.TableSchema.decode(a, try current.schema.decode(a, c.fuze.TableSchema.max_bytes));
+            defer schema.deinit();
+            var row = try c.fuze.TableRow.decode(a, schema.schema, try page.rows[0].decode(a, c.fuze.TableRow.max_bytes));
+            defer row.deinit();
+            try t.expectEqual(@as(i128, 4), row.row().cells[0].value.atom.signed);
+            try t.expectEqual(720001, row.row().identity.operation);
+        }
+    }
+    const target = saved.seeds[0].intent.workload.binding.target();
+    const observed = try self.client.call(.{ .queue = .{ .observe = target } });
+    defer observed.deinit();
+    const added = settled and saved.winner.intent == .workload;
+    try t.expectEqual(@as(u64, if (added) 2 else 1), observed.value.result.queue.cut.next);
+    const proposal = if (saved.winner.intent == .workload) saved.winner else saved.rival;
+    if (proposal.intent == .workload) {
+        const status = try proposal.intent.operation(self.client, .inspect, 1);
+        defer status.deinit();
+        const result = status.value.result.queue.operation;
+        if (added) {
+            try t.expectEqualDeep(proposal.intent.workload.identity(), result.?.enqueue.append.operation);
+            try t.expectEqual(1, result.?.enqueue.first);
+            try t.expectEqual(2, result.?.enqueue.next);
+        } else try t.expect(result == null);
+    }
+}
+
+const History = [17]T.Binding;
+const Extra = struct { more: [13]T.Binding, independent: T.Binding };
+
+fn grow(self: Self) !void {
+    // Leave nine more binds pending across both page boundaries.
+    var extra: Extra = undefined;
+    for ("qqaqbqqqaqqbq", 0..) |owner, i| {
+        const binding = try self.prepare(owner, account, @intCast(5 + i), 730000 + i);
+        extra.more[i] = binding;
+        const found = try submit(self.client, binding);
+        try t.expectEqual(5 + i, found.operation_id);
+        try t.expectEqualDeep(binding, found.binding);
+    }
+    extra.independent = try self.prepare('s', other, 4, 740000);
+    try t.expectEqual(1, (try submit(self.client, extra.independent)).operation_id);
+    try self.write("extra.json", extra);
+}
+
+fn history(self: Self, entries: []const T.Binding, settled: bool) !void {
+    const namespace = entries[0].key.account;
+    for ([_]bool{ false, true }) |pending| {
+        var cursor: ?u64 = null;
+        var index: usize = 0;
+        while (true) {
+            const page = try T.list(self.client, namespace, cursor, pending);
+            var last: ?u64 = null;
+            for (&page.entries) |*slot| {
+                if (pending) {
+                    while (index < entries.len and !isPending(entries[index], settled)) index += 1;
+                }
+                if (index == entries.len) {
+                    try t.expect(slot.* == null);
+                    continue;
+                }
+                const state = slot.* orelse return error.MissingEntry;
+                const expected = entries[index];
+                try t.expectEqual(index + 1, state.id());
+                try t.expectEqualDeep(expected, state.receipt.binding);
+                try t.expectEqual(isPending(expected, settled), state.pending);
+                try t.expectEqualDeep(state, (try T.operation(self.client, namespace, state.id())).?);
+                try t.expectEqualDeep(state, (try T.inspect(self.client, expected.key)).?);
+                last = state.id();
+                index += 1;
+            }
+            if (index == entries.len) {
+                try t.expect(page.next == null);
+                break;
+            }
+            try t.expect(last != null and last == page.next);
+            cursor = last;
+        }
+    }
+    try t.expect(try T.operation(self.client, namespace, entries.len + 1) == null);
+    try t.expectEqualDeep(entries[0], (try T.lookup(self.client, entries[0].key)).?.binding);
+}
+fn isPending(binding: T.Binding, settled: bool) bool {
+    const ordinal = binding.key.token[0];
+    return binding.intent == .workload and ordinal != 2 and !(ordinal == 4 and settled);
+}
+
+pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
+    const self: Self = .{ .init = init, .client = client, .dir = dir };
+    if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6]);
+    const saved = try self.read(Saved, "inputs.json");
+    const first = saved.winner;
+    if (std.mem.eql(u8, phase, "checkpoint")) {
+        try self.history(&saved.seeds, false);
+        try t.expect(try T.lookup(client, first.key) == null);
+        try self.effects(&saved, false, false);
+    } else if (std.mem.eql(u8, phase, "winner")) {
+        // The proxy drops one successful response without delivering a receipt.
+        try t.expectError(error.HttpConnectionClosing, submit(client, first));
+        try t.expect(client.service.last_rejection == null);
+    } else if (std.mem.eql(u8, phase, "rival")) {
+        try t.expectError(error.Conflict, submit(client, saved.rival));
+    } else if (std.mem.eql(u8, phase, "lookup")) {
+        _ = try self.discover(&saved);
+    } else if (std.mem.eql(u8, phase, "live") or std.mem.eql(u8, phase, "recover") or std.mem.eql(u8, phase, "settled")) {
+        const found = try self.discover(&saved);
+        const complete = std.mem.eql(u8, phase, "settled");
+        try self.effects(&saved, true, complete);
+        const inputs = saved.seeds ++ [1]T.Binding{first};
+        try self.history(&inputs, complete);
+        if (std.mem.eql(u8, phase, "live")) {
+            try self.write("observed.json", found);
+        } else {
+            // Read the independently observed receipt only after discovery.
+            try t.expectEqualDeep(try self.read(T.Receipt, "observed.json"), found);
+        }
+    } else if (std.mem.eql(u8, phase, "retry")) {
+        const found = try self.discover(&saved);
+        try t.expectEqualDeep(found, try submit(client, first));
+        try t.expectEqualDeep(found, try submit(client, saved.alternate));
+        try t.expectEqualDeep(found, try T.bind(client, first));
+        try t.expectError(error.Conflict, submit(client, saved.rival));
+        const database = c.TableAuthority.reference(profile.catalog.authority.database);
+        _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = 0 } });
+        try t.expectError(error.AccessDenied, T.lookup(client, first.key));
+        _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = profile.role } });
+        try t.expectEqualDeep(found, try self.discover(&saved));
+    } else if (std.mem.eql(u8, phase, "settle")) {
+        try self.settle(first, 1);
+    } else if (std.mem.eql(u8, phase, "grow")) {
+        try self.grow();
+    } else if (std.mem.eql(u8, phase, "history")) {
+        const extra = try self.read(Extra, "extra.json");
+        const inputs: History = saved.seeds ++ [1]T.Binding{first} ++ extra.more;
+        try self.history(&inputs, true);
+        try self.history(&.{extra.independent}, true);
+        _ = try self.discover(&saved);
+    } else return error.UnknownContentionPhase;
+}

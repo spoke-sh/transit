@@ -41,8 +41,7 @@ fn pause(comptime label: []const u8) !void {
 fn operation(action: *const Action) ?u64 {
     if (action.* != .client_token) return null;
     return switch (action.client_token) {
-        .commit_table => |binding| binding.intent.table.binding.identity.operation,
-        .bind => |binding| binding.intent.workload.identity().operation,
+        .commit_table, .bind => |binding| binding.intent.identity().operation,
         .lookup => null,
     };
 }

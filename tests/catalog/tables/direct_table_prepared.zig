@@ -53,7 +53,7 @@ fn commitPrepared(self: *Self, intent: *const c.DirectTableIntent, ordinal: u8, 
     try t.expectEqualDeep(saved.position, after.value.result.lookup.?.position);
     return binding.key;
 }
-fn ddl(self: *Self, sql: []const u8, operation: u64, object: ?u64) !void {
+pub fn ddl(self: *Self, sql: []const u8, operation: u64, object: ?u64) !void {
     var prepared = try c.DirectTablePreparedDdl.prepare(self.allocator, self.client, 1, sql, .transit, null);
     defer prepared.deinit();
     var work = try prepared.bind(self.allocator, self.client, operation, object);

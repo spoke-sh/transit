@@ -1738,6 +1738,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     b.step("test-exchange-storage", "Prove signed transactional capture storage and retained reads on disk").dependOn(&exchange_storage.step);
     b.step("test-exchange-storage-build", "Compile the independent capture proof caller").dependOn(&exchange_storage_caller.step);
     direct_table_client.root_module.addImport("fixture_direct_queue_transfer", test_modules.get(.direct_queue_transfer));
+    direct_table_client.root_module.addImport("fixture_direct_token_contention", test_modules.get(.direct_token_contention));
     direct_table_client.root_module.addImport("fixture_direct_log_token", test_modules.get(.direct_log_token));
     direct_table_client.root_module.addImport("fixture_log_runtime", test_modules.get(.log_runtime));
     b.step("direct-table-proof", "Build the signed direct database proof caller").dependOn(&b.addInstallArtifact(direct_table_client, .{}).step);
