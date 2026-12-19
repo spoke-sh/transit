@@ -144,6 +144,11 @@ write, then switches the same session to JSON for independent
 typed readback. Each sample retains the human output, total and phase timings;
 Linux node process CPU deltas include all node threads and concurrent recovery,
 with the kernel's clock-tick resolution; they are not per-statement CPU attribution.
+The observer binds the node PID to its Linux start time. Exit or replacement
+invalidates the measurement. A returned statement followed by a failed CPU
+sample retains its timing in an `observation_failure` record. A failed statement
+retains its original diagnostic even if the trace source disappears. Both
+fail the gate without repeating the statement.
 The summary uses empirical distributions without estimating tails from a small
 sample. The first external elapsed time includes connection startup; the console
 timer measures the statement. Later samples reuse the session. This is the real

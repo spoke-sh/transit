@@ -8,11 +8,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pyarrow as pa
 from performance.console.console_latency import override, representation_sample, local_trace
-from performance.console import gate, resources
+from performance.console import gate, resources, statements
 from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
@@ -119,6 +119,53 @@ class StartupTimings(unittest.TestCase):
 
 
 class Resources(unittest.TestCase):
+    def test_cpu_delta_requires_the_same_live_node(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            path = proc / '42' / 'stat'
+            path.parent.mkdir()
+            stat = '42 (node (role)) S ' + '0 ' * 10 + '17 6 ' + '0 ' * 6 + '12345'
+            path.write_text(stat)
+            sample = resources.cpu_observer(42, proc=proc)
+            self.assertEqual(sample(), 23 / resources.os.sysconf('SC_CLK_TCK'))
+            path.write_text(stat.replace('12345', '12346'))
+            with self.assertRaisesRegex(ProcessLookupError, 'identity changed'):
+                sample()
+            path.write_text(stat.replace(' S ', ' Z '))
+            with self.assertRaisesRegex(ProcessLookupError, 'exited'):
+                sample()
+            path.unlink()
+            with self.assertRaisesRegex(ProcessLookupError, 'exited'):
+                sample()
+
+    def test_lost_observer_preserves_statement_failure_or_returned_timing(self):
+        setup = ('Statement completed. Matched 0; changed 0.\n', {})
+        for failed in (True, False):
+            with self.subTest(failed=failed), patch.object(statements, 'Console') as console:
+                shell = console.return_value
+                shell.last_measurement = {'cause': 'SqlOutcomeUnknown'}
+                shell.call.side_effect = [setup] * 4 + [
+                    RuntimeError('original failure') if failed else ('private output', {'elapsed_ns': 42})]
+                cpu = Mock(side_effect=[1, ProcessLookupError('private detail')])
+                probe = Mock()
+                probe.trace.side_effect = [{'completed': 0}, FileNotFoundError('private detail')]
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(RuntimeError if failed else ProcessLookupError) as error:
+                    statements.run(None, 1, {'local': probe}, cpu_observer=cpu)
+                rows = [json.loads(line) for line in output.getvalue().splitlines()]
+                self.assertNotIn('private', output.getvalue())
+                self.assertEqual(rows[-1]['phase'], 'observation_failure')
+                self.assertEqual(rows[-1]['case'], 'select_cold')
+                if failed:
+                    self.assertEqual(str(error.exception), 'original failure')
+                    self.assertEqual(rows[-2]['phase'], 'statement_failure')
+                    self.assertEqual(rows[-2]['cause'], 'SqlOutcomeUnknown')
+                    self.assertEqual(cpu.call_count, 1)
+                else:
+                    self.assertEqual(rows[-1]['elapsed_ns'], 42)
+                    self.assertEqual(rows[-1]['observer'], 'node_cpu')
+                shell.close.assert_called_once()
+
     def test_units_and_unrelated_fields(self):
         self.assertEqual(resources.fields('Name: transit\nThreads:\t3\nPss: 17 kB\n',
                                           dict(Threads=False, Pss=True)),
@@ -492,14 +539,14 @@ class ConsoleLatencyGate(unittest.TestCase):
         self.assertIn(('resources', 'pss_bytes_max'), violated)
         self.assertIn(('resources', 'cycle_pss_growth_ratio'), violated)
 
-        for invalid in ('instrumented', 'loss', 'statement_failure', 'missing_idle', 'process_count'):
+        for invalid in ('instrumented', 'loss', 'statement_failure', 'observation_failure', 'missing_idle', 'process_count'):
             s_records, st_records = self.sample_transcripts(budgets)
             if invalid == 'instrumented':
                 s_records[0]['instrumented'] = True
             elif invalid == 'loss':
                 s_records[1]['losses']['dropped'] = 1
-            elif invalid == 'statement_failure':
-                st_records.insert(2, dict(phase='statement_failure', error='timeout'))
+            elif invalid in ('statement_failure', 'observation_failure'):
+                st_records.insert(2, dict(phase=invalid, error='timeout'))
             elif invalid == 'missing_idle':
                 st_records.pop()
             else:

@@ -1,4 +1,5 @@
 """Bounded Linux process snapshots outside statement timing; never read argv."""
+import os
 from pathlib import Path
 import re
 import time
@@ -9,6 +10,30 @@ from harness.processes import children
 def start_ticks(stat):
     # comm may contain whitespace and parentheses; field 22 follows its final ).
     return int(stat[stat.rindex(')') + 2:].split()[19])
+
+
+def cpu_observer(pid, *, proc=Path('/proc')):
+    """Keep both endpoints of every CPU delta on the original live node."""
+    path = proc / str(pid) / 'stat'
+    ticks = os.sysconf('SC_CLK_TCK')
+    identity = None
+
+    def sample():
+        nonlocal identity
+        try:
+            stat = path.read_text()
+        except FileNotFoundError:
+            raise ProcessLookupError(f'latency node exited: {pid}') from None
+        fields = stat[stat.rindex(')') + 2:].split()
+        if fields[0] in ('Z', 'X'):
+            raise ProcessLookupError(f'latency node exited: {pid}')
+        start = start_ticks(stat)
+        if identity is not None and identity != start:
+            raise ProcessLookupError(f'latency node identity changed: {pid}')
+        identity = start
+        return (int(fields[11]) + int(fields[12])) / ticks
+
+    return sample
 
 
 def fields(text, required):

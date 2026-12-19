@@ -18,6 +18,7 @@ from harness.processes import children, command
 from harness.local_installation import freeze_executables
 from interfaces.installation.server import Fixture
 from harness.http_probe import Probe
+from performance.console.resources import cpu_observer, snapshot
 from runner.paths import ROOT
 
 
@@ -145,12 +146,11 @@ def measured_run(args, cwd, timeout=420, node=None):
     first = None
     peak = 0
     node_peak = 0
-    def node_cpu():
-        fields = Path(f'/proc/{node}/stat').read_text().split()
-        return sum(map(int, fields[13:15])) / os.sysconf('SC_CLK_TCK')
-    before_cpu = node_cpu() if node is not None else None
     buffers = [bytearray(), bytearray()]
     try:
+        if node is not None:
+            node_cpu = cpu_observer(node)
+            before_cpu = node_cpu()
         with selectors.DefaultSelector() as selector:
             for index, pipe in enumerate((process.stdout, process.stderr)):
                 selector.register(pipe, selectors.EVENT_READ, index)
@@ -333,9 +333,7 @@ def main():
                      if '__transit_role_v1 node ' in command(pid) and '--maintain' not in command(pid)]
         assert len(authority) == 1, authority
 
-        def cpu():
-            fields = Path(f'/proc/{authority[0]}/stat').read_text().split()
-            return sum(map(int, fields[13:15])) / os.sysconf('SC_CLK_TCK')
+        cpu = cpu_observer(authority[0])
 
         def idle_sample(phase):
             before_cpu, before = cpu(), time.monotonic()
@@ -358,7 +356,6 @@ def main():
 
         if args.statements:
             from performance.console.statements import run
-            from performance.console.resources import snapshot
             run(fixture, args.repeat, probes,
                 resource_observer=(lambda pid: snapshot(fixture.process.pid, pid)) if args.resources else None,
                 cpu_observer=cpu, cycles=args.cycles, warm_reads=args.warm_reads)
