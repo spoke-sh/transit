@@ -62,6 +62,37 @@ def pending(fixture, boundary, key=None, *, sql=None):
             print('Unobserved direct caller stderr:', stderr, file=sys.stderr)
 
 
+def lost_reply(fixture):
+    # The first caller saves its token before sending anything. The service
+    # starts its reply, but no operation identity or outcome reaches the caller.
+    previous = {entry['identity']['id'] for entry in fixture.sql_operations()}
+    saved = fixture.root / 'lost-insert-token.json'
+    token = list(os.urandom(16))
+    saved.write_text(json.dumps(token))
+    fixture.sql_session(dict(execute=dict(sql='INSERT INTO items (id,value) VALUES (3,300)', token=token)),
+                        discard_response=True)
+
+    # Independently witness acceptance before killing the installation. Only
+    # the original token may be used for discovery after restarting it.
+    def additions():
+        return [entry for entry in fixture.sql_operations() if entry['identity']['id'] not in previous]
+
+    accepted, = additions()
+    assert accepted['token'] == token
+    fixture.stop(kill=True)
+    fixture.start()
+    fixture.ready(timeout=300)
+    recovered = fixture.sql_session(dict(status=dict(token=json.loads(saved.read_text()))))['operation']
+    assert recovered['identity'] == accepted['identity']
+    outcome = terminal(fixture, recovered['identity'])
+    assert outcome['token'] == token and outcome['outcome'] == 'applied'
+    assert outcome['matched'] == outcome['changed'] == 1
+    assert additions() == [outcome]
+    assert sorted(records(fixture.console('SELECT id, value FROM items;\n')[-1]), key=lambda row: int(row['id'])) == [
+        dict(id='1', value='100'), dict(id='3', value='300')]
+    print('Installed SQL reply loss recovered one accepted INSERT and one change by saved token after SIGKILL.', flush=True)
+
+
 def run(cli, node, host, board, gateway):
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     os.environ['TEST_TRANSIT_BOARD_BINARY'] = str(Path(board).resolve())
@@ -114,6 +145,7 @@ def run(cli, node, host, board, gateway):
         assert terminal(fixture, cancelled_schema)['outcome'] == 'cancelled'
         boundary.resume()
         assert 'recovered_namespace' in {row['schema'] for row in records(fixture.console('SHOW SCHEMAS;\n')[-1])}
+        lost_reply(fixture)
         fixture.stop()
         success = True
         print('Installed direct faults: Table and namespace control/read availability during blocked execution, killed caller, abrupt restart, exact recovery and durable cancellation passed.', flush=True)

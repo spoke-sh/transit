@@ -167,7 +167,7 @@ class Fixture(LocalInstallation):
         assert str(receipt['operation_id']) == str(identity['id']), observed
         assert receipt['binding']['key']['account'] == identity['account'], observed
         return observed
-    def revoke_table_writes(self):
+    def set_default_table_privileges(self, privileges, *, grant):
         # Current native domain grants own Table permissions. The old catalog
         # policy record is no longer an authorization source.
         import hashlib
@@ -193,7 +193,11 @@ class Fixture(LocalInstallation):
         binding = hashlib.sha256(b'transit.catalog.authorization.binding.v1\0' + bytes.fromhex(record['definition']) + struct.pack('<QQQBQ', realm, done[5], 1, 3, 1)).digest()
         table = authority(dict(binding=dict(domain=record['authorization_steps'][5], key=list(binding))))['body']['binding']
         assert table is not None and table['owner'] == record['authorization_steps'][0]
-        action = dict(revoke_privileges=dict(object=table['reference'], grantee=table['owner'], privileges=14, grant_option_only=False, behavior='cascade'))
+        target = dict(object=table['reference'], grantee=table['owner'], privileges=privileges)
+        if grant:
+            action = dict(grant=dict(target, grant_options=0))
+        else:
+            action = dict(revoke_privileges=dict(target, grant_option_only=False, behavior='cascade'))
         change = command(dict(begin=dict(expected_revision=authority(dict(identity={}))['revision'], role=None, action=action)))
         deadline = time.monotonic() + 30
         while True:
@@ -397,7 +401,7 @@ def run(cli, node, host):
         fixture.start()
         fixture.ready()
         fixture.console(".schema\n.quit\n")
-        fixture.revoke_table_writes()
+        fixture.set_default_table_privileges(14, grant=False)  # INSERT, UPDATE, DELETE
         for restart in (False, True):
             if restart:
                 fixture.stop()

@@ -1,20 +1,66 @@
 # 3. Executable data lifecycles and live storage/SQL cutover
 
-[Roadmap](README.md) · [Tracker #110](https://github.com/spoke-sh/transit/issues/110) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress
+[Roadmap](README.md) · [Installed cutover #122](https://github.com/spoke-sh/transit/issues/122) · [Performance #76](https://github.com/spoke-sh/transit/issues/76) · **Status:** In Progress
 
-[Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
+[Implementation sequence](#implementation-sequence) · [First test](#first-installed-proof) · [Design](#design) · [Delivery](#delivery-checklist) · [Acceptance](#acceptance-checklist) · [Evidence](#delivered-scope-and-evidence)
 
 ## Outcome and scope
 
-Run installed data lifecycles, automatic maintenance and SQL through one recoverable server with bounded resources.
+An application can declare a Table, write and query it through one installed
+`transit server`, evolve its schema and recover the original result after a lost
+reply or restart. An authorized operator can explain which rows still depend on
+the WAL, which immutable segments serve a retained read, why maintenance is
+pending and what prevents reclamation. Foreground work and recovery must remain
+bounded as retained data outgrows memory.
 
-**Next delivery:** Finish the combined P4/P5/P6/P8 workload, resource and recovery qualification; retain the delivered allocation and executable-retirement evidence.
+**Next delivery:** Extend the [installed SQL lifecycle test](#first-installed-proof)
+to the P4.2 crash and retention cases. Compare the original and replacement
+values for repeated changes to the same key. Keep the original pin and
+accepted history readable through archival, checkpoints and compaction.
+Complete the P0 controls before attributing a change in runtime cost.
 
-**Planning review target:** 2026-12-11. Set or revise the completion forecast
-after reviewing the next delivery unit, its blockers and the remaining acceptance
-work. No implementation completion date is asserted by this documentation review.
+The [implementation sequence](#implementation-sequence) has seven review units.
+The first now has an executable two-row case. P1–P3 and P7 supply the owners
+and regression cases. P0 still needs a usable comparison and compatibility
+inventory. P4–P6 need combined
+installed evidence and fixes for any measured gaps. P8 requires all four
+acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
+distinguishes prior results from these gates.
+
+**Planning review target:** 2026-12-23. Review the first proof, baseline variance,
+missing counters, access to original failure artifacts and availability of
+isolated disk, browser, SDK, deployment and release runners. Estimate the
+remaining work from measured run times, observed failures and available
+engineering capacity. If those inputs are incomplete, name the blocking owner
+and set the next review date. The review count assumes reuse of existing
+contracts and fixtures. A missing operation or incompatible format needs an
+explicit scope and forecast review before dependent work.
 
 ## Design
+
+### Starting point for the remaining work
+
+Reviewed at [`c9b1570e5`](https://github.com/spoke-sh/transit/tree/c9b1570e534245e3e262cc26a3b2ac7bb6792623)
+on 2026-12-19. The dated implementation notes under P0–P7 describe their own
+revisions. Use the following boundaries when selecting new work.
+
+| Area | Reuse | Remaining decision or proof |
+| --- | --- | --- |
+| Installed data and SQL | [Direct Table operations](../../contracts/DIRECT_TABLE_V1.md), [cohosted SQL](../handbook/reference/sql.md), [statement results](../../contracts/SQL_RESULTS_V1.md) and the [single executable](../../apps/transit-node/README.md#server-composition) | Correlate original operation, exact definition, retained placement, verified bytes and terminal rows. Keep remote gateway and focused native fixtures separately identified. |
+| Maintenance and memory | [Automatic work](../handbook/reference/storage.md#direct-table-data), [shared allocation admission](#allocation-boundary-delivery--2026-11-08) and [retained graph](../handbook/internals/storage-runtime.md#retained-graph-obligations) | Exercise simultaneous workloads, physical collection after reader grace and interruption under pressure. The allocation ledger excludes several process costs. |
+| Reads and waiting | [Resident owners](../../apps/transit-node/LocalTableHost.zig), [projected reads](../handbook/reference/queries.md#physical-execution) and [server-hosted Queue waits](../history/qualification/runtime.md#server-hosted-transactional-worker-activation-queuewait-and-saturation--2026-12-16) | Measure the current cohosted path, including contention and eviction. Compare ordinary query-host waiting separately from the transactional worker profile. |
+| Inspection | [Node and Table SQL observations](../handbook/reference/sql/show.md#table-storage-progress), [Board reads](../handbook/reference/board-api.md#storage-inspection) and [retained placement](../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage) | Verify agreement at the correct scope, fill gaps in retention and collection evidence and define bounded physical accounting across supported owners. |
+
+The exit covers the local WAL and immutable store. Preserve the existing
+installed named-resource, computation, delivery, Station and artifact-retirement
+obligations below. [M4](04-statement-results-and-consumption.md) and
+[M5](05-transactions-and-atomic-composition.md) supply result and transaction
+contracts. [M6](06-streams-queues-and-durable-runtime.md) and
+[M7](07-document-storage-and-station-decoupling.md) own further Station and
+Document migration. Exercise their active storage roots here without requiring
+new execution profiles. [M25](25-storage-providers-and-concurrency.md#prerequisites-and-transferred-scope)
+owns provider and concurrent-writer expansion. Retain the applicable external
+deployment regressions for server changes.
 
 ### Accepted decisions and scope boundaries
 
@@ -41,10 +87,9 @@ No independent CAS may become a second visibility decision.
 Keep the existing single-binary target in scope. The implementation is
 one `transit` executable with internal node, SQL gateway, query-host and Board
 roles, reusing their implementation modules and embedded assets. It may spawn
-itself in separate processes. One executable does not mean one thread, one
-process, one acceptance log or an actor-based data plane. Standalone role
-executables may remain supported deployment entry points over the same modules;
-the default local profile must no longer need them beside `transit`. Application
+itself in separate processes. Retain the exclusive node owner and cohosted SQL
+in the default profile. The separately supported gateway, query host and Board
+placements use the same modules. The node is internal to `transit`. Application
 workers and external connectors remain separately installed applications.
 Release signing, platform expansion and distribution channels remain in
 [milestone 47](47-releases.md).
@@ -69,13 +114,13 @@ logical expiry needs explicit policy; deletion additionally needs a complete
 retained graph and read-lifetime fences. These are separate transitions.
 Automatic computation activation stays in
 [milestone 14](14-sql-and-dataflows.md), distributed providers/writers in
-[23](25-storage-providers-and-concurrency.md), and general cache/index/group-commit
-optimization in [13](15-data-structures-and-performance.md).
+[milestone 25](25-storage-providers-and-concurrency.md), and general cache/index/group-commit
+optimization in [milestone 15](15-data-structures-and-performance.md).
 
 The existing [SQL session contract](../../contracts/SQL_SESSION_V1.md) remains
 the result boundary. Fix storage/read ownership, current-policy disclosure and
-bounded consumption needed for this cutover, but leave the new shared
-`StatementResult`/result reader and console presentation to milestone 4.
+bounded consumption needed for this cutover, but leave the shared
+result reader and console presentation with milestone 4.
 Multi-object transactions, global snapshot atomicity, new SDK families and a
 Board redesign are outside this plan.
 
@@ -207,20 +252,20 @@ superseded objects remain until a separately qualified retained-root collector
 can reclaim them. The adapter and `transit-node` `local_directory` composition
 pass native turn/restart and signed public-caller fault proofs. The local CLI
 now selects that backend with maintenance inside the node; its bundle no longer
-includes Ursula or MinIO. The bundle still composes multiple Transit executables;
-the single-binary target remains part of #122. Direct Table SQL integration now
-uses this backend through the separate catalog and Table acceptance owners,
-as recorded in the installed lifecycle integration above. Row data does not
-pass through Station actor turns. Application workers can separately coordinate
-direct operations and persist their own dispatch/result evidence; those turns
-are application execution, not the Table's storage or acceptance authority.
-Installed standalone payload publication/reclamation, automatic point flushing,
-observable segment maintenance and the remaining installed cutover obligations
-are incomplete.
+includes Ursula or MinIO. P1–P3 and P7 subsequently integrated standalone payload
+recovery, automatic point flushing, lazy projection and single-executable
+packaging. P4–P6 and P8 qualify the combined profile. Application workers
+may record dispatch and result evidence for direct operations. The direct
+catalog and Table partition retain acceptance authority independently of
+those application turns.
 See the scoped
 [executed evidence](../history/qualification/storage.md#native-authority-over-local-storage--2026-10-22).
 
 ### Decisions for review
+
+The following retirement and service decisions are the basis for the P7
+regressions in P8. The server now owns these roles. Preserve the deployment
+and removal checks when changing their composition.
 
 1. **Keep the node implementation and its process boundary.** The server already
    embeds it. Remove its separate production executable without merging the
@@ -430,12 +475,71 @@ preserving the meaning of native and SQL status. Join owned work on shutdown.
 
 ## Delivery checklist
 
+### Implementation sequence
+
+The table orders the delivery checklist. Each row identifies what the next
+reviewer needs. Mark a checklist item complete only when its full scope passes.
+
+| Order | Work and prerequisites | Hand off for review |
+| --- | --- | --- |
+| 1 | [P0](#p0--freeze-the-contracts-and-baseline) and the first [P8.1 case](#first-installed-proof), using P1–P3 and P7 unchanged | Frozen control, compatibility inventory, executable WAL-to-segment test and a failing control for false attribution |
+| 2 | [P4.2, P4.3, P4.5](#p4--schedule-archival-checkpoints-compaction-and-collection) after 1 | Crash and retention cases identifying exactly which accepted history survives and which allocation can be removed |
+| 3 | [P4.4](#combined-resource-test) after 2 | Mixed-workload pressure test, bounded work and cost measurements with a verified recovery path under saturation |
+| 4 | [P5.1–P5.3 and P5.5](#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs) using 1 and 3 | A measured reduction in work and latency for the selected bottleneck, with matched controls and intact read and recovery guarantees |
+| 5 | [P5.4](#waiting-and-readiness) can start after 1 | Measured wait, wakeup, readiness and shutdown behavior for each installed role |
+| 6 | [P6.1–P6.3](#p6--publish-one-authorized-storage-view-and-configuration-surface) can start with the contract inventory in 1 and needs 2–3 for final values | Shared observations, explicit limits and independent SQL, signed caller and Board checks |
+| 7 | [P8](#p8--qualify-document-and-close-the-milestone) after 1–6 | One frozen candidate, complete evidence for every acceptance row, public limits and tracker reconciliation |
+
+### First installed proof
+
+The [installed Table schedule](../../tests/interfaces/installation/server_direct_tables.py)
+and its [independent verifier](../../tests/interfaces/installation/server_direct_projection.py)
+join SQL completion, [retained projection reads](../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
+and physical segment contents. Keep these assertions together in
+`server-direct-tables` when extending P4 and P8.
+
+1. Match the two-row INSERT receipt to the Table object, immutable definition,
+   accepted position, original row identities and logical change position.
+   With flushing disabled, compare both WAL digests and the complete signed
+   scan to independently encoded rows. Recheck the original pin after SIGKILL.
+2. After UPDATE and five compatible column changes, verify that key 1 has
+   value 11 in a segment and key 2 still has its original WAL location and
+   value 20. Check the frozen ADD default, rename and DROP followed by reuse
+   of the name with a different column ID. Release the intermediate pin.
+3. Restore default flushing. Require complete, zero pending rows and bytes at
+   the same logical frontier. The physical log can advance during observation.
+   Acquire each pin once with the observed lower bound and exact interpretation,
+   then require its actual accepted position on every page. Walk definitions,
+   locations and rows through exhaustion. Check schema revisions independently
+   of definition revisions and attribute the initial value 42 to its ADD.
+4. Resolve the referenced segments under the private native root by digest
+   and length. Verify footer, object, layout, segment ID, row identity, ordinal
+   and column values. Only the second row moves to a newly created segment.
+   Reject a valid segment from another Table and incomplete location coverage.
+   After another SIGKILL compare the original rows `(1, 10)`, `(2, 20)` with
+   the retained current rows `(1, 11, 42)`, `(2, 20, 42)`. Revoking SELECT
+   must deny locations while metadata stays readable. Restore access, verify
+   the same locations and release the pin.
+5. In the separate [installed fault schedule](../../tests/interfaces/installation/server_direct_faults.py),
+   discard the INSERT reply body and independently witness acceptance. Restart
+   the matching installation and resolve the saved token. Require the same
+   operation, one terminal outcome, one changed row and exact final values
+   without resubmitting the mutation.
+
+Run `just test server-direct-tables`, `just test server-direct-faults` and
+`just test direct-table-maintenance` against matching artifacts. Keep the
+[signed node schedule](../../tests/storage/tables/direct_table_maintenance.py)
+separate from the installed SQL result. P8.1 still requires the other callers,
+larger workloads and failure schedules.
+
 ### P0 — Freeze the contracts and baseline
 
-- [ ] P0.1 Record exact baseline binaries, definition, build profile and task
-  inventory. Reproduce a small installed physical-disk lifecycle and performance
-  control before changing runtime behavior. Keep uncertainty under its original
-  saved identity; a failed baseline is diagnostic evidence, not a timing sample.
+- [ ] P0.1 Freeze a clean pre-change runtime and the test driver separately.
+  Record Git revisions, [shared definition](../../packages/zig/transit-protocol/src/Growth.zig),
+  lockfile, compiler, ReleaseSafe binary and driver digests, task inventory,
+  installed client versions, filesystem, machine limits, maintenance settings,
+  cache sizes and durability. Run the first installed proof and the control
+  below on physical disk. Preserve failed attempts separately.
 - [x] P0.2 Resolve D1–D4 in this owner and #110/#122. Reconcile milestone 2's
   acceptance with component issues and obsolete milestone-number references.
   Preserve historical evidence; distinguish remaining local obligations from
@@ -460,9 +564,26 @@ preserving the meaning of native and SQL status. Join owned work on shutdown.
   preserve older data with its matching build. This plan promises no automatic
   conversion of an incompatible installation.
 
-**Gate:** one owner/proof matrix, a reproducible baseline and resolved format,
-projection, packaging and maintenance contracts. Required paths have concrete
-acceptance assertions before implementation; unavailable evidence is labelled.
+For the initial control run these commands sequentially in the pinned development
+shell from a clean checkout. Use a fresh directory per comparison arm. The small
+mutation run checks reproduction and original outcomes. Its sample count is too
+small for tail percentiles.
+
+```sh
+mkdir -p .cache/milestone3
+run_dir="$(mktemp -d .cache/milestone3/control-XXXXXX)"
+just test::mutation-latency --output "$run_dir/mutations.json" --rows 8 --repeat 3 --read-repeat 3
+```
+
+Run the separate `nix develop .#ci-experience --command just test console-latency-gate`
+without concurrent builds or other campaigns. Record its raw output before the
+next run. Freeze the workload, repetitions, allowed variance and improvement
+criteria for P5 from repeated controls. If a driver needs changing, verify
+equivalent inputs and assertions on both binaries before comparing them.
+
+To pass P0, map each acceptance row to its caller, owner, command, scheduled fault,
+independent assertion and evidence location. Resolve P0.5 for each proposed
+change, including an explicit unchanged-contract result for test-only work.
 
 The issue reconciliation closes foundation trackers #113–#115 against merged
 PR #187 and its final local acceptance/evidence. #116 remains open with explicit
@@ -476,54 +597,38 @@ The private `.cache/milestone3/baseline-identity.json` records executable,
 driver and inventory hashes; `.cache/milestone3/baseline-mutation.json` records
 the three-repeat, eight-row control and original failure. It completed sixteen
 samples before an `update_same` submission returned `SqlOutcomeUnknown` after
-30 seconds. The original installation is retained with its matching binaries.
-This is an incomplete control, not a successful latency qualification, and
-three repeats cannot support p95/p99 claims. P5 must diagnose and resolve the
-original outcome before comparing the final candidate.
+30 seconds. The original report records retention of the matching installation.
+This incomplete control supplies no p95/p99 evidence. Locate its saved identity
+and matching build, then inspect the original result before drawing comparisons.
+If they cannot be recovered, record the unresolved outcome and missing evidence.
+The later three-row INSERT recovery in P5 concerns a different operation.
+Never rerun the UPDATE as a way to resolve that uncertainty.
 
-**Accepted maintenance contract to implement:**
+#### Maintenance contract verification
 
-- [ ] One local owner has one maintenance executor, sharing its physical WAL/object
-  owner with request lanes. Lifecycle scans and physical work alternate; no
-  worker or in-memory queue is allocated per durable Table. Discovery uses
-  resumable pages over accepted catalog/partition directories. Each selected
-  Table gets one bounded unit before enumeration advances, including when a
-  hot writer keeps that Table eligible.
-- [ ] Catalog publication takes the directory's exclusive lock. Table work takes
-  its shared side and the same bounded Table lock stripe as public requests.
-  Private staging releases native authority; acceptance reacquires current
-  authorization, resource lifetime and storage-epoch fences. Owner replacement
-  joins every task before closing storage. Scheduler cursors are hints; accepted
-  roots, fixed targets and durable collection progress establish completion.
-- [ ] Automatic flush moves only accepted WAL rows. Byte/row thresholds and maximum
-  pending age select work; defaults are measured in P2. Work has one configured
-  deadline and aggregate resident budget, including read caches, index staging
-  and encoder buffers. Timeout or quota refusal leaves the accepted state and
-  pending target intact. A failed class backs off and does not disable the
-  lifecycle/control scan. A poisoned WAL requires owner replacement.
-- [ ] Automatic work uses the configured maintenance principal's current authority.
-  Explicit requests use the caller's existing object control privileges;
-  observation uses current object inspection privileges. Configuration remains
-  deployment policy. Neither a request nor configuration can grant retention,
-  bypass a revoked grant or recreate a dropped object. Board only observes.
-- [ ] A requested flush fixes its original accepted cut. Completion means no current
-  row still depends on WAL row bytes strictly below that exclusive cut; overwritten/deleted
-  rows cease to be current obligations. Historical readers retain independent
-  dependencies. Later writes do not extend this target. Inspection publishes no
-  maintenance record and never initiates work.
-- [ ] Observations identify object/definition, observed physical acceptance frontier,
-  logical change frontier, pending WAL row count/bytes and earliest current-row
-  WAL dependency separately. Archive coverage, recovery checkpoint, logical
-  history floor, retained pin summary and collection phase have distinct fields.
-  Counts computed by a bounded page walk disclose partial coverage; they cannot
-  masquerade as exact totals. Directory summaries are independent observations,
-  not a cross-Table snapshot. Failures use bounded categories without payloads.
-- [ ] New persisted interpretation/counter fields have no compatibility defaults.
-  P2/P3/P6's changed records and wire/ABI surfaces require a shared-definition
-  cutover, regenerated contracts/bindings/signatures, foreign/missing-definition
-  rejection and fresh candidate installations. P1 owner reopen itself changes
-  no persisted or wire interpretation. Keep the frozen baseline installation
-  isolated from later incompatible candidate binaries.
+P0.3 and P0.4 specify the contract. Verify the following obligations in the
+indicated delivery items and repeat them in P8.
+
+- [ ] **P4.4** Verify one joined executor per exclusive owner, independent
+  lifecycle and physical scans, resumable directory pages and fair progress
+  across hot and cold Tables. Publication takes the exclusive directory lock.
+  Table work shares the directory and request lock stripe. Release native
+  authority during private I/O, then recheck policy, lifetime and epoch before
+  acceptance. Join all borrowers before replacement.
+- [ ] **P4.2–P4.5** Exercise byte, row and age eligibility separately from
+  per-unit deadlines, I/O and memory limits. Preserve targets on refusal, back
+  off the failed class, keep control progress and replace a poisoned WAL owner.
+  Explicit flush uses the caller's saved exclusive cut. Later writes cannot
+  extend it, overwrites and deletes can remove current obligations, and old
+  readers retain independent dependencies.
+- [ ] **P6.1–P6.3** Check authority for configured maintenance, caller-requested
+  work and inspection separately. Report physical and logical positions,
+  earliest current WAL dependency, pending rows/bytes with coverage, archive,
+  recovery, history, pins, collection phase and bounded failures. Inspecting
+  independent observations must never trigger maintenance or grant retention.
+- [ ] **P0.5 and P8.2** Check mandatory fields, regenerated resources and
+  rejection of missing or foreign definitions with isolated fresh and retained
+  installations. Earlier incompatible builds keep their own data.
 
 ### P1 — Complete live ownership, reopen and payload recovery
 
@@ -814,14 +919,25 @@ and the backend's native/direct/payload maintenance owners.
   carries and FIFO progress. Persist the activity covered by a completed pass so
   bookkeeping cannot trigger collection forever. Finish physical inventory WAL
   cleanup before starting another eligible pass.
-- [ ] P4.2 Separate archive coverage, recovery checkpoint, physical WAL trim,
-  explicit logical expiry and object deletion. Bind each to its current
-  authority and exact roots. Unlimited history must still be queryable after
-  archival; snapshots may retain unflushed history after current rows move.
-- [ ] P4.3 Integrate native epoch/time fences, current creator/reuse checks,
-  complete graph marking and read-lifetime grace before deletion. Retain schema
-  projection dependencies, catalog history, pending operations, original
-  receipts, snapshots, captures and standalone payload ownership.
+- [ ] P4.2 Extend the first installed proof with A→B→A changes, deletes,
+  a retained snapshot and a history lease. Record the fixed archive cut, its
+  checkpoint and actual WAL trim independently. Reopen after each transition.
+  Require uninterrupted snapshot-to-tail history, matching original receipts
+  and old and current values under unlimited retention. Exercise explicit
+  [Table history expiry](../handbook/reference/retention.md#checkpoints-trimming-and-cleanup)
+  at the component boundary and opted-in Stream or Queue expiry on the server.
+  A protected history floor cannot advance past its lease. A read below a
+  legitimately advanced floor must report the gap.
+- [ ] P4.3 Pair a known orphan with protected native and direct objects in the
+  [collection schedules](../../tests/storage/local/direct_collection.zig).
+  Hold a pre-flush pin across owner loss. Retain projection metadata, catalog
+  history, pending operations, original receipts, captured roots and independent
+  payload ownership. Interrupt marking, reader grace, persisted delete intent
+  and inventory advancement. Require a complete graph, current authority,
+  creator/reuse checks and accepted epoch and time fences before deletion.
+  On installed disk, wait through the real reader grace and prove reclamation
+  of the orphan while every protected value remains readable. Releasing one
+  pin leaves other retention obligations intact.
 - [ ] P4.4 Bound CPU, bytes, allocations, outstanding I/O and total concurrent
   maintenance memory across **all active direct owners in `DirectStorageGraph`**
   (`TablePartition`, `KVPartition`, `StreamPartition`, `QueuePartition`—including
@@ -845,15 +961,51 @@ and the backend's native/direct/payload maintenance owners.
   allocation/reuse, corrupt metadata, clock failure and injected I/O/quota errors.
   Compaction must emit no logical mutation or invalidate computation freshness.
 
-The aggregate admission gate includes the complete lifetime of direct request
-allocations. `NativeServer.table` owns a parsing/result arena, reclaimable
-catalog work and an independent serialized response during transmission.
-Request/response
-wire limits and individual operator budgets do not establish a byte cap for
-that whole arena or the sum of concurrent requests and maintenance. Qualify an
-explicit request-wide limit and independent control capacity, including exhausted
-data admission, slow response writes, cancellation and original-operation recovery.
-A private maintenance budget alone cannot close this gate.
+Extend the [storage fault schedules](../../tests/storage/README.md)
+for P4.5. Inject a failure before and after each publication. On reopen the
+original target must be pending at verified progress or durably complete.
+Missing coverage, corruption, unavailable time or lost authority must block
+unsafe progress. After restoring the prerequisite, require bounded convergence
+without a second publication of the logical change. Run `table-archives`,
+`table-checkpoints`, `table-compaction`, `local-storage-faults`,
+`local-native-collection`, `local-data-collection` and `storage-io-faults`.
+Keep the controlled-clock [node checks](../../apps/transit-node/local_collection_test.zig)
+distinct from the installed test.
+
+#### Combined resource test
+
+Extend the [maintenance workload](../../tests/storage/tables/maintenance.md)
+and [server saturation checks](../../tests/runtime/station/server_activation.py)
+for P4.4. Keep an installed cohosted SQL run alongside the signed node control.
+Use a finite write plan with saved identities, known values and a fixed memory
+limit. Exceed resident slots, then increase retained bytes beyond the cache and
+the available RAM budget without increasing those limits. Start with the
+[recorded 256/1/1-row control](../history/qualification/storage.md#aggregate-local-storage-allocation-admission--2026-11-08)
+and its 48-write phase. Retain a corresponding maintenance-disabled writer
+run to isolate interference. Freeze row width, retention and hot/cold access
+mix for each growth step.
+
+| Exercise in one owner | Required observations |
+| --- | --- |
+| One hot Table and cold Tables, packed segments, sparse updates and deletes, concurrent retained scans and foreground writes | Demonstrate actual overlap of completed reads, accepted writes and advancing maintenance. Compare bytes examined, retained, skipped and rewritten. Preserve logical positions, small-Table progress and eventual idle convergence. |
+| KV and Document roots, Stream append and consumer progress, Queue claims, timers, sidecars and transfers, transaction and dataflow records | Inventory active [graph work](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig) against reachable operations. Exercise live producers where supported and seed other retained roots through their component owners. Require correct retained reads after collection and restart. Check scheduling only for supported classes. |
+| Slow HTTP delivery, held typed responses, cancellation, injected quota and disk exhaustion | Demonstrate ordinary refusal with reserved inspection, settlement, pin release and maintenance progress. Join abandoned requests and verify charges return to the retained-owner baseline. Resume original work after capacity returns. Test actual ENOSPC separately from allocator refusal. |
+
+Use [`DirectStorageMemory`](../../apps/transit-node/DirectStorageMemory.zig)
+for backing reservations. At the defaults, check ordinary, control, maintenance
+and collection against 512, 128, 128 and 64 MiB respectively. Verify the parent
+limit at allocation time. Independent peaks cannot establish simultaneous use.
+Record per-class CPU time, bytes and in-flight I/O,
+allocator attempts and peaks, spill, process RSS and foreground and control
+latency separately. Compare maintenance disabled, active and saturated on equal
+data. Derive each class's maximum work and concurrent borrowers from its actual
+limits. For any uncovered path, add bounded admission or resumable progress at
+its owner and a test that exceeds it. Missing resource bounds or unobserved
+overlap keep P4.4 open. Use `local-catalog`, `direct-table-maintenance`,
+`direct-mixed-transaction`, `server-activation` and the applicable
+[capacity proofs](../../tests/storage/README.md).
+
+#### Earlier maintenance evidence
 
 The request probe at `74b555d84` measures up to 9,613,056 live handler bytes at
 response time for seven-row scans. `c15ddd1f5` releases request scratch before
@@ -1041,54 +1193,71 @@ installed resource and foreground contention gates remain open.
 Owners: local Table service/catalog, direct query readers, shared SQL service,
 [query host](../../apps/transit-query-host/main.zig) and readiness supervisor.
 
-- [ ] P5.1 Attribute end-to-end work before optimizing. The current service
-  constructs request-owned catalogs; `DirectCatalog.open` initializes and
-  recovers a Table for each open. Measure replay, immutable directory/footer
-  reads, cache lifetime, credential exchanges, serialization and result delivery
-  separately from WAL sync and application coordination. Include SQL read-pin
-  acquisition/closure and their gateway recovery-file and directory syncs;
-  ordinary SELECT is not currently a disk-write-free observation. Count Table
-  opens, replayed frames, native requests and syncs per completed statement,
-  including repeated reads of unchanged data. Separate persistent-console
-  statement time from process/session startup and compare Debug/ReleaseSafe.
-- [ ] P5.2 Reuse verified immutable data and validated owner/recovery state where
-  measurements justify it, under a bounded resident owner/cache pool. Bind every
-  entry to its exact root/definition/epoch and invalidate on uncertainty or
-  replacement. Isolate high-frequency catalog runtime token and progress updates
-  (`DirectClientToken`, consumer `CPR1`, connector `SOR1`, transaction `TXR1`, and
-  computation `DFR1` pointers) so they do not force cold `DirectCatalog`
-  Partition 0 definition recovery or contend with `LocalTableHost` resident
-  owner caches on every turn. Eviction closes only volatile state; it cannot
-  release a durable pin or lose pending work. Current permission checks remain
-  per disclosure.
-- [ ] P5.3 Qualify live point/range/projected/filter/relational reads across WAL,
-  flushed and compacted data with small caches and spill limits. Replace per-row
-  `OwnedRow` arena initialization on hot read pages with page- or batch-scoped
-  reusable arenas (`reset(.retain_capacity)`) and borrowed verified slices where
-  lifetimes permit, preserving skipped-row coverage, original error positions,
-  empty pages, LIMIT, owned buffers, cancellation, incomplete prefixes and
-  post-buffer revocation.
-  Measure the existing eight-row direct page bound before proposing a change;
-  widening a constant alone is not an access-path improvement.
-- [ ] P5.4 Complete or explicitly resolve keep-armed query-host waiting. Keep
-  immediate work responsive and preserve gateway wakeups, disconnect,
-  cancellation, fencing and shutdown in the installed profile. Under D5,
-  attribute the unconditional empty poll after progress and remaining idle
-  requests/CPU to milestone 6's runtime replacement instead of building new
-  actor scheduling machinery here. Retain the applicable native cache visibility
-  improvements already delivered; a measured idle limit or failed wakeup remains
-  explicit rather than being reported as fixed by the ownership transfer.
-- [ ] P5.5 Establish matched live correctness/performance controls for point and
-  bulk mutations, key/range/full scans, metadata, compatible ALTER and recovery
-  with maintenance active. Complete the database decoupling bridge below and
-  measure the removal of SQL's actor-ledger admission and durable read-pin
-  overhead. Preserve the original uncertain outcomes; do not optimize retired
-  actor Table staging or start a general query-engine rewrite here.
+- [ ] P5.1 Trace a persistent console SELECT and a one-row INSERT from
+  admission through verified completion. Split catalog/token reads and writes,
+  Table opens, replayed frames, directory/footer ranges, cache hits, WAL appends
+  and syncs, locking, authorization, snapshot acquisition/release, serialization
+  and delivery. Count typed local calls as well as remote requests. Check that
+  the database-owned path avoids the retired Station ledger and durable SQL
+  read-pin journal. Record startup, cold, warm and maintenance-active work
+  separately. Use Debug for diagnosis and matched ReleaseSafe for decisions.
+- [ ] P5.2 Use the trace to select the dominant avoidable cost. For repeated
+  recovery, compare stable definitions under token, `CPR1`, `SOR1`, `TXR1` and
+  `DFR1` churn with equivalent reads without churn. Check the existing
+  [resident slots](../../apps/transit-node/LocalTableHost.zig) and
+  [catalog recovery](../../packages/zig/transit-catalog/src/DirectCatalog.zig)
+  before extending caches. Isolate unrelated progress updates if they cause
+  cold partition-zero recovery. Validate exact roots, definitions and epochs,
+  discard hints on uncertainty or replacement, and force eviction, policy
+  change and stale-root failures. Eviction cannot release a durable pin.
+- [ ] P5.3 Exercise point, range, projected, filtered and relational reads
+  over WAL, mixed, flushed and compacted cuts with small caches and spill
+  limits. Measure the eight-row direct page separately from compute and result
+  batches. Verify page-scoped scratch reuse and detached output lifetime
+  across eviction and close. Remove any remaining per-row heap arenas on the
+  hot path. Check skipped rows, ordered failures, empty pages with continuations,
+  LIMIT, revoked buffered results, cancellation and incomplete prefixes.
+  Use `table-projection`, `table-filtering`, `relational-callers`,
+  `sql-result-allocations` and `server-sql-lifetimes`.
+- [ ] P5.4 Resolve the [waiting and readiness](#waiting-and-readiness) cases
+  independently for the default server and the selected worker placements.
+- [ ] P5.5 Run the frozen workload on fresh installations through the console,
+  PostgreSQL/MySQL, direct client and applicable Flight reads. Include point
+  and staged bulk writes, key/range/full reads, metadata, compatible ALTER,
+  startup and retained restart. Compare against P0 after each isolated change
+  and on the combined candidate. Verify exact values, matched/changed counts
+  and terminal coverage before accepting a timing.
+
+Use the [console and mutation runners](../../tests/performance/README.md).
+Vary history at fixed row count, then cardinality at fixed cache and spill
+limits. Run uninstrumented pairs sequentially on the same host with alternating
+order. Keep diagnostic probes separate. Preselect a statement class, wall-clock
+statistic and attributable unit of work per completed operation from P0.
+Require both work and elapsed cost to decrease beyond observed control noise
+with the [existing budgets](../../tests/performance/console/budgets.json)
+intact. Report every regression and timeout. An inconclusive result leaves the
+item open. The mutation runner needs at least 20 samples per case for p95 and
+100 for p99. Its small read controls cannot establish beyond-memory behavior.
+
+#### Waiting and readiness
+
+Measure idle CPU and requests, the empty poll after progress in the
+[query host](../../apps/transit-query-host/main.zig), wake-to-first-work time,
+completion time and readiness on cold start and restart. Exercise work arriving
+just before registration, while parked and immediately after progress. Run
+`server-single-executable`, `server-faults`, `server-application-faults` and
+`server-activation`. Require prompt work discovery within the existing budgets,
+current fencing, readiness withdrawal on denial, disconnect and cancellation
+cleanup, and joined shutdown. Record the residual poll cost and its M6
+disposition under D5. A missed wakeup or failed budget stays open here.
+Courier-free QueueWait evidence covers only its configured services.
 
 **Gate:** independently verified installed results, bounded memory at retained
 sizes above caches, and measured reduction in the selected live amplification
 and latency costs. Report regressions and uncertain samples. A component cache
 benchmark or shorter polling interval alone cannot pass this gate.
+
+#### Earlier read and mutation evidence
 
 The storage continuation uses the shared allocation probe in the
 [owner measurement harness](../../tests/performance/storage/storage_benchmark.md),
@@ -1292,27 +1461,9 @@ restart. The [qualification account](../history/qualification/storage.md#origina
 preserves both failed latency controls, matching binary identities and distinct
 settlement evidence. Neither recovery closes P5's current-source performance gate.
 
-**Progress PR boundary:** the user requested another mergeable increment so
-statement-result work can build on the read-reuse, shorter journal locks,
-complete-submission sequencing, bounded cleanup and diagnostic improvements.
-This increment changes no shared definition, wire format or stored layout.
-Keep the milestone In Progress: automatic archive/checkpoint/compaction and
-collection, the Station Table boundary, broader resource integration, public
-storage inspection and final common-revision qualification remain required.
-Mutation timeouts are an explicit unresolved limit of this increment.
-
-**Database decoupling bridge ([Milestone 6 Step 1](06-streams-queues-and-durable-runtime.md)):**
-To resolve P5's 16-turn / 128-byte KV part upload mutation bottleneck and
-per-query `ReadPins` disk syncs without building [Milestone 5](05-transactions-and-atomic-composition.md)
-(`BEGIN`/`COMMIT`/`ROLLBACK`) on top of [`AccountRuntime.zig`](https://github.com/spoke-sh/transit/blob/fbbaeae12/packages/zig/transit-sql/src/AccountRuntime.zig)
-and [`Ledger.zig`](https://github.com/spoke-sh/transit/blob/fbbaeae12/packages/zig/transit-sql/src/Ledger.zig), pull forward
-**Step 1 of [Milestone 6](06-streams-queues-and-durable-runtime.md)** (`transit-sql`
-$\perp$ `Station` decoupling): remove `AccountRuntime`, `Ledger`, `Coordinator`
-and disk-flushed `ReadPins` from `transit-sql`, and move client token
-idempotency (`(AccountId, ClientToken) -> OperationId, CommitLSN, OutcomeReceipt`)
-and lease-cached snapshot cuts (`policy_epoch`) directly into
-[`TablePartition.zig`](../../packages/zig/transit-storage/src/TablePartition.zig)
-and [`DirectCatalog.zig`](../../packages/zig/transit-catalog/src/DirectCatalog.zig).
+The [earlier bridge plan](https://github.com/spoke-sh/transit/blob/c9b1570e534245e3e262cc26a3b2ac7bb6792623/docs/roadmap/03-live-storage-and-sql-cutover.md#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs)
+records the handoff from the 16-turn actor upload and per-query read-pin
+journal. Keep those diagnostic samples separate from today's cohosted path.
 
 **2026-10-28 cutover:** SQL token/progress recovery, activation fencing and read
 cache slots now belong to the Catalog, with a Station-free `transit-sql` package.
@@ -1330,64 +1481,68 @@ and [qualification](../history/qualification/sql.md#database-owned-sql-runtime--
 Owners: shared protocol/catalog/client operations, server settings, CLI/SQL
 inspection adapters, Board API and its existing inspection UI.
 
-- [ ] P6.1 Complete the shared inspection from P2: selected backend, resolved
-  data root for authorized operators, exact object/definition/cut, flush backlog,
-  archive/checkpoint/retention coverage, maintenance state/failure and measured
-  quota use. Structure the physical storage projection (`wal_backlog_bytes`,
-  `sealed_segments`, `archive_frontier`, `checkpoint_lsn`, `live_bytes`,
-  `reclaimable_bytes`, `retention_floor`) so it extends uniformly across all six
-  direct-data workload owners (`TABLE`, `KV`, `DOCUMENT`, `STREAM`, `QUEUE`, and
-  `DATAFLOW`) as their respective milestones land. Distinguish live observations,
-  durable facts and unavailable data; use paginated inspection instead of
-  traversing the whole installation.
-- [ ] P6.2 Define privilege-filtered disclosure of paths, aggregate statistics
-  and object details. Current read/inspection authority applies to repeated,
-  empty and terminal responses. Exclude credentials, payloads and unbounded
-  object-key/error dumps from telemetry.
-- [ ] P6.3 Route CLI/SQL and Board views through those same operations. Any new
-  SQL inspection syntax must be specified/generated with its grammar and
-  capability owner before exposure. Board inspection remains read-only and
-  receives no raw storage handles or hidden flush/GC mutation endpoint.
+- [ ] P6.1 Inventory the signed [node](../../contracts/SERVICE_V1.md)
+  and [Table](../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets)
+  observations against P4's independent records. Keep the existing backend,
+  resolved root, quota, failure, accepted/change, backlog, archive, checkpoint
+  and history fields. Specify missing retained-pin evidence and collection
+  phase at the owner that can establish each fact. Bind paged evidence to its
+  source and coverage. Refuse changed cursors and label partial totals.
+- [ ] P6.2 Test realm-wide inspection for paths, aggregate counters and
+  collector state separately from Table metadata and SELECT for row placement.
+  Verify denial for PID-only or unrelated access and revoke after buffering,
+  including empty, repeated and terminal reads. Limit failure categories and
+  exclude credentials, payloads and object-key dumps.
+- [ ] P6.3 Carry agreed fields through [shared SQL inspection](../../packages/zig/transit-sql-service/src/SessionStorage.zig),
+  the console, database adapters and [Board](../handbook/guides/inspect-board.md).
+  Use `SHOW STORAGE`, `SHOW STORAGE FOR name` and the existing read-only
+  Board operations for their supported scopes. Define any additional syntax
+  through the [grammar owner](../../contracts/sql/README.md) before exposing it.
+  Apply P0.5 to changed contracts before migrating consumers together.
 - [x] P6.4 Register settings with the existing configuration owner, validation,
   retained generation and restart/dynamic-setting rules. Publish defaults,
   units, limits and failure behavior in the public storage/configuration guides.
   Demonstrate why an accepted point write may have no newly flushed segment.
 
-**Gate:** a user can answer where data is stored, what is accepted versus flushed,
-why maintenance is pending and what retains history, using public authorized
-interfaces. Inspection itself changes none of those states.
+For Table, KV, Document, Stream, Queue and dataflow evidence, record the
+supported operation, identity, unit, authority, lifetime and verification
+fixture for each proposed measure. The names below are planning terms.
+Reuse existing fields wherever they already carry the required meaning.
 
-The signed direct Table `storage` response now includes the accepted archive and
-compaction activity frontiers, fixed targets and exclusive next segment identity.
-It uses existing metadata-inspection rights, response-disclosure checks and the
-shared client's structural validation. No path or other Table's progress is
-disclosed. The mandatory response fields replace the shared definition with
-`fe92bb37f7e18a8f4cf00b60ad7d21198b130a623376d87ee92a0bd6108cd388`;
-the binary SQL result and automatic maintenance contracts remain part of this
-single current definition. The four-test selected catalog run passes, including
-malformed coverage/target rejection, and all 18 generated contract checks pass.
-The native and
-direct collection fault harnesses each pass 15 SIGKILL schedules with the saved
-source-activity target preserved through deletion recovery. Backend/root paths,
-quota accounting, failure inspection and CLI/SQL/Board presentation still need
-their shared operations and qualification; this does not close P6.
+| Proposed measure | Basis to verify before exposure |
+| --- | --- |
+| `wal_backlog_bytes`, `sealed_segments` | Use accepted current locators or the owner's sealed partition directory. Deduplicate segment identities within the stated cut. `next_segment` cannot supply a count. |
+| `archive_frontier`, `checkpoint_lsn`, `retention_floor` | Identify partition and position units. Distinguish accepted coverage from physical cleanup and logical expiry. |
+| `live_bytes`, `reclaimable_bytes` | Define shared-object attribution, pin protection, completed graph coverage and epoch/grace eligibility. Never subtract logical row bytes from quota usage to infer reclaimable bytes. |
 
-The SQL session adapter now implements `SHOW STORAGE FOR name` through the
-existing signed Table storage operation. Preparation freezes the definition;
-execution observes fresh accepted progress, and repeat/terminal disclosure keeps
-the ordinary current-inspection checks. The typed row preserves bounded backlog
-completeness, archive/checkpoint/history frontiers and fixed compaction targets.
-Native console and database-wire adapters share this read-only implementation,
-without a new wire definition or maintenance authority. Reference grammar and
-completion checks pass. At `78ca34357`, the installed `sessions-basic` slice
-passes native/PostgreSQL/MySQL execution, fresh observations from the original
-prepared statement, exact buffered repeats and post-buffer revocation. The
-ReleaseSafe artifacts are built at `72e5f59cf`; subsequent changes correct the
-independent test oracle's exclusive-frontier comparison and NULL tag, plus
-documentation. The full handbook check and all 41 fast checks pass before those
-two small oracle corrections; clean interfaces qualification remains required.
-Backend/root, quota/failure observations and Board presentation remain open.
-This is a partial P6.3 delivery and does not close any P6 acceptance checkbox.
+Provide a bounded implementation for applicable current owners. Record unavailable
+facts explicitly and name the missing owner or contract. Unsupported future
+profiles keep their milestone handoffs. A required missing fact keeps P6 open.
+Compare signed reads, native/driver results and Board at a fixed basis for
+durable values. For independent live samples compare scope and invariants.
+Exercise fresh execution versus repeat fetch, nulls, lower bounds, owner restart,
+name reuse and clearing stale Board data on denial. With maintenance paused,
+repeated inspection must leave targets, pins and operation history unchanged.
+
+Run `sql-sessions`, `server-sql-types`, `transit-board::check` and the affected
+Board browser and workbench proofs. Include `sql-wire-contracts` and
+`sql-wire-types` for changed wire mappings. **P6 passes** when an authorized
+operator can explain placement, pending work, failures and retained history
+without raw provider access or an implicit mutation.
+
+#### Earlier inspection evidence
+
+The [allocation and disclosure proofs](../history/qualification/storage.md#aggregate-local-storage-allocation-admission--2026-11-08)
+and [Board storage proof](../history/qualification/interfaces.md#board-readable-storage-and-deferred-features--2026-11-02)
+extend the initial Table-only delivery below.
+
+The [initial Table inspection work](https://github.com/spoke-sh/transit/blob/c9b1570e534245e3e262cc26a3b2ac7bb6792623/docs/roadmap/03-live-storage-and-sql-cutover.md#p6--publish-one-authorized-storage-view-and-configuration-surface)
+added fixed archive and compaction targets under definition
+`fe92bb37f7e18a8f4cf00b60ad7d21198b130a623376d87ee92a0bd6108cd388`.
+The earlier `sessions-basic` run at `78ca34357` with `72e5f59cf` artifacts
+covered fresh execution, buffered repeats and post-buffer revocation across
+native, PostgreSQL and MySQL clients. The source record preserves the
+exclusive-frontier and NULL-tag oracle corrections.
 
 At `cf0209275`, the installed `just test server` schedule passes all fourteen
 storage-setting defaults, normalized byte/duration inputs, rejected out-of-range
@@ -1397,9 +1552,8 @@ original reload outcomes, history-index recovery and missing-checkpoint refusal,
 then passes the complete server lifecycle. This closes P6.4 together with the
 published configuration owner and P2's WAL-only/automatic-flush observations.
 The [qualification account](../history/qualification/storage.md#installed-storage-settings--2026-10-28)
-retains the earlier fixture failure and exact sources. Clean qualification of
-the combined new source remains a P8 obligation; backend/root, quota/failure
-and Board inspection still keep P6.1–P6.3 open.
+retains the earlier fixture failure and exact sources. P8 still requires all
+applicable P6 observations on the combined candidate.
 
 ### P7 — Deliver the single executable local profile
 
@@ -1479,17 +1633,21 @@ do not qualify the unfinished P4–P6 work or complete P8's combined inventory.
 
 ### P8 — Qualify, document and close the milestone
 
-- [ ] P8.1 Complete the acceptance matrix below against a frozen candidate and
-  matching definition. Establish real artifact provenance, not filename counts:
-  `.tseg` is an object-key suffix, and the local object store retains that suffix
-  on hashed physical content filenames. The fixture resolves accepted references and verifies
-  format, digest and independent row values without granting applications raw
-  provider access.
-- [ ] P8.2 Run affected formal/negative controls, component faults, installed
-  callers, SDK/ABI compatibility and browser regressions. Run `just check all`
-  and committed-source clean qualification; retain exact task/source identities
-  and failed, skipped or incomplete outcomes. Finish the ordinary full inventory
-  on the final runtime source, with the browser inventory separately accounted.
+- [ ] P8.1 Extend the [first installed proof](#first-installed-proof) to the
+  full [lifecycle matrix](#acceptance-and-measurement-matrix) on one committed
+  candidate. Include a keyless Table, bounded staged ingestion, WAL rollover
+  past 64 MiB and replay beyond 4,096 frames in the owning disk schedules.
+  Keep cold-replay evidence separate from checkpoint-based reopen. Verify the
+  [node retirement](#acceptance-criteria), [delivery](#acceptance-matrix) and
+  [Station service](#station-service-acceptance-matrix) matrices on the same
+  source and matching definition.
+- [ ] P8.2 Run `just check all` and `just ci clean --complete` with the
+  selected [SDK sources](09-client-foundation-and-language-apis.md#sdk-handoff).
+  Reconcile every expected task in the [suite inventory](../../tests/runner/suite.json)
+  with a verified result, including formal negative controls, the browser
+  lane and all four SDK lanes. Execute focused disk failures, performance,
+  packaging and external placement checks outside that inventory separately.
+  A runtime fix requires a new candidate and renewed common-source evidence.
 - [ ] P8.3 Publish matched performance and resource measurements under #76/#124,
   including latency distributions, throughput, phase work, restart time and
   maintenance interference. Measure both elapsed CI time and aggregate runner
@@ -1508,12 +1666,18 @@ do not qualify the unfinished P4–P6 work or complete P8's combined inventory.
 
 ## Acceptance checklist
 
-- [ ] Execute the milestone-specific caller or experiment criteria below; retain
-  failures, incomplete outcomes and the limits of each profile.
-- [ ] Verify the required dependency, authorization, recovery and resource boundaries
-  through their owning checks before declaring the profile complete.
-- [ ] Link executed results, update the public owners, and review every delivery
-  and acceptance item before changing the milestone and index to Completed.
+- [ ] For every matrix row below, link an executed result with the exact
+  runtime and driver commits, shared definition, artifact digests, placement,
+  configuration and limits, workload or fault, expected and observed values,
+  terminal outcome, cleanup and raw evidence reference. Record which independent
+  caller checked the result. Keep failed, skipped and incomplete cases visible.
+- [ ] Confirm that installed proofs reached the intended boundaries. A component
+  fault schedule cannot establish server wiring, and a readiness event cannot
+  establish statement settlement. Verify the P4 resource bounds and P5 matched
+  improvements separately from the correctness checks.
+- [ ] Reconcile the [required gates](#validation-and-delivery-gates), published
+  limits, unresolved original operations and [tracker scope](#tracking-issues-and-closure-policy).
+  Keep both status entries In Progress until all required items are satisfied.
 
 ### Acceptance and measurement matrix
 
@@ -1560,9 +1724,9 @@ retain raw distributions and failures. Separate cold startup, warm execution,
 accepted work, result delivery and asynchronous maintenance. A 20–30 minute full
 CI run remains a development-workflow target, not a new prerequisite or achieved
 claim. Conversely, the existing cutover's matched improvement and bounded-read
-gates may not be deferred to milestone 10. Disk process-kill checks do not prove
-device power-loss survival; unavailable distributed deployment tests remain
-outside the local claim and with milestone 16.
+gates remain here even as [M15](15-data-structures-and-performance.md) expands
+performance coverage. Process death establishes no device power-loss guarantee.
+[M25](25-storage-providers-and-concurrency.md) owns distributed storage proofs.
 
 ### Completion evidence
 
@@ -1573,8 +1737,9 @@ The later [performance scorecard](15-data-structures-and-performance.md) extends
 these measurements; it cannot replace this cutover's existing matched controls
 with library-only timings or defer a missing bounded access path.
 
-Require passing end-to-end proofs across `transit-node`, `transit-sql-gateway`,
-`transit-query-host`, `transit server` and `psql`/`mysql`/`transit console` callers,
+Require passing end-to-end proofs through `transit server` with its internal
+node and cohosted SQL, the supported gateway and query-host placements and
+`psql`/`mysql`/`transit console` callers,
 preserving exact recovery, fencing, permission revocation and bounded resumable
 direct ingestion for oversized statements while demonstrating measured
 wall-clock improvement under matched controls.
@@ -1599,10 +1764,16 @@ paths, with observable progress explaining the difference.
 
 ### Acceptance criteria
 
+Verify node retirement against the installed and external-worker profiles.
+Use the [native cutover assertion map](../history/qualification/native-storage-cutover.md)
+to trace former Ursula cases to their replacement checks. Keep optional MinIO
+testing separate from the default local path and record unsupported remote
+shared-WAL assumptions with M25.
+
 | Scenario | Required observation |
 | --- | --- |
 | Installed local server | One copied `transit` supports console, Board, enabled SQL listeners, application hosting and retained restart with no sibling node executable |
-| External native server | Local and disk-backed Ursula profiles preserve signed access, maintenance, delivery, readiness withdrawal and original outcomes after server/child loss |
+| External native server | External workers using the exclusive native disk owner preserve signed access, maintenance, required delivery, readiness withdrawal and original outcomes after server/child loss |
 | Authority and failure controls | Lost replies recover the original accepted identity; revocation remains effective after restart; stale owners and incompatible artifacts reject |
 | Component schedules | Cache pressure, independent bootstrap, paused progress and injected SQL/browser failures retain original assertions through internal fixtures |
 | Application test command | Listener-free `LocalRuntime` ownership, bounded execution and deterministic cleanup remain intact |
@@ -1614,10 +1785,9 @@ paths, with observable progress explaining the difference.
 
 ### Validation and delivery gates
 
-Keep module extraction and consumer migration independently reviewable, then
-land coordinated contract/distribution removal once replacements pass. Every
-intermediate PR must have a coherent inventory and executable tests. Do not ship
-an incomplete cutover with legacy fallback paths.
+Apply these gates to the installed lifecycle and all three retirement matrices.
+Use the [repository checks](../../AGENTS.md#required-checks-before-opening-or-updating-a-pr)
+for each change and retain the inventory and executable tests for each artifact set.
 
 For every PR, including a plan-only PR if opened, run the final-content baseline:
 
@@ -1635,8 +1805,9 @@ for exact selection and required arguments:
 | --- | --- |
 | Contract/configuration cutover | `just check contracts`, generated definition/signing fixtures, configuration diagnostics, affected package and caller checks |
 | Shared authority | Native service, growing/local service, authorization, concurrency, direct Table, maintenance and recovery suites whose fixture or build input changed |
-| Installed runtime | `test::server-single-executable`, `test::server`, `test::server-faults`, `test::server-direct-faults`, `test::server-applications`, `test::server-application-faults`, `test::server-sql-lifetimes`, `test::application-test`, `test::application-test-host` |
+| Installed runtime | `test::server-single-executable`, `test::server`, `test::server-faults`, `test::server-direct-faults`, `test::server-applications`, `test::server-application-faults`, `test::server-sql-lifetimes`, `test::application-runner`, `test::application-test-host` |
 | Startup and SQL | `nix develop .#ci-experience --command just test console-latency-gate` and `nix develop .#ci-experience --command just test server-sql-types`; affected SQL wire/component placements |
+| Browser and wire consumers | `just transit-board::check` and affected browser proofs for Board changes. Follow the [SQL validation loop](../../tasks/README.md#sql-interface-validation) for scalar or PostgreSQL/MySQL changes. |
 | SDKs and examples | Every consumer of the changed authority/server fixture, installed release SDK tests, real affected example binaries and Compose profiles |
 | Deployment | Local launcher, both chart renderings, affected Compose and Kubernetes/Substrate lifecycle proofs; rendering alone cannot qualify provider recovery |
 | Distribution | Static release build, `test::release`, `test::release-install`, `test::standalone-chart`, image construction, publication/installer negative controls and runtime build-boundary checks |
@@ -1649,11 +1820,18 @@ when its harness or fault fixtures change. External Compose/reference checks
 remain separate gates. Exercise both release architectures; unavailable
 architecture or infrastructure checks remain incomplete.
 
-The predecessor Station change records an unresolved clean installation/UI
-`ClockUnavailable` failure. Preserve that evidence, investigate it when reproduced,
-and obtain a complete required-gate pass; separate constituent passes or an
-inherited failure do not waive the gate. Keep latency measurements free of
-concurrent heavy builds and tests.
+Preserve the [Station installation/UI failures](../history/qualification/deployment.md#server-ownership-of-station-services--2026-11-14).
+The failed `managed-verify` cases used 30-second leases. The
+[current fixture](../../tests/catalog/tables/managed_table.zig) uses 120 seconds
+for non-expiry cases. A [later clean pass](../history/qualification/runtime.md#bounded-atomic-table-results-and-iteration--2026-11-23)
+at `d65f7c656` establishes its own profile. The cause of the earlier delay
+remains unproved. Run both parts of `managed-tables` and the complete
+`installation-ui` lane. On `ClockUnavailable`, preserve the original invocation,
+lease epoch, deadline and trusted interval at the decision where available.
+Distinguish missing time from overlap with expiry under the
+[Queue time contract](../../contracts/QUEUE_V1.md#lease-identity-and-time).
+Inspect the original settlement before retrying. Retain explicit expiry and
+fencing controls and keep the current budgets unchanged.
 
 Record executed source, artifact, storage and topology identities in the owning
 [qualification history](../history/qualification/README.md), with original failures
@@ -1662,6 +1840,9 @@ requires the acceptance matrix and retirement inventory to pass; this plan does
 not authorize registry deletion, publication or channel promotion.
 
 ### Acceptance matrix
+
+Verify server-owned delivery wherever the profile requires a courier. Exercise
+courier-free transactional services separately through `test::server-activation`.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -1679,50 +1860,14 @@ not authorize registry deletion, publication or channel promotion.
 
 ### Validation and review units
 
-Use separate reviewable changes for: (1) server obligations and fault coverage,
-(2) release/installer removal, (3) local/Compose and caller migrations,
-(4) reference composition, and (5) final deletion/docs. Steps 3 and 4 depend on
-step 1; step 5 depends on both. Each merged unit must retain executable checks for
-its current artifact set. Early publication cleanup is not full completion.
-
-For every implementation PR, run the repository's required baseline against its
-final contents:
-
-```sh
-nix develop --command just check fast
-nix develop .#docs --command just transit-docs::install
-nix develop .#docs --command just transit-docs::check
-```
-
-Run affected real suites through the [task owners](../../tasks/README.md):
-`test::server-single-executable`, `test::server`, `test::server-faults`,
-`test::server-applications`, `test::server-application-faults`, `test::callers`,
-`test::station`, `test::vortex`, `test::scheduler-simulation`, launcher lifecycle
-checks and `test::deployments`. Preserve their invariant coverage when changing
-task ownership. Server/build/startup changes also require
-`just test console-latency-gate` in the pinned `ci-experience` shell and
-`just test server-sql-types`. Run `just check contracts` and dependent callers
-when contracts/generated bindings change.
-
-Qualify release changes through the static release build, `test::release`,
-`test::release-install`, `test::standalone-chart`, image construction and existing
-publication/installer negative controls. Use matching source identities and fresh
-output directories. Exercise x86_64 and aarch64 artifact inventories; standalone
-chart qualification retains its currently supported amd64 scope. Validation does
-not itself authorize publishing a release or moving a channel.
-
-Before pushing implementation/test-infrastructure changes, run the affected
-`just ci clean --lane NAME` checks against committed HEAD. The initial affected
-lanes are `core`, `installation-ui` and `launchers`; shared client/contract changes
-may add lanes under `suite.json`. Run affected Compose/reference external tasks
-separately with their required Docker/Kubernetes/provider environment. Missing
-infrastructure or a skipped proof leaves that gate incomplete.
-
-Record executed results with source, artifact and topology identities in the
-owning qualification account. Completion requires every removal-inventory row
-and acceptance obligation to have an executed replacement or an explicit reviewed
-scope decision. Do not claim the broader Station cutover or full release
-qualification from this implementation slice.
+The [server delivery evidence](../history/qualification/deployment.md#server-delivery-ownership--2026-11-14)
+records the original migration and latency limits. Recheck server obligations
+and fault coverage with `test::callers`, `test::station`, `test::vortex`,
+`test::scheduler-simulation`, `test::deployments` and the installed server
+checks above. Verify consumer and reference placements before signing off
+on release and installer removal. Include both architecture inventories and
+retain the standalone chart's supported amd64 scope. Preserve any failed
+control or candidate latency run separately from a later passing gate.
 
 ### Station service acceptance matrix
 
@@ -1745,57 +1890,26 @@ qualification from this implementation slice.
 
 ### Validation and review gates
 
-Treat steps 1–2 as the contract/server review unit, step 3 as deployment migration
-units, and step 4 as final removal. Deployment work depends on the server proof;
-final artifact removal depends on all supported consumers having moved. Each
-intermediate change must retain executable checks for its actual inventory.
-
-For every PR, including the plan-only PR if opened, run the required baseline
-against final contents:
-
-```sh
-nix develop --command just check fast
-nix develop .#docs --command just transit-docs::install
-nix develop .#docs --command just transit-docs::check
-```
-
-For implementation, select the affected real suites through the
-[task owners](../../tasks/README.md): `test::station`,
-`test::server-single-executable`, `test::server`, `test::server-faults`,
-`test::server-applications`, `test::server-application-faults`,
-`test::runtime-upgrade`, `test::deployments`, and
-`launchers::local::test-station`, `launchers::compose::test-station`,
-`launchers::reference::test-station`. Preserve their failure assertions when
-migrating harnesses. Contract/generated-bootstrap changes additionally require
-`just check contracts` and affected binding/SDK consumers.
-
-Server/build/startup changes require `just test console-latency-gate` in the pinned
-`ci-experience` shell and `just test server-sql-types`. The predecessor delivery
-plan records an unresolved aggregate latency gate on its candidate and control;
-retain that evidence, rerun the required gate, and do not treat an inherited
-failure as a pass or waive it when opening/updating an implementation PR.
-
-Release changes require the static release build, `test::release`,
-`test::release-install`, `test::standalone-chart`, image construction and existing
-publication/installer negative controls. Check x86_64 and aarch64 inventories;
-record live execution only for architectures actually exercised. Registry writes
-and channel promotion are not implied by validation.
-
-Before pushing implementation/test-infrastructure changes, run affected
-`just ci clean --lane NAME` gates against committed HEAD. Initial lanes are
-`core`, `installation-ui` and `launchers`; changed contracts/bootstrap may add SDK
-lanes according to `suite.json`. Compose/reference/provider checks remain separate
-external tasks. Missing infrastructure leaves those gates incomplete.
-
-Record source, artifact, storage and topology identities with executed outcomes
-in the owning [qualification history](../history/qualification/README.md).
-Promote current service registration, credentials, readiness and recovery behavior
-into the server, Station, deployment and application guides as each slice lands.
-Completion requires the acceptance matrix and removal inventory to be satisfied;
-it establishes neither the broader Station transaction cutover nor distributed
-recovery or arbitrary controller replication.
+Apply the [shared validation gates](#validation-and-delivery-gates) to the
+registration, credential, bootstrap, service and retirement cases. Include
+`test::runtime-upgrade`, `launchers::local::test-station`,
+`launchers::compose::test-station` and `launchers::reference::test-station`.
+Confirm the recorded stop and fresh provider binding in the reference run.
+Check each removed executable against its actual release and installer inventory.
+Record unexecuted platforms separately. Preserve historical artifacts and
+pinned retained installations.
 
 ## Delivered scope and evidence
+
+### Installed SQL row placement and reply recovery
+
+The [first installed proof](#first-installed-proof) extends existing installation
+tasks without changing an operation, stored field, wire type, signing input,
+generated binding or installed configuration format. P0.5 therefore keeps the
+shared definition for this test-only change. Every future incompatible slice
+still requires its own cutover review. The [qualification record](../history/qualification/storage.md#installed-sql-row-placement-and-reply-recovery--2026-12-19)
+separates the local two-row case, the fault build and the controls. P0 and P8.1
+remain open.
 
 ### Allocation boundary delivery — 2026-11-08
 
@@ -1821,31 +1935,29 @@ resume without losing accepted progress. Capacity refusal never authorizes
 history expiry, releases a durable pin, or turns an uncertain write into a new
 operation.
 
-This is the next bounded increment of P4.4, with pressure/recovery regressions
-from P4.2/P4.3/P4.5, baseline work from P0/P5 and the minimum shared observation
-needed from P6. Recent workload and result-lifetime additions make this a useful
-prerequisite for further resident-cache reuse: the installed owner needs one
-account of simultaneous retained and active work before extending those caches.
-Complete the allocation boundary first, then use its installed evidence to
-select P5's next measured bottleneck and P6's broader workload projections.
+This evidence covers the P4.4 allocation boundary and selected P4 recovery and
+P6 inspection cases. It does not establish whole-owner CPU, I/O or RSS bounds,
+matched P5 improvement or the complete mixed workload. The
+[2026-12-16 activation evidence](../history/qualification/runtime.md#server-hosted-transactional-worker-activation-queuewait-and-saturation--2026-12-16)
+adds an installed reserved-control case at `b0ba6f6fa` for Queue ACK, releases
+and transaction recovery during data saturation.
 
 ### Tracking issues and closure policy
 
-Use P1–P7's outcome titles for focused child issues under #122 where its
-existing checklist is too broad. Reconcile tracker scope against delivered
-evidence as P0 proceeds; keep this file as the execution checklist rather than
-creating another parallel milestone plan.
+Tracker states were reviewed on 2026-12-19. The roadmap owns the delivery
+checklist. P8.5 reconciles issue scope against executed results.
 
-| Issue(s), current state | Planned disposition |
+| Issue(s), reviewed state | Planned disposition |
 | --- | --- |
-| [#110](https://github.com/spoke-sh/transit/issues/110), [#122](https://github.com/spoke-sh/transit/issues/122) — open | Primary closure targets after P8. Reconcile delivered direct CRUD/read wiring now; retain every installed maintenance, packaging, recovery and performance gate. Correct transferred provider references to milestone 16 |
-| [#173](https://github.com/spoke-sh/transit/issues/173) — open | Close in P1 after deterministic reopen/original-request and full launcher evidence |
-| [#126](https://github.com/spoke-sh/transit/issues/126) — open | Complete installed native/payload obligations in P1/P4/P8. Reconcile milestone 2's delivered foundation. Close only after explicitly accounting for its still-broader provider obligation under milestone 16; otherwise keep that scope open |
+| [#110](https://github.com/spoke-sh/transit/issues/110) — closed | Preserve the [early integration record](https://github.com/spoke-sh/transit/issues/110#issuecomment-6452415744). Its closure left the installed acceptance gates open. |
+| [#122](https://github.com/spoke-sh/transit/issues/122) — open | Reconcile P1–P7 against the remaining installed gates at P8. Apply D1 to artifact verification and account for the [M25 transfer](25-storage-providers-and-concurrency.md#prerequisites-and-transferred-scope) before closing local scope. |
+| [#173](https://github.com/spoke-sh/transit/issues/173) — open | Compare the P1 reopen and original-request evidence with the complete launcher run. Close only after verifying both against the issue. |
+| [#126](https://github.com/spoke-sh/transit/issues/126) — open | Complete installed native/payload obligations in P1/P4/P8. Reconcile milestone 2's delivered foundation. Keep the broader provider obligation open until explicitly accounted for under M25. |
 | [#113](https://github.com/spoke-sh/transit/issues/113), [#114](https://github.com/spoke-sh/transit/issues/114), [#115](https://github.com/spoke-sh/transit/issues/115) — closed | Foundation scopes were reconciled against PR #187. Preserve their local WAL, object publication and retained-Table evidence; qualify changed runtime integration here |
 | [#116](https://github.com/spoke-sh/transit/issues/116) — open | P2's automatic point flushing is delivered. Retain P4/P5/P6/P8 aggregate resource, inspection and installed qualification obligations; broader indexes and providers keep their assigned later owners |
 | [#118](https://github.com/spoke-sh/transit/issues/118), [#125](https://github.com/spoke-sh/transit/issues/125), [#127](https://github.com/spoke-sh/transit/issues/127), [#128](https://github.com/spoke-sh/transit/issues/128) — open | Consume the delivered local contracts, qualify changed projection/history/reader integration here, and retain broader historical/transaction/managed-computation/provider requirements with their numbered owners |
-| [#123](https://github.com/spoke-sh/transit/issues/123), [#124](https://github.com/spoke-sh/transit/issues/124), [#76](https://github.com/spoke-sh/transit/issues/76) — open | Complete and link the milestone 3 documentation, installed evidence and selected matched controls. These cross-milestone trackers do not automatically close with #110 |
-| [#117](https://github.com/spoke-sh/transit/issues/117), [#121](https://github.com/spoke-sh/transit/issues/121) — open | Retain distributed provider/concurrent-writer qualification with milestone 16; local success does not check off these profiles |
+| [#123](https://github.com/spoke-sh/transit/issues/123), [#124](https://github.com/spoke-sh/transit/issues/124), [#76](https://github.com/spoke-sh/transit/issues/76) — open | Complete and link the milestone 3 documentation, installed evidence and selected matched controls. Each tracker retains its own remaining scope after #110 closed. |
+| [#117](https://github.com/spoke-sh/transit/issues/117), [#121](https://github.com/spoke-sh/transit/issues/121) — open | Retain distributed provider and concurrent-writer qualification with M25. Require independent execution for these profiles. |
 | [#108](https://github.com/spoke-sh/transit/issues/108), [#109](https://github.com/spoke-sh/transit/issues/109), [#111](https://github.com/spoke-sh/transit/issues/111), [#112](https://github.com/spoke-sh/transit/issues/112), [#119](https://github.com/spoke-sh/transit/issues/119), [#120](https://github.com/spoke-sh/transit/issues/120), [#171](https://github.com/spoke-sh/transit/issues/171) — closed | Preserve delivered lifecycle/foundation/cutover/logging evidence. Exercise affected regressions; reopen only for an identified unmet original criterion, not to reuse their numbers for new scope |
 
 Milestone completion means an independently checked installed local lifecycle,
@@ -1873,12 +1985,11 @@ retained restart. Separate observer and lifecycle credentials preserve the
 framework boundary. Provider retry still requires confirmed stop and fresh
 placement supplied by the deployment.
 
-The full clean installation/UI lane remains open because managed Table atomic
-work refuses `ClockUnavailable`. Each constituent task has a separate passing
-result, but that does not establish a complete clean-lane pass. The remaining runtime and release checks, including console latency, pass;
-exact results belong to the linked executed account. No live migration
-from an old controller, live manifest update, or new provider authority is
-introduced.
+The [Station service record](../history/qualification/deployment.md#server-ownership-of-station-services--2026-11-14)
+retains the failed clean lane and separate constituent passes. The
+[validation gates](#validation-and-delivery-gates) distinguish the later fixture
+and new candidate run. Existing installations stay pinned. Live controller
+migration, manifest updates and new provider authority remain outside the exit.
 
 [Planning provenance and earlier records](../history/roadmap.md#m03)
 retain the original source, decisions and qualification limits. The checklists

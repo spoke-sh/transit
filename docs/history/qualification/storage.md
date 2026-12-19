@@ -9,6 +9,81 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed SQL row placement and reply recovery — 2026-12-19
+
+Can an installed SQL caller follow its accepted rows through schema changes,
+automatic flushing and abrupt restart? The [retained projection contract](../../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
+distinguishes a location from a successful read. The [storage reference](../../handbook/reference/storage.md#direct-table-data)
+owns the maintenance and retention guarantees.
+
+The pre-change control used clean source `865e37373db4c0e305e86732e683050ca66ab8bd`,
+Transit `0.0.1`, definition `dd6352c075f480dabbc2d1349cc79c9a5c85687ecafd33055d6a2d56f28251d0`,
+ReleaseSafe Zig `0.17.0-dev.2267+48abf1a34`, Linux x86_64, 48 available CPUs,
+127324504 KiB host memory and ext4 on local NVMe under `/var/tmp`. The console
+and cohosted SQL used the same executable. The eight-row narrow Table control
+kept default synchronous disk durability, cache sizes, maintenance and worker
+intervals. Three repetitions completed 21 mutation and 15 read samples with
+zero unknown outcomes. The sample count supports no tail percentiles or
+before/after speed claim. This independent installation cannot resolve the
+[October UPDATE](../../roadmap/03-live-storage-and-sql-cutover.md#p0--freeze-the-contracts-and-baseline).
+The matching October installation and original request were unavailable here.
+
+| Control input or private record | SHA-256 |
+| --- | --- |
+| ReleaseSafe executable | `2b9e49f62c149076af74580c1734c748c6dc5112ed3a72dac7f58e54d7241f43` |
+| [Mutation driver](../../../tests/performance/mutations/mutation_latency.py) | `143ebd2db7bf3a5d34a3eb8b3979ae51989c3b49017c040626146c5033a892be` |
+| [Task inventory](../../../tests/runner/suite.json) | `17fb8fe1dce9ed142ccb5a2443a68d1d69470088d16c538063425317719c1c70` |
+| [Toolchain lock](../../../flake.lock) | `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3` |
+| Private `.cache/milestone3/installed-pOBvzb/mutations.json` | `66dddcb7ed0a5316d45ec88c9823ff0284b3efd471f9e8c1c8074e9ebe0a1645` |
+
+The [installed driver](../../../tests/interfaces/installation/server_direct_tables.py)
+from `4d9b861177f6178a3aabfa6faee98eb6b47bbf8d` passed against that same pre-change
+executable through the repository launcher. Its private storage settings
+disable automatic flushing while preserving other maintenance. Removing the
+override restores the default triggers of 256 rows, 256 KiB or five seconds
+and up to 32 rows per flush step. The node uses 512 resident pages. The
+[Table partition](../../../packages/zig/transit-storage/src/TablePartition.zig)
+defaults include a 16 MiB segment cache and 64 MiB decode budget.
+
+During development an exact pin request after a separate storage read returned
+a conflict both before and after enabling flushing. Other maintenance can
+advance the physical frontier. The driver now supplies the exact interpretation
+and a lower bound in the same partition on first acquisition. It checks the
+logical frontier, then requires the frozen accepted position on every page.
+The run verified original INSERT identities, two WAL row digests, mixed and
+relocated physical rows, the ADD-time default, signed scans before and after
+SIGKILL, and current SELECT revocation and restoration. The verifier rejected
+a genuine segment from another object and a truncated location list.
+
+At `a2c35b886fe32bfb063037f9b7383775bf306eae`, `server-direct-tables` passed
+in the clean installation lane. The other three checks passed separately in
+that checkout with fresh installations and the pinned `ci-experience` shell.
+Raw logs are private under
+`.cache/milestone3/installed-pOBvzb/`.
+
+| Check | Independent observation | Log |
+| --- | --- | --- |
+| [Installed SQL](../../../tests/interfaces/installation/server_direct_tables.py) | The second row kept its original WAL reference through UPDATE and ALTER, then moved to a verified segment. Both retained scans completed after restart. | `clean.log` |
+| [Server fault build](../../../tests/interfaces/installation/server_direct_faults.py) | The caller discarded the response body. The saved token resolved to the only new SQL operation across SIGKILL, with one matched and changed row and exact final values. | `fault.log` |
+| [Core server fixture](../../../tests/interfaces/installation/server.py) | Write revocation still denied INSERT while SELECT stayed available across restart. | `server.log` |
+| [Signed node maintenance](../../../tests/storage/tables/direct_table_maintenance.py) | 258 WAL rows across three Tables, ten segment objects, retained reads through maintenance and restart, and 48 concurrent writes. | `signed.log` |
+
+Two `installation-ui` attempts at that revision were incomplete. The first
+passed the installed SQL case, then `managed-verify` exceeded its 900-second
+deadline. The second exceeded the 120-second server startup deadline in
+`server-single-executable` during provisioning. The original logs are
+`clean.log` and `retryclean.log`. These runs establish no clean lane pass.
+
+The separate pinned console control at `865e37373` completed two of five
+statement runs. The node restarted during the third run and the driver lost
+its process CPU observation during `update_noop`. The manager reported
+authority timeouts and a refused connection. Reopening the retained installation
+with its own executable and reading SQL operation 221 and its Table outcome
+confirmed one row matched, zero changed, partition 2, exclusive position 55.
+No mutation was resubmitted. This resolved the original outcome for this run
+only. The incomplete control remains in the private
+`.cache/milestone3/installed-pOBvzb/latency-first/` directory.
+
 ## Aggregate local storage allocation admission — 2026-11-08
 
 Runtime source `c9791bf936e2b02b817b731db13484d6e40df3de` composes direct request
