@@ -70,6 +70,13 @@ never retried by this command.
 FIFO/original-recovery and automatic expiry schedule; pass `queues` to run only that schedule. Their local durable
 owners retain history on disk with bounded metadata/data caches. Growth schedules
 retain more objects and rows than those caches without discarding accepted work.
+The full direct service check also runs `just test::direct-table-service token-contention`.
+This focused mode builds a separate test node to pause a Table insert or a
+Queue bind at the guarded append. Two signed callers use the same account token.
+The driver checks lock contention, discards one successful reply and compares
+the recovered receipt with the original inputs, WAL frames and paged history.
+Each order runs on fresh local disk. The instrumented build reports successful
+file sync calls and immutable puts separately from WAL decisions.
 `just test::table-count-ranges` checks finite primary-key count intervals against
 full scans of the same retained source, including prepared bounds, request
 exhaustion, cancellation and current disclosure rights.

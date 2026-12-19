@@ -2355,6 +2355,10 @@
       "owner": "contracts/DIRECT_TABLE_V1.md",
       "implementation": [
         "apps/transit-node/LocalTableHost.zig",
+        "apps/transit-node/LocalTableService.zig",
+        "tests/storage/local/token_contention_node.zig",
+        "tests/storage/tables/token_contention.py",
+        "tests/catalog/tables/direct_token_contention.zig",
         "packages/zig/transit-catalog/src/DirectTableTokens.zig",
         "packages/zig/transit-catalog/src/DirectClientToken.zig",
         "packages/zig/transit-catalog/src/DirectCatalogStore.zig",
@@ -2374,9 +2378,10 @@
       "scenarios": [
         "Identical and conflicting tokens, Table and Queue contention, independent accounts, quota exhaustion, stale writer, disclosure after revocation, late cancellation and original counts after later insertion",
         "Distinct tokens at equal partition positions, interleaved Catalog admission, interrupted rebuild from retained evidence in either order and conditional settlement after replacement stops",
+        "Signed installed insert and enqueue competing in either order plus two Tables at equal positions. Observe lock contention before append, withhold the winner reply, compare WAL decisions across restart and verify 17 ordered operations, pending work and independent account charges",
         "Process death before and after append and during recovery, disk reopen between competing Table and Queue calls, prepared direct retries, current authorization and installed SQL reply loss on INSERT and DELETE before retry after reinsertion"
       ],
-      "limits": "Finite routing model with assumed durable owner records, complete inventory and serialized admission. Component disk reopen and installed HTTP response loss have separate checks. No power loss, general quota arithmetic, distributed authority or exhaustive implementation refinement claim.",
+      "limits": "Finite routing model with assumed durable owner records, complete inventory and serialized admission. A dedicated local test executable observes the host fence and provider calls. Its file sync and put counts cover the measured interval and do not measure physical device operations. No power loss, general quota arithmetic, distributed authority or exhaustive implementation refinement claim.",
       "model": "tests/verification/models/WriteRouting.tla",
       "qualification": "Requires exhausted profiles and named counterexamples. Recovery progress assumes weakly fair repair and execution with eventual availability. Preserve configurations, source identities and raw traces under .cache/verification/write-lifecycle-model/."
     },
