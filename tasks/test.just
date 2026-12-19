@@ -680,6 +680,7 @@ table-dml-sql:
 
 # Private fixture retention and direct dependency/resource lifecycle recovery.
 catalog:
+    cd packages/zig/transit-catalog && zig build test -Dtest-filter="client token" --summary all
     python3 -B tests/runner/launch.py tests/catalog/tables/catalog_fixture.py
     just test::direct-dependencies
     just test::direct-named-resources

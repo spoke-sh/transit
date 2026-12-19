@@ -14,9 +14,21 @@ const Self = @This();
 
 store: *Store,
 binding: Token.Binding,
-operation_id: u64,
+operation_id: u64 = 0,
 accepted: ?Token.Receipt = null,
 candidate: ?Index = null,
+
+// The exclusive owner has checked the original rights and loaded the exact
+// staged request. A terminal decision never consumes a pending reservation.
+pub fn reserve(self: *Self, quota: u64) !void {
+    if (try self.store.totalTokens() >= quota) return error.ClientTokenCapacity;
+    const budget = self.binding.budget;
+    const total = (try self.store.clientUsage(self.store.root, self.binding.key)) orelse Token.Usage.initial(budget.limits);
+    if (!std.meta.eql(total.limits, budget.limits)) return error.ClientBudgetConflict;
+    if (total.operations >= @min(total.limits.operations, c.protocol.max_counter) or total.bytes > total.limits.bytes or
+        budget.bytes > total.limits.bytes - total.bytes) return error.ClientTokenCapacity;
+    self.operation_id = total.operations + 1;
+}
 
 pub fn generation(index: ?Index) u64 {
     return if (index) |root| root.generation else 0;
@@ -153,6 +165,7 @@ pub fn checkOwner(store: *Store, partition: u64, local: ?Index) !void {
 pub fn verify(store: *Store) !void {
     const root = store.table_tokens orelse return;
     var count: u64 = 0;
+    var bytes: u128 = 0;
     var after: ?pages.Key = null;
     while (true) {
         const page = try store.tree().scan(root.operations, after);
@@ -165,9 +178,31 @@ pub fn verify(store: *Store) !void {
                 try store.tree().get(store.root.client_tokens, try pages.Key.init(&try key.digest())) != null) return error.InvalidDirectCatalogHistory;
             const totals = try store.clientUsage(store.root, key) orelse return error.InvalidDirectCatalogHistory;
             if (state.id() > totals.operations or totals.bytes < state.receipt.binding.budget.bytes) return error.InvalidDirectCatalogHistory;
+            const owner_value = try store.tree().get(root.owners, try r.idKey(state.revision.partition)) orelse return error.CatalogHistoryMissing;
+            const owner = try r.fromValue(Owner, store.allocator, owner_value);
+            if (owner.position < state.revision.next_lsn) return error.InvalidDirectCatalogHistory;
             count = try std.math.add(u64, count, 1);
+            bytes += state.receipt.binding.budget.bytes;
         }
         after = page.next orelse break;
     }
     if (count != root.generation) return error.CatalogHistoryMissing;
+
+    // Also visit the complete charge directory. Terminal entries can carry
+    // neither pending work nor transaction reservations. Use a wide total
+    // because each individual account has its own u64 byte allowance.
+    after = null;
+    while (true) {
+        const page = try store.tree().scan(root.accounts, after);
+        for (page.entries) |slot| {
+            const entry = slot orelse break;
+            const charged = try r.fromValue(Token.Usage, store.allocator, entry.value);
+            if (charged.operations == 0 or charged.operations > count or charged.bytes > bytes or charged.pending != 0 or
+                !std.meta.eql(charged.transactions, Token.TransactionReservations.empty)) return error.InvalidDirectCatalogHistory;
+            count -= charged.operations;
+            bytes -= charged.bytes;
+        }
+        after = page.next orelse break;
+    }
+    if (count != 0 or bytes != 0) return error.CatalogHistoryMissing;
 }

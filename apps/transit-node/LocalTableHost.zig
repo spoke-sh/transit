@@ -151,7 +151,7 @@ fn target(action: w.Action) ?u64 {
         inline .scan, .column_scan, .filter_scan, .read_key, .key_range, .history, .projection_definitions, .projection_locations => |value| value.snapshot.object.object,
         inline .snapshot, .history_start, .history_source, .release => |value| value.object.object,
         .history_scan => |value| value.source.object.object,
-        .client_token => |value| if (value == .commit_table) value.commit_table.intent.table.binding.target.object else if (value == .bind) switch (value.bind.intent) {
+        .client_token => |value| if (value != .lookup) switch (if (value == .bind) value.bind.intent else value.commit_table.intent) {
             .table => |t_ref| t_ref.binding.target.object,
             .document => |d_ref| d_ref.binding.target.object,
             .kv => |k_ref| k_ref.binding.target.object,

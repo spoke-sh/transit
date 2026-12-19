@@ -2096,12 +2096,7 @@ fn commitClientTable(self: *Self, binding: c.DirectClientToken.Binding, policy: 
         try prior.binding.retry(binding);
         return prior;
     }
-    if (try self.store.totalTokens() >= self.options.client_token_quota) return error.ClientTokenCapacity;
-    const usage = (try self.store.clientUsage(self.store.root, binding.key)) orelse c.DirectClientToken.Usage.initial(binding.budget.limits);
-    if (!std.meta.eql(usage.limits, binding.budget.limits)) return error.ClientBudgetConflict;
-    if (usage.operations >= @min(usage.limits.operations, p.max_counter) or binding.budget.bytes > usage.limits.bytes - usage.bytes)
-        return error.ClientTokenCapacity;
-    var publication: Joined = .{ .store = &self.store, .binding = binding, .operation_id = usage.operations + 1 };
+    var publication: Joined = .{ .store = &self.store, .binding = binding };
     var batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &batch);
     defer self.store.index.end();
@@ -2311,7 +2306,8 @@ pub fn clientProgressWithWorkloads(self: *Self, request: c.DirectClientToken.Pro
     const current = try self.intentGuardWithRowState(arena.allocator(), state.receipt.binding.intent, policy, if (request == .update and !request.update.pending) &observed_row_state else null);
     if (observed_row_state == null) try check(current);
     if (state.receipt.table_result != null and request.mutation()) {
-        if (request == .update and !request.update.pending and request.update.record == null) return .{ .state = state };
+        if (request == .update and !request.update.pending and !request.update.cancel and request.update.record == null and
+            std.meta.eql(request.update.expected, state.revision)) return .{ .state = state };
         return error.ClientOperationConflict;
     }
     if (request == .retain_original or request == .attach_original or request == .close_original)
@@ -7361,6 +7357,7 @@ fn commitSavedRows(self: *Self, allocator: std.mem.Allocator, reference: c.Direc
         current = try policy.make_guard(policy.context, arena.allocator(), required, request.binding.prerequisite);
         try check(current);
     }
+    if (publication) |client| try client.reserve(self.options.client_token_quota);
     try self.claimDataBinding(request.binding);
     if (try view.table.operationState(request.binding, current) == .not_observed and try self.pendingWithView(target.object, &view, current)) return error.CatalogObjectBusy;
     view.table.lose_reply = self.lose_table_reply;
