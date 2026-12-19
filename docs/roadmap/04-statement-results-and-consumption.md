@@ -792,10 +792,11 @@ implementation without claiming the milestone is complete early. New provider
 qualification, automatic storage maintenance, transactions, general continuous
 queries and new language SDKs do not enter this milestone through those reviews.
 
-[Client-foundation work](09-client-foundation-and-language-apis.md) composes the
-completed result reader and settlement contract into language-native direct
-clients and mixed Station applications. It does not define another result
-lifecycle or defer this milestone's existing-consumer obligations.
+The [shared client runtime](09-client-foundation-and-language-apis.md) will expose
+the completed reader and settlement contract through native bindings.
+[Language clients](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/03-results-and-transactions.md)
+and [mixed applications](36-programming-model.md) consume that same lifecycle.
+Existing consumers remain part of this milestone's cutover.
 
 ## Delivered scope and evidence
 

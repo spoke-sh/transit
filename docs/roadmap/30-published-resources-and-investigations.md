@@ -246,7 +246,7 @@ flowchart TD
 
     subgraph Consumers["Qualified Interfaces (No Separate Authority)"]
         SQL["SQL Console & CLI<br/>EVALUATE RESOURCE / IN INVESTIGATION"]
-        SDK["Shared Clients & SDKs (M9/M21)<br/>transit-sql-client / transit-data-client"]
+        SDK["Shared Clients & SDKs (M9/M23)<br/>transit-sql-client / transit-data-client"]
         BOARD["Board Workbooks (M30)<br/>Charts, Reports, Lineage, Spatial Layers"]
         MCP["MCP Service & Apps (M31)<br/>Bounded Discovery, Tools, ui:// Templates"]
     end

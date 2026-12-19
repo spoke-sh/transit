@@ -1757,8 +1757,10 @@ on M9's independent boundary; adding them to Station bindings is not the target
 architecture. Qualify SQL native/console and the applicable PG/MySQL adapters.
 Flight admits each new relational/type profile only through its actual gateway
 tests. Board inspection uses public read operations and never schedules or
-authorizes work. Broader language/service coverage remains with M9/M22 and Board
-workbench delivery with M31; affected existing APIs must migrate in M12's cutover.
+authorizes work. [M23](23-service-and-sdk-coverage.md) coordinates broader
+coverage with [transit-sdks](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/README.md).
+[M32](32-board-reimplementation.md) owns the Board workbench. Existing affected
+APIs must migrate with this dataflow cutover.
 
 **Exit:** representative installed callers complete the R3/R8 journeys, retained
 results preserve old definition attribution, and foreign/missing definition IDs

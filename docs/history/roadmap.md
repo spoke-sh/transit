@@ -88,7 +88,13 @@ Current owner: [Gateway architecture, sans-I/O wire protocols and direct-plane i
 
 ### M09
 
-Current owner: [Shared client foundation and language-native APIs](../roadmap/09-client-foundation-and-language-apis.md).
+The [pre-transfer milestone](https://github.com/spoke-sh/transit/blob/21fa4c15537f98a7bf2a8240b980bf161dc41cb6/docs/roadmap/09-client-foundation-and-language-apis.md)
+records the combined P0–P8 plan. On 2026-12-19 the
+[SDK roadmap](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/README.md)
+took ownership of language APIs, packaging, installed consumers and their
+performance work. [Shared client runtime and native bindings](../roadmap/09-client-foundation-and-language-apis.md)
+retains the upstream contracts and paired acceptance gates. The transfer
+does not close those gates.
 [Earlier milestone source](https://github.com/spoke-sh/transit/blob/84d7d98db9f45b9f7beaa2f75c8939d7ffe61e7f/docs/roadmap/09-client-foundation-and-language-apis.md) retains its full dated planning record.
 
 ### M10

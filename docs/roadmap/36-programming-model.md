@@ -25,11 +25,12 @@ not require running a Station handler in the caller.
 
 Follow [recorded outbound MCP and application guidance](35-recorded-mcp-integrations.md)
 in the delivery sequence. The earlier
-[shared client foundation](09-client-foundation-and-language-apis.md) owns package
-extraction, shared client/host infrastructure, direct operation/recovery helpers
-and representative language APIs before SDK expansion. Consume that delivered
-foundation here and extend it to every claimed mixed/Station language profile;
-do not postpone those foundation obligations until this milestone.
+[shared client runtime](09-client-foundation-and-language-apis.md) supplies
+native bindings, hosts and direct operation and recovery helpers.
+[transit-sdks](https://github.com/spoke-sh/transit-sdks/blob/main/docs/roadmap/README.md)
+owns the representative language APIs, package builds and installed consumers.
+Extend their qualified journeys to each claimed mixed and Station profile here.
+Keep the initial direct journeys with their original owners.
 Build on the qualified
 [data lifecycle](01-declarative-data-lifecycle.md),
 [direct runtime cutover](03-live-storage-and-sql-cutover.md),
